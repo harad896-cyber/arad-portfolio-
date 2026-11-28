@@ -234,6 +234,7 @@ List<int> _calculateLegalMoves(
         playerCount: pieces.length);
     if (square != null &&
         !allowOwnStack &&
+        current != -1 &&
         _countOwnerOnSquare(
               pieces, player, square, exceptPiece: index,
             ) >
