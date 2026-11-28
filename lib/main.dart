@@ -9251,6 +9251,70 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
     }
   }
 
+  Future<void> _showChannelSubscribers() async {
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheet).height * .72,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 6, 18, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'مشترکین کانال • ${members.length} نفر',
+                        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: members.isEmpty
+                    ? const Center(child: Text('فهرست مشترکین خالی است.'))
+                    : ListView.separated(
+                        itemCount: members.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final member = members[index];
+                          final profile = (member['_profile'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+                          final id = (member['user_id'] ?? '').toString();
+                          final role = (member['role'] ?? 'member').toString();
+                          return ListTile(
+                            leading: avatar(profile, size: 42),
+                            title: Text(
+                              (profile['display_name'] ?? profile['username'] ?? 'کاربر').toString(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(role == 'owner' ? 'مالک کانال' : role == 'admin' ? 'مدیر کانال' : 'مشترک'),
+                            trailing: const Icon(Icons.chevron_left_rounded),
+                            onTap: id.isEmpty ? null : () {
+                              Navigator.pop(sheet);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => PublicUserProfilePage(profile: {...profile, 'id': id}),
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override Widget build(BuildContext context) {
     final type = '${conversation['type'] ?? 'direct'}';
     final title = type == 'direct' ? '${peer['display_name'] ?? peer['username'] ?? widget.fallbackTitle}' : '${conversation['title'] ?? widget.fallbackTitle}';
@@ -9308,7 +9372,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             ],
           ])),
           SizedBox(height:22),
-          if(type=='group'||type=='channel') Card(child:ListTile(leading:Icon(type=='group'?Icons.groups_rounded:Icons.campaign_rounded),title:Text(type=='group'?'اعضای گروه':'اعضای کانال'),subtitle:Text(members.length.toString()+' نفر'),trailing:Icon(Icons.chevron_left_rounded),onTap:type=='group'?()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>GroupProfilePage(conversationId:widget.conversationId,title:title))):null)),
+          if(type=='group'||type=='channel') Card(child:ListTile(leading:Icon(type=='group'?Icons.groups_rounded:Icons.campaign_rounded),title:Text(type=='group'?'اعضای گروه':'مشترکین کانال'),subtitle:Text('${members.length} نفر • مشاهده فهرست'),trailing:const Icon(Icons.chevron_left_rounded),onTap:type=='group'?()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>GroupProfilePage(conversationId:widget.conversationId,title:title))):_showChannelSubscribers)),
           Card(child:Column(children:[
             ListTile(leading:Icon(Icons.search_rounded),title:Text(trUi('جستجوی داخل گفتگو')),onTap:()=>showSearch(context:context,delegate:MessageSearchDelegate(widget.conversationId))),
             ListTile(leading:Icon(Icons.photo_library_outlined),title:Text(trUi('رسانه‌ها و فایل‌های مشترک')),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>SharedMediaPage(conversationId:widget.conversationId)))),
