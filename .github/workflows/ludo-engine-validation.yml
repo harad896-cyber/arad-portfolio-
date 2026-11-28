@@ -2,7 +2,7 @@ name: Ludo Engine, Lobby, Invite and Dice Demo Validation
 
 on:
   push:
-    branches: [feature/gapresan-dice-prototype]
+    branches: [feature/gapresan-polish-test, feature/gapresan-dice-prototype]
     paths:
       - 'lib/ludo_dice_demo.dart'
       - 'lib/dice_3d_math.dart'
