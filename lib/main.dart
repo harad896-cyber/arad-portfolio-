@@ -10129,25 +10129,48 @@ class _ChatPageState extends State<ChatPage> {
     });
   }
 
-  String get _notificationPreferenceKey {
-    final uid = supabase.auth.currentUser?.id ?? 'guest';
-    return 'chat_notifications_muted_${uid}_${widget.id}';
-  }
-
   Future<void> _loadChatNotificationPreference() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (mounted) setState(() => _chatNotificationsMuted = prefs.getBool(_notificationPreferenceKey) ?? false);
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    try {
+      final row = await supabase.from('chat_mutes')
+          .select('muted_until')
+          .eq('user_id', uid)
+          .eq('conversation_id', widget.id)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 5));
+      final until = DateTime.tryParse('${row?['muted_until'] ?? ''}');
+      final muted = row != null && (until == null || until.isAfter(DateTime.now().toUtc()));
+      if (mounted) setState(() => _chatNotificationsMuted = muted);
+    } catch (e) {
+      debugPrint('Chat notification preference load failed: $e');
+    }
   }
 
   Future<void> _toggleChatNotifications() async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
     final next = !_chatNotificationsMuted;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_notificationPreferenceKey, next);
-    if (!mounted) return;
-    setState(() => _chatNotificationsMuted = next);
-    showMsg(context, next
-        ? 'اعلان‌های این گفتگو در این دستگاه بی‌صدا شد.'
-        : 'اعلان‌های این گفتگو دوباره روشن شد.');
+    try {
+      if (next) {
+        await supabase.from('chat_mutes').upsert({
+          'user_id': uid,
+          'conversation_id': widget.id,
+          'muted_until': null,
+        }, onConflict: 'user_id,conversation_id');
+      } else {
+        await supabase.from('chat_mutes').delete()
+            .eq('user_id', uid)
+            .eq('conversation_id', widget.id);
+      }
+      if (!mounted) return;
+      setState(() => _chatNotificationsMuted = next);
+      showMsg(context, next
+          ? 'اعلان‌های این گفتگو در همه دستگاه‌های حساب بی‌صدا شد.'
+          : 'اعلان‌های این گفتگو دوباره فعال شد.');
+    } catch (e) {
+      if (mounted) showMsg(context, 'ذخیره تنظیم اعلان ناموفق بود: ${_friendlyError(e.toString())}');
+    }
   }
 
   Future<void> _copyChatUsername() async {
