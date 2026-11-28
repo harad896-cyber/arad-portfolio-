@@ -148,8 +148,12 @@ void main() {
 
       state = applyLudoRoll(state, 6);
       expect(state['sixStreak'], 2);
-      expect(getLegalMoves(state, 6), [0]);
-      state = applyLudoMove(state, 0);
+      // A second six must allow either moving the released piece or
+      // releasing another piece from the yard. Do not force the old piece.
+      expect(getLegalMoves(state, 6), [0, 1, 2, 3]);
+      state = applyLudoMove(state, 1);
+      expect((state['pieces'] as List)[0], [0, 0, -1, -1]);
+      expect(state['turn'], 0);
       final third = applyLudoRoll(state, 6);
 
       expect(third['turn'], 1);
