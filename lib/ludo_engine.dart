@@ -200,7 +200,16 @@ bool _pathBlocked(
         pieces, owner, square,
         exceptPiece: owner == player ? piece : null,
       );
-      if (count >= 2 && (progress == lastStep || !allowPassBlockades)) {
+      // A piece released from the yard enters directly onto its start
+      // square. Do not treat the player's own stack on that square as a
+      // blockade for this entry; the player must still be able to release a
+      // second piece after rolling another six.
+      final releasingToOwnStart = current == -1 &&
+          owner == player &&
+          progress == 0;
+      if (!releasingToOwnStart &&
+          count >= 2 &&
+          (progress == lastStep || !allowPassBlockades)) {
         return true;
       }
     }
