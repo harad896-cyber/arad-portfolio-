@@ -21,14 +21,14 @@ void main() {
   });
 
   test('expanded Ludo themes, banners, and backgrounds stay in sync', () {
-    expect(LudoCustomization.boardNames.length, 8);
-    expect(LudoCustomization.boardPalettes.length, 8);
+    expect(LudoCustomization.boardNames.length, 9);
+    expect(LudoCustomization.boardPalettes.length, 9);
     expect(LudoCustomization.frames.length, 8);
     expect(LudoCustomization.frameColors.length, 8);
     expect(LudoCustomization.banners.length, 8);
     expect(LudoCustomization.bannerPalettes.length, 8);
-    expect(LudoCustomization.backgrounds.length, 8);
-    expect(LudoCustomization.backgroundPalettes.length, 8);
+    expect(LudoCustomization.backgrounds.length, 9);
+    expect(LudoCustomization.backgroundPalettes.length, 9);
   });
 
   test('invalid optional profile photo data safely falls back to no image', () {
