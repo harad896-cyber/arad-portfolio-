@@ -8201,7 +8201,7 @@ class _ConversationToolsPageState extends State<ConversationToolsPage>{
         loadError=null;
       });
     }catch(e){
-      if(mounted)setState(()=>{loading=false,loadError=_friendlyError(e.toString())});
+      if(mounted)setState((){loading=false;loadError=_friendlyError(e.toString());});
     }
   }
 
@@ -8232,7 +8232,7 @@ class _ConversationToolsPageState extends State<ConversationToolsPage>{
       if(duration==null){
         await supabase.from('chat_mutes').delete()
           .eq('user_id',uid).eq('conversation_id',widget.conversationId);
-        if(mounted){setState(()=>{muted=false,mutedUntil=null});showMsg(context,'اعلان‌های گفتگو دوباره فعال شد.');}
+        if(mounted){setState((){muted=false;mutedUntil=null;});showMsg(context,'اعلان‌های گفتگو دوباره فعال شد.');}
       }else{
         final until=DateTime.now().toUtc().add(duration);
         await supabase.from('chat_mutes').upsert({
@@ -8241,7 +8241,7 @@ class _ConversationToolsPageState extends State<ConversationToolsPage>{
           'muted_until':duration==Duration.zero?null:until.toIso8601String(),
         },onConflict:'user_id,conversation_id');
         if(mounted){
-          setState(()=>{muted=true,mutedUntil=duration==Duration.zero?null:until.toLocal()});
+          setState((){muted=true;mutedUntil=duration==Duration.zero?null:until.toLocal();});
           showMsg(context,duration==Duration.zero?'اعلان‌ها برای همیشه بی‌صدا شد.':'اعلان‌ها تا ${mutedUntil!.toString().substring(0,16)} بی‌صدا شد.');
         }
       }
