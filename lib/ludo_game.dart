@@ -479,6 +479,7 @@ class _LudoGamePageState extends State<LudoGamePage> with WidgetsBindingObserver
         final duration = switch (kind) {
           'roll' => .62,
           'capture' => .38,
+          'home' => .72,
           'win' => 1.05,
           _ => .16,
         };
@@ -530,6 +531,14 @@ class _LudoGamePageState extends State<LudoGamePage> with WidgetsBindingObserver
             sample = (math.sin(2 * math.pi * 523.25 * t) * .28 +
                 math.sin(2 * math.pi * 783.99 * t) * .16 +
                 math.sin(2 * math.pi * 1046.5 * t) * .07) * env;
+          } else if (kind == 'home') {
+            // A warm ascending home-arrival chime, distinct from the capture.
+            const notes = [659.25, 783.99, 987.77];
+            final noteIndex = math.min(2, (t / .20).floor());
+            final noteTime = t - noteIndex * .20;
+            final env = math.exp(-noteTime * 4.2) * math.min(1.0, noteTime * 28);
+            sample = (math.sin(2 * math.pi * notes[noteIndex] * t) * .30 +
+                math.sin(2 * math.pi * notes[noteIndex] * 2 * t) * .07) * env;
           } else if (kind == 'win') {
             final notes = [392.0, 493.88, 587.33];
             final noteIndex = math.min(2, (t / .25).floor());
@@ -549,7 +558,7 @@ class _LudoGamePageState extends State<LudoGamePage> with WidgetsBindingObserver
           // Keep all effects comfortably quiet and avoid harsh clipping.
           final fadeIn = math.min(1.0, t * 90);
           final fadeOut = math.min(1.0, (duration - t) * 35);
-          final value = (sample * fadeIn * fadeOut * 8200)
+          final value = (sample * fadeIn * fadeOut * 12500)
               .round().clamp(-32768, 32767).toInt();
           pcm.setInt16(i * 2, value, Endian.little);
         }
@@ -838,7 +847,14 @@ class _LudoGamePageState extends State<LudoGamePage> with WidgetsBindingObserver
       _moving = false;
       _positions = nextPositions;
       _dice = null;
-      if (captured) _playSfx('capture');
+      if (captured) {
+        _playSfx('capture');
+        unawaited(HapticFeedback.mediumImpact());
+      }
+      if (current < 51 && nextPositions[movingPlayer][token] >= 51) {
+        _playSfx('home');
+        unawaited(HapticFeedback.lightImpact());
+      }
       _finishedPlayers
         ..clear()
         ..addAll(nextWinners);
