@@ -57,7 +57,9 @@ class LudoRules {
             samePlayerOccupants++;
           }
         }
-        if (samePlayerOccupants >= 2) return false;
+        // Releasing from the yard must remain possible even when the
+        // active player's own pieces form a stack on the entry square.
+        if (p != player && samePlayerOccupants >= 2) return false;
       }
       return true;
     }
