@@ -140,6 +140,21 @@ void main() {
       expect((released['pieces'] as List)[0], [0, -1, -1, -1]);
     });
 
+    test('a six can release another yard piece even when own pieces stack on start', () {
+      var state = state2();
+      state['pieces'] = [
+        [0, 0, -1, -1],
+        [-1, -1, -1, -1],
+      ];
+
+      final rolled = applyLudoRoll(state, 6);
+      expect(getLegalMoves(rolled, 6), [0, 1, 2, 3]);
+      final moved = applyLudoMove(rolled, 2);
+      expect((moved['pieces'] as List)[0], [0, 0, 0, -1]);
+      expect(moved['turn'], 0);
+      expect(moved['phase'], 'awaiting_roll');
+    });
+
     test('a six grants another roll; the third consecutive six burns', () {
       var state = applyLudoRoll(state2(), 6);
       state = applyLudoMove(state, 0);
