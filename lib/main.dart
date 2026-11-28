@@ -8100,7 +8100,7 @@ class _ChannelCreatePageState extends State<ChannelCreatePage> {
     setState(() => busy = true);
     try {
       final uid = supabase.auth.currentUser!.id;
-      final c = await supabase.from('conversations').insert({'type':'channel','title':title.text.trim(),'created_by':uid}).select().single();
+      final c = await supabase.from('conversations').insert({'type':'channel','title':title.text.trim(),'description':about.text.trim(),'created_by':uid}).select().single();
       await supabase.from('conversation_members').insert({'conversation_id':c['id'],'user_id':uid});
       await supabase.from('conversation_admins').insert({'conversation_id':c['id'],'user_id':uid,'role':'owner'});
       if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatPage(id:c['id'].toString(),title:title.text.trim())));
