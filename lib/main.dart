@@ -7724,15 +7724,23 @@ class UserSearchDelegate extends SearchDelegate<Map<String, dynamic>?> {
           return AppSkeletonList(count: 5);
         }
         if (snapshot.hasError) {
-          return AppEmptyState(
-            icon: Icons.search_off_rounded,
-            title: 'جستجو ناموفق بود',
-            subtitle: _friendlyError('${snapshot.error}'),
-            actionLabel: 'تلاش دوباره',
-            onAction: () {
-              _resultsFuture = null;
-              showSuggestions(context);
-            },
+          return Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AppEmptyState(
+                icon: Icons.search_off_rounded,
+                title: 'جستجو ناموفق بود',
+                subtitle: _friendlyError('${snapshot.error}'),
+              ),
+              TextButton.icon(
+                onPressed: () {
+                  _resultsFuture = null;
+                  showSuggestions(context);
+                },
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('تلاش دوباره'),
+              ),
+            ],
           );
         }
         final rows = snapshot.data ?? <Map<String, dynamic>>[];
