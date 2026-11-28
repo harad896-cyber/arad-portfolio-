@@ -3,6 +3,7 @@ name: GapResan Ludo validation
 on:
   push:
     branches:
+      - feature/gapresan-polish-test
       - feature/gapresan-dice-prototype
   pull_request:
     branches:
