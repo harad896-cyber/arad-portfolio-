@@ -12885,11 +12885,34 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<bool> _isGroupAdmin() async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return false;
     try {
-      final uid=supabase.auth.currentUser!.id;
-      final r=await supabase.from('conversation_admins').select('role').eq('conversation_id',widget.id).eq('user_id',uid).maybeSingle();
-      return r!=null;
-    } catch (_) { return false; }
+      final conversation = await supabase
+          .from('conversations')
+          .select('created_by')
+          .eq('id', widget.id)
+          .maybeSingle();
+      if (conversation?['created_by']?.toString() == uid) return true;
+      final membership = await supabase
+          .from('conversation_members')
+          .select('role')
+          .eq('conversation_id', widget.id)
+          .eq('user_id', uid)
+          .maybeSingle();
+      if (['admin', 'owner'].contains(membership?['role']?.toString())) {
+        return true;
+      }
+      final adminRow = await supabase
+          .from('conversation_admins')
+          .select('role')
+          .eq('conversation_id', widget.id)
+          .eq('user_id', uid)
+          .maybeSingle();
+      return adminRow != null;
+    } catch (_) {
+      return false;
+    }
   }
   Future<void> _showGroupMemberActions(Map<String, dynamic> message) async {
     if (_chatType != 'group') return;
