@@ -13090,7 +13090,7 @@ class _ChatPageState extends State<ChatPage> {
         ? ChannelManagementPage(conversationId: widget.id, title: widget.title)
         : GroupManagementPage(conversationId: widget.id, title: widget.title);
     await Navigator.push(context, MaterialPageRoute(builder: (_) => route));
-    if (mounted) await _loadChat();
+    if (mounted) await load();
   }
 
   @override
