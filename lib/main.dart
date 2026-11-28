@@ -6371,7 +6371,7 @@ class _HomePageState extends State<HomePage> {
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 5),
           children: [
             filterChip(label: trUi('همه'), icon: Icons.forum_rounded, selected: selectedFilter == 0 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 0; })),
-            filterChip(label: trUi('مخاطبین'), icon: Icons.person_rounded, selected: selectedFilter == 1 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 1; })),
+            filterChip(label: trUi('خصوصی'), icon: Icons.person_rounded, selected: selectedFilter == 1 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 1; })),
             filterChip(label: trUi('گروه‌ها'), icon: Icons.groups_rounded, selected: selectedFilter == 2 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 2; })),
             filterChip(label: trUi('کانال‌ها'), icon: Icons.campaign_rounded, selected: selectedFilter == 3 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 3; })),
             filterChip(label: trUi('خوانده‌نشده'), icon: Icons.mark_email_unread_rounded, selected: selectedFilter == 4 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 4; })),
