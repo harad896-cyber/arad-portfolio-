@@ -7664,37 +7664,114 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
 }
 
 class UserSearchDelegate extends SearchDelegate<Map<String, dynamic>?> {
-  @override
-  List<Widget>? buildActions(BuildContext context) => [IconButton(onPressed: () => query = '', icon: Icon(Icons.clear))];
+  String _loadedQuery = '';
+  Future<List<Map<String, dynamic>>>? _resultsFuture;
+
+  Future<List<Map<String, dynamic>>> _loadResults(String value) {
+    final normalized = value.trim();
+    if (_resultsFuture == null || _loadedQuery != normalized) {
+      _loadedQuery = normalized;
+      _resultsFuture = supabase
+          .rpc('search_profiles', params: {'search_text': normalized})
+          .then((rows) => List<Map<String, dynamic>>.from(rows))
+          .timeout(const Duration(seconds: 12));
+    }
+    return _resultsFuture!;
+  }
+
+  void _clearQuery() {
+    query = '';
+    _loadedQuery = '';
+    _resultsFuture = null;
+  }
 
   @override
-  Widget? buildLeading(BuildContext context) => IconButton(onPressed: () => close(context, null), icon: Icon(Icons.arrow_back));
+  List<Widget>? buildActions(BuildContext context) => [
+    if (query.isNotEmpty)
+      IconButton(
+        tooltip: 'پاک کردن جستجو',
+        onPressed: _clearQuery,
+        icon: const Icon(Icons.clear_rounded),
+      ),
+  ];
 
   @override
-  Widget buildResults(BuildContext context) => resultsWidget();
+  Widget? buildLeading(BuildContext context) => IconButton(
+    tooltip: 'بازگشت',
+    onPressed: () => close(context, null),
+    icon: const Icon(Icons.arrow_back_rounded),
+  );
 
   @override
-  Widget buildSuggestions(BuildContext context) => resultsWidget();
+  Widget buildResults(BuildContext context) => resultsWidget(context);
 
-  Widget resultsWidget() {
+  @override
+  Widget buildSuggestions(BuildContext context) => resultsWidget(context);
+
+  Widget resultsWidget(BuildContext context) {
     final q = query.trim();
-    if (q.isEmpty) return Center(child: Text(trUi('نام یا نام کاربری را جستجو کنید')));
+    if (q.isEmpty) {
+      return AppEmptyState(
+        icon: Icons.person_search_rounded,
+        title: 'جستجوی کاربران',
+        subtitle: 'نام یا شناسهٔ کاربری را بنویسید.',
+      );
+    }
     return FutureBuilder<List<Map<String, dynamic>>>(
-      future: supabase.rpc('search_profiles', params: {'search_text': q}).then((v) => List<Map<String, dynamic>>.from(v)),
+      future: _loadResults(q),
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) return AppSkeletonList(count: 5);
-        if (snapshot.hasError) return AppEmptyState(icon: Icons.search_off_rounded, title: 'جستجو ناموفق بود', subtitle: _friendlyError('${snapshot.error}'));
-        final rows = snapshot.data ?? [];
-        if (rows.isEmpty) return AppEmptyState(icon: Icons.person_search_rounded, title: 'کاربری پیدا نشد', subtitle: 'نام یا نام کاربری دیگری را امتحان کنید.');
-        return ListView(
-          children: rows.map((p) {
-            return ListTile(
-              leading: avatar(p),
-              title: Text('${p['display_name'] ?? ''}'),
-              subtitle: Text('@${p['username'] ?? ''}'),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicUserProfilePage(profile: p))),
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return AppSkeletonList(count: 5);
+        }
+        if (snapshot.hasError) {
+          return AppEmptyState(
+            icon: Icons.search_off_rounded,
+            title: 'جستجو ناموفق بود',
+            subtitle: _friendlyError('${snapshot.error}'),
+            actionLabel: 'تلاش دوباره',
+            onAction: () {
+              _resultsFuture = null;
+              showSuggestions(context);
+            },
+          );
+        }
+        final rows = snapshot.data ?? <Map<String, dynamic>>[];
+        if (rows.isEmpty) {
+          return AppEmptyState(
+            icon: Icons.person_search_rounded,
+            title: 'کاربری پیدا نشد',
+            subtitle: 'نام یا نام کاربری دیگری را امتحان کنید.',
+          );
+        }
+        return ListView.separated(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          itemCount: rows.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 6),
+          itemBuilder: (context, index) {
+            final profile = rows[index];
+            final name = (profile['display_name'] ?? profile['username'] ?? 'کاربر').toString();
+            return Card(
+              child: ListTile(
+                leading: avatar(profile, size: 46),
+                title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(
+                  '@${profile['username'] ?? ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_left_rounded),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => PublicUserProfilePage(profile: profile),
+                    ),
+                  );
+                },
+              ),
             );
-          }).toList(),
+          },
         );
       },
     );
