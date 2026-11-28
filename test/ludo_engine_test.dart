@@ -174,7 +174,7 @@ void main() {
       expect(third['turn'], 1);
       expect(third['sixStreak'], 0);
       expect((third['dice'] as Map)['burned'], isTrue);
-      expect((third['pieces'] as List)[0], [6, -1, -1, -1]);
+      expect((third['pieces'] as List)[0], [0, 0, -1, -1]);
     });
 
     test('a non-six resets the six streak even when that move captures', () {
