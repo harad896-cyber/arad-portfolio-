@@ -7546,6 +7546,8 @@ class FriendRequestsPage extends StatefulWidget {
 
 class _FriendRequestsPageState extends State<FriendRequestsPage> {
   bool loading = true;
+  bool _loadingRequests = false;
+  final Set<String> _respondingIds = <String>{};
   List<Map<String, dynamic>> requests = [];
 
   @override
@@ -7555,10 +7557,15 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
   }
 
   Future<void> loadRequests() async {
-    setState(() => loading = true);
+    if (_loadingRequests) return;
+    _loadingRequests = true;
+    if (mounted) setState(() => loading = true);
     try {
       final uid = supabase.auth.currentUser?.id;
-      if (uid == null) return;
+      if (uid == null) {
+        if (mounted) setState(() => requests = []);
+        return;
+      }
       final raw = await supabase.from('friend_requests').select('id,requester_id,created_at,status')
           .eq('recipient_id', uid).eq('status', 'pending').order('created_at', ascending: false);
       final rows = List<Map<String, dynamic>>.from(raw);
@@ -7572,11 +7579,16 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
     } catch (e) {
       if (mounted) showMsg(context, 'درخواست‌ها بارگذاری نشد: ${_friendlyError(e.toString())}');
     } finally {
+      _loadingRequests = false;
       if (mounted) setState(() => loading = false);
     }
   }
 
   Future<void> respond(Map<String, dynamic> request, bool accept) async {
+    final id = request['id']?.toString() ?? '';
+    if (id.isEmpty || _respondingIds.contains(id)) return;
+    setState(() => _respondingIds.add(id));
+    HapticFeedback.selectionClick();
     try {
       await supabase.rpc('respond_to_friend_request', params: {
         'p_request_id': request['id'], 'p_accept': accept,
@@ -7586,6 +7598,8 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
       await loadRequests();
     } catch (e) {
       if (mounted) showMsg(context, 'عملیات ناموفق بود: ${_friendlyError(e.toString())}');
+    } finally {
+      if (mounted) setState(() => _respondingIds.remove(id));
     }
   }
 
@@ -7594,12 +7608,12 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: Text(trUi('درخواست‌های دوستی')), actions: [
-        IconButton(onPressed: loadRequests, icon: Icon(Icons.refresh_rounded)),
+        IconButton(tooltip: 'تازه‌سازی', onPressed: loading ? null : loadRequests, icon: Icon(Icons.refresh_rounded)),
       ]),
       body: loading
           ? Center(child: CircularProgressIndicator())
           : requests.isEmpty
-              ? Center(child: Text(trUi('درخواست دوستی جدیدی ندارید.')))
+              ? AppEmptyState(icon: Icons.person_add_alt_1_rounded, title: 'درخواست دوستی جدیدی ندارید.')
               : ListView.separated(
                   padding: const EdgeInsets.all(12),
                   itemCount: requests.length,
@@ -7608,6 +7622,8 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
                     final r = requests[i];
                     final p = Map<String, dynamic>.from(r['_profile'] as Map);
                     final name = (p['display_name'] ?? p['username'] ?? 'کاربر').toString();
+                    final id = r['id']?.toString() ?? '';
+                    final busy = _respondingIds.contains(id);
                     return Card(
                       child: Padding(
                         padding: const EdgeInsets.all(10),
@@ -7617,18 +7633,23 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
                             leading: avatar(p, size: 48),
                             title: Text(name, style: TextStyle(fontWeight: FontWeight.w800)),
                             subtitle: Text(p['username'] == null ? 'درخواست دوستی' : '@${p['username']}'),
-                            onTap: () => Navigator.push(context, MaterialPageRoute(
-                              builder: (_) => PublicUserProfilePage(profile: p),
-                            )),
+                            trailing: Icon(Icons.chevron_left_rounded, color: scheme.onSurfaceVariant),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              Navigator.push(context, MaterialPageRoute(
+                                builder: (_) => PublicUserProfilePage(profile: p),
+                              ));
+                            },
                           ),
                           Row(children: [
                             Expanded(child: FilledButton.icon(
-                              onPressed: () => respond(r, true),
-                              icon: Icon(Icons.check_rounded), label: Text(trUi('پذیرفتن')),
+                              onPressed: busy ? null : () => respond(r, true),
+                              icon: busy ? SizedBox(width: 17,height: 17,child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.check_rounded),
+                              label: Text(trUi('پذیرفتن')),
                             )),
                             SizedBox(width: 8),
                             Expanded(child: OutlinedButton.icon(
-                              onPressed: () => respond(r, false),
+                              onPressed: busy ? null : () => respond(r, false),
                               icon: Icon(Icons.close_rounded, color: scheme.error),
                               label: Text(trUi('رد کردن')),
                             )),
@@ -7858,30 +7879,117 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
 }
 
 class ContactSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
-  @override List<Widget>? buildActions(BuildContext context) => [IconButton(onPressed: () => query = '', icon: Icon(Icons.clear))];
-  @override Widget buildLeading(BuildContext context) => IconButton(onPressed: () => close(context, null), icon: Icon(Icons.arrow_back));
-  @override Widget buildResults(BuildContext context) => _build(context);
-  @override Widget buildSuggestions(BuildContext context) => _build(context);
-  Widget _build(BuildContext context) => FutureBuilder(
-    future: query.trim().isEmpty ? Future.value([]) : supabase.rpc('search_profiles', params: {'search_text': query.trim()}),
-    builder: (context, snap) {
-      if (query.trim().isEmpty) return Center(child: Text(trUi('نام یا آیدی کاربر را جستجو کنید.')));
-      if (!snap.hasData) return Center(child: CircularProgressIndicator());
-      final users = List<Map<String,dynamic>>.from(snap.data as List);
-      return ListView(children: users.map((p) => ListTile(
-        leading: avatar(p),
-        title: Text((p['display_name'] ?? p['username'] ?? 'کاربر').toString()),
-        subtitle: Text('@' + (p['username'] ?? '').toString()),
-        trailing: Icon(Icons.person_add_alt_1_rounded),
-        onTap: () async {
-          final uid = supabase.auth.currentUser!.id;
-          if (p['id'].toString() == uid) { showMsg(context, 'نمی‌توانید خودتان را اضافه کنید.'); return; }
-          await supabase.from('contacts').upsert({'user_id': uid, 'contact_id': p['id']}, onConflict: 'user_id,contact_id');
-          if (context.mounted) { showMsg(context, 'مخاطب اضافه شد.'); close(context, p); }
-        },
-      )).toList());
-    },
+  String _requestedQuery = '';
+  Future<List<Map<String, dynamic>>>? _searchFuture;
+
+  Future<List<Map<String, dynamic>>> _resultsFor(String value) {
+    final normalized = value.trim();
+    if (normalized.isEmpty) return Future.value(<Map<String, dynamic>>[]);
+    if (_requestedQuery != normalized || _searchFuture == null) {
+      _requestedQuery = normalized;
+      _searchFuture = supabase.rpc('search_profiles', params: {'search_text': normalized})
+          .then((rows) => List<Map<String, dynamic>>.from(rows));
+    }
+    return _searchFuture!;
+  }
+
+  @override
+  List<Widget>? buildActions(BuildContext context) => [
+    if (query.isNotEmpty)
+      IconButton(tooltip: 'پاک کردن جستجو', onPressed: () { query = ''; _searchFuture = null; _requestedQuery = ''; }, icon: Icon(Icons.clear_rounded)),
+  ];
+
+  @override
+  Widget buildLeading(BuildContext context) => IconButton(
+    tooltip: 'بازگشت',
+    onPressed: () => close(context, null),
+    icon: Icon(Icons.arrow_back_rounded),
   );
+
+  @override
+  Widget buildResults(BuildContext context) => _build(context);
+
+  @override
+  Widget buildSuggestions(BuildContext context) => _build(context);
+
+  Widget _build(BuildContext context) {
+    final normalized = query.trim();
+    if (normalized.isEmpty) {
+      return AppEmptyState(
+        icon: Icons.person_search_rounded,
+        title: 'جستجوی مخاطب',
+        subtitle: 'نام یا شناسهٔ کاربری را بنویسید؛ برای دیدن پروفایل روی نام فرد بزنید و برای افزودن، دکمهٔ کنار آن را لمس کنید.',
+      );
+    }
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _resultsFor(normalized),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return AppSkeletonList(count: 5);
+        if (snap.hasError) {
+          return AppEmptyState(icon: Icons.cloud_off_rounded, title: 'جستجو انجام نشد', subtitle: _friendlyError('${snap.error}'));
+        }
+        final users = snap.data ?? <Map<String, dynamic>>[];
+        if (users.isEmpty) return AppEmptyState(icon: Icons.person_off_outlined, title: 'کاربری پیدا نشد', subtitle: 'املای نام یا شناسه را بررسی کنید.');
+        final currentId = supabase.auth.currentUser?.id;
+        return ListView.separated(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          itemCount: users.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 6),
+          itemBuilder: (context, index) {
+            final p = users[index];
+            final id = p['id']?.toString() ?? '';
+            var adding = false;
+            final isSelf = id.isNotEmpty && id == currentId;
+            return StatefulBuilder(
+              builder: (rowContext, setRowState) => Card(
+                child: ListTile(
+                  leading: avatar(p, size: 48),
+                  title: Text((p['display_name'] ?? p['username'] ?? 'کاربر').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text('@${p['username'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => PublicUserProfilePage(profile: p),
+                    ));
+                  },
+                  trailing: isSelf
+                      ? Icon(Icons.person_rounded, color: Theme.of(context).colorScheme.outline)
+                      : IconButton(
+                          tooltip: 'افزودن به مخاطبین',
+                          onPressed: adding ? null : () async {
+                            final uid = supabase.auth.currentUser?.id;
+                            if (uid == null || id.isEmpty) {
+                              showMsg(context, 'ابتدا وارد حساب خود شوید.');
+                              return;
+                            }
+                            setRowState(() => adding = true);
+                            HapticFeedback.selectionClick();
+                            try {
+                              await supabase.from('contacts').upsert(
+                                {'user_id': uid, 'contact_id': id},
+                                onConflict: 'user_id,contact_id',
+                              );
+                              if (!context.mounted) return;
+                              showMsg(context, 'مخاطب اضافه شد.');
+                              close(context, p);
+                            } catch (e) {
+                              if (context.mounted) showMsg(context, 'افزودن مخاطب ناموفق بود: ${_friendlyError(e.toString())}');
+                            } finally {
+                              if (rowContext.mounted) setRowState(() => adding = false);
+                            }
+                          },
+                          icon: adding
+                              ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                              : Icon(Icons.person_add_alt_1_rounded),
+                        ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
 }
 
 class ChannelCreatePage extends StatefulWidget {
