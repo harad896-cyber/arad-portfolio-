@@ -7856,14 +7856,25 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
                   leading: avatar(p),
                   title: Text('${p['display_name'] ?? ''}'),
                   subtitle: Text('@${p['username'] ?? ''}'),
-                  trailing: Icon(isSelected ? Icons.check_circle : Icons.add),
-                  onTap: () => setState(() {
-                    if (isSelected) {
-                      selected.removeWhere((x) => x['id'] == p['id']);
-                    } else {
-                      selected.add(p);
-                    }
-                  }),
+                  trailing: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 160),
+                    child: Icon(
+                      isSelected ? Icons.check_circle_rounded : Icons.add_circle_outline_rounded,
+                      key: ValueKey(isSelected),
+                      color: isSelected ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  selected: isSelected,
+                  onTap: busy ? null : () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      if (isSelected) {
+                        selected.removeWhere((x) => x['id'] == p['id']);
+                      } else if (!selected.any((x) => x['id'] == p['id'])) {
+                        selected.add(p);
+                      }
+                    });
+                  },
                 );
               }).toList(),
             ),
