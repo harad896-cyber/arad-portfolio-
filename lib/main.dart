@@ -13081,8 +13081,16 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _openGroupManagement() async {
-    if (!await _isGroupAdmin()) { if(mounted) showMsg(context,'فقط مدیر گروه یا کانال می‌تواند مدیریت کند.'); return; }
-    if (mounted) await Navigator.push(context,MaterialPageRoute(builder:(_)=>GroupManagementPage(conversationId:widget.id,title:widget.title)));
+    if (!await _isGroupAdmin()) {
+      if (mounted) showMsg(context, 'فقط مدیر یا مالک می‌تواند این بخش را مدیریت کند.');
+      return;
+    }
+    if (!mounted) return;
+    final route = _chatType == 'channel'
+        ? ChannelManagementPage(conversationId: widget.id, title: widget.title)
+        : GroupManagementPage(conversationId: widget.id, title: widget.title);
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => route));
+    if (mounted) await _loadChat();
   }
 
   @override
