@@ -48,8 +48,8 @@ class LudoCustomization {
   static const frames = ['طلایی', 'یخی', 'زمردی', 'یاقوتی', 'نئونی', 'نقره‌ای', 'آتشین', 'کریستالی'];
   static const charms = ['⭐', '⚽', '💎', '🔥', '👑', '🧿', '🍀', '🎯', '⚡', '🏆'];
   static const banners = ['سلطنتی', 'ورزشگاه', 'شفق', 'اقیانوس', 'غروب', 'کهکشانی', 'زمردی', 'یخی'];
-  static const backgrounds = ['تیره', 'زمردی', 'آبی', 'بنفش', 'طلایی', 'شب', 'یخی', 'آتشفشانی'];
-  static const boardNames = ['کلاسیک طلایی', 'زمرد جنگلی', 'اقیانوس', 'سلطنتی', 'غروب', 'نئون شب', 'یخی کریستالی', 'آتشفشانی'];
+  static const backgrounds = ['تیره', 'زمردی', 'آبی', 'بنفش', 'طلایی', 'شب', 'یخی', 'آتشفشانی', 'شفق قطبی'];
+  static const boardNames = ['کلاسیک طلایی', 'زمرد جنگلی', 'اقیانوس', 'سلطنتی', 'غروب', 'نئون شب', 'یخی کریستالی', 'آتشفشانی', 'فیروزه‌ای نئونی'];
   static const boardPalettes = <List<Color>>[
     [Color(0xFF102535), Color(0xFF23495B), Color(0xFF0A1724)],
     [Color(0xFF073B2E), Color(0xFF167653), Color(0xFF06251F)],
@@ -59,11 +59,12 @@ class LudoCustomization {
     [Color(0xFF080F24), Color(0xFF173C55), Color(0xFF090A18)],
     [Color(0xFF17354A), Color(0xFF75C8E8), Color(0xFF091A31)],
     [Color(0xFF451B1B), Color(0xFFB94A35), Color(0xFF210D16)],
+    [Color(0xFF062C38), Color(0xFF087E8B), Color(0xFF071B2A)],
   ];
   static const frameColors = <Color>[
     Color(0xFFE8C36C), Color(0xFFB9E8FF), Color(0xFF55D6A4),
     Color(0xFFFF6D85), Color(0xFF6CEBFF), Color(0xFFC7D1DE),
-    Color(0xFFFF9B54), Color(0xFF9BE7F5),
+    Color(0xFFFF9B54), Color(0xFF9BE7F5), Color(0xFF64F5E8),
   ];
   static const bannerPalettes = <List<Color>>[
     [Color(0xFF39234F), Color(0xFFC89A45)],
@@ -84,6 +85,7 @@ class LudoCustomization {
     [Color(0xFF090D1A), Color(0xFF20284A)],
     [Color(0xFF163B52), Color(0xFF78B8D7)],
     [Color(0xFF36191B), Color(0xFF8E3A2C)],
+    [Color(0xFF071B31), Color(0xFF285B83)],
   ];
 
   static Future<void> load() {
