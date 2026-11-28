@@ -5476,6 +5476,7 @@ class _HomePageState extends State<HomePage> {
   Set<String> archivedChatIds = <String>{};
   Set<String> manuallyUnreadChatIds = <String>{};
   Set<String> pinnedChatIds = <String>{};
+  Set<String> mutedChatIds = <String>{};
   Future<List<Map<String, dynamic>>>? _contactsFuture;
   RealtimeChannel? _homeChannel;
   Timer? _homeRefreshTimer;
@@ -5813,13 +5814,19 @@ class _HomePageState extends State<HomePage> {
         supabase.from('chat_unread_marks').select('conversation_id').eq('user_id', uid),
         supabase.from('chat_pins').select('conversation_id').eq('user_id', uid),
         supabase.from('chat_archives').select('conversation_id').eq('user_id', uid),
+        supabase.from('chat_mutes').select('conversation_id,muted_until').eq('user_id', uid),
         supabase.from('chat_folders').select('id,name,icon_name,sort_order')
             .eq('user_id', uid).order('sort_order').order('created_at'),
       ]).timeout(const Duration(seconds: 5));
       final manualUnread = (auxiliaryRows[0] as List).map((r) => r['conversation_id'].toString()).toSet();
       final pinned = (auxiliaryRows[1] as List).map((r) => r['conversation_id'].toString()).toSet();
       final archived = (auxiliaryRows[2] as List).map((r) => r['conversation_id'].toString()).toSet();
-      final folderRows = List<Map<String, dynamic>>.from(auxiliaryRows[3] as List);
+      final now = DateTime.now().toUtc();
+      final muted = (auxiliaryRows[3] as List).where((r) {
+        final until = DateTime.tryParse('${r['muted_until'] ?? ''}');
+        return until == null || until.isAfter(now);
+      }).map((r) => r['conversation_id'].toString()).toSet();
+      final folderRows = List<Map<String, dynamic>>.from(auxiliaryRows[4] as List);
       final assignmentMap = <String, Set<String>>{
         for (final folder in folderRows) folder['id'].toString(): <String>{},
       };
@@ -5841,6 +5848,7 @@ class _HomePageState extends State<HomePage> {
           archivedChatIds = archived;
           manuallyUnreadChatIds = manualUnread;
           pinnedChatIds = pinned;
+          mutedChatIds = muted;
         });
       }
     } catch (error) {
@@ -5912,6 +5920,32 @@ class _HomePageState extends State<HomePage> {
       showMsg(context, archived ? 'گفتگو از آرشیو خارج شد.' : 'گفتگو به آرشیو منتقل شد.');
     } catch(e) {
       if(mounted) showMsg(context, 'تغییر وضعیت آرشیو ناموفق بود: '+_friendlyError(e.toString()));
+    }
+  }
+
+  Future<void> _toggleMute(Map<String, dynamic> chat) async {
+    final uid = supabase.auth.currentUser?.id;
+    final id = chat['id']?.toString();
+    if (uid == null || id == null || id.isEmpty) return;
+    final muted = mutedChatIds.contains(id);
+    try {
+      if (muted) {
+        await supabase.from('chat_mutes').delete()
+            .eq('user_id', uid).eq('conversation_id', id);
+      } else {
+        await supabase.from('chat_mutes').upsert({
+          'user_id': uid,
+          'conversation_id': id,
+          'muted_until': null,
+        }, onConflict: 'user_id,conversation_id');
+      }
+      if (!mounted) return;
+      setState(() {
+        if (muted) { mutedChatIds.remove(id); } else { mutedChatIds.add(id); }
+      });
+      showMsg(context, muted ? 'اعلان‌های گفتگو دوباره فعال شد.' : 'اعلان‌های گفتگو برای همیشه بی‌صدا شد.');
+    } catch (e) {
+      if (mounted) showMsg(context, 'تغییر اعلان گفتگو ناموفق بود: ${_friendlyError(e.toString())}');
     }
   }
 
@@ -6453,6 +6487,7 @@ class _HomePageState extends State<HomePage> {
                       final unread = unreadCount > 0 || manuallyUnreadChatIds.contains(id);
                       final isPinned = pinnedChatIds.contains(id);
                       final archived = archivedChatIds.contains(id);
+                      final muted = mutedChatIds.contains(id);
 
                       return Material(
                         color: unread
@@ -6539,6 +6574,7 @@ class _HomePageState extends State<HomePage> {
                                 SizedBox(height: 4),
                                 Row(children: [
                                   if (isPinned) ...[Icon(Icons.push_pin_rounded, size: 14, color: scheme.primary), SizedBox(width: 4)],
+                                  if (muted) ...[Icon(Icons.notifications_off_rounded, size: 13, color: scheme.onSurfaceVariant), SizedBox(width: 4)],
                                   if (archived) ...[Icon(Icons.archive_rounded, size: 13, color: scheme.onSurfaceVariant), SizedBox(width: 4)],
                                   Expanded(child: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: unread ? scheme.onSurface : scheme.onSurfaceVariant, fontWeight: unread ? FontWeight.w700 : FontWeight.w400, fontSize: 12))),
                                   if (unread) Container(constraints: BoxConstraints(minWidth: 21), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(10)), child: Text(unreadCount > 0 ? unreadCount.toString() : '•', textAlign: TextAlign.center, style: TextStyle(color: scheme.onPrimary, fontSize: 10, fontWeight: FontWeight.w900))),
@@ -6554,12 +6590,14 @@ class _HomePageState extends State<HomePage> {
                                   if (action == 'archive') _toggleArchive(c);
                                   if (action == 'unread') _toggleManualUnread(c);
                                   if (action == 'pin') _togglePin(c);
+                                  if (action == 'mute') _toggleMute(c);
                                 },
                                 itemBuilder: (_) => [
                                   PopupMenuItem(value: 'open', child: Text(trUi('باز کردن گفتگو'))),
                                   PopupMenuItem(value: 'info', child: Text(trUi('پروفایل و اطلاعات'))),
                                   PopupMenuItem(value: 'unread', child: Text(manuallyUnreadChatIds.contains(id) ? 'علامت خوانده‌شده' : 'علامت خوانده‌نشده')),
                                   PopupMenuItem(value: 'pin', child: Text(isPinned ? 'برداشتن سنجاق' : 'سنجاق کردن گفتگو')),
+                                  PopupMenuItem(value: 'mute', child: Text(muted ? 'فعال کردن اعلان‌ها' : 'بی‌صدا کردن اعلان‌ها')),
                                   PopupMenuItem(value: 'archive', child: Text(archived ? 'خارج کردن از آرشیو' : 'آرشیو گفتگو')),
                                 ],
                               ),
@@ -8136,7 +8174,9 @@ class ConversationToolsPage extends StatefulWidget {
 }
 
 class _ConversationToolsPageState extends State<ConversationToolsPage>{
-  bool loading=true, archived=false;
+  bool loading=true, busy=false, archived=false, muted=false;
+  DateTime? mutedUntil;
+  String? loadError;
 
   @override void initState(){super.initState();_load();}
 
@@ -8144,71 +8184,136 @@ class _ConversationToolsPageState extends State<ConversationToolsPage>{
     final uid=supabase.auth.currentUser?.id;
     if(uid==null){if(mounted)setState(()=>loading=false);return;}
     try{
-      final row=await supabase.from('chat_archives')
-        .select('id')
-        .eq('user_id',uid)
-        .eq('conversation_id',widget.conversationId)
-        .maybeSingle();
-      if(mounted)setState((){archived=row!=null;loading=false;});
+      final rows=await Future.wait<dynamic>([
+        supabase.from('chat_archives').select('conversation_id')
+          .eq('user_id',uid).eq('conversation_id',widget.conversationId).maybeSingle(),
+        supabase.from('chat_mutes').select('muted_until')
+          .eq('user_id',uid).eq('conversation_id',widget.conversationId).maybeSingle(),
+      ]).timeout(const Duration(seconds:8));
+      final muteRow=rows[1] as Map<String,dynamic>?;
+      final until=DateTime.tryParse('${muteRow?['muted_until']??''}')?.toLocal();
+      final active=muteRow!=null&&(until==null||until.isAfter(DateTime.now()));
+      if(mounted)setState((){
+        archived=rows[0]!=null;
+        muted=active;
+        mutedUntil=active?until:null;
+        loading=false;
+        loadError=null;
+      });
     }catch(e){
-      if(mounted){setState(()=>loading=false);showMsg(context,'وضعیت گفتگو بارگذاری نشد: '+_friendlyError(e.toString()));}
+      if(mounted)setState(()=>{loading=false,loadError=_friendlyError(e.toString())});
     }
   }
 
   Future<void> _toggleArchive() async {
     final uid=supabase.auth.currentUser?.id;
-    if(uid==null)return;
-    setState(()=>loading=true);
+    if(uid==null||busy)return;
+    setState(()=>busy=true);
     try{
       if(archived){
         await supabase.from('chat_archives').delete()
           .eq('user_id',uid).eq('conversation_id',widget.conversationId);
       }else{
         await supabase.from('chat_archives').insert({
-          'user_id':uid,
-          'conversation_id':widget.conversationId,
+          'user_id':uid,'conversation_id':widget.conversationId,
         });
       }
-      if(mounted){
-        setState((){archived=!archived;loading=false;});
-        showMsg(context,archived?'گفتگو به آرشیو منتقل شد.':'گفتگو از آرشیو خارج شد.');
+      if(mounted){setState(()=>archived=!archived);showMsg(context,archived?'گفتگو به آرشیو منتقل شد.':'گفتگو از آرشیو خارج شد.');}
+    }catch(e){
+      if(mounted)showMsg(context,'تغییر آرشیو ناموفق بود: ${_friendlyError(e.toString())}');
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+
+  Future<void> _setMute(Duration? duration) async {
+    final uid=supabase.auth.currentUser?.id;
+    if(uid==null||busy)return;
+    setState(()=>busy=true);
+    try{
+      if(duration==null){
+        await supabase.from('chat_mutes').delete()
+          .eq('user_id',uid).eq('conversation_id',widget.conversationId);
+        if(mounted){setState(()=>{muted=false,mutedUntil=null});showMsg(context,'اعلان‌های گفتگو دوباره فعال شد.');}
+      }else{
+        final until=DateTime.now().toUtc().add(duration);
+        await supabase.from('chat_mutes').upsert({
+          'user_id':uid,
+          'conversation_id':widget.conversationId,
+          'muted_until':duration==Duration.zero?null:until.toIso8601String(),
+        },onConflict:'user_id,conversation_id');
+        if(mounted){
+          setState(()=>{muted=true,mutedUntil=duration==Duration.zero?null:until.toLocal()});
+          showMsg(context,duration==Duration.zero?'اعلان‌ها برای همیشه بی‌صدا شد.':'اعلان‌ها تا ${mutedUntil!.toString().substring(0,16)} بی‌صدا شد.');
+        }
       }
     }catch(e){
-      if(mounted){setState(()=>loading=false);showMsg(context,'تغییر آرشیو ناموفق بود: '+_friendlyError(e.toString()));}
-    }
+      if(mounted)showMsg(context,'ذخیره وضعیت اعلان ناموفق بود: ${_friendlyError(e.toString())}');
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+
+  Future<void> _chooseMuteDuration() async {
+    final choice=await showModalBottomSheet<String>(
+      context:context,showDragHandle:true,
+      builder:(sheet)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        const ListTile(title:Text('مدت بی‌صدا بودن اعلان‌ها',style:TextStyle(fontWeight:FontWeight.w900))),
+        ListTile(leading:const Icon(Icons.hourglass_bottom_rounded),title:const Text('۱ ساعت'),onTap:()=>Navigator.pop(sheet,'1h')),
+        ListTile(leading:const Icon(Icons.nights_stay_rounded),title:const Text('۸ ساعت'),onTap:()=>Navigator.pop(sheet,'8h')),
+        ListTile(leading:const Icon(Icons.calendar_month_rounded),title:const Text('۲ روز'),onTap:()=>Navigator.pop(sheet,'2d')),
+        ListTile(leading:const Icon(Icons.notifications_off_rounded),title:const Text('برای همیشه'),onTap:()=>Navigator.pop(sheet,'forever')),
+      ])),
+    );
+    if(choice==null)return;
+    final duration=switch(choice){'1h'=>const Duration(hours:1),'8h'=>const Duration(hours:8),'2d'=>const Duration(days:2),_=>Duration.zero};
+    await _setMute(duration);
   }
 
   @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:Text(trUi('مدیریت گفتگو'))),
+    appBar:AppBar(title:Text(trUi('مدیریت گفتگو')),actions:[
+      IconButton(tooltip:'تازه‌سازی',onPressed:busy?null:_load,icon:const Icon(Icons.refresh_rounded)),
+    ]),
     body:loading
-      ? Center(child:CircularProgressIndicator())
-      : ListView(padding:const EdgeInsets.all(16),children:[
-        Card(child:SwitchListTile(
-          value:archived,
-          onChanged:(_)=>_toggleArchive(),
-          title:Text(trUi('آرشیو گفتگو')),
-          subtitle:Text(archived?'این گفتگو در آرشیو است':'این گفتگو در فهرست اصلی است'),
-          secondary:Icon(Icons.archive_rounded),
-        )),
-        Card(child:ListTile(
-          title:Text(trUi('پوشه گفتگو')),
-          subtitle:Text(trUi('ساخت و مدیریت پوشه‌های واقعی گفتگو')),
-          leading:Icon(Icons.folder_rounded),
-          onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatFoldersPage())),
-        )),
-        Card(child:ListTile(
-          title:Text(trUi('پس‌زمینه گفتگو')),
-          subtitle:Text(trUi('تغییر پس‌زمینه همین گفتگو')),
-          leading:Icon(Icons.wallpaper_rounded),
-          onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatBackgroundPage())),
-        )),
-        SizedBox(height:8),
-        AppEmptyState(
-          icon:Icons.tune_rounded,
-          title:'گزینه‌های پین و بی‌صدا فعلاً نمایش داده نمی‌شوند',
-          subtitle:'تا زمانی که ذخیره‌سازی واقعی این وضعیت‌ها به حساب کاربر متصل نشود، گزینه نمایشی در برنامه وجود ندارد.',
-        ),
-      ]),
+      ? const Center(child:CircularProgressIndicator())
+      : loadError!=null
+        ? Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
+            const Icon(Icons.cloud_off_rounded,size:42),const SizedBox(height:10),
+            Text(loadError!,textAlign:TextAlign.center),
+            const SizedBox(height:12),FilledButton.icon(onPressed:_load,icon:const Icon(Icons.refresh),label:const Text('تلاش دوباره')),
+          ])))
+        : Stack(children:[
+          ListView(padding:const EdgeInsets.all(16),children:[
+            Card(child:SwitchListTile(
+              value:archived,onChanged:busy?null:(_)=>_toggleArchive(),
+              title:Text(trUi('آرشیو گفتگو')),
+              subtitle:Text(archived?'این گفتگو در آرشیو است':'این گفتگو در فهرست اصلی است'),
+              secondary:const Icon(Icons.archive_rounded),
+            )),
+            Card(child:SwitchListTile(
+              value:muted,onChanged:busy?null:(v)=>v?_chooseMuteDuration():_setMute(null),
+              title:const Text('بی‌صدا کردن اعلان‌ها'),
+              subtitle:Text(!muted?'اعلان‌های این گفتگو فعال است':mutedUntil==null?'برای همیشه بی‌صدا است':'تا ${mutedUntil!.toString().substring(0,16)} بی‌صدا است'),
+              secondary:Icon(muted?Icons.notifications_off_rounded:Icons.notifications_active_rounded),
+            )),
+            if(muted)Card(child:ListTile(
+              leading:const Icon(Icons.schedule_rounded),
+              title:const Text('تغییر مدت بی‌صدا بودن'),
+              subtitle:const Text('۱ ساعت، ۸ ساعت، ۲ روز یا همیشه'),
+              trailing:const Icon(Icons.chevron_left_rounded),
+              onTap:busy?null:_chooseMuteDuration,
+            )),
+            Card(child:ListTile(
+              title:Text(trUi('پوشه گفتگو')),
+              subtitle:Text(trUi('ساخت و مدیریت پوشه‌های واقعی گفتگو')),
+              leading:const Icon(Icons.folder_rounded),
+              onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatFoldersPage())),
+            )),
+            Card(child:ListTile(
+              title:Text(trUi('پس‌زمینه گفتگو')),
+              subtitle:Text(trUi('تغییر پس‌زمینه همین گفتگو')),
+              leading:const Icon(Icons.wallpaper_rounded),
+              onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatBackgroundPage())),
+            )),
+          ]),
+          if(busy)const Positioned(top:0,left:0,right:0,child:LinearProgressIndicator()),
+        ]),
   );
 }
 
