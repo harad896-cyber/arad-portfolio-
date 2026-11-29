@@ -22,9 +22,9 @@ class _ChatWallpaperPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final soft = Paint()..color = accent.withValues(alpha: .07)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 28);
-    canvas.drawCircle(Offset(size.width * .84, size.height * .16), math.min(size.width, size.height) * .22, soft);
+    canvas.drawCircle(Offset(size.width * .84, size.height * .16), (math.min(size.width, size.height) * .22).toDouble(), soft);
     soft.color = accent.withValues(alpha: .045);
-    canvas.drawCircle(Offset(size.width * .12, size.height * .78), math.min(size.width, size.height) * .28, soft);
+    canvas.drawCircle(Offset(size.width * .12, size.height * .78), (math.min(size.width, size.height) * .28).toDouble(), soft);
 
     switch (style) {
       case 'galaxy':
