@@ -13850,7 +13850,7 @@ class _ChatPageState extends State<ChatPage> {
                               padding: const EdgeInsets.all(10),
                             ),
                             onPressed: _showChatEmojiPicker,
-                            tooltip: trUi('اموجی'),
+                            tooltip: trUi('باز کردن پنل ایموجی و استیکرها'),
                             icon: Icon(Icons.emoji_emotions_rounded, color: scheme.primary),
                           ),
                           Expanded(
