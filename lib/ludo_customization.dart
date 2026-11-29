@@ -45,7 +45,7 @@ class LudoCustomization {
     [Color(0xFF17628B), Color(0xFFB8F0FF)], [Color(0xFF8A5A13), Color(0xFFFFD477)],
     [Color(0xFF492477), Color(0xFFB88CFF)], [Color(0xFF075B73), Color(0xFF49F0FF)],
   ];
-  static const frames = ['طلایی', 'یخی', 'زمردی', 'یاقوتی', 'نئونی', 'نقره‌ای', 'آتشین', 'کریستالی'];
+  static const frames = ['طلایی', 'یخی', 'زمردی', 'یاقوتی', 'نئونی', 'نقره‌ای', 'آتشین', 'کریستالی', 'فیروزه‌ای'];
   static const charms = ['⭐', '⚽', '💎', '🔥', '👑', '🧿', '🍀', '🎯', '⚡', '🏆'];
   static const banners = ['سلطنتی', 'ورزشگاه', 'شفق', 'اقیانوس', 'غروب', 'کهکشانی', 'زمردی', 'یخی'];
   static const backgrounds = ['تیره', 'زمردی', 'آبی', 'بنفش', 'طلایی', 'شب', 'یخی', 'آتشفشانی', 'شفق قطبی'];
