@@ -40,6 +40,7 @@ import 'polish_widgets.dart';
 import 'advanced_features.dart';
 import 'stories.dart';
 import 'fun_zone.dart';
+import 'app_theme_presets.dart';
 
 /// Supplied by the build workflows from pubspec.yaml so release UI and APK share one version source.
 const String kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
@@ -2972,35 +2973,21 @@ class AppAppearancePage extends StatefulWidget {
   AppAppearancePage({super.key});
   @override State<AppAppearancePage> createState() => _AppAppearancePageState();
 }
+class _ThemeSampleDot extends StatelessWidget {
+  const _ThemeSampleDot({required this.color});
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 8,
+    height: 8,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  );
+}
+
 class _AppAppearancePageState extends State<AppAppearancePage> {
   bool picking = false;
-  static const presets = <({String name, int color, int accent})>[
-    (name: 'شب آرام', color: 0xFF10131C, accent: 0xFF229ED9),
-    (name: 'آبی اقیانوسی', color: 0xFF102B3A, accent: 0xFF2A9D8F),
-    (name: 'بنفش مدرن', color: 0xFF25183D, accent: 0xFF8B5CF6),
-    (name: 'سبز جنگلی', color: 0xFF142D26, accent: 0xFF4CAF80),
-    (name: 'ذغالی', color: 0xFF25272B, accent: 0xFF5C9DED),
-    (name: 'روشن مینیمال', color: 0xFFF2F3F7, accent: 0xFF229ED9),
-    (name: 'صورتی ملایم', color: 0xFFF6EAF0, accent: 0xFFD85D91),
-    (name: 'آبی یخی', color: 0xFFE8F2FA, accent: 0xFF3689C9),
-    (name: 'غروب بنفش', color: 0xFF2B1B3D, accent: 0xFFE879F9),
-    (name: 'فیروزه‌ای', color: 0xFF103A3A, accent: 0xFF2DD4BF),
-    (name: 'کهکشانی', color: 0xFF17162E, accent: 0xFF818CF8),
-    (name: 'طلوع گرم', color: 0xFF3A241E, accent: 0xFFFF9F68),
-    (name: 'زمردی', color: 0xFF102A27, accent: 0xFF34D399),
-    (name: 'یاسی روشن', color: 0xFFF0EAFE, accent: 0xFF8B5CF6),
-    (name: 'رزگلد', color: 0xFF38212D, accent: 0xFFFB7185),
-    (name: 'آبی نیمه‌شب', color: 0xFF101D36, accent: 0xFF60A5FA),
-    (name: 'شن و ماسه', color: 0xFFF1E8D8, accent: 0xFFB77936),
-    (name: 'سبز نعنایی', color: 0xFFE4F7EF, accent: 0xFF159D78),
-    (name: 'مرجانی', color: 0xFF3A2024, accent: 0xFFFF7F6A),
-    (name: 'شفق قطبی', color: 0xFF10252D, accent: 0xFF6EE7B7),
-    (name: 'آبی سلطنتی', color: 0xFF101D43, accent: 0xFF60A5FA),
-    (name: 'طلایی لوکس', color: 0xFF292319, accent: 0xFFE8BD67),
-    (name: 'گرافیتی', color: 0xFF20242D, accent: 0xFFA3B3C7),
-    (name: 'بنفش نئونی', color: 0xFF211536, accent: 0xFFC084FC),
-    (name: 'جنگل مه‌آلود', color: 0xFF172B28, accent: 0xFF86B99B),
-  ];
+  static const presets = AppThemePresets.all;
 
   Future<void> _pickWallpaper() async {
     if (picking) return;
@@ -3208,14 +3195,15 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
             shrinkWrap: true,
             physics: NeverScrollableScrollPhysics(),
             itemCount: presets.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 2.15),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.72),
             itemBuilder: (context, i) {
               final p = presets[i];
-              final selected = appTheme.backgroundSeed == p.color && !hasImage;
+              final selected = appTheme.backgroundSeed == p.color && appTheme.seed == p.accent && appTheme.dark == p.isDark && !hasImage;
               return InkWell(
                 borderRadius: BorderRadius.circular(16),
                 onTap: () async {
                   await appTheme.setBackgroundImage(null);
+                  await appTheme.setDark(p.isDark);
                   await appTheme.setSeed(p.accent);
                   await appTheme.setBackgroundSeed(p.color);
                   if (mounted) setState(() {});
@@ -3236,22 +3224,97 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
                       BoxShadow(color: Color(p.accent).withValues(alpha: .24), blurRadius: 14, spreadRadius: 1),
                     ] : const [],
                   ),
-                  child: Row(children: [
-                    SizedBox(width: 12),
-                    Icon(selected ? Icons.check_circle : Icons.palette_outlined, color: p.color == 0xFFF2F3F7 || p.color == 0xFFF6EAF0 || p.color == 0xFFE8F2FA ? Colors.black87 : Colors.white),
-                    SizedBox(width: 8),
-                    Expanded(child: Text(p.name, style: TextStyle(color: p.color == 0xFFF2F3F7 || p.color == 0xFFF6EAF0 || p.color == 0xFFE8F2FA ? Colors.black87 : Colors.white, fontWeight: FontWeight.w800))),
-                    Container(
-                      width: 11,
-                      height: 11,
-                      decoration: BoxDecoration(
-                        color: Color(p.accent),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white.withValues(alpha: .8), width: 1.5),
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: -16,
+                        top: -20,
+                        child: Container(
+                          width: 104,
+                          height: 104,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Color(p.accent).withValues(alpha: .22),
+                          ),
+                        ),
                       ),
-                    ),
-                    SizedBox(width: 8),
-                  ]),
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 30,
+                                  height: 30,
+                                  decoration: BoxDecoration(
+                                    color: Color(p.accent).withValues(alpha: .22),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: Colors.white.withValues(alpha: .18)),
+                                  ),
+                                  child: Icon(
+                                    selected ? Icons.check_rounded : Icons.palette_rounded,
+                                    size: 17,
+                                    color: p.isDark ? Colors.white : Color(p.accent),
+                                  ),
+                                ),
+                                const Spacer(),
+                                if (selected)
+                                  const Icon(Icons.verified_rounded, color: Colors.white, size: 19),
+                              ],
+                            ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    p.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: p.isDark ? Colors.white : const Color(0xFF172033),
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  width: 24,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: Color(p.accent),
+                                    borderRadius: BorderRadius.circular(20),
+                                    boxShadow: [
+                                      BoxShadow(color: Color(p.accent).withValues(alpha: .38), blurRadius: 8),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Row(
+                              children: [
+                                _ThemeSampleDot(color: Color(p.accent)),
+                                const SizedBox(width: 5),
+                                _ThemeSampleDot(color: Color(p.accent).withValues(alpha: .58)),
+                                const SizedBox(width: 5),
+                                _ThemeSampleDot(color: p.isDark ? Colors.white70 : Colors.black26),
+                                const Spacer(),
+                                Text(
+                                  p.isDark ? 'تاریک' : 'روشن',
+                                  style: TextStyle(
+                                    color: (p.isDark ? Colors.white : const Color(0xFF172033)).withValues(alpha: .72),
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               );
             },
