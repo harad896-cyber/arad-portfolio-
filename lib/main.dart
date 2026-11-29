@@ -10051,7 +10051,6 @@ class _ChatPageState extends State<ChatPage> {
       }
       await supabase.from('message_user_deletions').upsert(
         ids.map((id) => <String, dynamic>{'message_id': id, 'user_id': uid}).toList(),
-        onConflict: 'message_id,user_id',
       );
       await _saveCachedChat(messages);
       if (mounted) showMsg(context, '${ids.length} پیام فقط برای شما حذف شد.');
@@ -14053,6 +14052,21 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
               ),
+            if (_draftSaved && text.text.trim().isNotEmpty && !recordingVoice)
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 2, 16, 4),
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.cloud_done_rounded, size: 13, color: scheme.primary),
+                      const SizedBox(width: 5),
+                      Text('پیش‌نویس ذخیره شد', style: TextStyle(fontSize: 10, color: scheme.primary, fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
+              ),
             if (!recordingVoice)
               SafeArea(
                 top: false,
@@ -14203,6 +14217,7 @@ class _ChatPageState extends State<ChatPage> {
                               },
                               onChanged: (value) {
                                 _scheduleDraftSave(value);
+                                _draftSaved = false;
                                 _updateMentionSuggestions(value);
                                 // Rebuild the composer immediately so the right-hand
                                 // action switches between microphone and send.
