@@ -10,6 +10,7 @@ void main() {
       final names = ChatWallpaperCatalog.all.map((preset) => preset.name).toSet();
       expect(ids.length, ChatWallpaperCatalog.all.length);
       expect(names.length, ChatWallpaperCatalog.all.length);
+      expect(ids, containsAll(['space', 'galaxy', 'aurora', 'ocean', 'music', 'orbit']));
     });
 
     test('every wallpaper has opaque valid colors and an accent', () {
