@@ -9994,7 +9994,7 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _voicePlayButton(String messageId) {
+  Widget _voicePlayButton(String messageId, {required bool mine}) {
     final a = attachments[messageId];
     final durationMs = (a?['duration_ms'] as num?)?.toInt() ?? 0;
     final path = a?['storage_path']?.toString() ?? '';
@@ -10003,7 +10003,7 @@ class _ChatPageState extends State<ChatPage> {
     }
     return VoiceMessagePlayer(
       initialDurationMs: durationMs,
-      mine: false,
+      mine: mine,
       mimeType: (a?['mime_type'] ?? 'audio/mp4').toString(),
       loadAudio: () async {
         final bytes = await supabase.storage.from('chat-media').download(path);
@@ -12676,7 +12676,7 @@ class _ChatPageState extends State<ChatPage> {
     } else if (m['message_type'] == 'video') {
       content = _videoAttachment(m);
     } else if (m['message_type'] == 'audio') {
-      content = _voicePlayButton(m['id'].toString());
+      content = _voicePlayButton(m['id'].toString(), mine: mine);
     } else if (m['message_type'] == 'file') {
       content = _fileAttachment(m);
     } else if (internalLinkMatch != null && internalLinkMatch.start == 0) {
