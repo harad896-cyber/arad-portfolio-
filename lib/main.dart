@@ -11204,6 +11204,10 @@ class _ChatPageState extends State<ChatPage> {
       showMsg(context, 'زمان انتخاب‌شده باید کمی بعد از زمان فعلی باشد.');
       return;
     }
+    if (text.text.trim() != body) {
+      showMsg(context, 'متن پیام تغییر کرده است؛ زمان‌بندی را دوباره انجام دهید.');
+      return;
+    }
     setState(() => _schedulingMessage = true);
     try {
       await supabase.from('scheduled_messages').insert({
@@ -14177,6 +14181,7 @@ class _ChatPageState extends State<ChatPage> {
                             child: TextField(
                               controller: text,
                               focusNode: _composerFocus,
+                              readOnly: _schedulingMessage,
                               contextMenuBuilder: (context, editableTextState) {
                                 final selection = text.selection;
                                 final hasSelection = selection.isValid &&
