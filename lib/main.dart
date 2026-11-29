@@ -11047,6 +11047,10 @@ class _ChatPageState extends State<ChatPage> {
     }
 
     try {
+      final networkState = await Connectivity().checkConnectivity();
+      if (networkState.contains(ConnectivityResult.none)) {
+        throw Exception('offline');
+      }
       await _deliverOfflineMessage(queuedItem);
     } catch (error) {
       // Keep the durable local copy visible. It will be retried on reconnect
@@ -12994,7 +12998,7 @@ class _ChatPageState extends State<ChatPage> {
                           Icon(m['__pending'] == true ? Icons.schedule_rounded : ((readReceipts['${m['id']}']?.isNotEmpty ?? false) || m['read_at'] != null) ? Icons.done_all_rounded : Icons.done_rounded, size: 15, color: ((readReceipts['${m['id']}']?.isNotEmpty ?? false) || m['read_at'] != null) ? scheme.onPrimary : textColor.withValues(alpha: .7)),
                           SizedBox(width: 2),
                           Text(
-                            m['__pending'] == true ? trUi('در حال ارسال') : ((readReceipts['${m['id']}']?.isNotEmpty ?? false) || m['read_at'] != null) ? (_chatType == 'group' && readReceipts['${m['id']}'] != null ? '${trUi('دیده‌شده')} ${readReceipts['${m['id']}']!.length}' : trUi('خوانده شد')) : trUi('ارسال شد'),
+                            m['__pending'] == true ? (m['__queued'] == true ? trUi('در صف ارسال') : trUi('در حال ارسال')) : ((readReceipts['${m['id']}']?.isNotEmpty ?? false) || m['read_at'] != null) ? (_chatType == 'group' && readReceipts['${m['id']}'] != null ? '${trUi('دیده‌شده')} ${readReceipts['${m['id']}']!.length}' : trUi('خوانده شد')) : trUi('ارسال شد'),
                             style: TextStyle(fontSize: 9, color: ((readReceipts['${m['id']}']?.isNotEmpty ?? false) || m['read_at'] != null) ? scheme.onPrimary : textColor.withValues(alpha: .72), fontWeight: FontWeight.w600),
                           ),
                         ],
