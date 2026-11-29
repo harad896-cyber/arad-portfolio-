@@ -9945,6 +9945,179 @@ class _ChatPageState extends State<ChatPage> {
   bool _keepLatestVisibleOnKeyboard = false;
   final Set<String> _locallyHiddenMessageIds = <String>{};
   bool _localHiddenIdsLoaded = false;
+  final Set<String> _selectedMessageIds = <String>{};
+  bool _bulkActionBusy = false;
+  Timer? _draftSaveTimer;
+  bool _draftRestoring = false;
+  bool _draftSaved = false;
+
+  List<Map<String, dynamic>> get _selectedMessages => messages
+      .where((message) => _selectedMessageIds.contains('${message['id']}') && message['__pending'] != true)
+      .toList();
+
+  void _toggleMessageSelection(Map<String, dynamic> message) {
+    final id = message['id']?.toString() ?? '';
+    if (id.isEmpty || id.startsWith('pending-') || message['deleted_at'] != null) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (!_selectedMessageIds.add(id)) _selectedMessageIds.remove(id);
+    });
+  }
+
+  void _clearMessageSelection() {
+    if (_selectedMessageIds.isEmpty) return;
+    setState(() => _selectedMessageIds.clear());
+  }
+
+  Future<void> _copySelectedMessages() async {
+    final selected = _selectedMessages;
+    final content = selected.map((message) {
+      final body = (message['body'] ?? '').toString().trim();
+      if (body.isNotEmpty) return body;
+      return switch (message['message_type']?.toString()) {
+        'image' => '[تصویر]',
+        'video' => '[ویدئو]',
+        'audio' => '[پیام صوتی]',
+        'file' => '[فایل]',
+        _ => '[پیام]',
+      };
+    }).where((value) => value.isNotEmpty).join('\n\n');
+    if (content.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: content));
+    if (!mounted) return;
+    _clearMessageSelection();
+    showMsg(context, '${selected.length} پیام کپی شد.');
+  }
+
+  Future<void> _saveSelectedMessages() async {
+    if (_bulkActionBusy) return;
+    final selected = _selectedMessages;
+    if (selected.isEmpty) return;
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    setState(() => _bulkActionBusy = true);
+    try {
+      final payload = selected.map((message) => <String, dynamic>{
+        'user_id': uid,
+        'source_message_id': message['id'].toString(),
+        'body': (message['body'] ?? '').toString().trim().isNotEmpty
+            ? message['body'].toString()
+            : ({'image':'تصویر','video':'ویدئو','audio':'پیام صوتی','file':'فایل'}[message['message_type']?.toString()] ?? 'پیام'),
+        'message_type': message['message_type'] ?? 'text',
+      }).toList();
+      await supabase.from('saved_messages').upsert(payload, onConflict: 'user_id,source_message_id');
+      if (!mounted) return;
+      _clearMessageSelection();
+      showMsg(context, '${selected.length} پیام در ذخیره‌شده‌ها ثبت شد.');
+    } catch (e) {
+      if (mounted) showMsg(context, 'ذخیره پیام‌ها ناموفق بود: ${_friendlyError(e.toString())}');
+    } finally {
+      if (mounted) setState(() => _bulkActionBusy = false);
+    }
+  }
+
+  Future<void> _deleteSelectedForMe() async {
+    if (_bulkActionBusy) return;
+    final selected = _selectedMessages;
+    if (selected.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف پیام‌های انتخاب‌شده'),
+        content: Text('${selected.length} پیام فقط از حساب و دستگاه شما حذف می‌شود؛ برای دیگر اعضا باقی می‌ماند.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(dialogContext).colorScheme.error),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف برای من'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    final ids = selected.map((message) => message['id'].toString()).toSet();
+    setState(() {
+      _bulkActionBusy = true;
+      _selectedMessageIds.clear();
+      messages.removeWhere((message) => ids.contains('${message['id']}'));
+      timelineItems.removeWhere((message) => message['__kind'] == 'message' && ids.contains('${message['id']}'));
+    });
+    try {
+      for (final id in ids) {
+        await _setLocalMessageHidden(id, true);
+      }
+      await supabase.from('message_user_deletions').upsert(
+        ids.map((id) => <String, dynamic>{'message_id': id, 'user_id': uid}).toList(),
+        onConflict: 'message_id,user_id',
+      );
+      await _saveCachedChat(messages);
+      if (mounted) showMsg(context, '${ids.length} پیام فقط برای شما حذف شد.');
+    } catch (e) {
+      await _saveCachedChat(messages);
+      if (mounted) showMsg(context, 'از این دستگاه حذف شد؛ همگام‌سازی سرور کامل نشد. اتصال را بررسی کنید.');
+      debugPrint('Bulk delete-for-me sync failed: $e');
+    } finally {
+      if (mounted) setState(() => _bulkActionBusy = false);
+    }
+  }
+
+  void _scheduleDraftSave(String value) {
+    if (_draftRestoring) return;
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = Timer(const Duration(milliseconds: 650), () {
+      unawaited(_persistDraft(value));
+    });
+  }
+
+  Future<void> _persistDraft([String? value]) async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    final body = (value ?? text.text).trim();
+    try {
+      if (body.isEmpty) {
+        await supabase.from('message_drafts').delete()
+            .eq('user_id', uid).eq('conversation_id', widget.id)
+            .timeout(const Duration(seconds: 4));
+        if (mounted) setState(() => _draftSaved = false);
+      } else {
+        await supabase.from('message_drafts').upsert({
+          'user_id': uid,
+          'conversation_id': widget.id,
+          'body': value ?? text.text,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, onConflict: 'user_id,conversation_id')
+            .timeout(const Duration(seconds: 5));
+        if (mounted) setState(() => _draftSaved = true);
+      }
+    } catch (e) {
+      debugPrint('Chat draft sync failed: $e');
+    }
+  }
+
+  Future<void> _restoreDraft() async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    try {
+      final row = await supabase.from('message_drafts').select('body')
+          .eq('user_id', uid).eq('conversation_id', widget.id)
+          .maybeSingle().timeout(const Duration(seconds: 5));
+      final body = row?['body']?.toString() ?? '';
+      if (!mounted || body.isEmpty || text.text.isNotEmpty) return;
+      _draftRestoring = true;
+      text.value = TextEditingValue(
+        text: body,
+        selection: TextSelection.collapsed(offset: body.length),
+      );
+      setState(() => _draftSaved = true);
+      _draftRestoring = false;
+    } catch (e) {
+      _draftRestoring = false;
+      debugPrint('Chat draft restore failed: $e');
+    }
+  }
 
   void _onMessagesScroll() {
     if (!_messagesScroll.hasClients || !mounted) return;
@@ -10927,6 +11100,7 @@ class _ChatPageState extends State<ChatPage> {
     };
 
     text.clear();
+    _draftSaveTimer?.cancel();
     setState(() {
       replyMessage = null;
       sending = true;
@@ -10962,6 +11136,7 @@ class _ChatPageState extends State<ChatPage> {
       }).select().single().timeout(Duration(seconds: 15)));
 
       if (!mounted) return;
+      await _persistDraft('');
       setState(() {
         messages = [
           ...messages.where((m) => '${m['id']}' != tempId && '${m['id']}' != '${saved['id']}'),
@@ -10983,6 +11158,7 @@ class _ChatPageState extends State<ChatPage> {
         timelineItems = timelineItems.where((m) => '${m['id']}' != tempId).toList();
         if (text.text.trim().isEmpty) text.text = value;
       });
+      _scheduleDraftSave(text.text);
       if (keepKeyboardOpen) _composerFocus.requestFocus();
       showMsg(context, 'ارسال نشد: ${_friendlyError(e.toString())}');
     } finally {
@@ -12784,14 +12960,18 @@ class _ChatPageState extends State<ChatPage> {
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
         onTap: () {
+          if (_selectedMessageIds.isNotEmpty) {
+            _toggleMessageSelection(m);
+            return;
+          }
           if (_composerFocus.hasFocus) _composerFocus.unfocus();
           showMessageActions(m);
         },
         onLongPress: () {
           if (_composerFocus.hasFocus) _composerFocus.unfocus();
-          showMessageActions(m);
+          _toggleMessageSelection(m);
         },
-        onDoubleTap: () => reactTo(m, '❤️'),
+        onDoubleTap: _selectedMessageIds.isEmpty ? () => reactTo(m, '❤️') : null,
         onHorizontalDragEnd: (details) {
           if ((details.primaryVelocity ?? 0).abs() > 450) setReply(m);
         },
@@ -12837,10 +13017,12 @@ class _ChatPageState extends State<ChatPage> {
                     bottomRight: Radius.circular(mine ? 7 : 22),
                   ),
                   border: Border.all(
-                    color: mine
-                        ? Colors.white.withValues(alpha: dark ? .13 : .26)
-                        : scheme.primary.withValues(alpha: dark ? .18 : .10),
-                    width: 1,
+                    color: _selectedMessageIds.contains('${m['id']}')
+                        ? scheme.secondary
+                        : mine
+                            ? Colors.white.withValues(alpha: dark ? .13 : .26)
+                            : scheme.primary.withValues(alpha: dark ? .18 : .10),
+                    width: _selectedMessageIds.contains('${m['id']}') ? 2.6 : 1,
                   ),
                   boxShadow: [
                     BoxShadow(
@@ -12897,6 +13079,10 @@ class _ChatPageState extends State<ChatPage> {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (_selectedMessageIds.contains('${m['id']}')) ...[
+                          Icon(Icons.check_circle_rounded, size: 14, color: mine ? Colors.white : scheme.secondary),
+                          SizedBox(width: 4),
+                        ],
                         Text('${_dateLabel(m['created_at'])}  ${_time(m['created_at'])}', style: TextStyle(fontSize: 10,  color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant)),
                         if (m['edited_at'] != null) ...[
                           SizedBox(width: 4),
@@ -12959,6 +13145,8 @@ class _ChatPageState extends State<ChatPage> {
 
   void _scheduleChatReload() {
     _chatReloadDebounce?.cancel();
+    _draftSaveTimer?.cancel();
+    unawaited(_persistDraft());
     _chatReloadDebounce = Timer(Duration(milliseconds: 350), () { if (mounted) unawaited(load()); });
   }
 
@@ -13023,6 +13211,7 @@ class _ChatPageState extends State<ChatPage> {
     _composerFocus.addListener(_onComposerFocus);
     _messagesScroll.addListener(_onMessagesScroll);
     _loadChatNotificationPreference();
+    unawaited(_restoreDraft());
     load();
     _loadChatType();
     channel = supabase.channel('chat-${widget.id}')
@@ -13419,7 +13608,28 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ),
         ),
-        actions: [
+        actions: _selectedMessageIds.isNotEmpty ? [
+          IconButton(
+            tooltip: 'کپی پیام‌های انتخاب‌شده',
+            onPressed: _bulkActionBusy ? null : _copySelectedMessages,
+            icon: const Icon(Icons.copy_all_rounded),
+          ),
+          IconButton(
+            tooltip: 'ذخیره پیام‌های انتخاب‌شده',
+            onPressed: _bulkActionBusy ? null : _saveSelectedMessages,
+            icon: const Icon(Icons.bookmark_add_rounded),
+          ),
+          IconButton(
+            tooltip: 'حذف پیام‌ها فقط برای من',
+            onPressed: _bulkActionBusy ? null : _deleteSelectedForMe,
+            icon: Icon(Icons.delete_sweep_rounded, color: scheme.error),
+          ),
+          IconButton(
+            tooltip: 'لغو انتخاب',
+            onPressed: _clearMessageSelection,
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ] : [
           if (_chatType == 'direct')
             IconButton(
               tooltip: 'تماس تصویری',
@@ -13505,7 +13715,9 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ],
         titleSpacing: 2,
-        title: InkWell(
+        title: _selectedMessageIds.isNotEmpty
+            ? Text('${_selectedMessageIds.length} پیام انتخاب شد', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: scheme.primary))
+            : InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: _openChatProfile,
           onLongPress: _copyChatUsername,
@@ -13990,6 +14202,7 @@ class _ChatPageState extends State<ChatPage> {
                                 );
                               },
                               onChanged: (value) {
+                                _scheduleDraftSave(value);
                                 _updateMentionSuggestions(value);
                                 // Rebuild the composer immediately so the right-hand
                                 // action switches between microphone and send.
