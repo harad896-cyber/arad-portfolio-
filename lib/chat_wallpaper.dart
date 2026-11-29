@@ -48,6 +48,13 @@ class ChatWallpaperCatalog {
     ChatWallpaperPreset(id: 'emerald', name: 'زمرد لوکس', start: 0xFF0B2925, end: 0xFF17463C, accent: 0xFF51D6A5),
     ChatWallpaperPreset(id: 'plum', name: 'آلوئی تیره', start: 0xFF2B1C35, end: 0xFF48304F, accent: 0xFFC59BEA),
     ChatWallpaperPreset(id: 'sky', name: 'آسمان روشن', start: 0xFFE9F4FF, end: 0xFFD7E9FC, accent: 0xFF428ACB),
+    ChatWallpaperPreset(id: 'sakura', name: 'شکوفه‌های بهاری', start: 0xFF3A2034, end: 0xFF65364F, accent: 0xFFFFA9C8),
+    ChatWallpaperPreset(id: 'ember', name: 'اخگر آتش', start: 0xFF321C18, end: 0xFF653322, accent: 0xFFFFA45B),
+    ChatWallpaperPreset(id: 'rain', name: 'باران نقره‌ای', start: 0xFF182735, end: 0xFF30495D, accent: 0xFF9BC9E8),
+    ChatWallpaperPreset(id: 'linen', name: 'کتان روشن', start: 0xFFF4EFE5, end: 0xFFE8DDCB, accent: 0xFF9B7956),
+    ChatWallpaperPreset(id: 'moon', name: 'ماه و ستاره', start: 0xFF10182E, end: 0xFF29385B, accent: 0xFFF2D58A),
+    ChatWallpaperPreset(id: 'candy', name: 'آبنبات رنگی', start: 0xFF3B2444, end: 0xFF5B3765, accent: 0xFFFFA6D5),
+    ChatWallpaperPreset(id: 'volcano', name: 'آتشفشان آرام', start: 0xFF2A1C20, end: 0xFF51302B, accent: 0xFFFF8068),
   ];
 }
 
@@ -90,17 +97,20 @@ class ChatWallpaperPainter extends CustomPainter {
 
     switch (style) {
       case 'space':
+      case 'moon':
       case 'galaxy':
       case 'orbit':
       case 'midnight':
         _paintStars(canvas, size, rings: style == 'orbit' || style == 'galaxy');
         break;
       case 'aurora':
+      case 'volcano':
       case 'forest':
       case 'emerald':
         _paintAurora(canvas, size);
         break;
       case 'ocean':
+      case 'rain':
       case 'deep_sea':
       case 'sky':
         _paintWaves(canvas, size);
@@ -114,11 +124,15 @@ class ChatWallpaperPainter extends CustomPainter {
         _paintNeonGrid(canvas, size);
         break;
       case 'sunset':
+      case 'sakura':
+      case 'ember':
+      case 'candy':
       case 'rose':
       case 'coral':
         _paintSoftOrbs(canvas, size);
         break;
       case 'desert':
+      case 'linen':
       case 'ice':
       case 'mint':
       case 'lavender':
