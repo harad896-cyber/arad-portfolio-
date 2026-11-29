@@ -41,6 +41,7 @@ import 'advanced_features.dart';
 import 'stories.dart';
 import 'fun_zone.dart';
 import 'app_theme_presets.dart';
+import 'chat_wallpaper.dart';
 
 /// Supplied by the build workflows from pubspec.yaml so release UI and APK share one version source.
 const String kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
@@ -1491,7 +1492,8 @@ class AppThemeController extends ChangeNotifier {
   int backgroundSeed = 0xFF071A2D;
   String? backgroundImageBase64;
   bool backgroundEffects = true;
-  static const int _themeRevision = 6;
+  String backgroundStyle = 'aurora';
+  static const int _themeRevision = 7;
 
   String get _scope {
     final uid = Supabase.instance.client.auth.currentUser?.id;
@@ -1508,14 +1510,17 @@ class AppThemeController extends ChangeNotifier {
       dark = true;
       seed = 0xFF00C2A8;
       backgroundSeed = 0xFF071A2D;
+      backgroundStyle = 'aurora';
       await p.setBool('dark_mode_$key', dark);
       await p.setInt('accent_seed_$key', seed);
       await p.setInt('chat_background_seed_$key', backgroundSeed);
+      await p.setString('chat_background_style_$key', backgroundStyle);
       await p.setInt('theme_revision_$key', _themeRevision);
     } else {
       dark = p.getBool('dark_mode_$key') ?? true;
       seed = p.getInt('accent_seed_$key') ?? 0xFF00C2A8;
       backgroundSeed = p.getInt('chat_background_seed_$key') ?? 0xFF071A2D;
+      backgroundStyle = p.getString('chat_background_style_$key') ?? 'aurora';
     }
     backgroundImageBase64 = p.getString('chat_background_image_$key');
     backgroundEffects = p.getBool('chat_background_effects_$key') ?? true;
@@ -1544,7 +1549,13 @@ class AppThemeController extends ChangeNotifier {
     await p.setInt('chat_background_seed_$_scope', value);
     notifyListeners();
   }
-  Future<void> setBackgroundEffects(bool value) async {
+  Future<void> setBackgroundStyle(String value) async {
+    backgroundStyle = value;
+    final p = await SharedPreferences.getInstance();
+    await p.setString('chat_background_style_$_scope', value);
+    notifyListeners();
+  }
+    Future<void> setBackgroundEffects(bool value) async {
     backgroundEffects = value;
     final p = await SharedPreferences.getInstance();
     await p.setBool('chat_background_effects_$_scope', value);
@@ -13746,6 +13757,9 @@ class _ChatPageState extends State<ChatPage> {
                 case 'scheduled':
                   Navigator.push(context, MaterialPageRoute(builder: (_) => ScheduledMessagesPage(conversationId: widget.id, title: _localChatTitle ?? widget.title)));
                   break;
+                case 'wallpaper':
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatBackgroundPage()));
+                  break;
                 case 'appearance':
                   Navigator.push(context, MaterialPageRoute(builder: (_) => AppAppearancePage()));
                   break;
@@ -13760,6 +13774,7 @@ class _ChatPageState extends State<ChatPage> {
             itemBuilder: (_) => [
               PopupMenuItem(value: 'search', child: ListTile(dense: true, leading: Icon(Icons.search_rounded), title: Text(trUi('جستجوی پیام‌ها')))),
               PopupMenuItem(value: 'media', child: ListTile(dense: true, leading: Icon(Icons.photo_library_outlined), title: Text(trUi('رسانه‌ها و فایل‌ها')))),
+              PopupMenuItem(value: 'wallpaper', child: ListTile(dense: true, leading: Icon(Icons.wallpaper_rounded), title: Text(trUi('پس‌زمینه و افکت‌های گفتگو')))),
               PopupMenuItem(value: 'info', child: ListTile(dense: true, leading: Icon(Icons.info_outline_rounded), title: Text(trUi('اطلاعات گفتگو')))),
               PopupMenuItem(value: 'settings', child: ListTile(dense: true, leading: Icon(Icons.tune_rounded), title: Text(trUi('تنظیمات گفتگو')))),
               PopupMenuItem(value: 'saved', child: ListTile(dense: true, leading: Icon(Icons.bookmark_border_rounded), title: Text(trUi('پیام‌های ذخیره‌شده')))),
@@ -13894,7 +13909,8 @@ class _ChatPageState extends State<ChatPage> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _AmbientChatGlow(enabled: appTheme.backgroundEffects, primary: scheme.primary),
+            ChatWallpaperOverlay(style: appTheme.backgroundStyle, accent: scheme.primary),
+                        _AmbientChatGlow(enabled: appTheme.backgroundEffects, primary: scheme.primary),
             Column(
           children: [
             Expanded(
