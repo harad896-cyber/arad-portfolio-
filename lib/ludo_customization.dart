@@ -64,7 +64,7 @@ class LudoCustomization {
   static const frameColors = <Color>[
     Color(0xFFE8C36C), Color(0xFFB9E8FF), Color(0xFF55D6A4),
     Color(0xFFFF6D85), Color(0xFF6CEBFF), Color(0xFFC7D1DE),
-    Color(0xFFFF9B54), Color(0xFF9BE7F5), Color(0xFF64F5E8),
+    Color(0xFFFF9B54), Color(0xFF9BE7F5),
   ];
   static const bannerPalettes = <List<Color>>[
     [Color(0xFF39234F), Color(0xFFC89A45)],
