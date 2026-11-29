@@ -1493,7 +1493,7 @@ class AppThemeController extends ChangeNotifier {
   String? backgroundImageBase64;
   bool backgroundEffects = true;
   String backgroundStyle = 'aurora';
-  static const int _themeRevision = 7;
+  static const int _themeRevision = 6;
 
   String get _scope {
     final uid = Supabase.instance.client.auth.currentUser?.id;
@@ -1514,14 +1514,13 @@ class AppThemeController extends ChangeNotifier {
       await p.setBool('dark_mode_$key', dark);
       await p.setInt('accent_seed_$key', seed);
       await p.setInt('chat_background_seed_$key', backgroundSeed);
-      await p.setString('chat_background_style_$key', backgroundStyle);
       await p.setInt('theme_revision_$key', _themeRevision);
     } else {
       dark = p.getBool('dark_mode_$key') ?? true;
       seed = p.getInt('accent_seed_$key') ?? 0xFF00C2A8;
       backgroundSeed = p.getInt('chat_background_seed_$key') ?? 0xFF071A2D;
-      backgroundStyle = p.getString('chat_background_style_$key') ?? 'aurora';
     }
+    backgroundStyle = p.getString('chat_background_style_$key') ?? 'aurora';
     backgroundImageBase64 = p.getString('chat_background_image_$key');
     backgroundEffects = p.getBool('chat_background_effects_$key') ?? true;
     notifyListeners();
@@ -13909,7 +13908,8 @@ class _ChatPageState extends State<ChatPage> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            ChatWallpaperOverlay(style: appTheme.backgroundStyle, accent: scheme.primary),
+            if (appTheme.backgroundImageBase64?.isNotEmpty != true)
+              ChatWallpaperOverlay(style: appTheme.backgroundStyle, accent: scheme.primary),
                         _AmbientChatGlow(enabled: appTheme.backgroundEffects, primary: scheme.primary),
             Column(
           children: [
