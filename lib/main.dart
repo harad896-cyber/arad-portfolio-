@@ -9891,6 +9891,129 @@ class _ChatPageState extends State<ChatPage> {
   bool _keepLatestVisibleOnKeyboard = false;
   final Set<String> _locallyHiddenMessageIds = <String>{};
   bool _localHiddenIdsLoaded = false;
+  final List<Map<String, dynamic>> _offlineOutbox = <Map<String, dynamic>>[];
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  bool _flushingOutbox = false;
+
+  String get _offlineOutboxKey {
+    final uid = supabase.auth.currentUser?.id ?? 'guest';
+    return 'arad_message_outbox_v1_${uid}_${widget.id}';
+  }
+
+  String _newClientMessageId() {
+    final random = math.Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  Future<void> _persistOfflineOutbox() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_offlineOutboxKey, jsonEncode(_offlineOutbox));
+    } catch (error) {
+      debugPrint('Offline message queue persistence failed: $error');
+    }
+  }
+
+  Future<void> _restoreOfflineOutbox() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_offlineOutboxKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      _offlineOutbox
+        ..clear()
+        ..addAll(decoded.whereType<Map>().map((row) => Map<String, dynamic>.from(row)));
+      if (!mounted || _offlineOutbox.isEmpty) return;
+      final knownIds = messages.map((m) => '${m['id']}').toSet();
+      final pending = _offlineOutbox.where((item) => !knownIds.contains('pending-${item['client_message_id']}')).map((item) {
+        return <String, dynamic>{
+          'id': 'pending-${item['client_message_id']}',
+          'conversation_id': widget.id,
+          'sender_id': item['sender_id'],
+          'body': item['body'],
+          'message_type': 'text',
+          'reply_to': item['reply_to'],
+          'created_at': item['created_at'],
+          'client_message_id': item['client_message_id'],
+          '__pending': true,
+          '__queued': true,
+        };
+      }).toList();
+      if (pending.isNotEmpty) {
+        setState(() {
+          messages = [...messages, ...pending];
+          timelineItems = [...timelineItems, ...pending.map((m) => <String, dynamic>{...m, '__kind': 'message'})]
+            ..sort((a, b) {
+              final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+              final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+              return ad.compareTo(bd);
+            });
+          loading = false;
+        });
+      }
+    } catch (error) {
+      debugPrint('Offline message queue restore failed: $error');
+    }
+  }
+
+  Future<void> _deliverOfflineMessage(Map<String, dynamic> item) async {
+    final clientId = item['client_message_id']?.toString() ?? '';
+    if (clientId.isEmpty) return;
+    final saved = Map<String, dynamic>.from(await supabase.from('messages').upsert({
+      'conversation_id': widget.id,
+      'sender_id': item['sender_id'],
+      'body': item['body'],
+      'message_type': 'text',
+      'reply_to': item['reply_to'],
+      'client_message_id': clientId,
+    }, onConflict: 'client_message_id').select().single().timeout(const Duration(seconds: 15)));
+    _offlineOutbox.removeWhere((entry) => entry['client_message_id'] == clientId);
+    await _persistOfflineOutbox();
+    if (!mounted) return;
+    setState(() {
+      messages = [
+        ...messages.where((m) => '${m['id']}' != 'pending-$clientId' && '${m['id']}' != '${saved['id']}'),
+        saved,
+      ];
+      timelineItems = [
+        ...timelineItems.where((m) => '${m['id']}' != 'pending-$clientId' && '${m['id']}' != '${saved['id']}'),
+        {...saved, '__kind': 'message'},
+      ]..sort((a, b) {
+        final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return ad.compareTo(bd);
+      });
+    });
+    unawaited(_saveCachedChat(messages));
+  }
+
+  Future<void> _flushOfflineOutbox() async {
+    if (_flushingOutbox || _offlineOutbox.isEmpty || !mounted) return;
+    _flushingOutbox = true;
+    try {
+      final connectivity = await Connectivity().checkConnectivity();
+      if (connectivity.contains(ConnectivityResult.none)) return;
+      for (final item in List<Map<String, dynamic>>.from(_offlineOutbox)) {
+        if (!mounted) break;
+        try {
+          await _deliverOfflineMessage(item);
+        } catch (error) {
+          debugPrint('Queued message remains pending for retry: $error');
+          break;
+        }
+      }
+    } catch (error) {
+      debugPrint('Offline outbox sync deferred: $error');
+    } finally {
+      _flushingOutbox = false;
+    }
+  }
+
 
   void _onMessagesScroll() {
     if (!_messagesScroll.hasClients || !mounted) return;
@@ -10306,6 +10429,7 @@ class _ChatPageState extends State<ChatPage> {
     final stickToBottom = !_messagesScroll.hasClients || (_messagesScroll.position.maxScrollExtent - _messagesScroll.position.pixels < 80);
     await _ensureLocalHiddenIds();
     await _restoreCachedChat();
+    await _restoreOfflineOutbox();
     if (mounted) setState(() { _isSyncing = true; loading = messages.isEmpty; });
     try {
       // Conversation metadata and recent messages are independent reads.
@@ -10857,22 +10981,33 @@ class _ChatPageState extends State<ChatPage> {
     final uid = supabase.auth.currentUser?.id;
     if (value.isEmpty || sending || uid == null) return;
 
-    // Render the bubble immediately; don't wait for the full chat history,
-    // profile, reactions, attachments and call-session queries to finish.
-    final tempId = 'pending-${DateTime.now().microsecondsSinceEpoch}';
+    final clientId = _newClientMessageId();
     final replyId = replyMessage?['id'];
+    final createdAt = DateTime.now().toUtc().toIso8601String();
+    final queuedItem = <String, dynamic>{
+      'client_message_id': clientId,
+      'sender_id': uid,
+      'body': value,
+      'reply_to': replyId,
+      'created_at': createdAt,
+    };
     final optimistic = <String, dynamic>{
-      'id': tempId,
+      'id': 'pending-$clientId',
       'conversation_id': widget.id,
       'sender_id': uid,
       'body': value,
       'message_type': 'text',
       'reply_to': replyId,
-      'created_at': DateTime.now().toUtc().toIso8601String(),
+      'created_at': createdAt,
+      'client_message_id': clientId,
       '__pending': true,
+      '__queued': true,
     };
 
     text.clear();
+    _offlineOutbox.add(queuedItem);
+    await _persistOfflineOutbox();
+    if (!mounted) return;
     setState(() {
       replyMessage = null;
       sending = true;
@@ -10884,8 +11019,6 @@ class _ChatPageState extends State<ChatPage> {
           return ad.compareTo(bd);
         });
     });
-    // Normal sends keep the keyboard open; one-tap quick replies deliberately
-    // dismiss it so tapping a suggestion never unexpectedly opens the IME.
     if (keepKeyboardOpen) {
       _composerFocus.requestFocus();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -10899,38 +11032,22 @@ class _ChatPageState extends State<ChatPage> {
     }
 
     try {
-      final saved = Map<String, dynamic>.from(await supabase.from('messages').insert({
-        'conversation_id': widget.id,
-        'sender_id': uid,
-        'body': value,
-        'message_type': 'text',
-        'reply_to': replyId,
-      }).select().single().timeout(Duration(seconds: 15)));
-
-      if (!mounted) return;
-      setState(() {
-        messages = [
-          ...messages.where((m) => '${m['id']}' != tempId && '${m['id']}' != '${saved['id']}'),
-          saved,
-        ];
-        timelineItems = [
-          ...timelineItems.where((m) => '${m['id']}' != tempId && '${m['id']}' != '${saved['id']}'),
-          {...saved, '__kind': 'message'},
-        ]..sort((a, b) {
-          final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-          final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-          return ad.compareTo(bd);
+      await _deliverOfflineMessage(queuedItem);
+    } catch (error) {
+      // Keep the durable local copy visible. It will be retried on reconnect
+      // and when this conversation is opened again.
+      debugPrint('Message queued for later delivery: $error');
+      if (mounted) {
+        setState(() {
+          messages = messages.map((m) => '${m['id']}' == 'pending-$clientId'
+              ? <String, dynamic>{...m, '__queued': true}
+              : m).toList();
+          timelineItems = timelineItems.map((m) => '${m['id']}' == 'pending-$clientId'
+              ? <String, dynamic>{...m, '__queued': true}
+              : m).toList();
         });
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        messages = messages.where((m) => '${m['id']}' != tempId).toList();
-        timelineItems = timelineItems.where((m) => '${m['id']}' != tempId).toList();
-        if (text.text.trim().isEmpty) text.text = value;
-      });
-      if (keepKeyboardOpen) _composerFocus.requestFocus();
-      showMsg(context, 'ارسال نشد: ${_friendlyError(e.toString())}');
+        showMsg(context, 'پیام ذخیره شد و پس از اتصال اینترنت ارسال می‌شود.');
+      }
     } finally {
       if (mounted) setState(() => sending = false);
       if (mounted) {
@@ -10940,7 +11057,6 @@ class _ChatPageState extends State<ChatPage> {
             _composerFocus.requestFocus();
             _scrollToLatestForKeyboard();
           } else {
-            // Quick replies must remain keyboard-free even after the network send completes.
             _composerFocus.unfocus();
             FocusManager.instance.primaryFocus?.unfocus();
             _scrollToLatestForKeyboard();
@@ -12915,6 +13031,7 @@ class _ChatPageState extends State<ChatPage> {
 
   void _scheduleChatReload() {
     _chatReloadDebounce?.cancel();
+    unawaited(_connectivitySubscription?.cancel());
     _chatReloadDebounce = Timer(Duration(milliseconds: 350), () { if (mounted) unawaited(load()); });
   }
 
@@ -12979,7 +13096,13 @@ class _ChatPageState extends State<ChatPage> {
     _composerFocus.addListener(_onComposerFocus);
     _messagesScroll.addListener(_onMessagesScroll);
     _loadChatNotificationPreference();
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen((results) {
+      if (!results.contains(ConnectivityResult.none)) unawaited(_flushOfflineOutbox());
+    }, onError: (Object error) {
+      debugPrint('Chat connectivity listener failed: $error');
+    });
     load();
+    unawaited(_flushOfflineOutbox());
     _loadChatType();
     channel = supabase.channel('chat-${widget.id}')
       .onPostgresChanges(
