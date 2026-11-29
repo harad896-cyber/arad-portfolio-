@@ -9947,6 +9947,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _localHiddenIdsLoaded = false;
   final Set<String> _selectedMessageIds = <String>{};
   bool _bulkActionBusy = false;
+  bool _schedulingMessage = false;
   Timer? _draftSaveTimer;
   bool _draftRestoring = false;
   bool _draftSaved = false;
@@ -11176,6 +11177,57 @@ class _ChatPageState extends State<ChatPage> {
           }
         });
       }
+    }
+  }
+
+  Future<void> _scheduleTextMessage() async {
+    final body = text.text.trim();
+    final uid = supabase.auth.currentUser?.id;
+    if (body.isEmpty || uid == null || sending || _schedulingMessage) return;
+    final suggested = DateTime.now().add(const Duration(minutes: 15));
+    final date = await showDatePicker(
+      context: context,
+      firstDate: DateTime.now(),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+      initialDate: suggested,
+      helpText: 'روز ارسال پیام را انتخاب کنید',
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(suggested),
+      helpText: 'ساعت ارسال پیام را انتخاب کنید',
+    );
+    if (time == null || !mounted) return;
+    final scheduledAt = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (!scheduledAt.isAfter(DateTime.now().add(const Duration(seconds: 15)))) {
+      showMsg(context, 'زمان انتخاب‌شده باید کمی بعد از زمان فعلی باشد.');
+      return;
+    }
+    setState(() => _schedulingMessage = true);
+    try {
+      await supabase.from('scheduled_messages').insert({
+        'conversation_id': widget.id,
+        'sender_id': uid,
+        'body': body,
+        'message_type': 'text',
+        'reply_to': replyMessage?['id'],
+        'scheduled_for': scheduledAt.toUtc().toIso8601String(),
+      }).select('id').single().timeout(const Duration(seconds: 12));
+      if (!mounted) return;
+      text.clear();
+      _draftSaveTimer?.cancel();
+      await _persistDraft('');
+      setState(() {
+        replyMessage = null;
+        _draftSaved = false;
+      });
+      final localTime = TimeOfDay.fromDateTime(scheduledAt).format(context);
+      showMsg(context, 'پیام برای ${date.year}/${date.month}/${date.day} ساعت $localTime زمان‌بندی شد.');
+    } catch (e) {
+      if (mounted) showMsg(context, 'زمان‌بندی پیام انجام نشد: ${_friendlyError(e.toString())}');
+    } finally {
+      if (mounted) setState(() => _schedulingMessage = false);
     }
   }
 
@@ -14259,6 +14311,14 @@ class _ChatPageState extends State<ChatPage> {
                           ),
                           // Telegram-style single action at the far right:
                           // send replaces the microphone as soon as text is entered.
+                          if (text.text.trim().isNotEmpty)
+                            IconButton(
+                              tooltip: 'ارسال زمان‌بندی‌شده',
+                              onPressed: sending || _schedulingMessage ? null : _scheduleTextMessage,
+                              icon: _schedulingMessage
+                                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary))
+                                  : Icon(Icons.schedule_send_rounded, color: scheme.primary, size: 22),
+                            ),
                           if (text.text.trim().isNotEmpty)
                             IconButton(
                               tooltip: trUi('ارسال پیام'),
