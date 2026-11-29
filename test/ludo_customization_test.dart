@@ -23,8 +23,8 @@ void main() {
   test('expanded Ludo themes, banners, and backgrounds stay in sync', () {
     expect(LudoCustomization.boardNames.length, 8);
     expect(LudoCustomization.boardPalettes.length, 8);
-    expect(LudoCustomization.frames.length, 8);
-    expect(LudoCustomization.frameColors.length, 8);
+    expect(LudoCustomization.frames.length, 9);
+    expect(LudoCustomization.frameColors.length, 9);
     expect(LudoCustomization.banners.length, 8);
     expect(LudoCustomization.bannerPalettes.length, 8);
     expect(LudoCustomization.backgrounds.length, 8);
