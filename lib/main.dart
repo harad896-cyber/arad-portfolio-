@@ -9976,7 +9976,7 @@ class _ChatPageState extends State<ChatPage> {
     try {
       saved = Map<String, dynamic>.from(await supabase.from('messages')
           .insert(payload).select().single().timeout(const Duration(seconds: 15)));
-    } catch (insertError) {
+    } catch (_) {
       // A timed-out insert may already have committed. Resolve by the unique
       // client ID instead of retrying with a second server-side message.
       final existing = await supabase.from('messages')
