@@ -12107,6 +12107,14 @@ class _ChatPageState extends State<ChatPage> {
           action(Icons.reply_rounded, 'پاسخ', () => setReply(message)),
           action(Icons.bookmark_add_rounded, 'ذخیره', () => saveMessage(message)),
           action(Icons.forward_rounded, 'فوروارد', () => forwardMessage(message)),
+          if (body.trim().isNotEmpty) action(Icons.share_rounded, 'اشتراک', () async {
+            var shareText = body;
+            if (shareText.startsWith('[[ARAD_FORWARD]]')) {
+              final lineEnd = shareText.indexOf('\\n');
+              if (lineEnd >= 0) shareText = shareText.substring(lineEnd + 1);
+            }
+            await Share.share(shareText, subject: trUi('پیام از گپ‌رسان'));
+          }),
         ]),
         SizedBox(height: 2),
         Row(children: [
@@ -12758,7 +12766,9 @@ class _ChatPageState extends State<ChatPage> {
               SizedBox(width: 6),
             ] else if (!mine && isGroup) SizedBox(width: 38),
             Flexible(
-              child: Container(
+              child: AnimatedContainer(
+                duration: Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
                 constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (isGroup ? .79 : .82)),
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.fromLTRB(15, 11, 13, 9),
