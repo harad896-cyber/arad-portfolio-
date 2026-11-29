@@ -5,12 +5,12 @@ import 'package:arad_messenger/chat_wallpaper.dart';
 void main() {
   group('Chat wallpaper catalog', () {
     test('provides at least twenty distinct styles', () {
-      expect(ChatWallpaperCatalog.all.length, greaterThanOrEqualTo(20));
+      expect(ChatWallpaperCatalog.all.length, greaterThanOrEqualTo(27));
       final ids = ChatWallpaperCatalog.all.map((preset) => preset.id).toSet();
       final names = ChatWallpaperCatalog.all.map((preset) => preset.name).toSet();
       expect(ids.length, ChatWallpaperCatalog.all.length);
       expect(names.length, ChatWallpaperCatalog.all.length);
-      expect(ids, containsAll(['space', 'galaxy', 'aurora', 'ocean', 'music', 'orbit']));
+      expect(ids, containsAll(['space', 'galaxy', 'aurora', 'ocean', 'music', 'orbit', 'sakura', 'ember', 'rain', 'linen', 'moon', 'candy', 'volcano']));
     });
 
     test('every wallpaper has opaque valid colors and an accent', () {
