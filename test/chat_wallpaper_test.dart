@@ -24,6 +24,33 @@ void main() {
       expect(ChatWallpaperCatalog.all.any((preset) => !preset.isDark), isTrue);
     });
 
+    testWidgets('every wallpaper style paints without throwing', (tester) async {
+      for (final preset in ChatWallpaperCatalog.all) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 360,
+                height: 640,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Color(preset.start), Color(preset.end)],
+                    ),
+                  ),
+                  child: ChatWallpaperOverlay(
+                    style: preset.id,
+                    accent: Color(preset.accent),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull, reason: 'Wallpaper ${preset.id} should paint safely');
+      }
+    });
+
     test('wallpaper painter only repaints when style or accent changes', () {
       const first = ChatWallpaperPainter(style: 'space', accent: Colors.blue);
       const same = ChatWallpaperPainter(style: 'space', accent: Colors.blue);
