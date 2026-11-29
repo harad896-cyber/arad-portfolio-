@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'polish_widgets.dart';
+import 'chat_wallpaper_pattern.dart';
 import 'main.dart';
 
 class ChatBackgroundPage extends StatefulWidget {
@@ -111,6 +112,8 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> with SingleTick
               child: Stack(
                 fit: StackFit.expand,
                 children: [
+                  if (appTheme.backgroundEffects && appTheme.backgroundImageBase64 == null)
+                    ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: Theme.of(context).colorScheme.primary),
                   if (appTheme.backgroundEffects)
                     AnimatedBuilder(
                       animation: _previewMotion,
@@ -201,16 +204,20 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> with SingleTick
             crossAxisSpacing: 10,
             childAspectRatio: 1.62,
             children: const [
-              _ChatPreset(label: 'بنفش فضایی', colors: [Color(0xFF302047), Color(0xFF11131A)], seed: 0xFF8B5CF6),
-              _ChatPreset(label: 'اقیانوس آبی', colors: [Color(0xFF10202D), Color(0xFF0B1220)], seed: 0xFF36B8FF),
-              _ChatPreset(label: 'سبز آرام', colors: [Color(0xFF173A45), Color(0xFF11131A)], seed: 0xFF39C6A5),
-              _ChatPreset(label: 'رز تیره', colors: [Color(0xFF3B2437), Color(0xFF17152B)], seed: 0xFFFF78B7),
+              _ChatPreset(label: 'بنفش فضایی', colors: [Color(0xFF302047), Color(0xFF11131A)], seed: 0xFF8B5CF6, style: 'galaxy'),
+              _ChatPreset(label: 'اقیانوس آبی', colors: [Color(0xFF10202D), Color(0xFF0B1220)], seed: 0xFF36B8FF, style: 'ocean'),
+              _ChatPreset(label: 'سبز آرام', colors: [Color(0xFF173A45), Color(0xFF11131A)], seed: 0xFF39C6A5, style: 'aurora'),
+              _ChatPreset(label: 'رز تیره', colors: [Color(0xFF3B2437), Color(0xFF17152B)], seed: 0xFFFF78B7, style: 'neon'),
               _ChatPreset(label: 'یاسی روشن', colors: [Color(0xFFF1ECFF), Color(0xFFF6F7FB)], seed: 0xFF8B5CF6),
               _ChatPreset(label: 'سفید مینیمال', colors: [Color(0xFFF5F5F7), Color(0xFFEAF4FF)], seed: 0xFF5264D8),
               _ChatPreset(label: 'غروب گرم', colors: [Color(0xFF552B42), Color(0xFF21172D)], seed: 0xFFFF916D),
-              _ChatPreset(label: 'زمردی لوکس', colors: [Color(0xFF123B35), Color(0xFF0C191A)], seed: 0xFF40D6A0),
+              _ChatPreset(label: 'زمردی لوکس', colors: [Color(0xFF123B35), Color(0xFF0C191A)], seed: 0xFF40D6A0, style: 'aurora'),
               _ChatPreset(label: 'گرافیت مدرن', colors: [Color(0xFF303643), Color(0xFF11141B)], seed: 0xFF9AA8C5),
-              _ChatPreset(label: 'یخ آبی', colors: [Color(0xFFE6F5FF), Color(0xFFF8FBFF)], seed: 0xFF2586D8),
+              _ChatPreset(label: 'یخ آبی', colors: [Color(0xFFE6F5FF), Color(0xFFF8FBFF)], seed: 0xFF2586D8, style: 'ocean'),
+              _ChatPreset(label: 'موج موسیقی', colors: [Color(0xFF101B32), Color(0xFF24365A)], seed: 0xFF6CB8FF, style: 'music'),
+              _ChatPreset(label: 'مدار سیاره‌ها', colors: [Color(0xFF10172A), Color(0xFF1E3150)], seed: 0xFF80C8FF, style: 'orbit'),
+              _ChatPreset(label: 'شفق قطبی', colors: [Color(0xFF08272D), Color(0xFF102B42)], seed: 0xFF62E6C5, style: 'aurora'),
+              _ChatPreset(label: 'شب نئونی', colors: [Color(0xFF171329), Color(0xFF261B3F)], seed: 0xFFFF72C6, style: 'neon'),
             ],
           ),
           const SizedBox(height: 22),
@@ -266,7 +273,8 @@ class _ChatPreset extends StatelessWidget {
   final String label;
   final List<Color> colors;
   final int seed;
-  const _ChatPreset({required this.label, required this.colors, required this.seed});
+  final String style;
+  const _ChatPreset({required this.label, required this.colors, required this.seed, this.style = 'aurora'});
 
   @override
   Widget build(BuildContext context) {
@@ -280,6 +288,7 @@ class _ChatPreset extends StatelessWidget {
           HapticFeedback.selectionClick();
           await appTheme.setBackgroundSeed(colors.first.value);
           await appTheme.setSeed(seed);
+          await appTheme.setBackgroundStyle(style);
           await appTheme.setBackgroundEffects(true);
         },
         child: Ink(
