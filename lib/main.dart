@@ -13625,6 +13625,72 @@ class _ChatPageState extends State<ChatPage> {
     if (mounted) await load();
   }
 
+  Widget _emptyConversationState() {
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 88,
+              height: 88,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [scheme.primary, Color.lerp(scheme.primary, scheme.tertiary, .55)!],
+                ),
+                boxShadow: [
+                  BoxShadow(color: scheme.primary.withValues(alpha: .24), blurRadius: 28, spreadRadius: 2, offset: const Offset(0, 8)),
+                ],
+              ),
+              child: const Icon(Icons.forum_rounded, color: Colors.white, size: 39),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              trUi('گفتگو آماده است'),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: scheme.onSurface),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              trUi('اولین پیام را بنویسید؛ می‌توانید عکس، فایل یا پیام صوتی هم بفرستید.'),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5, height: 1.55, color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 9,
+              runSpacing: 9,
+              children: [
+                FilledButton.icon(
+                  onPressed: _restoreComposerFocus,
+                  icon: const Icon(Icons.edit_rounded, size: 17),
+                  label: Text(trUi('نوشتن پیام')),
+                ),
+                OutlinedButton.icon(
+                  onPressed: sending ? null : _showAttachmentPanel,
+                  icon: const Icon(Icons.add_photo_alternate_outlined, size: 17),
+                  label: Text(trUi('افزودن فایل')),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              trUi('پیام‌های شما فقط در این گفتگو نمایش داده می‌شوند.'),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant.withValues(alpha: .78)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -13907,8 +13973,8 @@ class _ChatPageState extends State<ChatPage> {
                 },
                 child: loading
                   ? Center(child: CircularProgressIndicator())
-                  : messages.isEmpty
-                      ? Center(child: Text(trUi('هنوز پیامی یا سابقه تماسی وجود ندارد.')))
+                  : displayItems.isEmpty
+                      ? _emptyConversationState()
                       : ListView.builder(
                           controller: _messagesScroll,
                           physics: BouncingScrollPhysics(),
