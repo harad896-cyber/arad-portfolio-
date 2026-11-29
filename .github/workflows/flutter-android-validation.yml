@@ -261,4 +261,7 @@ jobs:
         uses: actions/deploy-pages@v4
       - name: Retry GapResan browser preview deployment
         if: steps.deployment.outcome == 'failure'
+        run: sleep 20
+      - name: Deploy GapResan browser preview (retry)
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
