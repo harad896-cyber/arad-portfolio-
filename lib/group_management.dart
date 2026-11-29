@@ -974,15 +974,15 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       const SizedBox(height: 8),
       Card(child: Column(children: [
         const ListTile(title: Text('تنظیمات گروه', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
-        SwitchListTile(title: const Text('قابل جستجو بودن گروه'), subtitle: Text((group!['username'] ?? '').toString().isEmpty ? 'روشن‌کردن این گزینه نیازمند نام کاربری یکتا است.' : 'عمومی: @${group!['username']} • خصوصی: فقط با دعوت'), value: group!['is_public'] == true, onChanged: canEditGroup ? changePublicVisibility : null),
-        SwitchListTile(title: const Text('تأیید درخواست عضویت'), subtitle: const Text('روشن: افراد پس از درخواست و تأیید مدیر وارد گروه می‌شوند.'), value: group!['join_approval'] == true, onChanged: canEditGroup ? (v) => updateSettings(approval: v) : null),
-        SwitchListTile(title: const Text('ارسال پیام فقط برای مدیران'), subtitle: const Text('روشن: فقط مدیران پیام می‌فرستند. خاموش: اعضای مجاز هم می‌توانند گفتگو کنند.'), value: group!['only_admins_can_post'] == true, onChanged: canEditGroup ? (v) => updateSettings(adminsPost: v) : null),
+        SwitchListTile(title: const Text('قابل جستجو بودن گروه'), subtitle: Text((group!['username'] ?? '').toString().isEmpty ? 'روشن‌کردن این گزینه نیازمند نام کاربری یکتا است.' : 'عمومی: @${group!['username']} • خصوصی: فقط با دعوت'), value: group!['is_public'] == true, onChanged: canEditGroup && !busy ? changePublicVisibility : null),
+        SwitchListTile(title: const Text('تأیید درخواست عضویت'), subtitle: const Text('روشن: افراد پس از درخواست و تأیید مدیر وارد گروه می‌شوند.'), value: group!['join_approval'] == true, onChanged: canEditGroup && !busy ? (v) => updateSettings(approval: v) : null),
+        SwitchListTile(title: const Text('ارسال پیام فقط برای مدیران'), subtitle: const Text('روشن: فقط مدیران پیام می‌فرستند. خاموش: اعضای مجاز هم می‌توانند گفتگو کنند.'), value: group!['only_admins_can_post'] == true, onChanged: canEditGroup && !busy ? (v) => updateSettings(adminsPost: v) : null),
         SwitchListTile(
           secondary: const Icon(Icons.group_add_rounded),
           title: const Text('فقط مدیران عضو اضافه کنند'),
           subtitle: const Text('در حالت خاموش، اعضا هم می‌توانند افراد را اضافه کنند.'),
           value: group!['only_admins_can_add'] == true,
-          onChanged: canEditGroup ? (v) => updateSettings(adminsAdd: v) : null,
+          onChanged: canEditGroup && !busy ? (v) => updateSettings(adminsAdd: v) : null,
         ),
         ListTile(
           leading: const Icon(Icons.auto_delete_rounded),
@@ -997,7 +997,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           title: const Text('واکنش به پیام‌ها'),
           subtitle: const Text('روشن: اعضا می‌توانند با ایموجی به پیام‌ها واکنش نشان دهند.'),
           value: group!['allow_reactions'] != false,
-          onChanged: canEditGroup ? (v) => updateSettings(reactions: v) : null,
+          onChanged: canEditGroup && !busy ? (v) => updateSettings(reactions: v) : null,
         ),
       ])),
       if (canRemoveMembers || canDeleteMessages || owner) ...[
