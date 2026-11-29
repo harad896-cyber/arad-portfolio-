@@ -84,9 +84,9 @@ class ChatWallpaperPainter extends CustomPainter {
     final glow = Paint()
       ..color = accent.withValues(alpha: .075)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 34);
-    canvas.drawCircle(Offset(w * .84, h * .12), math.min(w, h) * .26, glow);
+    canvas.drawCircle(Offset(w * .84, h * .12), (math.min(w, h) * .26).toDouble(), glow);
     glow.color = accent.withValues(alpha: .045);
-    canvas.drawCircle(Offset(w * .08, h * .78), math.min(w, h) * .34, glow);
+    canvas.drawCircle(Offset(w * .08, h * .78), (math.min(w, h) * .34).toDouble(), glow);
 
     switch (style) {
       case 'space':
