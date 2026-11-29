@@ -1554,7 +1554,7 @@ class AppThemeController extends ChangeNotifier {
     await p.setString('chat_background_style_$_scope', value);
     notifyListeners();
   }
-    Future<void> setBackgroundEffects(bool value) async {
+  Future<void> setBackgroundEffects(bool value) async {
     backgroundEffects = value;
     final p = await SharedPreferences.getInstance();
     await p.setBool('chat_background_effects_$_scope', value);
@@ -13821,20 +13821,6 @@ class _ChatPageState extends State<ChatPage> {
                     })(),
                   ),
                 ),
-                if (_chatType == 'direct')
-                  Positioned(
-                    right: -1,
-                    bottom: -1,
-                    child: Container(
-                      width: 9,
-                      height: 9,
-                      decoration: BoxDecoration(
-                        color: Color(0xFF35C759),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: scheme.surface, width: 2),
-                      ),
-                    ),
-                  ),
               ],
             ),
             SizedBox(width: 10),
