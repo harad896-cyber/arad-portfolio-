@@ -34,6 +34,7 @@ import 'channel_management.dart';
 import 'invite.dart';
 import 'profile_page.dart';
 import 'chat_background_page.dart';
+import 'chat_wallpaper_pattern.dart';
 import 'call_session.dart';
 import 'voice_message_player.dart';
 import 'polish_widgets.dart';
@@ -1490,6 +1491,7 @@ class AppThemeController extends ChangeNotifier {
   int backgroundSeed = 0xFF071A2D;
   String? backgroundImageBase64;
   bool backgroundEffects = true;
+  String backgroundStyle = 'aurora';
   static const int _themeRevision = 6;
 
   String get _scope {
@@ -1518,6 +1520,7 @@ class AppThemeController extends ChangeNotifier {
     }
     backgroundImageBase64 = p.getString('chat_background_image_$key');
     backgroundEffects = p.getBool('chat_background_effects_$key') ?? true;
+    backgroundStyle = p.getString('chat_background_style_$key') ?? 'aurora';
     notifyListeners();
   }
   Future<void> setDark(bool value) async {
@@ -1547,6 +1550,12 @@ class AppThemeController extends ChangeNotifier {
     backgroundEffects = value;
     final p = await SharedPreferences.getInstance();
     await p.setBool('chat_background_effects_$_scope', value);
+    notifyListeners();
+  }
+  Future<void> setBackgroundStyle(String value) async {
+    backgroundStyle = value;
+    final p = await SharedPreferences.getInstance();
+    await p.setString('chat_background_style_$_scope', value);
     notifyListeners();
   }
   Future<void> setSeed(int value) async {
@@ -13561,6 +13570,8 @@ class _ChatPageState extends State<ChatPage> {
           fit: StackFit.expand,
           children: [
             _AmbientChatGlow(enabled: appTheme.backgroundEffects, primary: scheme.primary),
+            if (appTheme.backgroundEffects && appTheme.backgroundImageBase64 == null)
+              ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: scheme.primary),
             Column(
           children: [
             Expanded(
