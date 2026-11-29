@@ -255,4 +255,10 @@ jobs:
       - name: Publish GapResan browser preview
         if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/gapresan-fun-zone' || github.ref == 'refs/heads/feature/gapresan-dice-prototype' || github.ref == 'refs/heads/feature/gapresan-polish-test')
         id: deployment
+        # GitHub Pages artifact metadata can briefly lag after upload. Keep
+        # the deploy step retryable instead of marking a healthy build red.
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Retry GapResan browser preview deployment
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
