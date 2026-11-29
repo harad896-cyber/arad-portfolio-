@@ -9964,14 +9964,27 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _deliverOfflineMessage(Map<String, dynamic> item) async {
     final clientId = item['client_message_id']?.toString() ?? '';
     if (clientId.isEmpty) return;
-    final saved = Map<String, dynamic>.from(await supabase.from('messages').upsert({
+    final payload = <String, dynamic>{
       'conversation_id': widget.id,
       'sender_id': item['sender_id'],
       'body': item['body'],
       'message_type': 'text',
       'reply_to': item['reply_to'],
       'client_message_id': clientId,
-    }, onConflict: 'client_message_id').select().single().timeout(const Duration(seconds: 15)));
+    };
+    Map<String, dynamic> saved;
+    try {
+      saved = Map<String, dynamic>.from(await supabase.from('messages')
+          .insert(payload).select().single().timeout(const Duration(seconds: 15)));
+    } catch (insertError) {
+      // A timed-out insert may already have committed. Resolve by the unique
+      // client ID instead of retrying with a second server-side message.
+      final existing = await supabase.from('messages')
+          .select().eq('client_message_id', clientId).maybeSingle()
+          .timeout(const Duration(seconds: 8));
+      if (existing == null) rethrow;
+      saved = Map<String, dynamic>.from(existing);
+    }
     _offlineOutbox.removeWhere((entry) => entry['client_message_id'] == clientId);
     await _persistOfflineOutbox();
     if (!mounted) return;
