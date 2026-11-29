@@ -14818,7 +14818,14 @@ class _ScheduledMessagesPageState extends State<ScheduledMessagesPage> {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('پیام‌های زمان‌بندی‌شده'),
+        title: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('پیام‌های زمان‌بندی‌شده'),
+            Text(widget.title, style: TextStyle(fontSize: 10, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          ],
+        ),
         actions: [IconButton(tooltip: 'تازه‌سازی', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh_rounded))],
       ),
       body: _loading
