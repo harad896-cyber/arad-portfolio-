@@ -3205,7 +3205,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
             shrinkWrap: true,
             physics: NeverScrollableScrollPhysics(),
             itemCount: presets.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.72),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.58),
             itemBuilder: (context, i) {
               final p = presets[i];
               final selected = appTheme.backgroundSeed == p.color && appTheme.seed == p.accent && appTheme.dark == p.isDark && !hasImage;
@@ -3223,15 +3223,15 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: [Color(p.color), Color.lerp(Color(p.color), Color(p.accent), .22)!],
+                      colors: [p.backgroundColor, p.softAccent],
                     ),
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
-                      color: selected ? Color(p.accent) : Colors.white.withValues(alpha: .14),
+                      color: selected ? p.accentColor : Colors.white.withValues(alpha: .18),
                       width: selected ? 2.5 : 1,
                     ),
                     boxShadow: selected ? [
-                      BoxShadow(color: Color(p.accent).withValues(alpha: .24), blurRadius: 14, spreadRadius: 1),
+                      BoxShadow(color: p.accentColor.withValues(alpha: .28), blurRadius: 16, spreadRadius: 1, offset: Offset(0, 5)),
                     ] : const [],
                   ),
                   child: Stack(
@@ -3244,7 +3244,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
                           height: 104,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: Color(p.accent).withValues(alpha: .22),
+                            color: p.accentColor.withValues(alpha: .24),
                           ),
                         ),
                       ),
@@ -3262,12 +3262,12 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
                                   decoration: BoxDecoration(
                                     color: Color(p.accent).withValues(alpha: .22),
                                     borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: Colors.white.withValues(alpha: .18)),
+                                    border: Border.all(color: Colors.white.withValues(alpha: .24)),
                                   ),
                                   child: Icon(
                                     selected ? Icons.check_rounded : Icons.palette_rounded,
                                     size: 17,
-                                    color: p.isDark ? Colors.white : Color(p.accent),
+                                    color: p.previewTextColor,
                                   ),
                                 ),
                                 const Spacer(),
@@ -3283,7 +3283,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color: p.isDark ? Colors.white : const Color(0xFF172033),
+                                      color: p.previewTextColor,
                                       fontWeight: FontWeight.w900,
                                       fontSize: 13,
                                     ),
@@ -3296,7 +3296,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
                                     color: Color(p.accent),
                                     borderRadius: BorderRadius.circular(20),
                                     boxShadow: [
-                                      BoxShadow(color: Color(p.accent).withValues(alpha: .38), blurRadius: 8),
+                                      BoxShadow(color: p.accentColor.withValues(alpha: .42), blurRadius: 10),
                                     ],
                                   ),
                                 ),
