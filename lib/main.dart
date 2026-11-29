@@ -13743,6 +13743,9 @@ class _ChatPageState extends State<ChatPage> {
                 case 'saved':
                   Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage()));
                   break;
+                case 'scheduled':
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => ScheduledMessagesPage(conversationId: widget.id, title: _localChatTitle ?? widget.title)));
+                  break;
                 case 'appearance':
                   Navigator.push(context, MaterialPageRoute(builder: (_) => AppAppearancePage()));
                   break;
@@ -13760,6 +13763,7 @@ class _ChatPageState extends State<ChatPage> {
               PopupMenuItem(value: 'info', child: ListTile(dense: true, leading: Icon(Icons.info_outline_rounded), title: Text(trUi('اطلاعات گفتگو')))),
               PopupMenuItem(value: 'settings', child: ListTile(dense: true, leading: Icon(Icons.tune_rounded), title: Text(trUi('تنظیمات گفتگو')))),
               PopupMenuItem(value: 'saved', child: ListTile(dense: true, leading: Icon(Icons.bookmark_border_rounded), title: Text(trUi('پیام‌های ذخیره‌شده')))),
+              PopupMenuItem(value: 'scheduled', child: ListTile(dense: true, leading: Icon(Icons.schedule_send_rounded), title: Text(trUi('پیام‌های زمان‌بندی‌شده')))),
             ],
           ),
           FutureBuilder<bool>(
@@ -14697,6 +14701,208 @@ class MessageSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
     icon: Icon(Icons.arrow_back),
     onPressed: () => close(context, null),
   );
+}
+
+class ScheduledMessagesPage extends StatefulWidget {
+  final String conversationId;
+  final String title;
+  const ScheduledMessagesPage({super.key, required this.conversationId, required this.title});
+
+  @override
+  State<ScheduledMessagesPage> createState() => _ScheduledMessagesPageState();
+}
+
+class _ScheduledMessagesPageState extends State<ScheduledMessagesPage> {
+  final _client = Supabase.instance.client;
+  bool _loading = true;
+  String? _error;
+  List<Map<String, dynamic>> _items = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (mounted) setState(() { _loading = true; _error = null; });
+    try {
+      final rows = await _client.from('scheduled_messages')
+          .select('id,body,scheduled_for,status,created_at,error_message')
+          .eq('conversation_id', widget.conversationId)
+          .order('scheduled_for', ascending: true)
+          .limit(100)
+          .timeout(const Duration(seconds: 8));
+      if (!mounted) return;
+      setState(() {
+        _items = List<Map<String, dynamic>>.from(rows);
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = _friendlyError(e.toString());
+        _loading = false;
+      });
+    }
+  }
+
+  String _when(dynamic value) {
+    final date = DateTime.tryParse('$value')?.toLocal();
+    if (date == null) return 'زمان نامشخص';
+    final now = DateTime.now();
+    final day = DateTime(date.year, date.month, date.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final label = day == today
+        ? 'امروز'
+        : day == today.add(const Duration(days: 1))
+            ? 'فردا'
+            : '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}';
+    return '$label • ${TimeOfDay.fromDateTime(date).format(context)}';
+  }
+
+  String _statusLabel(String status) {
+    switch (status) {
+      case 'pending': return 'در انتظار ارسال';
+      case 'processing': return 'در حال ارسال';
+      case 'sent': return 'ارسال‌شده';
+      case 'cancelled': return 'لغوشده';
+      case 'failed': return 'ارسال ناموفق';
+      default: return 'وضعیت نامشخص';
+    }
+  }
+
+  Color _statusColor(String status, ColorScheme scheme) {
+    switch (status) {
+      case 'sent': return const Color(0xFF269B68);
+      case 'failed': return scheme.error;
+      case 'cancelled': return scheme.onSurfaceVariant;
+      case 'pending':
+      case 'processing':
+        return scheme.primary;
+      default: return scheme.onSurfaceVariant;
+    }
+  }
+
+  Future<void> _cancel(Map<String, dynamic> item) async {
+    final id = item['id']?.toString() ?? '';
+    if (id.isEmpty || item['status'] != 'pending') return;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('لغو پیام زمان‌بندی‌شده'),
+        content: const Text('این پیام دیگر در زمان تعیین‌شده ارسال نمی‌شود.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('بازگشت')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('لغو زمان‌بندی')),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    try {
+      await _client.from('scheduled_messages').update({
+        'status': 'cancelled',
+        'cancelled_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', id).eq('status', 'pending').select('id').maybeSingle();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('زمان‌بندی پیام لغو شد.')));
+        await _load();
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('لغو پیام انجام نشد: ${_friendlyError(e.toString())}')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('پیام‌های زمان‌بندی‌شده'),
+        actions: [IconButton(tooltip: 'تازه‌سازی', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh_rounded))],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.cloud_off_rounded, size: 38, color: scheme.error),
+                      const SizedBox(height: 10),
+                      Text(_error!, textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(onPressed: _load, icon: const Icon(Icons.refresh_rounded), label: const Text('تلاش دوباره')),
+                    ]),
+                  ),
+                )
+              : _items.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(28),
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.schedule_send_rounded, size: 48, color: scheme.primary),
+                          const SizedBox(height: 12),
+                          const Text('هنوز پیامی زمان‌بندی نکرده‌اید.', style: TextStyle(fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 6),
+                          Text('پیام بعدی را از دکمهٔ ساعت کنار دکمهٔ ارسال برنامه‌ریزی کنید.', textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant)),
+                        ]),
+                      ),
+                    )
+                  : RefreshIndicator(
+                      onRefresh: _load,
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
+                        itemCount: _items.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (context, index) {
+                          final item = _items[index];
+                          final status = item['status']?.toString() ?? '';
+                          final color = _statusColor(status, scheme);
+                          final body = item['body']?.toString() ?? '';
+                          return Card(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    width: 42,
+                                    height: 42,
+                                    decoration: BoxDecoration(color: color.withValues(alpha: .12), borderRadius: BorderRadius.circular(14)),
+                                    child: Icon(Icons.schedule_send_rounded, color: color),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                      Text(body, maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, height: 1.4)),
+                                      const SizedBox(height: 6),
+                                      Text(_when(item['scheduled_for']), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                                      const SizedBox(height: 5),
+                                      Row(children: [
+                                        Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+                                        const SizedBox(width: 5),
+                                        Text(_statusLabel(status), style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w800)),
+                                      ]),
+                                      if (status == 'failed' && (item['error_message']?.toString().isNotEmpty ?? false))
+                                        Padding(padding: const EdgeInsets.only(top: 4), child: Text(item['error_message'].toString(), style: TextStyle(fontSize: 11, color: scheme.error))),
+                                    ]),
+                                  ),
+                                  if (status == 'pending')
+                                    IconButton(
+                                      tooltip: 'لغو زمان‌بندی',
+                                      onPressed: () => _cancel(item),
+                                      icon: Icon(Icons.cancel_outlined, color: scheme.error),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+    );
+  }
 }
 
 class AppLockGate extends StatefulWidget {
