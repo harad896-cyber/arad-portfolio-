@@ -13885,9 +13885,9 @@ class _ChatPageState extends State<ChatPage> {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              dark ? Color.alphaBlend(Color(appTheme.backgroundSeed).withValues(alpha: .48), Color(0xFF090A0F)) : Color(appTheme.backgroundSeed),
-              Color.alphaBlend(scheme.primary.withValues(alpha: .045), dark ? Color.alphaBlend(Color(appTheme.backgroundSeed).withValues(alpha: .48), Color(0xFF090A0F)) : Color(appTheme.backgroundSeed)),
-              dark ? Color.alphaBlend(Color(appTheme.backgroundSeed).withValues(alpha: .48), Color(0xFF090A0F)) : Color(appTheme.backgroundSeed),
+              Color(appTheme.backgroundSeed),
+              Color.alphaBlend(scheme.primary.withValues(alpha: .045), Color(appTheme.backgroundSeed)),
+              Color(appTheme.backgroundSeed),
             ],
           ) : null,
         ),
