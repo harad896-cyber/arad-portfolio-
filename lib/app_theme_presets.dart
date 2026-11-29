@@ -13,6 +13,11 @@ class AppThemePreset {
   final int accent;
 
   bool get isDark => Color(color).computeLuminance() < 0.42;
+
+  Color get backgroundColor => Color(color);
+  Color get accentColor => Color(accent);
+  Color get previewTextColor => isDark ? Colors.white : const Color(0xFF172033);
+  Color get softAccent => Color.lerp(backgroundColor, accentColor, .18)!;
 }
 
 class AppThemePresets {
@@ -52,5 +57,18 @@ class AppThemePresets {
     AppThemePreset(name: 'سبز کریستالی', color: 0xFFE7F5EF, accent: 0xFF238B69),
     AppThemePreset(name: 'بنفش مهتابی', color: 0xFF241F3D, accent: 0xFFA99BFF),
     AppThemePreset(name: 'آبی قطبی', color: 0xFFEAF5FC, accent: 0xFF397FBA),
+    // Curated premium palettes with balanced surface/accent combinations.
+    AppThemePreset(name: 'یخچال کریستالی', color: 0xFFF1FAFF, accent: 0xFF2878B8),
+    AppThemePreset(name: 'سبز زیتونی', color: 0xFF292F20, accent: 0xFFB6C66A),
+    AppThemePreset(name: 'آلبالویی لوکس', color: 0xFF321D2B, accent: 0xFFE879A8),
+    AppThemePreset(name: 'آبی آسمانی', color: 0xFFEAF4FF, accent: 0xFF3979D6),
+    AppThemePreset(name: 'قهوه‌ای موکا', color: 0xFF30251F, accent: 0xFFD6A77A),
+    AppThemePreset(name: 'نعنایی آرام', color: 0xFFEAF8F2, accent: 0xFF16866B),
+    AppThemePreset(name: 'گرافیت نقره‌ای', color: 0xFF20252B, accent: 0xFFB5C4D2),
+    AppThemePreset(name: 'مرجان اقیانوسی', color: 0xFF17313A, accent: 0xFFFF927E),
+    AppThemePreset(name: 'یاسی ابری', color: 0xFFF4F0FF, accent: 0xFF7757C8),
+    AppThemePreset(name: 'زمرد شب', color: 0xFF102B25, accent: 0xFF55D6A5),
+    AppThemePreset(name: 'کهربایی', color: 0xFF332719, accent: 0xFFFFC46B),
+    AppThemePreset(name: 'رز روشن', color: 0xFFFFF0F3, accent: 0xFFC94F78),
   ];
 }
