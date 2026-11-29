@@ -10725,6 +10725,8 @@ class _ChatPageState extends State<ChatPage> {
         });
         // Persist the latest server-confirmed messages for quick/offline reopening.
         await _saveCachedChat(loaded);
+        await _restoreOfflineOutbox();
+        if (_offlineOutbox.isNotEmpty) unawaited(_flushOfflineOutbox());
         if (widget.targetMessageId != null && !_didJumpToTargetMessage) {
           _didJumpToTargetMessage = true;
           WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToTargetMessage());
