@@ -10948,6 +10948,11 @@ class _ChatPageState extends State<ChatPage> {
             showMsg(context, 'برای دریافت سابقهٔ این گفتگو، اتصال اینترنت لازم است؛ گفتگوهای ذخیره‌شده در حالت آفلاین باز می‌شوند.');
           }
         }
+        // This offline exit happens before the network-sync try/finally below.
+        // Release the serialized-load guard here so reconnecting can start a
+        // fresh sync instead of leaving every later load queued forever.
+        _chatLoadInProgress = false;
+        _chatLoadQueued = false;
         return;
       }
     } catch (connectivityError) {
