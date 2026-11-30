@@ -13240,6 +13240,8 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<bool> _isGroupAdmin() async {
+    // Direct chats must never expose group/channel administration.
+    if (_chatType != 'group' && _chatType != 'channel') return false;
     final uid = supabase.auth.currentUser?.id;
     if (uid == null) return false;
     try {
