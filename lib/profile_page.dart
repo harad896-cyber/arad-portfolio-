@@ -294,8 +294,13 @@ class _ProfilePageState extends State<ProfilePage> {
         'is_online': true,
         'last_seen': DateTime.now().toIso8601String(),
       };
-      await supabase.from('profiles').upsert(data);
-      profile.addAll(data);
+      final saved = await supabase
+          .from('profiles')
+          .upsert(data, onConflict: 'id')
+          .select('id,username,display_name,avatar_url,bio,is_online,last_seen')
+          .single();
+      // Confirm the server actually returned the persisted row before showing success.
+      profile.addAll(Map<String, dynamic>.from(saved));
       // Keep the local profile snapshot in sync so the next open is instant and not stale.
       try {
         final prefs = await SharedPreferences.getInstance();
