@@ -310,17 +310,28 @@ class _ProfilePageState extends State<ProfilePage> {
     }
     setState(() => saving = true);
     try {
-      final data = <String, dynamic>{
-        'id': user.id,
+      final submittedBio = bio.text.trim();
+      final updates = <String, dynamic>{
         'display_name': display,
         'username': cleanUsername.isEmpty ? null : cleanUsername,
-        'bio': bio.text.trim(),
+        'bio': submittedBio,
         'is_online': true,
-        'last_seen': DateTime.now().toIso8601String(),
+        'last_seen': DateTime.now().toUtc().toIso8601String(),
       };
-      final saved = await supabase
+      // This is an existing profile row: update it directly under the
+      // profiles_update_own RLS policy. Only bootstrap a row when it truly
+      // does not exist, rather than relying on an INSERT ... ON CONFLICT
+      // request for every normal profile edit.
+      final updatedRow = await supabase
           .from('profiles')
-          .upsert(data, onConflict: 'id')
+          .update(updates)
+          .eq('id', user.id)
+          .select('id,username,display_name,avatar_url,bio,is_online,last_seen')
+          .maybeSingle()
+          .timeout(const Duration(seconds: 12));
+      final saved = updatedRow ?? await supabase
+          .from('profiles')
+          .upsert({'id': user.id, ...updates}, onConflict: 'id')
           .select('id,username,display_name,avatar_url,bio,is_online,last_seen')
           .single()
           .timeout(const Duration(seconds: 12));
@@ -328,7 +339,7 @@ class _ProfilePageState extends State<ProfilePage> {
       // with the exact values the user submitted before closing the editor.
       if (saved['display_name']?.toString() != display ||
           (saved['username']?.toString() ?? '') != cleanUsername ||
-          (saved['bio']?.toString() ?? '') != bio.text.trim()) {
+          (saved['bio']?.toString() ?? '') != submittedBio) {
         throw StateError('اطلاعات برگشتی با تغییرات واردشده یکسان نیست.');
       }
       profile.addAll(Map<String, dynamic>.from(saved));
