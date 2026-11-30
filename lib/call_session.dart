@@ -131,14 +131,44 @@ class _CallSessionPageState extends State<CallSessionPage> {
   }
 
   Future<void> _acceptIncoming() async {
-    final sdp = _pendingOfferSdp;
     final peer = _peer;
-    if (sdp == null || peer == null) {
-      if (mounted) setState(() => _status = 'در انتظار اطلاعات تماس...');
-      return;
-    }
+    if (peer == null || _ending) return;
     try {
       _acceptedIncoming = true;
+
+      // The caller creates the database row before publishing offer_sdp.
+      // If the callee answers during that short window, the initial read can
+      // legitimately be empty and the one-shot Realtime broadcast may be
+      // missed while the channel is subscribing. Re-read the authoritative
+      // call row briefly instead of leaving the call stuck on its icon.
+      var sdp = _pendingOfferSdp;
+      final callId = _callId;
+      final deadline = DateTime.now().add(const Duration(seconds: 12));
+      while ((sdp == null || sdp.trim().isEmpty) &&
+          callId != null && !_ending && mounted &&
+          DateTime.now().isBefore(deadline)) {
+        final row = await supabase.from('call_sessions')
+            .select('offer_sdp,status')
+            .eq('id', callId)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 4));
+        final status = row?['status']?.toString();
+        if (status == 'rejected' || status == 'cancelled' ||
+            status == 'ended' || status == 'failed') {
+          throw Exception('تماس توسط طرف مقابل پایان یافت.');
+        }
+        final latest = row?['offer_sdp']?.toString();
+        if (latest != null && latest.trim().isNotEmpty) {
+          sdp = latest;
+          _pendingOfferSdp = latest;
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+      }
+      if (sdp == null || sdp.trim().isEmpty) {
+        throw Exception('اطلاعات تماس از طرف مقابل دریافت نشد. دوباره تماس بگیرید.');
+      }
+      if (_ending || !mounted) return;
       await peer.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
       _remoteDescriptionSet = true;
       await _flushRemoteCandidates();
