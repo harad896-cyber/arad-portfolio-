@@ -13071,6 +13071,121 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _removeRealtimeMessage(String messageId) {
+    if (messageId.isEmpty || !messages.any((message) => '${message['id']}' == messageId)) return;
+    setState(() {
+      messages = messages.where((message) => '${message['id']}' != messageId).toList();
+      timelineItems = timelineItems.where((item) =>
+          item['__kind'] != 'message' || '${item['id']}' != messageId).toList();
+      attachments.remove(messageId);
+      reactions.remove(messageId);
+      readReceipts.remove(messageId);
+    });
+    unawaited(_saveCachedChat(messages));
+  }
+
+  void _handleRealtimeMessage(dynamic payload, {required bool deleted}) {
+    try {
+      final raw = deleted ? payload.oldRecord : payload.newRecord;
+      if (raw is! Map || raw.isEmpty) return;
+      final row = Map<String, dynamic>.from(raw);
+      final id = row['id']?.toString() ?? '';
+      if (id.isEmpty) return;
+      final belongsToThisChat = row['conversation_id']?.toString() == widget.id ||
+          messages.any((message) => '${message['id']}' == id);
+      if (!belongsToThisChat) return;
+      if (deleted || row['deleted_at'] != null || _locallyHiddenMessageIds.contains(id)) {
+        _removeRealtimeMessage(id);
+        return;
+      }
+
+      // Keep realtime inserts/edits local to one bubble. Re-fetching the full
+      // 120-message history on every delivery/read update caused scroll jumps
+      // and repeated loading indicators while people were actively chatting.
+      final clientId = row['client_message_id']?.toString();
+      final existingIndex = messages.indexWhere((message) =>
+          '${message['id']}' == id ||
+          (clientId != null && clientId.isNotEmpty &&
+              message['client_message_id']?.toString() == clientId));
+      final merged = <String, dynamic>{
+        if (existingIndex >= 0) ...messages[existingIndex],
+        ...row,
+      };
+      final stickToBottom = !_messagesScroll.hasClients ||
+          (_messagesScroll.position.maxScrollExtent - _messagesScroll.position.pixels < 90);
+      setState(() {
+        messages = [
+          ...messages.where((message) =>
+              '${message['id']}' != id &&
+              !(clientId != null && clientId.isNotEmpty &&
+                  message['client_message_id']?.toString() == clientId)),
+          merged,
+        ]..sort((a, b) {
+          final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+          final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+          return ad.compareTo(bd);
+        });
+        timelineItems = [
+          ...timelineItems.where((item) => item['__kind'] != 'message' ||
+              ('${item['id']}' != id &&
+               !(clientId != null && clientId.isNotEmpty &&
+                   item['client_message_id']?.toString() == clientId))),
+          <String, dynamic>{...merged, '__kind': 'message'},
+        ]..sort((a, b) {
+          final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+          final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+          return ad.compareTo(bd);
+        });
+        if (!stickToBottom && merged['sender_id']?.toString() != supabase.auth.currentUser?.id) {
+          _showJumpToLatest = true;
+        }
+      });
+      unawaited(_saveCachedChat(messages));
+      if (stickToBottom) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _messagesScroll.hasClients) _jumpToLatest();
+        });
+      }
+      final senderId = merged['sender_id']?.toString() ?? '';
+      if (senderId.isNotEmpty && senderId != supabase.auth.currentUser?.id &&
+          !profiles.containsKey(senderId)) {
+        unawaited(_loadRealtimeSenderProfile(senderId));
+      }
+      if (senderId.isNotEmpty && senderId != supabase.auth.currentUser?.id) {
+        unawaited(markRead());
+      }
+      // If the first page is still hydrating, schedule one quiet reconciliation
+      // so its final setState cannot overwrite a just-arrived realtime message.
+      if (_chatLoadInProgress) _chatLoadQueued = true;
+    } catch (error) {
+      debugPrint('Realtime message update ignored safely: $error');
+    }
+  }
+
+  Future<void> _loadRealtimeSenderProfile(String userId) async {
+    try {
+      final row = await supabase.from('profiles')
+          .select('id,display_name,username,avatar_url,is_online,last_seen')
+          .eq('id', userId).maybeSingle()
+          .timeout(const Duration(seconds: 5));
+      if (row == null || !mounted) return;
+      setState(() => profiles[userId] = Map<String, dynamic>.from(row));
+    } catch (_) {}
+  }
+
+  void _handleMessageDeletion(dynamic payload) {
+    try {
+      final row = payload.newRecord;
+      if (row is! Map || row.isEmpty) return;
+      final uid = supabase.auth.currentUser?.id;
+      if (uid == null || row['user_id']?.toString() != uid) return;
+      final messageId = row['message_id']?.toString() ?? '';
+      if (messageId.isEmpty || !messages.any((message) => '${message['id']}' == messageId)) return;
+      unawaited(_setLocalMessageHidden(messageId, true));
+      _removeRealtimeMessage(messageId);
+    } catch (_) {}
+  }
+
   void _scheduleChatReload() {
     // Structural changes (membership, group audit, deletions) may need a full
     // reconciliation, but they should never blank or re-label an open chat.
@@ -13188,21 +13303,22 @@ class _ChatPageState extends State<ChatPage> {
         schema: 'public',
         table: 'messages',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (payload) => _handleRealtimeMessage(payload, deleted: false),
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.update,
         schema: 'public',
         table: 'messages',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (payload) => _handleRealtimeMessage(payload, deleted: false),
       )
-      // Refresh immediately when another client physically deletes a message.
+      // DELETE payloads may contain only the row ID, so the handler verifies
+      // membership against the messages already rendered in this conversation.
       .onPostgresChanges(
         event: PostgresChangeEvent.delete,
         schema: 'public',
         table: 'messages',
-        callback: (_) => _scheduleChatReload(),
+        callback: (payload) => _handleRealtimeMessage(payload, deleted: true),
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.all,
@@ -13261,7 +13377,7 @@ class _ChatPageState extends State<ChatPage> {
         event: PostgresChangeEvent.insert,
         schema: 'public',
         table: 'message_user_deletions',
-        callback: (_) => _scheduleChatReload(),
+        callback: (payload) => _handleMessageDeletion(payload),
       )
       .subscribe();  }
 
