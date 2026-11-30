@@ -13049,9 +13049,13 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _scheduleChatReload() {
+    // A Realtime message refresh must not cancel the connectivity listener.
+    // That listener is responsible for retrying the offline outbox after the
+    // device reconnects, and is disposed only when this chat route is closed.
     _chatReloadDebounce?.cancel();
-    unawaited(_connectivitySubscription?.cancel());
-    _chatReloadDebounce = Timer(Duration(milliseconds: 350), () { if (mounted) unawaited(load()); });
+    _chatReloadDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) unawaited(load());
+    });
   }
 
   void _scheduleMessageMetadataRefresh(dynamic payload, {required bool receipts}) {
