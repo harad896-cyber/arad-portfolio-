@@ -248,6 +248,57 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     finally { if (mounted) setState(() => busy = false); }
   }
 
+  Future<void> removeGroupAvatar() async {
+    if (!canEditGroup || busy || group == null) return;
+    final oldUrl = (group!['avatar_url'] ?? '').toString().trim();
+    if (oldUrl.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('حذف عکس گروه'),
+        content: const Text('عکس فعلی گروه حذف شود؟ تصویر پیش‌فرض گروه نمایش داده خواهد شد.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('انصراف')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(dialog).colorScheme.error),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('حذف عکس'),
+          ),
+        ],
+      ),
+    ) ?? false;
+    if (!confirmed || !mounted) return;
+    setState(() => busy = true);
+    try {
+      final current = group!;
+      await db.rpc('update_group_settings', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_title': current['title'],
+        'p_description': current['description'],
+        'p_avatar_url': null,
+        'p_is_public': current['is_public'] ?? false,
+        'p_username': current['username'],
+        'p_join_approval': current['join_approval'] ?? false,
+        'p_only_admins_can_post': current['only_admins_can_post'] ?? false,
+        'p_only_admins_can_add': current['only_admins_can_add'] ?? false,
+        'p_auto_delete_seconds': current['auto_delete_seconds'] ?? 0,
+        'p_allow_reactions': current['allow_reactions'] ?? true,
+      });
+      final segments = Uri.tryParse(oldUrl)?.pathSegments ?? const <String>[];
+      final bucketIndex = segments.indexOf('avatars');
+      if (bucketIndex >= 0 && bucketIndex + 1 < segments.length) {
+        final objectPath = segments.skip(bucketIndex + 1).join('/');
+        try { await db.storage.from('avatars').remove([objectPath]); } catch (_) {}
+      }
+      await load();
+      toast('عکس گروه حذف شد.');
+    } catch (e) {
+      toast('حذف عکس گروه ناموفق بود: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> addMembersFromContacts() async {
     if (!canAddMembers || busy) return;
     final uid = db.auth.currentUser?.id;
@@ -375,6 +426,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     return Scaffold(appBar: AppBar(title: const Text('پروفایل گروه')), body: ListView(padding: const EdgeInsets.all(16), children: [
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
         GestureDetector(onTap: canEditGroup ? changeGroupAvatar : null, child: Stack(alignment: Alignment.bottomRight, children: [CircleAvatar(radius: 48, backgroundImage: image.isNotEmpty ? NetworkImage(image) : null, child: image.isEmpty ? const Icon(Icons.groups_rounded, size: 44) : null), if (canEditGroup) Container(padding: const EdgeInsets.all(7), decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle), child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 17))])),
+        if (canEditGroup && image.isNotEmpty) TextButton.icon(onPressed: busy ? null : removeGroupAvatar, icon: const Icon(Icons.delete_outline_rounded), label: const Text('حذف عکس گروه')),
         const SizedBox(height: 10), Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
         if ((g['username'] ?? '').toString().trim().isNotEmpty) Text('@${g['username']}', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700)),
         const SizedBox(height: 8), Text(desc.isEmpty ? 'بدون توضیحات' : desc, textAlign: TextAlign.center),
