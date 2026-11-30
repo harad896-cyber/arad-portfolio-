@@ -867,7 +867,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     final g = group!;
     setState(() => busy = true);
     try {
-      await db.rpc('update_group_settings', params: {
+      final params = <String, dynamic>{
         'p_conversation_id': widget.conversationId,
         'p_title': title ?? g['title'],
         'p_description': description ?? g['description'],
@@ -879,11 +879,36 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         'p_only_admins_can_add': adminsAdd ?? g['only_admins_can_add'] ?? false,
         'p_auto_delete_seconds': autoDeleteSeconds ?? g['auto_delete_seconds'] ?? 0,
         'p_allow_reactions': reactions ?? g['allow_reactions'] ?? true,
-      });
+      };
+      await db.rpc('update_group_settings', params: params);
+      final persisted = Map<String, dynamic>.from(await db
+          .from('conversations')
+          .select('title,description,avatar_url,is_public,username,join_approval,only_admins_can_post,only_admins_can_add,auto_delete_seconds,allow_reactions')
+          .eq('id', widget.conversationId)
+          .single());
+      String? normalized(dynamic value) {
+        final text = value?.toString().trim() ?? '';
+        return text.isEmpty ? null : text;
+      }
+      final verified = persisted['title'] == params['p_title'] &&
+          persisted['description'] == params['p_description'] &&
+          persisted['avatar_url'] == params['p_avatar_url'] &&
+          persisted['is_public'] == params['p_is_public'] &&
+          normalized(persisted['username']) == normalized(params['p_username']) &&
+          persisted['join_approval'] == params['p_join_approval'] &&
+          persisted['only_admins_can_post'] == params['p_only_admins_can_post'] &&
+          persisted['only_admins_can_add'] == params['p_only_admins_can_add'] &&
+          (persisted['auto_delete_seconds'] as num?)?.toInt() == (params['p_auto_delete_seconds'] as num?)?.toInt() &&
+          persisted['allow_reactions'] == params['p_allow_reactions'];
+      if (!verified) throw StateError('تنظیمات تازه گروه از سرور تأیید نشد.');
+      if (mounted) setState(() => group = {...g, ...persisted});
       await load();
-      toast('تنظیمات گروه ذخیره شد.');
-    } catch (e) { toast('تنظیمات ذخیره نشد: $e'); }
-    finally { if (mounted) setState(() => busy = false); }
+      toast('تنظیمات گروه ذخیره و از سرور تأیید شد.');
+    } catch (e) {
+      toast('تنظیمات ذخیره نشد: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> deleteGroup() async {
