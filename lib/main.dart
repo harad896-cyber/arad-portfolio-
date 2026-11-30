@@ -8980,7 +8980,10 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   @override void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
-    if (mounted) setState(() { loading = true; loadError = null; });
+    // Keep the last confirmed group details on screen while refreshing after
+    // an edit. Replacing the whole page with a spinner made successful saves
+    // look like the group had reset or the screen had jumped.
+    if (mounted && group.isEmpty) setState(() { loading = true; loadError = null; });
     try {
       final uid = supabase.auth.currentUser!.id;
       final groupRows = await Future.wait<dynamic>([
@@ -9155,8 +9158,21 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         'p_auto_delete_seconds': group['auto_delete_seconds'] ?? 0,
         'p_allow_reactions': group['allow_reactions'] ?? true,
       });
+      // RPC success is not enough: read the row back and verify the values
+      // before telling the user that the edit has been saved.
+      final persisted = await supabase.from('conversations')
+          .select('title,description')
+          .eq('id', widget.conversationId)
+          .single();
+      if (persisted['title']?.toString() != value['title'] ||
+          (persisted['description'] ?? '').toString() != (value['description'] ?? '')) {
+        throw StateError('اطلاعات جدید گروه از سرور تأیید نشد.');
+      }
+      if (mounted) setState(() {
+        group = {...group, 'title': persisted['title'], 'description': persisted['description']};
+      });
       await _load();
-      if (mounted) showMsg(context, 'نام و بیو گروه ذخیره شد.');
+      if (mounted) showMsg(context, 'نام و بیو گروه ذخیره شد و از سرور تأیید شد.');
     } catch (e) {
       if (mounted) showMsg(context, 'ذخیره نام یا بیو ناموفق بود: ${_friendlyError(e.toString())}');
     } finally { if (mounted) setState(() => saving = false); }
@@ -14156,9 +14172,18 @@ class _ChatPageState extends State<ChatPage> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            ChatWallpaperGlow(enabled: appTheme.backgroundEffects && !reduceMotion, primary: scheme.primary),
+            // Isolate ambient animation repaints from the scrollable message
+            // timeline so wallpaper motion cannot force message bubbles to repaint.
+            RepaintBoundary(
+              child: ChatWallpaperGlow(
+                enabled: appTheme.backgroundEffects && !reduceMotion,
+                primary: scheme.primary,
+              ),
+            ),
             if (appTheme.backgroundEffects && !reduceMotion && appTheme.backgroundImageBase64 == null)
-              ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: scheme.primary),
+              RepaintBoundary(
+                child: ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: scheme.primary),
+              ),
             Column(
           children: [
             if (_offlineMode) _offlineModeBanner(),
