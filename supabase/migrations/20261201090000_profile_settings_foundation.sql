@@ -98,12 +98,6 @@ create trigger profile_links_validate_before_write
 before insert or update on public.profile_links
 for each row execute function public.enforce_profile_links_limit();
 alter table public.profile_links enable row level security;
-drop policy if exists profile_links_select_visible on public.profile_links;
-create policy profile_links_select_visible on public.profile_links
-  for select to authenticated using (
-    user_id = (select auth.uid())
-    or public.can_view_profile_field(user_id, 'links_visibility')
-  );
 drop policy if exists profile_links_insert_own on public.profile_links;
 create policy profile_links_insert_own on public.profile_links
   for insert to authenticated with check ((select auth.uid()) = user_id);
@@ -193,6 +187,14 @@ end;
 $$;
 revoke all on function public.can_view_profile_field(uuid, text) from public, anon;
 grant execute on function public.can_view_profile_field(uuid, text) to authenticated;
+
+-- خواندن لینک‌ها فقط برای صاحب پروفایل یا افراد مجاز است.
+drop policy if exists profile_links_select_visible on public.profile_links;
+create policy profile_links_select_visible on public.profile_links
+  for select to authenticated using (
+    user_id = (select auth.uid())
+    or public.can_view_profile_field(user_id, 'links_visibility')
+  );
 
 -- تنظیمات ظاهری/ایموجی به user_settings فعلی اضافه می‌شوند.
 alter table public.user_settings
