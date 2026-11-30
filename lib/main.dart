@@ -11103,18 +11103,50 @@ class _ChatPageState extends State<ChatPage> {
       // Realtime refreshes fetch the newest page again. Keep older pages already
       // loaded in this screen so incoming messages do not collapse the history.
       final loadedIds = loaded.map((row) => '${row['id']}').toSet();
+      final previousOlderIds = previouslyLoadedMessages
+          .where((row) {
+            final id = '${row['id']}';
+            return id.isNotEmpty && !id.startsWith('pending-') &&
+                !loadedIds.contains(id) && row['deleted_at'] == null;
+          })
+          .map((row) => '${row['id']}')
+          .toList();
+      Set<String>? stillExistingPreviousIds;
+      if (previousOlderIds.isNotEmpty) {
+        try {
+          final existingRows = await supabase.from('messages')
+              .select('id')
+              .eq('conversation_id', widget.id)
+              .isFilter('deleted_at', null)
+              .inFilter('id', previousOlderIds)
+              .timeout(const Duration(seconds: 6));
+          stillExistingPreviousIds = {
+            for (final row in List<Map<String, dynamic>>.from(existingRows))
+              '${row['id']}'
+          };
+        } catch (historyCheckError) {
+          // Keep the already-rendered history if this optional consistency
+          // check is temporarily unavailable; local delete tombstones still win.
+          debugPrint('Older message refresh check deferred: $historyCheckError');
+        }
+      }
       for (final previous in previouslyLoadedMessages) {
         final id = '${previous['id']}';
         if (id.isEmpty || id.startsWith('pending-') ||
             loadedIds.contains(id) || previous['deleted_at'] != null ||
-            _locallyHiddenMessageIds.contains(id)) continue;
+            _locallyHiddenMessageIds.contains(id) ||
+            (stillExistingPreviousIds != null &&
+                !stillExistingPreviousIds.contains(id))) continue;
         loaded.add(previous);
         loadedIds.add(id);
       }
       loaded.sort(_compareChatMessages);
+      final hydratedMessages = loaded.length > _chatPageSize
+          ? loaded.sublist(loaded.length - _chatPageSize)
+          : loaded;
 
-      if (uid != null && loaded.isNotEmpty) {
-        final incomingIds = loaded
+      if (uid != null && hydratedMessages.isNotEmpty) {
+        final incomingIds = hydratedMessages
             .where((m) => '${m['sender_id']}' != uid && m['delivered_at'] == null)
             .map((m) => '${m['id']}')
             .where((id) => id.isNotEmpty)
@@ -11150,7 +11182,7 @@ class _ChatPageState extends State<ChatPage> {
         unawaited(_saveCachedChat(loaded));
       }
       final conversation = await conversationFuture;
-      final senderIds = loaded.map((m) => '${m['sender_id']}').toSet();
+      final senderIds = hydratedMessages.map((m) => '${m['sender_id']}').toSet();
       List<Map<String, dynamic>> groupMembers = [];
       List<Map<String, dynamic>> groupEvents = [];
       if (conversation['type'] == 'group') {
@@ -11202,16 +11234,19 @@ class _ChatPageState extends State<ChatPage> {
               .select('id,display_name,username,avatar_url,is_online,last_seen')
               .inFilter('id', senderIdList)
               .timeout(Duration(seconds: 6));
-          profiles = {for (final p in List<Map<String, dynamic>>.from(people)) '${p['id']}': p};
+          profiles = {
+            ...profiles,
+            for (final p in List<Map<String, dynamic>>.from(people)) '${p['id']}': p,
+          };
         } catch (profileError) {
           debugPrint('Chat profiles unavailable; keeping message history visible: $profileError');
           profiles = {};
         }
       }
-      final ids = loaded.map((m) => '${m['id']}').toList();
-      final loadedReactions = <String, List<Map<String, dynamic>>>{};
-      final loadedReadReceipts = <String, List<Map<String, dynamic>>>{};
-      final loadedAttachments = <String, Map<String, dynamic>>{};
+      final ids = hydratedMessages.map((m) => '${m['id']}').toList();
+      final loadedReactions = <String, List<Map<String, dynamic>>>{...reactions};
+      final loadedReadReceipts = <String, List<Map<String, dynamic>>>{...readReceipts};
+      final loadedAttachments = <String, Map<String, dynamic>>{...attachments};
       if (ids.isNotEmpty) {
         // Receipts, reactions and attachment metadata are independent lookups
         // for the same page of messages. Fetch together to shorten chat refreshes.
