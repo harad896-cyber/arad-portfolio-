@@ -205,9 +205,9 @@ class _ProfilePageState extends State<ProfilePage> {
       if ((fresh['display_name'] ?? '').toString().trim().isEmpty && metadataName.trim().isNotEmpty) {
         fresh['display_name'] = metadataName;
       }
-      if ((fresh['avatar_url'] ?? '').toString().trim().isEmpty && metadataAvatar.trim().isNotEmpty) {
-        fresh['avatar_url'] = metadataAvatar;
-      }
+      // Do not repopulate an explicitly cleared profile avatar from OAuth
+      // metadata. Provider avatars are copied only when the profile row is
+      // first bootstrapped above; after deletion, the database null is final.
       profile = fresh;
       name.text = '${profile['display_name'] ?? metadataName}';
       username.text = '${profile['username'] ?? ''}';
