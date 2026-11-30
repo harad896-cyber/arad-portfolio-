@@ -122,16 +122,7 @@ jobs:
       - name: Build universal release APK
         # Give every test release a strictly increasing Android versionCode so
         # phones do not reject it as an attempted downgrade.
-        env:
-          TURN_URLS: ${{ secrets.GAPRESAN_TURN_URLS }}
-          TURN_USERNAME: ${{ secrets.GAPRESAN_TURN_USERNAME }}
-          TURN_CREDENTIAL: ${{ secrets.GAPRESAN_TURN_CREDENTIAL }}
-        run: |
-          flutter build apk --release --build-number=${{ github.run_number }} \
-            --dart-define=GAPRESAN_CHAT_SEQUENCE_V1=true \
-            --dart-define="TURN_URLS=$TURN_URLS" \
-            --dart-define="TURN_USERNAME=$TURN_USERNAME" \
-            --dart-define="TURN_CREDENTIAL=$TURN_CREDENTIAL"
+        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=GAPRESAN_CHAT_SEQUENCE_V1=true
       - name: Verify APK archive, package ID, and signing certificate
         shell: bash
         run: |
@@ -274,16 +265,7 @@ jobs:
         if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/gapresan-fun-zone' || github.ref == 'refs/heads/feature/gapresan-dice-prototype')
         uses: actions/configure-pages@v5
       - name: Build GapResan browser preview
-        env:
-          TURN_URLS: ${{ secrets.GAPRESAN_TURN_URLS }}
-          TURN_USERNAME: ${{ secrets.GAPRESAN_TURN_USERNAME }}
-          TURN_CREDENTIAL: ${{ secrets.GAPRESAN_TURN_CREDENTIAL }}
-        run: |
-          flutter build web --release --base-href /arad-portfolio-/ \
-            --dart-define=GAPRESAN_CHAT_SEQUENCE_V1=true \
-            --dart-define="TURN_URLS=$TURN_URLS" \
-            --dart-define="TURN_USERNAME=$TURN_USERNAME" \
-            --dart-define="TURN_CREDENTIAL=$TURN_CREDENTIAL"
+        run: flutter build web --release --base-href /arad-portfolio-/ --dart-define=GAPRESAN_CHAT_SEQUENCE_V1=true
       - name: Upload web preview artifact
         if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/gapresan-fun-zone' || github.ref == 'refs/heads/feature/gapresan-dice-prototype')
         uses: actions/upload-pages-artifact@v3
