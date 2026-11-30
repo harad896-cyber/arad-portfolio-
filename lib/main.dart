@@ -10066,7 +10066,20 @@ class _ChatPageState extends State<ChatPage> {
         try {
           await _deliverOfflineMessage(item);
         } catch (error) {
-          debugPrint('Queued message remains pending for retry: $error');
+          if (_isPermanentMessageWriteError(error)) {
+            final clientId = item['client_message_id']?.toString() ?? '';
+            _offlineOutbox.removeWhere((entry) => entry['client_message_id'] == clientId);
+            try { await _persistOfflineOutbox(); } catch (_) {}
+            if (mounted && clientId.isNotEmpty) {
+              setState(() {
+                messages = messages.where((m) => '${m['id']}' != 'pending-$clientId').toList();
+                timelineItems = timelineItems.where((m) => '${m['id']}' != 'pending-$clientId').toList();
+              });
+              showMsg(context, 'ارسال پیام رد شد: ${_messageWriteErrorText(error)}');
+            }
+          } else {
+            debugPrint('Queued message remains pending for retry: $error');
+          }
           break;
         }
       }
