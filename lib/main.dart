@@ -6,6 +6,9 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'chat_core/chat_core_feature_flags.dart';
+import 'chat_core/chat_message_ordering.dart';
+
 import 'package:app_links/app_links.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
@@ -10034,6 +10037,7 @@ class _ChatPageState extends State<ChatPage> {
   static const int _chatPageSize = 120;
   String? _olderCursorCreatedAt;
   String? _olderCursorId;
+  int? _olderCursorSeq;
   bool _historyExhausted = false;
   bool _hasLoadedOlderPage = false;
   bool _loadingOlderMessages = false;
@@ -10136,7 +10140,15 @@ class _ChatPageState extends State<ChatPage> {
         ..addAll(decoded.whereType<Map>().map((row) => Map<String, dynamic>.from(row)));
       if (!mounted || _offlineOutbox.isEmpty) return;
       final knownIds = messages.map((m) => '${m['id']}').toSet();
-      final pending = _offlineOutbox.where((item) => !knownIds.contains('pending-${item['client_message_id']}')).map((item) {
+      final knownClientIds = messages
+          .map((m) => m['client_message_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      final pending = _offlineOutbox.where((item) {
+        final clientId = item['client_message_id']?.toString() ?? '';
+        return !knownIds.contains('pending-$clientId') &&
+            !knownClientIds.contains(clientId);
+      }).map((item) {
         return <String, dynamic>{
           'id': 'pending-${item['client_message_id']}',
           'conversation_id': widget.id,
@@ -10186,7 +10198,11 @@ class _ChatPageState extends State<ChatPage> {
       // A timed-out insert may already have committed. Resolve by the unique
       // client ID instead of retrying with a second server-side message.
       final existing = await supabase.from('messages')
-          .select().eq('client_message_id', clientId).maybeSingle()
+          .select()
+          .eq('conversation_id', widget.id)
+          .eq('sender_id', item['sender_id'])
+          .eq('client_message_id', clientId)
+          .maybeSingle()
           .timeout(const Duration(seconds: 8));
       if (existing == null) rethrow;
       saved = Map<String, dynamic>.from(existing);
@@ -10202,11 +10218,8 @@ class _ChatPageState extends State<ChatPage> {
       timelineItems = [
         ...timelineItems.where((m) => '${m['id']}' != 'pending-$clientId' && '${m['id']}' != '${saved['id']}'),
         {...saved, '__kind': 'message'},
-      ]..sort((a, b) {
-        final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return ad.compareTo(bd);
-      });
+      ]..sort(_compareTimelineItems);
+      messages.sort(_compareChatMessages);
     });
     unawaited(_saveCachedChat(messages));
   }
@@ -10334,38 +10347,45 @@ class _ChatPageState extends State<ChatPage> {
     if (position.pixels <= 72 &&
         !_historyExhausted &&
         !_loadingOlderMessages &&
-        _olderCursorCreatedAt != null &&
-        _olderCursorId != null) {
+        (ChatCoreFeatureFlags.messageSequenceV1
+            ? _olderCursorSeq != null
+            : _olderCursorCreatedAt != null && _olderCursorId != null)) {
       unawaited(_loadOlderMessages());
     }
   }
 
   Future<void> _loadOlderMessages() async {
     if (!mounted || _loadingOlderMessages || _historyExhausted ||
-        _olderCursorCreatedAt == null || _olderCursorId == null ||
+        (ChatCoreFeatureFlags.messageSequenceV1
+            ? _olderCursorSeq == null
+            : _olderCursorCreatedAt == null || _olderCursorId == null) ||
         messages.isEmpty) return;
-    final cursorTime = _olderCursorCreatedAt!;
-    final cursorId = _olderCursorId!;
+    final cursorTime = _olderCursorCreatedAt;
+    final cursorId = _olderCursorId;
+    final cursorSeq = _olderCursorSeq;
     final previousMaxExtent = _messagesScroll.hasClients
         ? _messagesScroll.position.maxScrollExtent : 0.0;
     setState(() => _loadingOlderMessages = true);
     var rawRows = <Map<String, dynamic>>[];
     try {
-      final cursorFilter =
-          'created_at.lt.$cursorTime,and(created_at.eq.$cursorTime,id.lt.$cursorId)';
-      final response = await supabase.from('messages')
+      final dynamic baseQuery = supabase.from('messages')
           .select()
           .eq('conversation_id', widget.id)
-          .isFilter('deleted_at', null)
-          .or(cursorFilter)
-          .order('created_at', ascending: false)
-          .order('id', ascending: false)
+          .isFilter('deleted_at', null);
+      final dynamic pageQuery = ChatCoreFeatureFlags.messageSequenceV1 && cursorSeq != null
+          ? baseQuery.lt('seq', cursorSeq).order('seq', ascending: false)
+          : baseQuery
+              .or('created_at.lt.$cursorTime,and(created_at.eq.$cursorTime,id.lt.$cursorId)')
+              .order('created_at', ascending: false)
+              .order('id', ascending: false);
+      final response = await pageQuery
           .limit(_chatPageSize)
           .timeout(const Duration(seconds: 12));
       rawRows = List<Map<String, dynamic>>.from(response as List);
       if (rawRows.isNotEmpty) {
         _olderCursorCreatedAt = rawRows.last['created_at']?.toString();
         _olderCursorId = rawRows.last['id']?.toString();
+        _olderCursorSeq = (rawRows.last['seq'] as num?)?.toInt();
       }
       _historyExhausted = rawRows.length < _chatPageSize;
       final knownIds = messages.map((row) => '${row['id']}').toSet();
@@ -10484,22 +10504,19 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  int _compareChatMessages(Map<String, dynamic> a, Map<String, dynamic> b) {
-    final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-    final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-    final byDate = ad.compareTo(bd);
-    if (byDate != 0) return byDate;
-    return '${a['id'] ?? ''}'.compareTo('${b['id'] ?? ''}');
-  }
+  int _compareChatMessages(Map<String, dynamic> a, Map<String, dynamic> b) =>
+      ChatMessageOrdering.compareMessages(
+        a,
+        b,
+        preferSequence: ChatCoreFeatureFlags.messageSequenceV1,
+      );
 
-  int _compareTimelineItems(Map<String, dynamic> a, Map<String, dynamic> b) {
-    final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-    final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-    final byDate = ad.compareTo(bd);
-    if (byDate != 0) return byDate;
-    return '${a['id'] ?? a['system_action'] ?? ''}'
-        .compareTo('${b['id'] ?? b['system_action'] ?? ''}');
-  }
+  int _compareTimelineItems(Map<String, dynamic> a, Map<String, dynamic> b) =>
+      ChatMessageOrdering.compareTimelineItems(
+        a,
+        b,
+        preferSequence: ChatCoreFeatureFlags.messageSequenceV1,
+      );
 
   void _onComposerFocus() {
     // Focus changes are discrete; let only these events rebuild the chat shell.
@@ -10968,14 +10985,20 @@ class _ChatPageState extends State<ChatPage> {
       // still load instead of the whole chat failing before its bubbles render.
       // Start history and metadata together. The first visible messages should
       // never wait for a slower optional conversation-header request.
-      final messageRowsFuture = supabase.from('messages')
-          .select()
-          .eq('conversation_id', widget.id)
-          .isFilter('deleted_at', null)
-          .order('created_at', ascending: false)
-          .order('id', ascending: false)
+      final messageRowsFuture = (ChatCoreFeatureFlags.messageSequenceV1
+          ? supabase.from('messages')
+              .select()
+              .eq('conversation_id', widget.id)
+              .isFilter('deleted_at', null)
+              .order('seq', ascending: false)
+          : supabase.from('messages')
+              .select()
+              .eq('conversation_id', widget.id)
+              .isFilter('deleted_at', null)
+              .order('created_at', ascending: false)
+              .order('id', ascending: false))
           .limit(_chatPageSize)
-          .timeout(Duration(seconds: 10));
+          .timeout(const Duration(seconds: 10));
 
       final conversationFuture = (() async {
         var conversation = <String, dynamic>{
@@ -11014,6 +11037,7 @@ class _ChatPageState extends State<ChatPage> {
           final oldest = rawMessageRows.last;
           _olderCursorCreatedAt = oldest['created_at']?.toString();
           _olderCursorId = oldest['id']?.toString();
+          _olderCursorSeq = (oldest['seq'] as num?)?.toInt();
         }
         _historyExhausted = rawMessageRows.length < _chatPageSize;
       }
@@ -11067,11 +11091,7 @@ class _ChatPageState extends State<ChatPage> {
               !_locallyHiddenMessageIds.contains(widget.targetMessageId)) {
             loaded.add(Map<String, dynamic>.from(target));
           }
-          loaded.sort((a, b) {
-            final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-            final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-            return ad.compareTo(bd);
-          });
+          loaded.sort(_compareChatMessages);
         } catch (_) {}
       }
       final uid = supabase.auth.currentUser?.id;
@@ -11310,11 +11330,7 @@ class _ChatPageState extends State<ChatPage> {
           'created_at': event['created_at'],
         }),
       ];
-      merged.sort((a, b) {
-        final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return ad.compareTo(bd);
-      });
+      merged.sort(_compareTimelineItems);
       if (mounted) {
         setState(() {
           messages = loaded;
@@ -11636,11 +11652,8 @@ class _ChatPageState extends State<ChatPage> {
       sending = true;
       messages = [...messages, optimistic];
       timelineItems = [...timelineItems, {...optimistic, '__kind': 'message'}]
-        ..sort((a, b) {
-          final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-          final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-          return ad.compareTo(bd);
-        });
+        ..sort(_compareTimelineItems);
+      messages.sort(_compareChatMessages);
     });
     if (keepKeyboardOpen) {
       _composerFocus.requestFocus();
