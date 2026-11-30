@@ -56,10 +56,14 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
           .map((row) => row['contact_id']?.toString() ?? '')
           .where((id) => id.isNotEmpty && id != actor && !existing.contains(id))
           .toSet().toList();
-      if (ids.isEmpty) { toast('مخاطب جدیدی برای افزودن وجود ندارد.'); return; }
-      final people = List<Map<String,dynamic>>.from(
-        await db.from('profiles').select('id,display_name,username,avatar_url').inFilter('id', ids).limit(200));
+      final people = ids.isEmpty
+          ? <Map<String, dynamic>>[]
+          : List<Map<String, dynamic>>.from(
+              await db.from('profiles')
+                  .select('id,display_name,username,avatar_url')
+                  .inFilter('id', ids).limit(200));
       if (!mounted) return;
+      var searchRequest = 0;
       final chosen = await showDialog<List<String>>(context: context, builder: (dialog) =>
         StatefulBuilder(builder: (dialog, setDialog) {
           final q = query.text.trim().toLowerCase();
@@ -69,8 +73,53 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
           return AlertDialog(
             title: const Text('افزودن مشترک به کانال'),
             content: SizedBox(width: 420, height: 420, child: Column(children: [
-              TextField(controller: query, onChanged: (_) => setDialog(() {}),
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'جستجوی نام یا آیدی')),
+              TextField(controller: query, onChanged: (value) async {
+                final requestId = ++searchRequest;
+                final term = value.trim();
+                if (term.isEmpty) {
+                  setDialog(() {});
+                  return;
+                }
+                try {
+                  final raw = await db.rpc('search_profiles', params: {'search_text': term});
+                  final currentIds = subscribers
+                      .map((member) => (member['user_id'] ?? '').toString())
+                      .toSet();
+                  final actorId = db.auth.currentUser?.id;
+                  final matches = List<Map<String, dynamic>>.from(raw as List)
+                      .where((person) {
+                        final id = (person['id'] ?? '').toString();
+                        return id.isNotEmpty &&
+                            id != actorId &&
+                            !existing.contains(id) &&
+                            !currentIds.contains(id);
+                      })
+                      .toList();
+                  if (dialog.mounted && requestId == searchRequest) {
+                    setDialog(() {
+                      people
+                        ..clear()
+                        ..addAll(matches);
+                    });
+                  }
+                } catch (_) {
+                  if (dialog.mounted && requestId == searchRequest) {
+                    final termLower = term.toLowerCase();
+                    setDialog(() {
+                      people
+                        ..clear()
+                        ..addAll(ids.isEmpty
+                            ? <Map<String, dynamic>>[]
+                            : people.where((person) =>
+                                (person['display_name'] ?? '').toString().toLowerCase().contains(termLower) ||
+                                (person['username'] ?? '').toString().toLowerCase().contains(termLower)));
+                    });
+                  }
+                }
+              }, decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search_rounded),
+                hintText: 'جستجوی مخاطب، نام یا آیدی کاربر',
+              )),
               const SizedBox(height: 8),
               Expanded(child: visible.isEmpty ? const Center(child: Text('مخاطبی پیدا نشد.')) :
                 ListView.builder(itemCount: visible.length, itemBuilder: (_, i) {
