@@ -59,6 +59,8 @@ class _CallSessionPageState extends State<CallSessionPage> {
   String _status = 'در حال آماده‌سازی تماس...';
 
   final List<RTCIceCandidate> _pendingRemoteCandidates = [];
+  final List<Map<String, dynamic>> _pendingSignals = [];
+  final Set<String> _seenSignalFingerprints = <String>{};
   bool _remoteDescriptionSet = false;
 
   @override
@@ -264,8 +266,24 @@ class _CallSessionPageState extends State<CallSessionPage> {
     if (callId == null) throw Exception('شناسه تماس ایجاد نشد.');
     final channel = supabase.channel('call:$callId', opts: const RealtimeChannelConfig(private: true));
     channel.onBroadcast(event: 'signal', callback: (payload) {
-      unawaited(_handleSignal(payload));
+      _queueSignal(Map<String, dynamic>.from(payload));
     });
+    channel.onPostgresChanges(
+      event: PostgresChangeEvent.insert,
+      schema: 'public',
+      table: 'call_signals',
+      filter: PostgresChangeFilter(
+        type: PostgresChangeFilterType.eq,
+        column: 'session_id',
+        value: callId,
+      ),
+      callback: (change) {
+        final record = change.newRecord;
+        if (record['sender_id']?.toString() == supabase.auth.currentUser?.id) return;
+        final raw = record['payload'];
+        if (raw is Map) _queueSignal(Map<String, dynamic>.from(raw));
+      },
+    );
     await channel.subscribe();
     // The call may have been dismissed while Realtime was subscribing. In that
     // case cleanup has already run, so remove this late channel explicitly.
@@ -274,6 +292,24 @@ class _CallSessionPageState extends State<CallSessionPage> {
       return;
     }
     _channel = channel;
+    // Replay signals that arrived before this device joined the private channel.
+    try {
+      final uid = supabase.auth.currentUser?.id;
+      if (uid != null) {
+        final rows = await supabase.from('call_signals')
+            .select('sender_id,payload')
+            .eq('session_id', callId)
+            .neq('sender_id', uid)
+            .order('created_at')
+            .limit(200);
+        for (final row in rows as List) {
+          final raw = row['payload'];
+          if (raw is Map) _queueSignal(Map<String, dynamic>.from(raw));
+        }
+      }
+    } catch (error) {
+      debugPrint('Call signal replay deferred: $error');
+    }
   }
 
   Future<void> _createPeerConnection() async {
@@ -357,6 +393,36 @@ class _CallSessionPageState extends State<CallSessionPage> {
         _remoteRenderer!.srcObject = event.streams.first;
       }
     };
+    final pendingSignals = List<Map<String, dynamic>>.from(_pendingSignals);
+    _pendingSignals.clear();
+    for (final signal in pendingSignals) {
+      if (_ending || !mounted) break;
+      await _handleSignal(signal);
+    }
+  }
+
+  String _signalFingerprint(Map<String, dynamic> payload) => [
+    payload['type'] ?? '',
+    payload['sdp'] ?? '',
+    payload['candidate'] ?? '',
+    payload['sdpMid'] ?? '',
+    payload['sdpMLineIndex'] ?? '',
+  ].join('|');
+
+  void _queueSignal(Map<String, dynamic> payload) {
+    if (_ending || !mounted) return;
+    final senderId = payload['sender_id']?.toString();
+    if (senderId != null && senderId == supabase.auth.currentUser?.id) return;
+    final signal = payload['payload'] is Map
+        ? Map<String, dynamic>.from(payload['payload'] as Map)
+        : payload;
+    final fingerprint = _signalFingerprint(signal);
+    if (!_seenSignalFingerprints.add(fingerprint)) return;
+    if (_peer == null) {
+      _pendingSignals.add(signal);
+    } else {
+      unawaited(_handleSignal(signal));
+    }
   }
 
   Future<void> _createAndSendOffer() async {
@@ -423,12 +489,36 @@ class _CallSessionPageState extends State<CallSessionPage> {
       await peer.addCandidate(candidate);
     }
     _pendingRemoteCandidates.clear();
+    _pendingSignals.clear();
+    _seenSignalFingerprints.clear();
   }
 
   Future<void> _sendSignal(Map<String, dynamic> payload) async {
+    final callId = _callId;
+    final uid = supabase.auth.currentUser?.id;
+    if (callId == null || uid == null) return;
+
+    // Persist SDP and ICE signals so late subscribers and transient Realtime
+    // disconnects do not lose the negotiation state.
+    try {
+      await supabase.from('call_signals').insert({
+        'session_id': callId,
+        'sender_id': uid,
+        'kind': payload['type']?.toString() ?? 'unknown',
+        'payload': payload,
+      });
+    } catch (error) {
+      debugPrint('Call signal persistence failed; using Realtime fallback: $error');
+    }
+
     final channel = _channel;
-    if (channel == null) return;
-    await channel.sendBroadcastMessage(event: 'signal', payload: payload);
+    if (channel != null) {
+      try {
+        await channel.sendBroadcastMessage(event: 'signal', payload: payload);
+      } catch (error) {
+        debugPrint('Call signal broadcast fallback failed: $error');
+      }
+    }
   }
 
   Future<void> _markConnected() async {
