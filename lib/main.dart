@@ -10018,6 +10018,7 @@ class _ChatPageState extends State<ChatPage> {
   bool recordingVoice = false;
   bool _voiceStarting = false;
   bool _voiceFinishing = false;
+  bool _chatDisposed = false;
   bool voiceLocked = false;
   bool voiceCancelArmed = false;
   String _chatType = 'direct';
@@ -11519,16 +11520,22 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _startVoiceRecording() async {
-    if (sending || recordingVoice || _voiceStarting || _voiceFinishing) return;
+    if (_chatDisposed || !mounted || sending || recordingVoice || _voiceStarting || _voiceFinishing) return;
     _voiceStarting = true;
     try {
-      if (!await _voiceRecorder.hasPermission()) {
-        if (mounted) showMsg(context, 'دسترسی میکروفون فعال نیست.');
+      final hasPermission = await _voiceRecorder.hasPermission();
+      // Permission prompts can outlive the chat route. Do not start a recorder
+      // after the user has already left this conversation.
+      if (_chatDisposed || !mounted) return;
+      if (!hasPermission) {
+        showMsg(context, 'دسترسی میکروفون فعال نیست.');
         return;
       }
+      final tempDirectory = kIsWeb ? null : await getTemporaryDirectory();
+      if (_chatDisposed || !mounted) return;
       final voicePath = kIsWeb
           ? 'arad_voice_${DateTime.now().millisecondsSinceEpoch}.webm'
-          : '${(await getTemporaryDirectory()).path}/arad_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+          : '${tempDirectory!.path}/arad_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
       // Browser MediaRecorder commonly emits Opus/WebM; requesting AAC here
       // can create a file whose extension/MIME disagree with the actual codec.
       await _voiceRecorder.start(
@@ -11540,6 +11547,13 @@ class _ChatPageState extends State<ChatPage> {
         ),
         path: voicePath,
       );
+      // The route may close while the native recorder is starting. Release
+      // the just-started capture instead of creating timers/listeners for a
+      // screen that no longer exists.
+      if (_chatDisposed || !mounted) {
+        try { await _voiceRecorder.stop(); } catch (_) {}
+        return;
+      }
       _voiceStartedAt = DateTime.now();
       if (mounted) {
         setState(() {
@@ -11558,8 +11572,14 @@ class _ChatPageState extends State<ChatPage> {
         if (elapsed != voiceSeconds) setState(() => voiceSeconds = elapsed);
       });
       await _voiceAmplitudeSub?.cancel();
+      if (_chatDisposed || !mounted) {
+        _voiceTimer?.cancel();
+        _voiceTimer = null;
+        try { await _voiceRecorder.stop(); } catch (_) {}
+        return;
+      }
       _voiceAmplitudeSub = _voiceRecorder.onAmplitudeChanged(Duration(milliseconds: 120)).listen((a) {
-        if (!mounted) return;
+        if (_chatDisposed || !mounted) return;
         final normalized = ((a.current + 60) / 60).clamp(0.06, 1.0).toDouble();
         setState(() {
           voiceAmplitude = normalized;
@@ -11609,13 +11629,14 @@ class _ChatPageState extends State<ChatPage> {
       }
     }
 
-    if (cancel || path == null || path.isEmpty) {
+    if (_chatDisposed || !mounted || cancel || path == null || path.isEmpty) {
       _voiceFinishing = false;
       return;
     }
 
     try {
       final bytes = await XFile(path).readAsBytes();
+      if (_chatDisposed || !mounted) return;
       if (bytes.isEmpty) throw Exception('فایل ویس خالی است');
       if (mounted) setState(() => sending = true);
       final voiceMime = kIsWeb ? 'audio/webm' : 'audio/mp4';
@@ -13618,6 +13639,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    _chatDisposed = true;
     final openCount = _openChatConversationCounts[widget.id] ?? 0;
     if (openCount <= 1) {
       _openChatConversationCounts.remove(widget.id);
