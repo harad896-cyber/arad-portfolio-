@@ -299,6 +299,10 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> saveProfile([BuildContext? editorContext]) async {
+    // The modal route can keep its old button frame while the parent page
+    // enters the saving state. Guard here too, so rapid taps cannot submit
+    // the same profile update more than once.
+    if (saving) return;
     final user = supabase.auth.currentUser;
     if (user == null) return;
     final display = name.text.trim();
