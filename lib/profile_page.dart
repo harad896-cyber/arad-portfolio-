@@ -1026,6 +1026,14 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           const Divider(height: 1),
           ListTile(
+            leading: CircleAvatar(backgroundColor: s.primaryContainer, child: Icon(Icons.tune_rounded, color: s.primary)),
+            title: const Text('تنظیمات پیام‌ها', style: TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: const Text('رسید خواندن، پیش‌نمایش لینک، ارسال با Enter و پخش خودکار ویس'),
+            trailing: const Icon(Icons.chevron_left_rounded),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatSettingsPage())),
+          ),
+          const Divider(height: 1),
+          ListTile(
             leading: CircleAvatar(backgroundColor: s.primaryContainer, child: Icon(Icons.bookmark_rounded, color: s.primary)),
             title: const Text('پیام‌های ذخیره‌شده', style: TextStyle(fontWeight: FontWeight.w800)),
             subtitle: const Text('دسترسی سریع به پیام‌های مهم'),
