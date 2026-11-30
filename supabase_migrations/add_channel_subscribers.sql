@@ -37,6 +37,13 @@ begin
         where cm.conversation_id = p_conversation_id
           and cm.user_id = v_actor
           and cm.role = 'admin'
+     )
+     and not exists (
+       select 1
+         from public.conversation_admins ca
+        where ca.conversation_id = p_conversation_id
+          and ca.user_id = v_actor
+          and ca.role in ('admin', 'owner')
      ) then
     raise exception 'Only channel owners and admins can add subscribers';
   end if;
