@@ -10813,6 +10813,27 @@ class _ChatPageState extends State<ChatPage> {
           }
         }
       }
+      if (uid != null && loaded.isNotEmpty) {
+        final incomingIds = loaded
+            .where((m) => '${m['sender_id']}' != uid && m['delivered_at'] == null)
+            .map((m) => '${m['id']}')
+            .where((id) => id.isNotEmpty)
+            .toList();
+        if (incomingIds.isNotEmpty) {
+          // Delivery is a server-side receipt. It is best-effort so an older
+          // database or temporary RPC failure never blocks opening the chat.
+          unawaited(() async {
+            try {
+              await supabase.rpc('mark_conversation_messages_delivered', params: {
+                'p_conversation_id': widget.id,
+                'p_message_ids': incomingIds,
+              }).timeout(const Duration(seconds: 4));
+            } catch (deliveryError) {
+              debugPrint('Message delivery receipt deferred: $deliveryError');
+            }
+          }());
+        }
+      }
       // Publish the actual message history before loading optional profiles,
       // receipts, reactions, attachments, call records, or group audit data.
       // A failure in any of those secondary requests must never leave a chat
@@ -12984,6 +13005,9 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _glassMessageBubble(Map<String, dynamic> m) {
     final mine = m['sender_id'] == supabase.auth.currentUser!.id;
+    final receiptList = readReceipts['${m['id']}'];
+    final isRead = (receiptList?.isNotEmpty ?? false) || m['read_at'] != null;
+    final isDelivered = _chatType == 'direct' && !isRead && m['delivered_at'] != null;
     final sender = _senderName(m);
     final avatarUrl = profiles['${m['sender_id']}']?['avatar_url']?.toString() ?? '';
     final scheme = Theme.of(context).colorScheme;
@@ -13256,11 +13280,37 @@ class _ChatPageState extends State<ChatPage> {
                         ],
                         if (mine) ...[
                           SizedBox(width: 4),
-                          Icon(m['__pending'] == true ? Icons.schedule_rounded : ((readReceipts['${m['id']}']?.isNotEmpty ?? false) || m['read_at'] != null) ? Icons.done_all_rounded : Icons.done_rounded, size: 15, color: ((readReceipts['${m['id']}']?.isNotEmpty ?? false) || m['read_at'] != null) ? scheme.onPrimary : textColor.withValues(alpha: .7)),
+                          Icon(
+                            m['__pending'] == true
+                                ? Icons.schedule_rounded
+                                : (isRead || isDelivered)
+                                    ? Icons.done_all_rounded
+                                    : Icons.done_rounded,
+                            size: 15,
+                            color: isRead
+                                ? scheme.onPrimary
+                                : isDelivered
+                                    ? scheme.onPrimary.withValues(alpha: .76)
+                                    : textColor.withValues(alpha: .7),
+                          ),
                           SizedBox(width: 2),
                           Text(
-                            m['__pending'] == true ? (m['__queued'] == true ? trUi('در صف ارسال') : trUi('در حال ارسال')) : ((readReceipts['${m['id']}']?.isNotEmpty ?? false) || m['read_at'] != null) ? (_chatType == 'group' && readReceipts['${m['id']}'] != null ? '${trUi('دیده‌شده')} ${readReceipts['${m['id']}']!.length}' : trUi('خوانده شد')) : trUi('ارسال شد'),
-                            style: TextStyle(fontSize: 9, color: ((readReceipts['${m['id']}']?.isNotEmpty ?? false) || m['read_at'] != null) ? scheme.onPrimary : textColor.withValues(alpha: .72), fontWeight: FontWeight.w600),
+                            m['__pending'] == true
+                                ? (m['__queued'] == true ? trUi('در صف ارسال') : trUi('در حال ارسال'))
+                                : isRead
+                                    ? (_chatType == 'group' && receiptList != null
+                                        ? '${trUi('دیده‌شده')} ${receiptList.length}'
+                                        : trUi('خوانده شد'))
+                                    : isDelivered
+                                        ? trUi('تحویل شد')
+                                        : trUi('ارسال شد'),
+                            style: TextStyle(
+                              fontSize: 9,
+                              color: isRead || isDelivered
+                                  ? scheme.onPrimary
+                                  : textColor.withValues(alpha: .72),
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ],
                       ],
