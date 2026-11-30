@@ -13050,7 +13050,9 @@ class _ChatPageState extends State<ChatPage> {
 
   void _scheduleChatReload() {
     _chatReloadDebounce?.cancel();
-    unawaited(_connectivitySubscription?.cancel());
+    // Do not cancel the connectivity listener here: it is responsible for
+    // flushing queued offline messages when the device reconnects. Realtime
+    // refreshes and network-state monitoring have independent lifecycles.
     _chatReloadDebounce = Timer(Duration(milliseconds: 350), () { if (mounted) unawaited(load()); });
   }
 
