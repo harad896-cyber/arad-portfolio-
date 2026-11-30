@@ -11166,7 +11166,7 @@ class _ChatPageState extends State<ChatPage> {
         'mime_type': mime,
       });
       if (mounted) setState(() => replyMessage = null);
-      await load();
+      await load(showSyncStatus: false);
       _restoreComposerFocus();
     } catch (e) {
       // Avoid leaving an orphaned object/message when a later upload step fails.
@@ -11278,6 +11278,8 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
 
+    String? uploadedVoicePath;
+    String? createdVoiceMessageId;
     try {
       final bytes = await XFile(path).readAsBytes();
       if (bytes.isEmpty) throw Exception('فایل ویس خالی است');
@@ -11285,6 +11287,7 @@ class _ChatPageState extends State<ChatPage> {
       final voiceMime = kIsWeb ? 'audio/webm' : 'audio/mp4';
       final voiceExtension = kIsWeb ? 'webm' : 'm4a';
       final storagePath = '${widget.id}/voice_${DateTime.now().millisecondsSinceEpoch}.$voiceExtension';
+      uploadedVoicePath = storagePath;
       await supabase.storage.from('chat-media').uploadBinary(
         storagePath,
         bytes,
@@ -11297,6 +11300,7 @@ class _ChatPageState extends State<ChatPage> {
         'message_type': 'audio',
         'reply_to': replyMessage?['id'],
       }).select().single();
+      createdVoiceMessageId = msg['id']?.toString();
       await supabase.from('message_attachments').insert({
         'message_id': msg['id'],
         'storage_path': storagePath,
@@ -11306,9 +11310,15 @@ class _ChatPageState extends State<ChatPage> {
         'duration_ms': durationMilliseconds,
       });
       if (mounted) setState(() => replyMessage = null);
-      await load();
+      await load(showSyncStatus: false);
       _restoreComposerFocus();
     } catch (e) {
+      if (createdVoiceMessageId != null) {
+        try { await supabase.from('messages').delete().eq('id', createdVoiceMessageId!); } catch (_) {}
+      }
+      if (uploadedVoicePath != null) {
+        try { await supabase.storage.from('chat-media').remove([uploadedVoicePath!]); } catch (_) {}
+      }
       if (mounted) showMsg(context, 'ارسال ویس ناموفق بود: ${_friendlyError(e.toString())}');
     } finally {
       _voiceFinishing = false;
@@ -11357,7 +11367,7 @@ class _ChatPageState extends State<ChatPage> {
         'file_size': bytes.length,
       });
       if (mounted) setState(() => replyMessage = null);
-      await load();
+      await load(showSyncStatus: false);
       _restoreComposerFocus();
     } catch (e) {
       if (mounted) showMsg(context, 'ویدئو ارسال نشد: ${_friendlyError(e.toString())}');
@@ -11379,7 +11389,7 @@ class _ChatPageState extends State<ChatPage> {
       final msg = await supabase.from('messages').insert({'conversation_id': widget.id, 'sender_id': supabase.auth.currentUser!.id, 'body': image.name, 'message_type': 'image', 'reply_to': replyMessage?['id']}).select().single();
       await supabase.from('message_attachments').insert({'message_id': msg['id'], 'storage_path': path, 'file_name': image.name, 'mime_type': 'image/jpeg', 'file_size': bytes.length});
       if (mounted) setState(() => replyMessage = null);
-      await load();
+      await load(showSyncStatus: false);
       _restoreComposerFocus();
     } catch (e) { if (mounted) showMsg(context, 'ارسال عکس دوربین ناموفق بود: $e'); }
     finally { if (mounted) setState(() => sending = false); }
@@ -11447,7 +11457,7 @@ class _ChatPageState extends State<ChatPage> {
         'file_size': bytes.length,
       });
       if (mounted) setState(() => replyMessage = null);
-      await load();
+      await load(showSyncStatus: false);
       _restoreComposerFocus();
     } catch (e) {
       if (mounted) showMsg(context, 'تصویر ارسال نشد: $e');
@@ -11804,7 +11814,7 @@ class _ChatPageState extends State<ChatPage> {
         'body': value,
         'edited_at': DateTime.now().toUtc().toIso8601String(),
       }).eq('id', message['id']).eq('sender_id', supabase.auth.currentUser!.id);
-      await load();
+      await load(showSyncStatus: false);
     } catch (e) {
       if (mounted) showMsg(context, 'ویرایش پیام ناموفق بود: $e');
     }
