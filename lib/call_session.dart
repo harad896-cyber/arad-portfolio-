@@ -59,6 +59,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
   String _status = 'در حال آماده‌سازی تماس...';
 
   final List<RTCIceCandidate> _pendingRemoteCandidates = [];
+  final Set<String> _seenSignalIds = <String>{};
   bool _remoteDescriptionSet = false;
 
   @override
@@ -106,9 +107,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
       _pendingOfferSdp = row['offer_sdp']?.toString();
       _peerUserId = row['caller_id']?.toString();
       if (_peerUserId == null || _peerUserId == uid) throw Exception('تماس‌کننده نامعتبر است.');
-      await _setupChannel();
-      if (_ending || !mounted) return;
       await _createPeerConnection();
+      if (_ending || !mounted) return;
+      await _setupChannel();
       if (_ending || !mounted) return;
       _startCallStatusMonitor();
       if (mounted) {
@@ -153,8 +154,8 @@ class _CallSessionPageState extends State<CallSessionPage> {
             .maybeSingle()
             .timeout(const Duration(seconds: 4));
         final status = row?['status']?.toString();
-        if (status == 'rejected' || status == 'cancelled' ||
-            status == 'ended' || status == 'failed') {
+        if (status == 'rejected' || status == 'cancelled' || status == 'ended' ||
+            status == 'failed' || status == 'missed') {
           throw Exception('تماس توسط طرف مقابل پایان یافت.');
         }
         final latest = row?['offer_sdp']?.toString();
@@ -234,9 +235,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
         return;
       }
 
-      await _setupChannel();
-      if (_ending || !mounted) return;
       await _createPeerConnection();
+      if (_ending || !mounted) return;
+      await _setupChannel();
       if (_ending || !mounted) return;
       _startCallStatusMonitor();
       await _createAndSendOffer();
@@ -280,7 +281,8 @@ class _CallSessionPageState extends State<CallSessionPage> {
       final row = await supabase.from('call_sessions').select('status').eq('id', id).maybeSingle();
       final status = row?['status']?.toString();
       if (status == null) return;
-      if (status == 'ended' || status == 'cancelled' || status == 'rejected' || status == 'failed') {
+      if (status == 'ended' || status == 'cancelled' || status == 'rejected' ||
+          status == 'failed' || status == 'missed') {
         if (_ending) return;
         _ending = true;
         await _cleanup();
@@ -292,18 +294,55 @@ class _CallSessionPageState extends State<CallSessionPage> {
   Future<void> _setupChannel() async {
     final callId = _callId;
     if (callId == null) throw Exception('شناسه تماس ایجاد نشد.');
-    final channel = supabase.channel('call:$callId', opts: const RealtimeChannelConfig(private: true));
-    channel.onBroadcast(event: 'signal', callback: (payload) {
-      unawaited(_handleSignal(payload));
-    });
+
+    // Use durable Postgres signals instead of one-shot Broadcast packets.
+    // The callee may open the call screen several seconds after ringing; ICE
+    // candidates sent before that point must still be available to it.
+    final channel = supabase.channel('call-signals:$callId');
+    channel.onPostgresChanges(
+      event: PostgresChangeEvent.insert,
+      schema: 'public',
+      table: 'call_signals',
+      filter: PostgresChangeFilter(
+        type: PostgresChangeFilterType.eq,
+        column: 'session_id',
+        value: callId,
+      ),
+      callback: (payload) {
+        unawaited(_receivePersistedSignal(payload.newRecord));
+      },
+    );
     await channel.subscribe();
-    // The call may have been dismissed while Realtime was subscribing. In that
-    // case cleanup has already run, so remove this late channel explicitly.
     if (_ending || !mounted) {
       try { await supabase.removeChannel(channel).timeout(const Duration(seconds: 2)); } catch (_) {}
       return;
     }
     _channel = channel;
+
+    // Subscribe first, then backfill. Signal IDs deduplicate rows that arrive
+    // both through Realtime and this initial query, closing the subscribe race.
+    final existing = await supabase.from('call_signals')
+        .select('id,sender_id,kind,payload,created_at')
+        .eq('session_id', callId)
+        .order('created_at', ascending: true)
+        .limit(200)
+        .timeout(const Duration(seconds: 8));
+    for (final row in List<Map<String, dynamic>>.from(existing)) {
+      if (_ending || !mounted) break;
+      await _receivePersistedSignal(row);
+    }
+  }
+
+  Future<void> _receivePersistedSignal(Map<String, dynamic> row) async {
+    final id = row['id']?.toString();
+    if (id == null || id.isEmpty || !_seenSignalIds.add(id)) return;
+    final uid = supabase.auth.currentUser?.id;
+    if (row['sender_id']?.toString() == uid) return;
+    final raw = row['payload'];
+    if (raw is! Map) return;
+    final signal = Map<String, dynamic>.from(raw);
+    if (signal['type'] == null) return;
+    await _handleSignal(signal);
   }
 
   Future<void> _createPeerConnection() async {
@@ -334,7 +373,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
     _peer = peer;
 
     peer.onIceCandidate = (candidate) {
-      if (candidate.candidate == null || _channel == null) return;
+      if (candidate.candidate == null || _callId == null || _ending) return;
       unawaited(_sendSignal({
         'type': 'ice',
         'candidate': candidate.candidate,
@@ -456,9 +495,26 @@ class _CallSessionPageState extends State<CallSessionPage> {
   }
 
   Future<void> _sendSignal(Map<String, dynamic> payload) async {
-    final channel = _channel;
-    if (channel == null) return;
-    await channel.sendBroadcastMessage(event: 'signal', payload: payload);
+    final callId = _callId;
+    final uid = supabase.auth.currentUser?.id;
+    final type = payload['type']?.toString();
+    if (callId == null || uid == null || type == null || type.isEmpty) return;
+
+    // call_signals.kind intentionally accepts only protocol-level values;
+    // a rejected call is represented as a hangup row with type='reject' in
+    // its JSON payload so the UI can distinguish it without widening schema.
+    final kind = type == 'reject' ? 'hangup' : type;
+    try {
+      await supabase.from('call_signals').insert({
+        'session_id': callId,
+        'sender_id': uid,
+        'kind': kind,
+        'payload': payload,
+      }).timeout(const Duration(seconds: 8));
+    } catch (error) {
+      debugPrint('Durable call signal $type failed: $error');
+      rethrow;
+    }
   }
 
   Future<void> _markConnected() async {
