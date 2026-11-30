@@ -197,6 +197,9 @@ create policy profile_links_select_visible on public.profile_links
   );
 
 -- تنظیمات ظاهری/ایموجی به user_settings فعلی اضافه می‌شوند.
+-- ستون theme_mode از قبل با محدودیت dark/light وجود دارد؛ حالت خودکار را امن اضافه می‌کنیم.
+alter table public.user_settings drop constraint if exists user_settings_theme_mode_check;
+
 alter table public.user_settings
   add column if not exists large_emoji_enabled boolean not null default true,
   add column if not exists quick_reactions jsonb not null default '["👍","❤️","😂","😮","😢","🙏"]'::jsonb,
@@ -227,6 +230,10 @@ begin
       check (jsonb_typeof(quick_reactions) = 'array' and jsonb_array_length(quick_reactions) = 6);
   end if;
 end $$;
+
+-- دسترسی فقط به فیلدهای جدید؛ ستون‌های حساس پروفایل همچنان بسته می‌مانند.
+grant select (profile_status, status_emoji, name_emoji) on public.profiles to authenticated;
+grant update (profile_status, status_emoji, name_emoji) on public.profiles to authenticated;
 
 -- ساخت پروفایل حداقلی بعد از ثبت‌نام؛ upsert فقط در نبود ردیف اثر می‌گذارد.
 create or replace function public.bootstrap_gapresan_profile()
