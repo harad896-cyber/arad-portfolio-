@@ -400,23 +400,52 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> changeAvatar() async {
     try {
-      final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 88, maxWidth: 900, maxHeight: 900);
-      if (x == null) return;
+      final userId = supabase.auth.currentUser?.id;
+      if (userId == null) {
+        if (mounted) showMsg(context, 'برای تغییر عکس ابتدا وارد حساب شوید.');
+        return;
+      }
+      final x = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 88,
+        maxWidth: 900,
+        maxHeight: 900,
+      );
+      if (x == null || !mounted) return;
       final bytes = await x.readAsBytes();
-      final uid = supabase.auth.currentUser!.id;
-      final path = '$uid/avatar.jpg';
-      await supabase.storage.from('avatars').uploadBinary(path, bytes, fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
+      if (!mounted) return;
+      final path = '$userId/avatar.jpg';
+      await supabase.storage.from('avatars').uploadBinary(
+        path,
+        bytes,
+        fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'),
+      );
       final canonicalUrl = supabase.storage.from('avatars').getPublicUrl(path);
-      // Store a stable Storage URL in profiles; resolve public/signed URL at read time
-      // so private bucket changes and cached signed URLs do not break the profile.
-      await supabase.from('profiles').upsert({'id': uid, 'avatar_url': canonicalUrl});
+      // Persist the canonical URL; use a one-time cache key for this screen so
+      // Flutter does not keep showing the previous image at the same Storage path.
+      await supabase.from('profiles').upsert({
+        'id': userId,
+        'avatar_url': canonicalUrl,
+      });
       profile['avatar_url'] = canonicalUrl;
-      final resolvedUrl = await _resolveProfileAvatarUrl(canonicalUrl, uid);
+      final resolvedUrl = await _resolveProfileAvatarUrl(canonicalUrl, userId);
       try {
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('arad_profile_cache_${uid}', jsonEncode(profile));
+        await prefs.setString('arad_profile_cache_$userId', jsonEncode(profile));
       } catch (_) {}
-      if (mounted) setState(() { avatarImage = resolvedUrl.isEmpty ? null : NetworkImage(resolvedUrl); });
+      if (!mounted) return;
+      final displayUrl = resolvedUrl.isEmpty
+          ? ''
+          : Uri.parse(resolvedUrl)
+              .replace(queryParameters: {
+                ...Uri.parse(resolvedUrl).queryParameters,
+                'profile_image_version': DateTime.now().microsecondsSinceEpoch.toString(),
+              })
+              .toString();
+      setState(() {
+        avatarImage = displayUrl.isEmpty ? null : NetworkImage(displayUrl);
+      });
+      showMsg(context, 'عکس پروفایل به‌روزرسانی شد.');
     } catch (e) {
       if (mounted) showMsg(context, 'تغییر عکس ناموفق بود: $e');
     }
