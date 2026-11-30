@@ -338,8 +338,30 @@ class _CallSessionPageState extends State<CallSessionPage> {
   }
 
   Future<void> _createPeerConnection() async {
-    // از TURN عمومی با رمز ثابت استفاده نمی‌کنیم؛ سرور خصوصی باید از تنظیمات build برسد.
-    final configuration = RtcIceServerConfig.peerConfiguration();
+    // اعتبارنامه TURN کوتاه‌عمر از Edge Function گرفته می‌شود؛ خطا مانع تماس STUN نمی‌شود.
+    var configuration = RtcIceServerConfig.peerConfiguration();
+    try {
+      final response = await supabase.functions
+          .invoke('get-turn-credentials')
+          .timeout(const Duration(seconds: 5));
+      if (response.status >= 200 && response.status < 300 &&
+          response.data is Map) {
+        final payload = Map<String, dynamic>.from(response.data as Map);
+        final rawUrls = payload['urls'];
+        final turnUrls = rawUrls is List
+            ? rawUrls.map((value) => value.toString()).toList()
+            : <String>[];
+        configuration = RtcIceServerConfig.peerConfiguration(
+          turnUrls: turnUrls,
+          username: payload['username']?.toString(),
+          credential: payload['credential']?.toString(),
+        );
+      }
+    } catch (error) {
+      // اگر سرویس TURN در دسترس نبود، تماس با STUN امتحان می‌شود.
+      debugPrint('Ephemeral TURN credentials unavailable: $error');
+    }
+    if (_ending || !mounted) return;
 
     final peer = await createPeerConnection(configuration);
     if (_ending || !mounted) {
