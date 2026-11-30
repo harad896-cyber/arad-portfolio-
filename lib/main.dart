@@ -9462,6 +9462,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
   Map<String,dynamic> conversation = {};
   Map<String,dynamic> peer = {};
   List<Map<String,dynamic>> members = [];
+  bool canManageConversation = false;
 
   @override void initState() { super.initState(); _load(); }
 
@@ -9471,6 +9472,25 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
       final c = await supabase.from('conversations').select().eq('id', widget.conversationId).single();
       final type = '${c['type'] ?? 'direct'}';
       final memberRows = List<Map<String,dynamic>>.from(await supabase.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id', widget.conversationId));
+      final myMembership = memberRows.firstWhere(
+        (m) => '${m['user_id']}' == uid,
+        orElse: () => <String, dynamic>{},
+      );
+      var canManage = c['created_by']?.toString() == uid ||
+          ['owner', 'admin'].contains(myMembership['role']?.toString());
+      if (!canManage) {
+        try {
+          final adminRow = await supabase
+              .from('conversation_admins')
+              .select('role')
+              .eq('conversation_id', widget.conversationId)
+              .eq('user_id', uid)
+              .maybeSingle();
+          canManage = adminRow != null;
+        } catch (_) {
+          // Older deployments may not have the optional admin registry table.
+        }
+      }
       final ids = memberRows.map((m) => m['user_id']).toList();
       Map<String,dynamic> p = {};
       var ms = <Map<String,dynamic>>[];
@@ -9484,12 +9504,38 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
         }
       }
       if (!mounted) return;
-      setState(() { conversation = Map<String,dynamic>.from(c); peer = p; members = ms; loading = false; });
+      setState(() {
+        conversation = Map<String,dynamic>.from(c);
+        peer = p;
+        members = ms;
+        canManageConversation = canManage;
+        loading = false;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() => loading = false);
       showMsg(context, 'اطلاعات گفتگو بارگذاری نشد: ' + _friendlyError(e.toString()));
     }
+  }
+
+  Future<void> _openConversationManagement() async {
+    if (!canManageConversation) {
+      showMsg(context, 'فقط مالک یا مدیر می‌تواند این بخش را مدیریت کند.');
+      return;
+    }
+    final type = conversation['type']?.toString();
+    if (type != 'group' && type != 'channel') return;
+    final page = type == 'channel'
+        ? ChannelManagementPage(
+            conversationId: widget.conversationId,
+            title: (conversation['title'] ?? widget.fallbackTitle).toString(),
+          )
+        : GroupManagementPage(
+            conversationId: widget.conversationId,
+            title: (conversation['title'] ?? widget.fallbackTitle).toString(),
+          );
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+    if (mounted) await _load();
   }
 
   Future<void> _showChannelSubscribers() async {
@@ -9613,7 +9659,38 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             ],
           ])),
           SizedBox(height:22),
-          if(type=='group'||type=='channel') Card(child:ListTile(leading:Icon(type=='group'?Icons.groups_rounded:Icons.campaign_rounded),title:Text(type=='group'?'اعضای گروه':'مشترکین کانال'),subtitle:Text('${members.length} نفر • مشاهده فهرست'),trailing:const Icon(Icons.chevron_left_rounded),onTap:type=='group'?()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>GroupProfilePage(conversationId:widget.conversationId,title:title))):_showChannelSubscribers)),
+          if (type == 'group' || type == 'channel') ...[
+            Card(
+              child: ListTile(
+                leading: Icon(type == 'group' ? Icons.groups_rounded : Icons.campaign_rounded),
+                title: Text(type == 'group' ? 'اعضای گروه' : 'مشترکین کانال'),
+                subtitle: Text('${members.length} نفر • مشاهده فهرست'),
+                trailing: const Icon(Icons.chevron_left_rounded),
+                onTap: type == 'group'
+                    ? () => Navigator.push(context, MaterialPageRoute(
+                        builder: (_) => GroupProfilePage(
+                          conversationId: widget.conversationId,
+                          title: title,
+                        ),
+                      ))
+                    : _showChannelSubscribers,
+              ),
+            ),
+            if (canManageConversation)
+              Card(
+                child: ListTile(
+                  leading: Icon(Icons.admin_panel_settings_rounded, color: scheme.primary),
+                  title: Text(type == 'group' ? 'مدیریت گروه' : 'مدیریت کانال'),
+                  subtitle: Text(
+                    type == 'group'
+                        ? 'افزودن عضو، تعیین مدیر، حذف یا محرومیت و تنظیمات گروه'
+                        : 'افزودن مشترک، مدیریت مدیران، لینک دعوت و تنظیمات کانال',
+                  ),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: _openConversationManagement,
+                ),
+              ),
+          ],
           Card(child:Column(children:[
             ListTile(leading:Icon(Icons.search_rounded),title:Text(trUi('جستجوی داخل گفتگو')),onTap:()=>showSearch(context:context,delegate:MessageSearchDelegate(widget.conversationId))),
             ListTile(leading:Icon(Icons.photo_library_outlined),title:Text(trUi('رسانه‌ها و فایل‌های مشترک')),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>SharedMediaPage(conversationId:widget.conversationId)))),
