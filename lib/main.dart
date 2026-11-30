@@ -8964,7 +8964,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
 class GroupProfilePage extends StatefulWidget {
   final String conversationId;
   final String title;
-  group_management.GroupProfilePage({super.key, required this.conversationId, required this.title});
+  GroupProfilePage({super.key, required this.conversationId, required this.title});
   @override State<GroupProfilePage> createState() => _GroupProfilePageState();
 }
 
