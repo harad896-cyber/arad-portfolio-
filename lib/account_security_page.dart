@@ -97,10 +97,10 @@ class _AccountSecurityPageState extends State<AccountSecurityPage> {
     }
     setState(() => _busyPassword = true);
     try {
-      await _db.auth.signInWithPassword(email: user.email!, password: current)
-          .timeout(const Duration(seconds: 20));
-      await _db.auth.updateUser(UserAttributes(password: next))
-          .timeout(const Duration(seconds: 20));
+      await _db.auth.updateUser(UserAttributes(
+        password: next,
+        currentPassword: current,
+      )).timeout(const Duration(seconds: 20));
       _current.clear();
       _next.clear();
       _confirm.clear();
