@@ -65,19 +65,8 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
     if (!confirmed || !mounted) return;
     setState(() => busy = true);
     try {
-      final current = c!;
-      await db.rpc('update_group_settings', params: {
+      await db.rpc('clear_conversation_avatar', params: {
         'p_conversation_id': widget.conversationId,
-        'p_title': current['title'],
-        'p_description': current['description'],
-        'p_avatar_url': null,
-        'p_is_public': current['is_public'] ?? false,
-        'p_username': current['username'],
-        'p_join_approval': current['join_approval'] ?? false,
-        'p_only_admins_can_post': current['only_admins_can_post'] ?? true,
-        'p_only_admins_can_add': current['only_admins_can_add'] ?? false,
-        'p_auto_delete_seconds': current['auto_delete_seconds'] ?? 0,
-        'p_allow_reactions': current['allow_reactions'] ?? true,
       });
       final segments = Uri.tryParse(oldUrl)?.pathSegments ?? const <String>[];
       final bucketIndex = segments.indexOf('avatars');
