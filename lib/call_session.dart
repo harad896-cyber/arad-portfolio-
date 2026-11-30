@@ -504,7 +504,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
       await supabase.from('call_signals').insert({
         'session_id': callId,
         'sender_id': uid,
-        'kind': payload['type']?.toString() ?? 'unknown',
+        'kind': payload['type']?.toString() == 'reject' ? 'hangup' : (payload['type']?.toString() ?? 'unknown'),
         'payload': payload,
       });
     } catch (error) {
