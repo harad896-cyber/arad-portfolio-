@@ -19,8 +19,19 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> with SingleTick
   @override
   void initState() {
     super.initState();
-    _previewMotion = AnimationController(vsync: this, duration: const Duration(seconds: 9));
+    _previewMotion = AnimationController(vsync: this, duration: const Duration(seconds: 22));
     if (appTheme.backgroundEffects) _previewMotion.repeat(reverse: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (!appTheme.backgroundEffects || reduceMotion) {
+      _previewMotion.stop();
+    } else if (!_previewMotion.isAnimating) {
+      _previewMotion.repeat(reverse: true);
+    }
   }
 
   @override
@@ -89,6 +100,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> with SingleTick
   @override
   Widget build(BuildContext context) {
     final selected = appTheme.backgroundSeed;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
       appBar: AppBar(title: const Text('پس‌زمینه چت')),
       body: ListView(
@@ -112,9 +124,9 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> with SingleTick
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (appTheme.backgroundEffects && appTheme.backgroundImageBase64 == null)
+                  if (appTheme.backgroundEffects && !reduceMotion && appTheme.backgroundImageBase64 == null)
                     ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: Theme.of(context).colorScheme.primary),
-                  if (appTheme.backgroundEffects)
+                  if (appTheme.backgroundEffects && !reduceMotion)
                     AnimatedBuilder(
                       animation: _previewMotion,
                       builder: (context, _) {
@@ -176,7 +188,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> with SingleTick
               onChanged: (value) async {
                 HapticFeedback.selectionClick();
                 await appTheme.setBackgroundEffects(value);
-                if (value) {
+                if (value && !MediaQuery.disableAnimationsOf(context)) {
                   _previewMotion.repeat(reverse: true);
                 } else {
                   _previewMotion.stop();
