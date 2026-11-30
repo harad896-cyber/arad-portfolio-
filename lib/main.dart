@@ -10224,6 +10224,50 @@ class _ChatPageState extends State<ChatPage> {
     unawaited(_saveCachedChat(messages));
   }
 
+  /// Inserts a non-text message with the same idempotency contract as the
+  /// offline text outbox. If the response is lost after the database commits,
+  /// resolve the original row by client_message_id instead of creating a copy.
+  Future<Map<String, dynamic>> _insertChatMessage({
+    required String body,
+    required String messageType,
+    String? replyTo,
+    String? conversationId,
+    String? clientMessageId,
+  }) async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) throw StateError('برای ارسال پیام باید وارد حساب شوید.');
+    final targetConversationId = conversationId ?? widget.id;
+    final clientId = clientMessageId ?? _newClientMessageId();
+    final payload = <String, dynamic>{
+      'conversation_id': targetConversationId,
+      'sender_id': uid,
+      'body': body,
+      'message_type': messageType,
+      'reply_to': replyTo,
+      'client_message_id': clientId,
+    };
+    try {
+      return Map<String, dynamic>.from(
+        await supabase.from('messages').insert(payload).select().single()
+            .timeout(const Duration(seconds: 15)),
+      );
+    } catch (error, stackTrace) {
+      try {
+        final existing = await supabase.from('messages')
+            .select()
+            .eq('conversation_id', targetConversationId)
+            .eq('sender_id', uid)
+            .eq('client_message_id', clientId)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 8));
+        if (existing != null) return Map<String, dynamic>.from(existing);
+      } catch (_) {
+        // Preserve the original insert error if the reconciliation read fails.
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
   Future<void> _flushOfflineOutbox() async {
     if (_flushingOutbox || _offlineOutbox.isEmpty || !mounted) return;
     _flushingOutbox = true;
@@ -11770,13 +11814,11 @@ class _ChatPageState extends State<ChatPage> {
       await supabase.storage.from('chat-media').uploadBinary(
         path, bytes, fileOptions: FileOptions(contentType: mime, upsert: false));
       if (!mounted) return;
-      final msg = await supabase.from('messages').insert({
-        'conversation_id': widget.id,
-        'sender_id': supabase.auth.currentUser!.id,
-        'body': f.name,
-        'message_type': isAudio ? 'audio' : (isImage ? 'image' : 'file'),
-        'reply_to': replyMessage?['id'],
-      }).select().single();
+      final msg = await _insertChatMessage(
+        body: f.name,
+        messageType: isAudio ? 'audio' : (isImage ? 'image' : 'file'),
+        replyTo: replyMessage?['id']?.toString(),
+      );
       createdMessageId = msg['id']?.toString();
       await supabase.from('message_attachments').insert({
         'message_id': msg['id'],
@@ -11930,13 +11972,11 @@ class _ChatPageState extends State<ChatPage> {
         bytes,
         fileOptions: FileOptions(contentType: voiceMime, upsert: false),
       );
-      final msg = await supabase.from('messages').insert({
-        'conversation_id': widget.id,
-        'sender_id': supabase.auth.currentUser!.id,
-        'body': 'پیام صوتی',
-        'message_type': 'audio',
-        'reply_to': replyMessage?['id'],
-      }).select().single();
+      final msg = await _insertChatMessage(
+        body: 'پیام صوتی',
+        messageType: 'audio',
+        replyTo: replyMessage?['id']?.toString(),
+      );
       await supabase.from('message_attachments').insert({
         'message_id': msg['id'],
         'storage_path': storagePath,
@@ -11982,13 +12022,11 @@ class _ChatPageState extends State<ChatPage> {
         bytes,
         fileOptions: FileOptions(contentType: videoMime.startsWith('video/') ? videoMime : 'video/mp4', upsert: false),
       );
-      final msg = await supabase.from('messages').insert({
-        'conversation_id': widget.id,
-        'sender_id': supabase.auth.currentUser!.id,
-        'body': video.name,
-        'message_type': 'video',
-        'reply_to': replyMessage?['id'],
-      }).select().single();
+      final msg = await _insertChatMessage(
+        body: video.name,
+        messageType: 'video',
+        replyTo: replyMessage?['id']?.toString(),
+      );
       await supabase.from('message_attachments').insert({
         'message_id': msg['id'],
         'storage_path': path,
@@ -12016,7 +12054,11 @@ class _ChatPageState extends State<ChatPage> {
       final path = '${widget.id}/${DateTime.now().millisecondsSinceEpoch}_camera_${image.name}';
       setState(() => sending = true);
       await supabase.storage.from('chat-media').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: 'image/jpeg', upsert: false));
-      final msg = await supabase.from('messages').insert({'conversation_id': widget.id, 'sender_id': supabase.auth.currentUser!.id, 'body': image.name, 'message_type': 'image', 'reply_to': replyMessage?['id']}).select().single();
+      final msg = await _insertChatMessage(
+        body: image.name,
+        messageType: 'image',
+        replyTo: replyMessage?['id']?.toString(),
+      );
       await supabase.from('message_attachments').insert({'message_id': msg['id'], 'storage_path': path, 'file_name': image.name, 'mime_type': 'image/jpeg', 'file_size': bytes.length});
       if (mounted) setState(() => replyMessage = null);
       await load();
@@ -12072,13 +12114,11 @@ class _ChatPageState extends State<ChatPage> {
       final path = '${widget.id}/${DateTime.now().millisecondsSinceEpoch}_${image.name}';
       setState(() => sending = true);
       await supabase.storage.from('chat-media').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: 'image/jpeg', upsert: false));
-      final msg = await supabase.from('messages').insert({
-        'conversation_id': widget.id,
-        'sender_id': supabase.auth.currentUser!.id,
-        'body': image.name,
-        'message_type': 'image',
-        'reply_to': replyMessage?['id'],
-      }).select().single();
+      final msg = await _insertChatMessage(
+        body: image.name,
+        messageType: 'image',
+        replyTo: replyMessage?['id']?.toString(),
+      );
       await supabase.from('message_attachments').insert({
         'message_id': msg['id'],
         'storage_path': path,
@@ -12751,13 +12791,11 @@ class _ChatPageState extends State<ChatPage> {
       final attributionName = safeAuthor.isEmpty ? 'کاربر' : safeAuthor;
       final forwardedBody = '[[ARAD_FORWARD]]$originalSenderId|$attributionName\n$body';
 
-      final inserted = await supabase.from('messages').insert({
-        'conversation_id': target['id'],
-        'sender_id': uid,
-        'body': forwardedBody,
-        'message_type': message['message_type'] ?? 'text',
-        'reply_to': null,
-      }).select().single();
+      final inserted = await _insertChatMessage(
+        conversationId: target['id']?.toString(),
+        body: forwardedBody,
+        messageType: message['message_type']?.toString() ?? 'text',
+      );
 
       final type = '${message['message_type'] ?? 'text'}';
       var attachmentCopied = true;
