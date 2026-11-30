@@ -4896,6 +4896,8 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
   bool busy = false;
   bool resending = false;
   bool _verificationStarted = false;
+  bool _magicLinkHandling = false;
+  StreamSubscription<AuthState>? _authSubscription;
   int resendCount = 0;
   int resendCooldown = 60;
   Timer? resendTimer;
@@ -5009,15 +5011,66 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
     }
   }
 
+  Future<void> _finishMagicLinkVerification() async {
+    if (_magicLinkHandling || !mounted) return;
+    _magicLinkHandling = true;
+    try {
+      final user = supabase.auth.currentUser;
+      if (user == null) return;
+      if (widget.ownerOnly) {
+        final adminRow = await supabase
+            .from('admin_users')
+            .select('user_id')
+            .eq('user_id', user.id)
+            .maybeSingle();
+        if (adminRow == null) {
+          await supabase.auth.signOut();
+          if (mounted) showMsg(context, 'این ایمیل دسترسی مالک ندارد.');
+          return;
+        }
+      }
+      if (widget.allowCreateUser) {
+        if (mounted) {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => PasswordSetupPage()),
+          );
+        }
+        return;
+      }
+      await rememberCurrentSession();
+      try { await appTheme.loadForUser().timeout(const Duration(seconds: 5)); } catch (_) {}
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => ProfileGate()),
+        (route) => false,
+      );
+    } on AuthException catch (error) {
+      if (mounted) showMsg(context, 'تأیید لینک ایمیل ناموفق بود: ${error.message}');
+    } catch (error) {
+      if (mounted) showMsg(context, 'تأیید لینک ایمیل ناموفق بود: ${error.toString()}');
+    } finally {
+      _magicLinkHandling = false;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     startResendCooldown();
+    _authSubscription = supabase.auth.onAuthStateChange.listen((state) {
+      // Email templates may deliver either a six-digit OTP or a magic link.
+      // Ignore the sign-in event produced by verifyOTP itself; verify() owns
+      // that navigation path.
+      if (state.event == AuthChangeEvent.signedIn && !_verificationStarted) {
+        unawaited(_finishMagicLinkVerification());
+      }
+    });
   }
 
   @override
   void dispose() {
     resendTimer?.cancel();
+    _authSubscription?.cancel();
     code.dispose();
     super.dispose();
   }
@@ -5057,7 +5110,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                   ),
                   SizedBox(height: 20),
                   Text(
-                    'کد تأیید ارسال شد',
+                    'تأیید ایمیل',
                     style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
                   ),
                   SizedBox(height: 8),
@@ -5067,7 +5120,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                       child: Column(
                         children: [
                           Text(
-                            'کد ۶ رقمی برای این ایمیل ارسال شده است:',
+                            'کد ۶ رقمی را وارد کنید یا لینک تأیید را از ایمیل باز کنید:',
                             textAlign: TextAlign.center,
                           ),
                           SizedBox(height: 8),
@@ -5081,7 +5134,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                           ),
                           SizedBox(height: 8),
                           Text(
-                            'کد فقط وقتی بررسی می‌شود که روی «تأیید و ورود» بزنید. کدهای قبلی یا منقضی‌شده قابل استفاده نیستند.',
+                            'اگر ایمیل حاوی لینک تأیید است، روی آن بزنید؛ اگر کد دریافت کردید، کد را وارد کنید.',
                             textAlign: TextAlign.center,
                           ),
                         ],
@@ -5129,19 +5182,19 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                     width: double.infinity,
                     child: FilledButton(
                       onPressed: busy ? null : verify,
-                      child: Text(busy ? 'در حال تأیید...' : 'تأیید و ورود'),
+                      child: Text(busy ? 'در حال تأیید...' : 'تأیید کد'),
                     ),
                   ),
                   TextButton(
                     onPressed: (resending || resendCount >= maxResends || resendCooldown > 0) ? null : resend,
                     child: Text(
                       resending
-                          ? 'در حال ارسال کد...'
+                          ? 'در حال ارسال ایمیل...'
                           : resendCount >= maxResends
                               ? 'سقف ارسال مجدد تمام شد'
                               : resendCooldown > 0
                                   ? 'ارسال مجدد تا $resendCooldown ثانیه دیگر'
-                                  : 'ارسال مجدد کد (${maxResends - resendCount})',
+                                  : 'ارسال مجدد ایمیل تأیید (${maxResends - resendCount})',
                     ),
                   ),
                 ],
