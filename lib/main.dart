@@ -4727,7 +4727,7 @@ class _LoginPageState extends State<LoginPage>{
                 detail.contains('invalid jwt') ||
                 detail.contains('session not found');
             if (!staleSession) rethrow;
-            await supabase.auth.signOut().timeout(const Duration(seconds: 8));
+            try { await supabase.auth.signOut().timeout(const Duration(seconds: 8)); } catch (_) {}
           }
         }
         final secret = password.text;
