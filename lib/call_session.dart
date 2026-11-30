@@ -379,6 +379,8 @@ class _CallSessionPageState extends State<CallSessionPage> {
         'candidate': candidate.candidate,
         'sdpMid': candidate.sdpMid,
         'sdpMLineIndex': candidate.sdpMLineIndex,
+      }).catchError((error) {
+        debugPrint('ICE candidate could not be stored: $error');
       }));
     };
 
