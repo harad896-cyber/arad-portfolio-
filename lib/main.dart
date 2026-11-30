@@ -4520,8 +4520,21 @@ class _ProfileGateState extends State<ProfileGate> {
     final privileged = role == 'owner' || role == 'admin' ||
         meta['owner'] == true ||
         meta['owner']?.toString().toLowerCase() == 'true';
-    if (user.emailConfirmedAt == null && !privileged) return false;
-    return true;
+    if (user.emailConfirmedAt == null && !privileged) {
+      throw StateError('ایمیل حساب هنوز تأیید نشده است. ابتدا کد تأیید ایمیل را وارد کنید.');
+    }
+    try {
+      final profileRow = await supabase
+          .from('profiles')
+          .select('id')
+          .eq('id', user.id)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
+      return profileRow != null;
+    } catch (error) {
+      debugPrint('ProfileGate profile lookup failed: $error');
+      throw StateError('بررسی پروفایل انجام نشد. اتصال و دسترسی حساب را بررسی کنید.');
+    }
   }
 
   void _retry() {
@@ -5212,7 +5225,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       final data = <String, dynamic>{
         'id': uid,
         'display_name': displayName,
-        'username': userName,
+        'username': userName.isEmpty ? null : userName.toLowerCase(),
         'bio': bio.text.trim(),
         'is_online': true,
         'last_seen': DateTime.now().toIso8601String(),
@@ -5226,7 +5239,13 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
         data['avatar_url'] = 'emoji:$selectedCharacter';
       }
       await supabase.from('profiles').upsert(data);
-      if (mounted) { showMsg(context, 'پروفایل با موفقیت ذخیره شد.'); Navigator.pop(context); }
+      if (mounted) {
+        showMsg(context, 'پروفایل با موفقیت ذخیره شد.');
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => ProfileGate()),
+          (route) => false,
+        );
+      }
     } catch (e) {
       if (mounted) showMsg(context, 'ذخیره پروفایل ناموفق بود: $e');
     } finally {
