@@ -95,14 +95,14 @@ jobs:
           chmod 600 "$HOME/.android/debug.keystore"
           keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
       - run: flutter pub get
-      - run: dart format lib/main.dart lib/fun_zone.dart lib/fun_game_engine.dart lib/fun_game_room_chat.dart lib/fun_game_voice_call.dart lib/chess_game.dart lib/chess_engine/chess.dart lib/chess_room_chat.dart lib/fun_zone_theme.dart lib/fun_game_leaderboard.dart lib/gap_coin_wallet.dart lib/ludo_game.dart lib/ludo_engine.dart lib/ludo_lobby.dart lib/ludo_customization.dart lib/ludo_character_editor.dart lib/ludo_xp_service.dart test/ludo_character_editor_test.dart test/ludo_xp_service_test.dart test/widget_test.dart test/ludo_engine_test.dart test/ludo_customization_test.dart test/chess_rules_test.dart test/fun_zone_theme_test.dart test/ludo_rules_test.dart
+      - run: dart format lib/chat_core/chat_message_ordering.dart test/chat_message_ordering_test.dart test/chat_message_identity_test.dart lib/main.dart lib/fun_zone.dart lib/fun_game_engine.dart lib/fun_game_room_chat.dart lib/fun_game_voice_call.dart lib/chess_game.dart lib/chess_engine/chess.dart lib/chess_room_chat.dart lib/fun_zone_theme.dart lib/fun_game_leaderboard.dart lib/gap_coin_wallet.dart lib/ludo_game.dart lib/ludo_engine.dart lib/ludo_lobby.dart lib/ludo_customization.dart lib/ludo_character_editor.dart lib/ludo_xp_service.dart test/ludo_character_editor_test.dart test/ludo_xp_service_test.dart test/widget_test.dart test/ludo_engine_test.dart test/ludo_customization_test.dart test/chess_rules_test.dart test/fun_zone_theme_test.dart test/ludo_rules_test.dart
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
       # Build one universal APK. The same test key is reused on every CI run.
       - name: Build universal release APK
         # Give every test release a strictly increasing Android versionCode so
         # phones do not reject it as an attempted downgrade.
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=GAPRESAN_CHAT_SEQUENCE_V1=true
       - name: Verify APK archive, package ID, and signing certificate
         shell: bash
         run: |
@@ -245,7 +245,7 @@ jobs:
         if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/gapresan-fun-zone' || github.ref == 'refs/heads/feature/gapresan-dice-prototype')
         uses: actions/configure-pages@v5
       - name: Build GapResan browser preview
-        run: flutter build web --release --base-href /arad-portfolio-/
+        run: flutter build web --release --base-href /arad-portfolio-/ --dart-define=GAPRESAN_CHAT_SEQUENCE_V1=true
       - name: Upload web preview artifact
         if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/gapresan-fun-zone' || github.ref == 'refs/heads/feature/gapresan-dice-prototype')
         uses: actions/upload-pages-artifact@v3
