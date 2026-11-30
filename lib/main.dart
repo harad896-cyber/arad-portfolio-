@@ -9932,6 +9932,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _chatLoadQueued = false;
   bool loading = true;
   bool _isSyncing = true;
+  bool _offlineMode = false;
   bool sending = false;
   bool _chatNotificationsMuted = false;
   Map<String, dynamic>? replyMessage;
@@ -10134,6 +10135,37 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+
+  Widget _offlineModeBanner() {
+    final scheme = Theme.of(context).colorScheme;
+    final hasCachedHistory = messages.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+      child: Material(
+        color: scheme.surface.withValues(alpha: .88),
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
+            children: [
+              Icon(Icons.cloud_off_rounded, size: 18, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  hasCachedHistory
+                      ? 'حالت آفلاین؛ پیام‌های ذخیره‌شده نمایش داده می‌شوند.'
+                      : 'آفلاین هستید؛ سابقهٔ این گفتگو هنوز روی این دستگاه ذخیره نشده است.',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _offlineQueueBanner() {
     final count = _offlineOutbox.length;
@@ -10620,6 +10652,23 @@ class _ChatPageState extends State<ChatPage> {
     await _ensureLocalHiddenIds();
     await _restoreCachedChat();
     await _restoreOfflineOutbox();
+    try {
+      final connectivityState = await Connectivity().checkConnectivity();
+      final offline = connectivityState.contains(ConnectivityResult.none);
+      if (mounted && _offlineMode != offline) setState(() => _offlineMode = offline);
+      if (offline) {
+        if (mounted) {
+          setState(() { loading = false; _isSyncing = false; });
+          if (messages.isEmpty) {
+            showMsg(context, 'برای دریافت سابقهٔ این گفتگو، اتصال اینترنت لازم است؛ گفتگوهای ذخیره‌شده در حالت آفلاین باز می‌شوند.');
+          }
+        }
+        return;
+      }
+    } catch (connectivityError) {
+      // A connectivity plugin error must not block a normal server refresh.
+      debugPrint('Connectivity preflight unavailable; continuing chat sync: $connectivityError');
+    }
     if (mounted) setState(() { _isSyncing = true; loading = messages.isEmpty; });
     try {
       // Conversation metadata and recent messages are independent reads.
@@ -13387,7 +13436,13 @@ class _ChatPageState extends State<ChatPage> {
     _messagesScroll.addListener(_onMessagesScroll);
     _loadChatNotificationPreference();
     _connectivitySubscription = Connectivity().onConnectivityChanged.listen((results) {
-      if (!results.contains(ConnectivityResult.none)) unawaited(_flushOfflineOutbox());
+      final offline = results.contains(ConnectivityResult.none);
+      final wasOffline = _offlineMode;
+      if (mounted && _offlineMode != offline) setState(() => _offlineMode = offline);
+      if (!offline) {
+        if (wasOffline) unawaited(load());
+        unawaited(_flushOfflineOutbox());
+      }
     }, onError: (Object error) {
       debugPrint('Chat connectivity listener failed: $error');
     });
@@ -14014,6 +14069,7 @@ class _ChatPageState extends State<ChatPage> {
               ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: scheme.primary),
             Column(
           children: [
+            if (_offlineMode) _offlineModeBanner(),
             if (_offlineOutbox.isNotEmpty) _offlineQueueBanner(),
             Expanded(
               child: GestureDetector(
