@@ -243,6 +243,14 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         'p_auto_delete_seconds': group?['auto_delete_seconds'] ?? 0,
         'p_allow_reactions': group?['allow_reactions'] ?? true,
       });
+      final persistedAvatar = await db.from('conversations')
+          .select('avatar_url')
+          .eq('id', widget.conversationId)
+          .single();
+      if (persistedAvatar['avatar_url']?.toString() != url) {
+        throw StateError('عکس گروه از سرور تأیید نشد.');
+      }
+      if (mounted) setState(() => group = {...group!, ...persistedAvatar});
       await load();
     } catch (e) { toast('تغییر عکس گروه ناموفق بود: $e'); }
     finally { if (mounted) setState(() => busy = false); }
@@ -273,6 +281,14 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       await db.rpc('clear_conversation_avatar', params: {
         'p_conversation_id': widget.conversationId,
       });
+      final persistedAvatar = await db.from('conversations')
+          .select('avatar_url')
+          .eq('id', widget.conversationId)
+          .single();
+      if (persistedAvatar['avatar_url'] != null) {
+        throw StateError('حذف عکس گروه از سرور تأیید نشد.');
+      }
+      if (mounted) setState(() => group = {...group!, ...persistedAvatar});
       final segments = Uri.tryParse(oldUrl)?.pathSegments ?? const <String>[];
       final bucketIndex = segments.indexOf('avatars');
       if (bucketIndex >= 0 && bucketIndex + 1 < segments.length) {
