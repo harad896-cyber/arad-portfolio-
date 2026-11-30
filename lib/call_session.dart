@@ -253,7 +253,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
       final row = await supabase.from('call_sessions').select('status').eq('id', id).maybeSingle();
       final status = row?['status']?.toString();
       if (status == null) return;
-      if (status == 'ended' || status == 'cancelled' || status == 'rejected' || status == 'failed') {
+      if (status == 'ended' || status == 'cancelled' || status == 'missed' || status == 'rejected' || status == 'failed') {
         if (_ending) return;
         _ending = true;
         await _cleanup();
@@ -367,7 +367,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
     _peer = peer;
 
     peer.onIceCandidate = (candidate) {
-      if (candidate.candidate == null || _channel == null) return;
+      if (candidate.candidate == null) return;
       unawaited(_sendSignal({
         'type': 'ice',
         'candidate': candidate.candidate,
