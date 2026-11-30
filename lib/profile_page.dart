@@ -11,6 +11,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'main.dart';
 import 'owner_admin_page.dart';
+import 'account_security_page.dart';
 import 'chat_background_page.dart';
 import 'polish_widgets.dart';
 
@@ -993,6 +994,14 @@ class _ProfilePageState extends State<ProfilePage> {
                 MaterialPageRoute(builder: (_) => ContactsToolsPage()),
               );
             },
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: CircleAvatar(backgroundColor: s.primaryContainer, child: Icon(Icons.security_rounded, color: s.primary)),
+            title: const Text('ایمیل و رمز عبور', style: TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: const Text('تغییر ایمیل ورود و رمز عبور حساب'),
+            trailing: const Icon(Icons.chevron_left_rounded),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountSecurityPage())),
           ),
           const Divider(height: 1),
           ListTile(
