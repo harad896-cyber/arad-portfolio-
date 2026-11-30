@@ -1,6 +1,7 @@
 -- Securely add existing contacts as channel subscribers.
--- The client calls this RPC; it never writes membership rows directly.
-create or replace function public.add_channel_subscribers(
+-- Privileged writes are isolated in the non-exposed private schema. The
+-- public RPC is SECURITY INVOKER and delegates only after explicit checks.
+create or replace function private.add_channel_subscribers_impl(
   p_conversation_id uuid,
   p_user_ids uuid[]
 )
@@ -35,7 +36,7 @@ begin
          from public.conversation_members cm
         where cm.conversation_id = p_conversation_id
           and cm.user_id = v_actor
-          and cm.role in ('owner', 'admin')
+          and cm.role = 'admin'
      ) then
     raise exception 'Only channel owners and admins can add subscribers';
   end if;
@@ -62,5 +63,21 @@ begin
 end;
 $$;
 
-revoke all on function public.add_channel_subscribers(uuid, uuid[]) from public;
+revoke all on function private.add_channel_subscribers_impl(uuid, uuid[]) from public, anon;
+grant usage on schema private to authenticated;
+grant execute on function private.add_channel_subscribers_impl(uuid, uuid[]) to authenticated;
+
+create or replace function public.add_channel_subscribers(
+  p_conversation_id uuid,
+  p_user_ids uuid[]
+)
+returns integer
+language sql
+security invoker
+set search_path = pg_catalog, public, private
+as $$
+  select private.add_channel_subscribers_impl(p_conversation_id, p_user_ids);
+$$;
+
+revoke all on function public.add_channel_subscribers(uuid, uuid[]) from public, anon;
 grant execute on function public.add_channel_subscribers(uuid, uuid[]) to authenticated;
