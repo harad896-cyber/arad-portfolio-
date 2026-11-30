@@ -40,7 +40,54 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
   bool get owner=>c!=null&&c!['created_by']?.toString().isEmpty==false&&c!['created_by'].toString()==db.auth.currentUser?.id;
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
   Future<void> load()async{try{final r=await db.from('conversations').select('id,type,title,description,avatar_url,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds').eq('id',widget.conversationId).single();if(r['type']?.toString()!='channel')throw Exception('این شناسه مربوط به کانال نیست؛ برای گروه از مدیریت گروه استفاده کنید.');final uid=db.auth.currentUser?.id;final m=uid==null?null:await db.from('conversation_members').select('role').eq('conversation_id',widget.conversationId).eq('user_id',uid).maybeSingle();final role=m?['role']?.toString();final memberAdmin=role=='admin'||role=='owner';final isOwner=uid!=null&&r['created_by']?.toString()==uid;bool adminRecord=false;if(uid!=null){try{final admin=await db.from('conversation_admins').select('role').eq('conversation_id',widget.conversationId).eq('user_id',uid).maybeSingle();adminRecord=admin!=null;}catch(_){}}List<Map<String,dynamic>> loadedMembers=[];try{loadedMembers=List<Map<String,dynamic>>.from(await db.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id',widget.conversationId).order('joined_at'));}catch(_){}List<Map<String,dynamic>> loadedAdmins=[];try{loadedAdmins=List<Map<String,dynamic>>.from(await db.from('conversation_admins').select('user_id,role').eq('conversation_id',widget.conversationId));}catch(_){}if(mounted)setState((){c=Map<String,dynamic>.from(r);subscribers=loadedMembers;channelAdmins=loadedAdmins;canManage=isOwner||memberAdmin||adminRecord;loadError=null;loading=false;});}catch(e){if(mounted){setState((){loading=false;loadError=e.toString();});toast('مدیریت کانال بارگذاری نشد.');}}}
-  Future<void> save({String? title,String? description,String? username,bool? public,bool? approval,bool? adminsPost,bool? adminsAdd,bool? reactions,int? autoDeleteSeconds})async{if(!canManage||c==null||busy)return;final x=c!;setState(()=>busy=true);try{await db.rpc('update_group_settings',params:{'p_conversation_id':widget.conversationId,'p_title':title??x['title'],'p_description':description??x['description'],'p_avatar_url':x['avatar_url'],'p_is_public':public??x['is_public']??false,'p_username':username??x['username'],'p_join_approval':approval??x['join_approval']??false,'p_only_admins_can_post':adminsPost??x['only_admins_can_post']??true,'p_only_admins_can_add':adminsAdd??x['only_admins_can_add']??false,'p_auto_delete_seconds':autoDeleteSeconds??x['auto_delete_seconds']??0,'p_allow_reactions':reactions??x['allow_reactions']??true});await load();}catch(e){toast('ذخیره نشد: $e');}finally{if(mounted)setState(()=>busy=false);}}
+  Future<void> save({String? title,String? description,String? username,bool? public,bool? approval,bool? adminsPost,bool? adminsAdd,bool? reactions,int? autoDeleteSeconds}) async {
+    if (!canManage || c == null || busy) return;
+    final current = c!;
+    setState(() => busy = true);
+    try {
+      final params = <String, dynamic>{
+        'p_conversation_id': widget.conversationId,
+        'p_title': title ?? current['title'],
+        'p_description': description ?? current['description'],
+        'p_avatar_url': current['avatar_url'],
+        'p_is_public': public ?? current['is_public'] ?? false,
+        'p_username': username ?? current['username'],
+        'p_join_approval': approval ?? current['join_approval'] ?? false,
+        'p_only_admins_can_post': adminsPost ?? current['only_admins_can_post'] ?? true,
+        'p_only_admins_can_add': adminsAdd ?? current['only_admins_can_add'] ?? false,
+        'p_auto_delete_seconds': autoDeleteSeconds ?? current['auto_delete_seconds'] ?? 0,
+        'p_allow_reactions': reactions ?? current['allow_reactions'] ?? true,
+      };
+      await db.rpc('update_group_settings', params: params);
+      final persisted = Map<String, dynamic>.from(await db
+          .from('conversations')
+          .select('title,description,avatar_url,is_public,username,join_approval,only_admins_can_post,only_admins_can_add,auto_delete_seconds,allow_reactions')
+          .eq('id', widget.conversationId)
+          .single());
+      String? normalized(dynamic value) {
+        final text = value?.toString().trim() ?? '';
+        return text.isEmpty ? null : text;
+      }
+      final verified = persisted['title'] == params['p_title'] &&
+          persisted['description'] == params['p_description'] &&
+          persisted['avatar_url'] == params['p_avatar_url'] &&
+          persisted['is_public'] == params['p_is_public'] &&
+          normalized(persisted['username']) == normalized(params['p_username']) &&
+          persisted['join_approval'] == params['p_join_approval'] &&
+          persisted['only_admins_can_post'] == params['p_only_admins_can_post'] &&
+          persisted['only_admins_can_add'] == params['p_only_admins_can_add'] &&
+          (persisted['auto_delete_seconds'] as num?)?.toInt() == (params['p_auto_delete_seconds'] as num?)?.toInt() &&
+          persisted['allow_reactions'] == params['p_allow_reactions'];
+      if (!verified) throw StateError('تنظیمات تازه کانال از سرور تأیید نشد.');
+      if (mounted) setState(() => c = {...current, ...persisted});
+      await load();
+      toast('تنظیمات کانال ذخیره و از سرور تأیید شد.');
+    } catch (e) {
+      toast('ذخیره تنظیمات کانال ناموفق بود: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
   Future<void> changeAvatar()async{if(!canManage||busy||c==null)return;final source=await showModalBottomSheet<ImageSource>(context:context,builder:(s)=>SafeArea(child:Wrap(children:[ListTile(leading:const Icon(Icons.photo_library_rounded),title:const Text('انتخاب از گالری'),onTap:()=>Navigator.pop(s,ImageSource.gallery)),ListTile(leading:const Icon(Icons.camera_alt_rounded),title:const Text('دوربین'),onTap:()=>Navigator.pop(s,ImageSource.camera))])));if(source==null)return;final file=await ImagePicker().pickImage(source:source,imageQuality:85,maxWidth:1200);if(file==null)return;setState(()=>busy=true);try{final bytes=await file.readAsBytes();final path='channels/${widget.conversationId}/avatar-${DateTime.now().millisecondsSinceEpoch}.jpg';await db.storage.from('avatars').uploadBinary(path,bytes,fileOptions:const FileOptions(upsert:true,contentType:'image/jpeg'));final url=db.storage.from('avatars').getPublicUrl(path);final x=c!;await db.rpc('update_group_settings',params:{'p_conversation_id':widget.conversationId,'p_title':x['title'],'p_description':x['description'],'p_avatar_url':url,'p_is_public':x['is_public']??false,'p_username':x['username'],'p_join_approval':x['join_approval']??false,'p_only_admins_can_post':x['only_admins_can_post']??true,'p_only_admins_can_add':x['only_admins_can_add']??false,'p_auto_delete_seconds':x['auto_delete_seconds']??0,'p_allow_reactions':x['allow_reactions']??true});await load();toast('عکس کانال تغییر کرد.');}catch(e){toast('تغییر عکس کانال ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
 
   Future<void> removeAvatar() async {
