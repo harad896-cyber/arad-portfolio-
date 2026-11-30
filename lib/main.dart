@@ -4707,14 +4707,28 @@ class _LoginPageState extends State<LoginPage>{
     }else{
       setState(()=>busy=true);
       try{
-        // Keep a valid existing session; otherwise authenticate with email + password.
+        // Reuse an existing session only after Supabase validates it. A stale
+        // refresh token must not bypass the password form and trap the user at
+        // ProfileGate when they are trying to sign in again with this email.
         final current = supabase.auth.currentSession;
         final currentEmail = (supabase.auth.currentUser?.email ?? '').trim().toLowerCase();
-        if(current != null && currentEmail == mail){
-          await rememberCurrentSession();
-          if(mounted) Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder:(_)=>ProfileGate()), (route)=>false);
-          return;
+        if (current != null && currentEmail == mail) {
+          try {
+            final restored = await supabase.auth.getUser().timeout(const Duration(seconds: 8));
+            if (restored.user != null) {
+              await rememberCurrentSession();
+              if (mounted) Navigator.of(context).pushAndRemoveUntil(
+                MaterialPageRoute(builder: (_) => ProfileGate()), (route) => false);
+              return;
+            }
+          } on AuthException catch (error) {
+            final detail = error.message.toLowerCase();
+            final staleSession = detail.contains('refresh token') ||
+                detail.contains('invalid jwt') ||
+                detail.contains('session not found');
+            if (!staleSession) rethrow;
+            await supabase.auth.signOut().timeout(const Duration(seconds: 8));
+          }
         }
         final secret = password.text;
         if(secret.isEmpty){showMsg(context,'رمز عبور را وارد کنید.');return;}
