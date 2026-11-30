@@ -10031,6 +10031,12 @@ class _ChatPageState extends State<ChatPage> {
   final ScrollController _messagesScroll = ScrollController();
   final FocusNode _composerFocus = FocusNode();
   final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
+  static const int _chatPageSize = 120;
+  String? _olderCursorCreatedAt;
+  String? _olderCursorId;
+  bool _historyExhausted = false;
+  bool _hasLoadedOlderPage = false;
+  bool _loadingOlderMessages = false;
   bool _didJumpToTargetMessage = false;
   bool _chatLoadInProgress = false;
   bool _chatLoadQueued = false;
@@ -10314,9 +10320,178 @@ class _ChatPageState extends State<ChatPage> {
 
   void _onMessagesScroll() {
     if (!_messagesScroll.hasClients || !mounted) return;
-    final distance = _messagesScroll.position.maxScrollExtent - _messagesScroll.position.pixels;
+    final position = _messagesScroll.position;
+    final distance = position.maxScrollExtent - position.pixels;
     final show = distance > 220;
     if (show != _showJumpToLatest) setState(() => _showJumpToLatest = show);
+    if (position.pixels <= 72 &&
+        !_historyExhausted &&
+        !_loadingOlderMessages &&
+        _olderCursorCreatedAt != null &&
+        _olderCursorId != null) {
+      unawaited(_loadOlderMessages());
+    }
+  }
+
+  Future<void> _loadOlderMessages() async {
+    if (!mounted || _loadingOlderMessages || _historyExhausted ||
+        _olderCursorCreatedAt == null || _olderCursorId == null ||
+        messages.isEmpty) return;
+    final cursorTime = _olderCursorCreatedAt!;
+    final cursorId = _olderCursorId!;
+    final previousMaxExtent = _messagesScroll.hasClients
+        ? _messagesScroll.position.maxScrollExtent : 0.0;
+    setState(() => _loadingOlderMessages = true);
+    var rawRows = <Map<String, dynamic>>[];
+    try {
+      final cursorFilter =
+          'created_at.lt.$cursorTime,and(created_at.eq.$cursorTime,id.lt.$cursorId)';
+      final response = await supabase.from('messages')
+          .select()
+          .eq('conversation_id', widget.id)
+          .isFilter('deleted_at', null)
+          .or(cursorFilter)
+          .order('created_at', ascending: false)
+          .order('id', ascending: false)
+          .limit(_chatPageSize)
+          .timeout(const Duration(seconds: 12));
+      rawRows = List<Map<String, dynamic>>.from(response as List);
+      if (rawRows.isNotEmpty) {
+        _olderCursorCreatedAt = rawRows.last['created_at']?.toString();
+        _olderCursorId = rawRows.last['id']?.toString();
+      }
+      _historyExhausted = rawRows.length < _chatPageSize;
+      final knownIds = messages.map((row) => '${row['id']}').toSet();
+      var older = rawRows.reversed.where((row) =>
+          row['id'] != null &&
+          !knownIds.contains('${row['id']}') &&
+          !_locallyHiddenMessageIds.contains('${row['id']}') &&
+          row['deleted_at'] == null).toList();
+
+      final uid = supabase.auth.currentUser?.id;
+      if (uid != null && older.isNotEmpty) {
+        try {
+          final deletedRows = await supabase.from('message_user_deletions')
+              .select('message_id')
+              .eq('user_id', uid)
+              .inFilter('message_id', older.map((row) => row['id']).toList())
+              .timeout(const Duration(seconds: 5));
+          final hiddenIds = {
+            for (final row in List<Map<String, dynamic>>.from(deletedRows))
+              '${row['message_id']}'
+          };
+          if (hiddenIds.isNotEmpty) {
+            _locallyHiddenMessageIds.addAll(hiddenIds);
+            older.removeWhere((row) => hiddenIds.contains('${row['id']}'));
+            try {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setStringList(_hiddenMessageIdsKey, _locallyHiddenMessageIds.toList());
+            } catch (_) {}
+          }
+        } catch (error) {
+          debugPrint('Older message deletion markers unavailable: $error');
+        }
+      }
+
+      if (older.isNotEmpty) {
+        final ids = older.map((row) => '${row['id']}').toList();
+        final senderIds = older.map((row) => '${row['sender_id'] ?? ''}')
+            .where((id) => id.isNotEmpty).toSet().toList();
+        final metadata = await Future.wait<dynamic>([
+          supabase.from('message_attachments')
+              .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms')
+              .inFilter('message_id', ids).timeout(const Duration(seconds: 5))
+              .then<dynamic>((value) => value).catchError((_) => <Map<String, dynamic>>[]),
+          supabase.from('message_reactions')
+              .select('message_id,user_id,reaction,created_at')
+              .inFilter('message_id', ids).timeout(const Duration(seconds: 5))
+              .then<dynamic>((value) => value).catchError((_) => <Map<String, dynamic>>[]),
+          supabase.from('message_read_receipts')
+              .select('message_id,reader_id,read_at')
+              .inFilter('message_id', ids).timeout(const Duration(seconds: 5))
+              .then<dynamic>((value) => value).catchError((_) => <Map<String, dynamic>>[]),
+          if (senderIds.isNotEmpty)
+            supabase.from('profiles')
+                .select('id,display_name,username,avatar_url,is_online,last_seen')
+                .inFilter('id', senderIds).timeout(const Duration(seconds: 5))
+                .then<dynamic>((value) => value).catchError((_) => <Map<String, dynamic>>[])
+          else
+            Future<dynamic>.value(<Map<String, dynamic>>[]),
+        ]);
+        final nextAttachments = <String, Map<String, dynamic>>{};
+        for (final row in List<Map<String, dynamic>>.from(metadata[0] as List)) {
+          nextAttachments['${row['message_id']}'] = row;
+        }
+        final nextReactions = <String, List<Map<String, dynamic>>>{};
+        for (final row in List<Map<String, dynamic>>.from(metadata[1] as List)) {
+          nextReactions.putIfAbsent('${row['message_id']}', () => []).add(row);
+        }
+        final nextReceipts = <String, List<Map<String, dynamic>>>{};
+        for (final row in List<Map<String, dynamic>>.from(metadata[2] as List)) {
+          nextReceipts.putIfAbsent('${row['message_id']}', () => []).add(row);
+        }
+        final nextProfiles = <String, Map<String, dynamic>>{
+          for (final row in List<Map<String, dynamic>>.from(metadata[3] as List))
+            '${row['id']}': row,
+        };
+        if (!mounted) return;
+        setState(() {
+          messages = [...older, ...messages]..sort(_compareChatMessages);
+          timelineItems = [
+            ...older.map((row) => <String, dynamic>{...row, '__kind': 'message'}),
+            ...timelineItems,
+          ]..sort(_compareTimelineItems);
+          attachments.addAll(nextAttachments);
+          reactions.addAll(nextReactions);
+          readReceipts.addAll(nextReceipts);
+          profiles = {...profiles, ...nextProfiles};
+          _hasLoadedOlderPage = true;
+          _loadingOlderMessages = false;
+        });
+        unawaited(_saveCachedChat(messages));
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_messagesScroll.hasClients) return;
+          final position = _messagesScroll.position;
+          final addedExtent = position.maxScrollExtent - previousMaxExtent;
+          final target = (position.pixels + addedExtent)
+              .clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
+          if ((position.pixels - target).abs() > 1) _messagesScroll.jumpTo(target);
+        });
+      } else if (mounted) {
+        setState(() => _loadingOlderMessages = false);
+        if (rawRows.length >= _chatPageSize && !_historyExhausted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _messagesScroll.hasClients &&
+                _messagesScroll.position.pixels <= 72) {
+              unawaited(_loadOlderMessages());
+            }
+          });
+        }
+      }
+    } catch (error) {
+      debugPrint('Loading older chat messages failed: $error');
+      if (mounted) {
+        setState(() => _loadingOlderMessages = false);
+        showMsg(context, 'پیام‌های قدیمی‌تر بارگذاری نشدند؛ دوباره کمی بعد تلاش کنید.');
+      }
+    }
+  }
+
+  int _compareChatMessages(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final byDate = ad.compareTo(bd);
+    if (byDate != 0) return byDate;
+    return '${a['id'] ?? ''}'.compareTo('${b['id'] ?? ''}');
+  }
+
+  int _compareTimelineItems(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final byDate = ad.compareTo(bd);
+    if (byDate != 0) return byDate;
+    return '${a['id'] ?? a['system_action'] ?? ''}'
+        .compareTo('${b['id'] ?? b['system_action'] ?? ''}');
   }
 
   void _onComposerFocus() {
@@ -10733,13 +10908,17 @@ class _ChatPageState extends State<ChatPage> {
           m['deleted_at'] == null &&
           m['__kind'] != 'system' &&
           m['__kind'] != 'call').toList();
-      await prefs.setString(_chatCacheKey, jsonEncode(cacheable.take(120).toList()));
+      final recentCache = cacheable.length > _chatPageSize
+          ? cacheable.sublist(cacheable.length - _chatPageSize)
+          : cacheable;
+      await prefs.setString(_chatCacheKey, jsonEncode(recentCache));
     } catch (_) {
       // Cache is an optimization; the server remains the source of truth.
     }
   }
 
   Future<void> load() async {
+    final previouslyLoadedMessages = List<Map<String, dynamic>>.from(messages);
     // Serialize refreshes triggered by sends, Realtime and screen lifecycle.
     // A burst queues at most one follow-up refresh instead of racing state writes.
     if (_chatLoadInProgress) {
@@ -10782,7 +10961,8 @@ class _ChatPageState extends State<ChatPage> {
           .eq('conversation_id', widget.id)
           .isFilter('deleted_at', null)
           .order('created_at', ascending: false)
-          .limit(120)
+          .order('id', ascending: false)
+          .limit(_chatPageSize)
           .timeout(Duration(seconds: 10));
 
       final conversationFuture = (() async {
@@ -10816,10 +10996,19 @@ class _ChatPageState extends State<ChatPage> {
       })();
 
       final messageRows = await messageRowsFuture;
+      final rawMessageRows = List<Map<String, dynamic>>.from(messageRows as List);
+      if (!_hasLoadedOlderPage) {
+        if (rawMessageRows.isNotEmpty) {
+          final oldest = rawMessageRows.last;
+          _olderCursorCreatedAt = oldest['created_at']?.toString();
+          _olderCursorId = oldest['id']?.toString();
+        }
+        _historyExhausted = rawMessageRows.length < _chatPageSize;
+      }
       // Deduplicate by server ID before composing the timeline. This guards
       // against repeated rows returned during reconnects or overlapping writes.
       final loadedById = <String, Map<String, dynamic>>{};
-      for (final row in List<Map<String, dynamic>>.from(messageRows as List).reversed) {
+      for (final row in rawMessageRows.reversed) {
         final id = row['id']?.toString() ?? '';
         if (id.isNotEmpty) loadedById[id] = row;
       }
@@ -10911,6 +11100,19 @@ class _ChatPageState extends State<ChatPage> {
           }
         }
       }
+      // Realtime refreshes fetch the newest page again. Keep older pages already
+      // loaded in this screen so incoming messages do not collapse the history.
+      final loadedIds = loaded.map((row) => '${row['id']}').toSet();
+      for (final previous in previouslyLoadedMessages) {
+        final id = '${previous['id']}';
+        if (id.isEmpty || id.startsWith('pending-') ||
+            loadedIds.contains(id) || previous['deleted_at'] != null ||
+            _locallyHiddenMessageIds.contains(id)) continue;
+        loaded.add(previous);
+        loadedIds.add(id);
+      }
+      loaded.sort(_compareChatMessages);
+
       if (uid != null && loaded.isNotEmpty) {
         final incomingIds = loaded
             .where((m) => '${m['sender_id']}' != uid && m['delivered_at'] == null)
@@ -14211,11 +14413,13 @@ class _ChatPageState extends State<ChatPage> {
                   ? Center(child: CircularProgressIndicator())
                   : messages.isEmpty
                       ? Center(child: Text(trUi('هنوز پیامی یا سابقه تماسی وجود ندارد.')))
-                      : ListView.builder(
+                      : Stack(
+                          children: [
+                            ListView.builder(
                           controller: _messagesScroll,
                           // Android's native clamping physics avoids the rubber-band
                           // feel that made long chat history appear to stick or spring.
-                          physics: const ClampingScrollPhysics(
+                          physics: const BouncingScrollPhysics(
                             parent: AlwaysScrollableScrollPhysics(),
                           ),
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
@@ -14254,6 +14458,29 @@ class _ChatPageState extends State<ChatPage> {
                                   );
                             return KeyedSubtree(key: itemKey, child: child);
                           },
+                        ),
+                            if (_loadingOlderMessages)
+                              Positioned(
+                                top: 8,
+                                left: 0,
+                                right: 0,
+                                child: Center(
+                                  child: Material(
+                                    color: scheme.surface.withValues(alpha: .94),
+                                    elevation: 3,
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                      child: SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
               ),
             ),
@@ -15047,6 +15274,10 @@ class _ReplySwipeToReplyState extends State<ReplySwipeToReply> {
   double _dragX = 0;
   bool _thresholdHapticSent = false;
 
+  void _handleStart(DragStartDetails details) {
+    _thresholdHapticSent = false;
+  }
+
   void _handleUpdate(DragUpdateDetails details) {
     final next = (_dragX + details.delta.dx).clamp(-76.0, 76.0).toDouble();
     if (!_thresholdHapticSent && next.abs() >= 48) {
@@ -15064,7 +15295,16 @@ class _ReplySwipeToReplyState extends State<ReplySwipeToReply> {
         (_dragX.abs() >= 24 && velocity.abs() >= 850);
     setState(() => _dragX = 0);
     _thresholdHapticSent = false;
-    if (shouldReply) widget.onReply();
+    if (shouldReply) {
+      HapticFeedback.mediumImpact();
+      widget.onReply();
+    }
+  }
+
+  void _handleCancel() {
+    if (_dragX == 0) return;
+    setState(() => _dragX = 0);
+    _thresholdHapticSent = false;
   }
 
   @override
@@ -15090,9 +15330,16 @@ class _ReplySwipeToReplyState extends State<ReplySwipeToReply> {
             ),
           ),
         ),
-        Transform.translate(
-          offset: Offset(_dragX, 0),
-          child: widget.child,
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragStart: _handleStart,
+          onHorizontalDragUpdate: _handleUpdate,
+          onHorizontalDragEnd: _handleEnd,
+          onHorizontalDragCancel: _handleCancel,
+          child: Transform.translate(
+            offset: Offset(_dragX, 0),
+            child: widget.child,
+          ),
         ),
       ],
     );
