@@ -47,6 +47,17 @@ create table if not exists public.privacy_settings (
   constraint privacy_calls_visibility_check check (calls_visibility in ('everybody','contacts','nobody')),
   constraint privacy_forwards_visibility_check check (forwards_visibility in ('everybody','contacts','nobody'))
 );
+-- انتقال تنظیمات حریم خصوصی قبلی بدون حذف یا بازنویسی داده‌ها.
+insert into public.privacy_settings (
+  user_id, phone_visibility, profile_photo_visibility, last_seen_visibility,
+  bio_visibility, groups_visibility, calls_visibility, forwards_visibility
+)
+select
+  user_id, phone_visibility, profile_photo_visibility, last_seen_visibility,
+  bio_visibility, groups_visibility, calls_visibility, forwards_visibility
+from public.user_settings
+on conflict (user_id) do nothing;
+
 alter table public.privacy_settings enable row level security;
 drop policy if exists privacy_settings_select_own on public.privacy_settings;
 create policy privacy_settings_select_own on public.privacy_settings
@@ -274,7 +285,32 @@ create policy avatars_read_by_profile_privacy on storage.objects
     and (storage.foldername(name))[1] is not null
     and (
       (storage.foldername(name))[1] = (select auth.uid())::text
-      or public.can_view_profile_field(((storage.foldername(name))[1])::uuid, 'profile_photo_visibility')
+      or (
+        (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+  );
+drop policy if exists avatars_insert_own_folder on storage.objects;
+create policy avatars_insert_own_folder on storage.objects
+  for insert to authenticated with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+drop policy if exists avatars_update_own_folder on storage.objects;
+create policy avatars_update_own_folder on storage.objects
+  for update to authenticated using (
+    bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text
+  ) with check (
+    bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+drop policy if exists avatars_delete_own_folder on storage.objects;
+create policy avatars_delete_own_folder on storage.objects
+  for delete to authenticated using (
+    bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+commit;
+
+        and public.can_view_profile_field(((storage.foldername(name))[1])::uuid, 'profile_photo_visibility')
+      )
     )
   );
 drop policy if exists avatars_insert_own_folder on storage.objects;
