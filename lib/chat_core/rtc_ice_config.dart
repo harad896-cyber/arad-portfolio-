@@ -1,20 +1,9 @@
-/// تنظیم امن سرورهای ICE برای تماس‌های یک‌به‌یک گپ‌رسان.
+/// ساخت پیکربندی ICE؛ اعتبارنامه TURN فقط از Edge Function امن دریافت می‌شود.
 class RtcIceServerConfig {
   RtcIceServerConfig._();
 
-  static const String _configuredTurnUrls =
-      String.fromEnvironment('TURN_URLS', defaultValue: '');
-  static const String _legacyTurnUrl =
-      String.fromEnvironment('TURN_URL', defaultValue: '');
-  static const String _turnUsername =
-      String.fromEnvironment('TURN_USERNAME', defaultValue: '');
-  static const String _turnCredential =
-      String.fromEnvironment('TURN_CREDENTIAL', defaultValue: '');
-
-  /// خروجی قابل تزریق است تا پیکربندی بدون شبکه هم تست شود.
   static List<Map<String, dynamic>> buildIceServers({
-    String? turnUrls,
-    String? legacyTurnUrl,
+    List<String> turnUrls = const <String>[],
     String? username,
     String? credential,
   }) {
@@ -23,20 +12,16 @@ class RtcIceServerConfig {
       {'urls': 'stun:stun.cloudflare.com:3478'},
     ];
 
-    final rawUrls = (turnUrls ?? _configuredTurnUrls).trim().isNotEmpty
-        ? (turnUrls ?? _configuredTurnUrls)
-        : (legacyTurnUrl ?? _legacyTurnUrl);
-    final urls = rawUrls
-        .split(RegExp(r'[,;\s]+'))
+    final urls = turnUrls
         .map((value) => value.trim())
         .where((value) =>
             value.startsWith('turn:') || value.startsWith('turns:'))
         .toSet()
         .toList();
+    final user = username?.trim() ?? '';
+    final secret = credential ?? '';
 
-    final user = (username ?? _turnUsername).trim();
-    final secret = credential ?? _turnCredential;
-    // TURN بدون اعتبارنامه معتبر، عمداً به WebRTC معرفی نمی‌شود.
+    // TURN بدون اعتبارنامه موقت معتبر، به WebRTC معرفی نمی‌شود.
     if (urls.isNotEmpty && user.isNotEmpty && secret.isNotEmpty) {
       servers.add({
         'urls': urls,
@@ -48,15 +33,13 @@ class RtcIceServerConfig {
   }
 
   static Map<String, dynamic> peerConfiguration({
-    String? turnUrls,
-    String? legacyTurnUrl,
+    List<String> turnUrls = const <String>[],
     String? username,
     String? credential,
   }) {
     return {
       'iceServers': buildIceServers(
         turnUrls: turnUrls,
-        legacyTurnUrl: legacyTurnUrl,
         username: username,
         credential: credential,
       ),
