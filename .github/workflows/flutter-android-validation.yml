@@ -79,7 +79,7 @@ jobs:
               for node in intent_filter.findall("data")
               if node.get(f"{{{android}}}scheme") == "arad"
           }
-          for host in ("invite", "group", "chat", "story", "ludo"):
+          for host in ("invite", "group", "chat", "story", "ludo", "auth-callback"):
               if host not in existing:
                   ET.SubElement(intent_filter, "data", {
                       f"{{{android}}}scheme": "arad",
