@@ -61,6 +61,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
   final List<RTCIceCandidate> _pendingRemoteCandidates = [];
   final List<Map<String, dynamic>> _pendingSignals = [];
   final Set<String> _seenSignalFingerprints = <String>{};
+  DateTime _signalCursor = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
   bool _remoteDescriptionSet = false;
 
   @override
@@ -257,8 +258,34 @@ class _CallSessionPageState extends State<CallSessionPage> {
         _ending = true;
         await _cleanup();
         if (mounted) Navigator.of(context).pop();
+        return;
       }
+      await _pollPersistedSignals(id);
     } catch (_) {}
+  }
+
+  Future<void> _pollPersistedSignals(String callId) async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || _ending) return;
+    try {
+      final rows = await supabase.from('call_signals')
+          .select('sender_id,payload,created_at')
+          .eq('session_id', callId)
+          .neq('sender_id', uid)
+          .gte('created_at', _signalCursor.toIso8601String())
+          .order('created_at')
+          .limit(200);
+      for (final row in rows as List) {
+        final raw = row['payload'];
+        if (raw is Map) _queueSignal(Map<String, dynamic>.from(raw));
+        final createdAt = DateTime.tryParse(row['created_at']?.toString() ?? '');
+        if (createdAt != null && createdAt.isAfter(_signalCursor)) {
+          _signalCursor = createdAt.toUtc();
+        }
+      }
+    } catch (error) {
+      debugPrint('Persisted call signal poll deferred: $error');
+    }
   }
 
   Future<void> _setupChannel() async {
