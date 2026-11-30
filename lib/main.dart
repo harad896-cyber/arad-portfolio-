@@ -1496,6 +1496,7 @@ class AppThemeController extends ChangeNotifier {
   bool backgroundEffects = true;
   String backgroundStyle = 'aurora';
   static const int _themeRevision = 6;
+  int _loadGeneration = 0;
 
   String get _scope {
     final uid = Supabase.instance.client.auth.currentUser?.id;
@@ -1504,27 +1505,45 @@ class AppThemeController extends ChangeNotifier {
 
   Future<void> load() async => loadForUser();
   Future<void> loadForUser() async {
-    final p = await SharedPreferences.getInstance();
+    // Account switching can trigger overlapping preference loads. Apply only the
+    // newest result for the account that is still active, so an older read cannot
+    // replace the current wallpaper/theme after navigation.
+    final generation = ++_loadGeneration;
     final key = _scope;
-    final revision = p.getInt('theme_revision_$key') ?? 0;
-    if (revision < _themeRevision) {
+    final p = await SharedPreferences.getInstance();
+    if (generation != _loadGeneration || key != _scope) return;
+
+    var nextDark = p.getBool('dark_mode_$key') ?? true;
+    var nextSeed = p.getInt('accent_seed_$key') ?? 0xFF00C2A8;
+    var nextBackgroundSeed = p.getInt('chat_background_seed_$key') ?? 0xFF071A2D;
+    if ((p.getInt('theme_revision_$key') ?? 0) < _themeRevision) {
       // One-time migration to the polished dark neon visual system.
-      dark = true;
-      seed = 0xFF00C2A8;
-      backgroundSeed = 0xFF071A2D;
-      await p.setBool('dark_mode_$key', dark);
-      await p.setInt('accent_seed_$key', seed);
-      await p.setInt('chat_background_seed_$key', backgroundSeed);
+      nextDark = true;
+      nextSeed = 0xFF00C2A8;
+      nextBackgroundSeed = 0xFF071A2D;
+      await p.setBool('dark_mode_$key', nextDark);
+      await p.setInt('accent_seed_$key', nextSeed);
+      await p.setInt('chat_background_seed_$key', nextBackgroundSeed);
       await p.setInt('theme_revision_$key', _themeRevision);
-    } else {
-      dark = p.getBool('dark_mode_$key') ?? true;
-      seed = p.getInt('accent_seed_$key') ?? 0xFF00C2A8;
-      backgroundSeed = p.getInt('chat_background_seed_$key') ?? 0xFF071A2D;
     }
-    backgroundImageBase64 = p.getString('chat_background_image_$key');
-    backgroundEffects = p.getBool('chat_background_effects_$key') ?? true;
-    backgroundStyle = p.getString('chat_background_style_$key') ?? 'aurora';
-    notifyListeners();
+    final nextImage = p.getString('chat_background_image_$key');
+    final nextEffects = p.getBool('chat_background_effects_$key') ?? true;
+    final nextStyle = p.getString('chat_background_style_$key') ?? 'aurora';
+
+    if (generation != _loadGeneration || key != _scope) return;
+    final changed = dark != nextDark ||
+        seed != nextSeed ||
+        backgroundSeed != nextBackgroundSeed ||
+        backgroundImageBase64 != nextImage ||
+        backgroundEffects != nextEffects ||
+        backgroundStyle != nextStyle;
+    dark = nextDark;
+    seed = nextSeed;
+    backgroundSeed = nextBackgroundSeed;
+    backgroundImageBase64 = nextImage;
+    backgroundEffects = nextEffects;
+    backgroundStyle = nextStyle;
+    if (changed) notifyListeners();
   }
   Future<void> setDark(bool value) async {
     dark = value;
