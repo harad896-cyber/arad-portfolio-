@@ -28,6 +28,8 @@ class _ProfilePageState extends State<ProfilePage> {
   Map<String, dynamic> profile = {};
   bool loading = true;
   bool saving = false;
+  bool _isEditingProfile = false;
+  int _profileLoadGeneration = 0;
   final name = TextEditingController();
   final username = TextEditingController();
   final bio = TextEditingController();
@@ -50,7 +52,11 @@ class _ProfilePageState extends State<ProfilePage> {
           state.event == AuthChangeEvent.signedIn ||
           state.event == AuthChangeEvent.tokenRefreshed) {
         _observedProfileUserId = nextUserId;
-        loadProfile();
+        // A token refresh must never overwrite text while the user is editing
+        // or while the server is saving that edit.
+        if (!_isEditingProfile && !saving) {
+          unawaited(loadProfile());
+        }
       }
     });
   }
@@ -120,6 +126,8 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> loadProfile() async {
+    if (_isEditingProfile || saving) return;
+    final loadGeneration = ++_profileLoadGeneration;
     var user = supabase.auth.currentUser;
     // On some cold starts the auth SDK restores the token just after this page
     // is constructed. Ask Supabase to restore/validate it once instead of
@@ -145,7 +153,10 @@ class _ProfilePageState extends State<ProfilePage> {
       final cached = prefs.getString(cacheKey);
       if (cached != null && cached.isNotEmpty) {
         final decoded = jsonDecode(cached);
-        if (decoded is Map) {
+        if (decoded is Map &&
+            loadGeneration == _profileLoadGeneration &&
+            !_isEditingProfile &&
+            !saving) {
           profile = Map<String, dynamic>.from(decoded);
           name.text = '${profile['display_name'] ?? user.userMetadata?['full_name'] ?? ''}';
           username.text = '${profile['username'] ?? ''}';
@@ -201,6 +212,13 @@ class _ProfilePageState extends State<ProfilePage> {
           'bio': '',
         };
       }
+      if (loadGeneration != _profileLoadGeneration ||
+          _isEditingProfile ||
+          saving ||
+          !mounted ||
+          supabase.auth.currentUser?.id != user.id) {
+        return;
+      }
       final fresh = Map<String, dynamic>.from(row);
       if ((fresh['display_name'] ?? '').toString().trim().isEmpty && metadataName.trim().isNotEmpty) {
         fresh['display_name'] = metadataName;
@@ -224,6 +242,12 @@ class _ProfilePageState extends State<ProfilePage> {
         await prefs.setString(cacheKey, jsonEncode(profile));
       } catch (_) {}
     } catch (e) {
+      if (loadGeneration != _profileLoadGeneration ||
+          _isEditingProfile ||
+          saving ||
+          !mounted) {
+        return;
+      }
       // A profile/network/schema failure must not leave the account screen blank.
       // Keep the cached row when available; otherwise construct a usable local
       // profile from the authenticated user's metadata and email.
@@ -298,8 +322,15 @@ class _ProfilePageState extends State<ProfilePage> {
           .from('profiles')
           .upsert(data, onConflict: 'id')
           .select('id,username,display_name,avatar_url,bio,is_online,last_seen')
-          .single();
-      // Confirm the server actually returned the persisted row before showing success.
+          .single()
+          .timeout(const Duration(seconds: 12));
+      // A successful HTTP response is not enough: compare the returned row
+      // with the exact values the user submitted before closing the editor.
+      if (saved['display_name']?.toString() != display ||
+          (saved['username']?.toString() ?? '') != cleanUsername ||
+          (saved['bio']?.toString() ?? '') != bio.text.trim()) {
+        throw StateError('اطلاعات برگشتی با تغییرات واردشده یکسان نیست.');
+      }
       profile.addAll(Map<String, dynamic>.from(saved));
       // Keep the local profile snapshot in sync so the next open is instant and not stale.
       try {
@@ -658,6 +689,10 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> editProfile() async {
+    if (saving || _isEditingProfile) return;
+    _isEditingProfile = true;
+    // Invalidate any in-flight refresh before opening the editor.
+    _profileLoadGeneration++;
     name.text = '${profile['display_name'] ?? ''}';
     username.text = '${profile['username'] ?? ''}';
     bio.text = '${profile['bio'] ?? ''}';
@@ -755,6 +790,11 @@ class _ProfilePageState extends State<ProfilePage> {
         ),
       ),
     );
+    _isEditingProfile = false;
+    if (mounted && !saving) {
+      // Re-read after cancel, or reconcile the just-saved server row.
+      await loadProfile();
+    }
   }
 
   @override
