@@ -4356,6 +4356,10 @@ class AuthGate extends StatelessWidget {
         final session = supabase.auth.currentSession;
         if (session == null) return LoginPage();
 
+        if (snapshot.data?.event == AuthChangeEvent.passwordRecovery) {
+          return PasswordSetupPage();
+        }
+
         final user = supabase.auth.currentUser;
         final meta = user?.appMetadata ?? const <String, dynamic>{};
         final role = meta['role']?.toString().toLowerCase();
@@ -4771,8 +4775,10 @@ class _LoginPageState extends State<LoginPage>{
     if (busy) return;
     setState(() => busy = true);
     try {
-      await supabase.auth.resetPasswordForEmail(mail)
-          .timeout(Duration(seconds: 15));
+      await supabase.auth.resetPasswordForEmail(
+        mail,
+        redirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
+      ).timeout(Duration(seconds: 15));
       if (mounted) showMsg(context, 'اگر این ایمیل ثبت شده باشد، لینک بازیابی ارسال می‌شود. پوشه هرزنامه را هم بررسی کنید.');
     } on AuthException catch (e) {
       if (mounted) showMsg(context, 'درخواست بازیابی ناموفق بود: ${e.message}');
@@ -6056,6 +6062,8 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _handleInviteUri(Uri uri) async {
     if (uri.scheme.toLowerCase() != 'arad' || !mounted) return;
+    // Supabase Flutter handles auth callback links; do not route them as chat invites.
+    if (uri.host.toLowerCase() == 'auth-callback') return;
     if (uri.host.toLowerCase() == 'invite') {
       final code = (uri.queryParameters['code'] ?? '').trim();
       if (code.isEmpty) return;
