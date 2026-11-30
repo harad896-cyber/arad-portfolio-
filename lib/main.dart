@@ -13754,6 +13754,106 @@ class _ChatPageState extends State<ChatPage> {
     _chatReloadDebounce = Timer(Duration(milliseconds: 350), () { if (mounted) unawaited(load()); });
   }
 
+  void _applyRealtimeMessageInsert(dynamic payload) {
+    try {
+      final raw = payload.newRecord;
+      if (raw is! Map || raw.isEmpty) {
+        _scheduleChatReload();
+        return;
+      }
+      final incoming = Map<String, dynamic>.from(raw);
+      final messageId = incoming['id']?.toString() ?? '';
+      final conversationId = incoming['conversation_id']?.toString() ?? '';
+      if (messageId.isEmpty || conversationId != widget.id ||
+          incoming['deleted_at'] != null) {
+        return;
+      }
+
+      final clientId = incoming['client_message_id']?.toString() ?? '';
+      final pendingId = clientId.isEmpty ? '' : 'pending-$clientId';
+      final wasAtLatest = !_messagesScroll.hasClients ||
+          _messagesScroll.position.maxScrollExtent -
+              _messagesScroll.position.pixels < 100;
+      final senderId = incoming['sender_id']?.toString() ?? '';
+      final currentUserId = supabase.auth.currentUser?.id ?? '';
+
+      if (clientId.isNotEmpty) {
+        _offlineOutbox.removeWhere(
+          (item) => item['client_message_id']?.toString() == clientId,
+        );
+        unawaited(_persistOfflineOutbox());
+      }
+
+      if (!mounted) return;
+      setState(() {
+        messages = [
+          ...messages.where((message) =>
+              '${message['id']}' != messageId &&
+              (pendingId.isEmpty || '${message['id']}' != pendingId) &&
+              (clientId.isEmpty ||
+                  message['client_message_id']?.toString() != clientId)),
+          incoming,
+        ]..sort(_compareChatMessages);
+
+        timelineItems = [
+          ...timelineItems.where((item) =>
+              '${item['id']}' != messageId &&
+              (pendingId.isEmpty || '${item['id']}' != pendingId) &&
+              (clientId.isEmpty ||
+                  item['client_message_id']?.toString() != clientId)),
+          <String, dynamic>{...incoming, '__kind': 'message'},
+        ]..sort(_compareTimelineItems);
+
+        if (!wasAtLatest) _showJumpToLatest = true;
+      });
+
+      unawaited(_saveCachedChat(messages));
+      if (wasAtLatest) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _messagesScroll.hasClients) {
+            _messagesScroll.jumpTo(_messagesScroll.position.maxScrollExtent);
+          }
+        });
+      }
+
+      if (senderId.isNotEmpty && !profiles.containsKey(senderId)) {
+        unawaited(() async {
+          try {
+            final profile = await supabase.from('profiles')
+                .select('id,display_name,username,avatar_url,is_online,last_seen')
+                .eq('id', senderId)
+                .maybeSingle()
+                .timeout(const Duration(seconds: 5));
+            if (profile != null && mounted) {
+              setState(() => profiles[senderId] =
+                  Map<String, dynamic>.from(profile));
+            }
+          } catch (error) {
+            debugPrint('Realtime sender profile hydration deferred: $error');
+          }
+        }());
+      }
+
+      if (senderId.isNotEmpty && senderId != currentUserId) {
+        unawaited(() async {
+          try {
+            await supabase.rpc('mark_conversation_messages_delivered', params: {
+              'p_conversation_id': widget.id,
+              'p_message_ids': [messageId],
+            }).timeout(const Duration(seconds: 4));
+          } catch (error) {
+            debugPrint('Realtime delivery receipt deferred: $error');
+          }
+          await markRead();
+        }());
+      }
+    } catch (error) {
+      debugPrint('Realtime message insert reconciliation failed: $error');
+      _scheduleChatReload();
+    }
+  }
+
+
   void _scheduleMessageMetadataRefresh(dynamic payload, {required bool receipts}) {
     try {
       final newer = payload.newRecord;
@@ -13835,7 +13935,7 @@ class _ChatPageState extends State<ChatPage> {
         schema: 'public',
         table: 'messages',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (payload) => _applyRealtimeMessageInsert(payload),
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.update,
@@ -14891,7 +14991,7 @@ class _ChatPageState extends State<ChatPage> {
                               // Send-button taps must not unfocus the composer or dismiss the keyboard.
                               onTapOutside: (_) {},
                               minLines: 1,
-                              maxLines: 4,
+                              maxLines: 6,
                               textInputAction: TextInputAction.newline,
                               decoration: InputDecoration(
                                 hintText: trUi('پیام خود را بنویسید…'),
