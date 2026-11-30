@@ -20,6 +20,17 @@ class _AccountSecurityPageState extends State<AccountSecurityPage> {
 
   SupabaseClient get _db => Supabase.instance.client;
 
+  String _friendlyAuthError(String value) {
+    final lower = value.toLowerCase();
+    if (lower.contains('535') || lower.contains('badcredentials') || lower.contains('gsmtp')) {
+      return 'سرویس ارسال ایمیل سرور اجازه ارسال نداد. مدیر پروژه باید تنظیمات SMTP را اصلاح کند.';
+    }
+    if (lower.contains('email rate limit')) {
+      return 'تعداد درخواست‌های ایمیل زیاد شده است. کمی صبر کنید و دوباره تلاش کنید.';
+    }
+    return value;
+  }
+
   void _message(String value) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
@@ -61,9 +72,9 @@ class _AccountSecurityPageState extends State<AccountSecurityPage> {
           .timeout(const Duration(seconds: 20));
       _message('درخواست تغییر ایمیل ثبت شد. صندوق ورودی ایمیل جدید را برای تأیید بررسی کنید.');
     } on AuthException catch (e) {
-      _message('تغییر ایمیل انجام نشد: ' + e.message);
+      _message('تغییر ایمیل انجام نشد: ' + _friendlyAuthError(e.message));
     } catch (e) {
-      _message('تغییر ایمیل انجام نشد: ' + e.toString());
+      _message('تغییر ایمیل انجام نشد: ' + _friendlyAuthError(e.toString()));
     } finally {
       if (mounted) setState(() => _busyEmail = false);
     }
