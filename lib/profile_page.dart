@@ -289,7 +289,7 @@ class _ProfilePageState extends State<ProfilePage> {
       final data = <String, dynamic>{
         'id': user.id,
         'display_name': display,
-        'username': cleanUsername,
+        'username': cleanUsername.isEmpty ? null : cleanUsername,
         'bio': bio.text.trim(),
         'is_online': true,
         'last_seen': DateTime.now().toIso8601String(),
@@ -308,12 +308,13 @@ class _ProfilePageState extends State<ProfilePage> {
         setState(() {});
       }
     } on PostgrestException catch (e) {
+      debugPrint('Profile save failed [${e.code}]: ${e.message}; details=${e.details}; hint=${e.hint}');
       if (mounted) {
         final message = e.message.toLowerCase();
         if (message.contains('username') && (message.contains('duplicate') || message.contains('unique'))) {
           showMsg(context, 'این آیدی قبلاً انتخاب شده است؛ یک آیدی دیگر امتحان کنید.');
         } else {
-          showMsg(context, 'ذخیره پروفایل ناموفق بود. اتصال و اطلاعات واردشده را بررسی کنید.');
+          showMsg(context, 'ذخیره پروفایل ناموفق بود: ${e.message}');
         }
       }
     } catch (_) {
