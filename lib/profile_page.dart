@@ -444,10 +444,13 @@ class _ProfilePageState extends State<ProfilePage> {
       final canonicalUrl = supabase.storage.from('avatars').getPublicUrl(path);
       // Persist the canonical URL; use a one-time cache key for this screen so
       // Flutter does not keep showing the previous image at the same Storage path.
-      await supabase.from('profiles').upsert({
+      final savedAvatar = await supabase.from('profiles').upsert({
         'id': userId,
         'avatar_url': canonicalUrl,
-      });
+      }).select('id,avatar_url').single();
+      if (savedAvatar['avatar_url']?.toString() != canonicalUrl) {
+        throw StateError('ذخیره عکس پروفایل از سرور تأیید نشد.');
+      }
       profile['avatar_url'] = canonicalUrl;
       final resolvedUrl = await _resolveProfileAvatarUrl(canonicalUrl, userId);
       try {
@@ -491,7 +494,14 @@ class _ProfilePageState extends State<ProfilePage> {
     ) ?? false;
     if (!confirmed || !mounted) return;
     try {
-      await supabase.from('profiles').update({'avatar_url': null}).eq('id', user.id);
+      final clearedAvatar = await supabase.from('profiles')
+          .update({'avatar_url': null})
+          .eq('id', user.id)
+          .select('id,avatar_url')
+          .single();
+      if (clearedAvatar['avatar_url'] != null) {
+        throw StateError('حذف عکس پروفایل از سرور تأیید نشد.');
+      }
       profile.remove('avatar_url');
       try {
         final prefs = await SharedPreferences.getInstance();
