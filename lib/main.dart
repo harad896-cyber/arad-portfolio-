@@ -13197,6 +13197,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Timer? _chatReloadDebounce;
+  Timer? _conversationAccessRefreshTimer;
   final Map<String, Timer> _reactionRefreshTimers = <String, Timer>{};
 
   void _scheduleReactionRefresh(dynamic payload) {
@@ -13227,6 +13228,13 @@ class _ChatPageState extends State<ChatPage> {
     } catch (_) {
       // Realtime metadata is best-effort and must not interrupt chat interactions.
     }
+  }
+
+  void _scheduleAccessRefresh() {
+    _conversationAccessRefreshTimer?.cancel();
+    _conversationAccessRefreshTimer = Timer(const Duration(milliseconds: 420), () {
+      if (mounted) unawaited(_loadChatType());
+    });
   }
 
   void _scheduleChatReload() {
@@ -13365,14 +13373,21 @@ class _ChatPageState extends State<ChatPage> {
         schema: 'public',
         table: 'conversation_members',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (_) { _scheduleChatReload(); _scheduleAccessRefresh(); },
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.delete,
         schema: 'public',
         table: 'conversation_members',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (_) { _scheduleChatReload(); _scheduleAccessRefresh(); },
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.update,
+        schema: 'public',
+        table: 'conversation_members',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
+        callback: (_) { _scheduleChatReload(); _scheduleAccessRefresh(); },
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.insert,
@@ -13398,6 +13413,7 @@ class _ChatPageState extends State<ChatPage> {
       _openChatConversationCounts[widget.id] = openCount - 1;
     }
     _chatReloadDebounce?.cancel();
+    _conversationAccessRefreshTimer?.cancel();
     for (final timer in _reactionRefreshTimers.values) {
       timer.cancel();
     }
