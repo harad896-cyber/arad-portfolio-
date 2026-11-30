@@ -14186,11 +14186,12 @@ class _ChatPageState extends State<ChatPage> {
           children: [
             // Isolate ambient animation repaints from the scrollable message
             // timeline so wallpaper motion cannot force message bubbles to repaint.
-            RepaintBoundary(
-              child: ChatWallpaperGlow(
-                enabled: appTheme.backgroundEffects && !reduceMotion,
-                primary: scheme.primary,
-              ),
+            // ChatWallpaperGlow already isolates its animated painter
+            // internally and must remain a direct Stack child because it
+            // returns Positioned.fill.
+            ChatWallpaperGlow(
+              enabled: appTheme.backgroundEffects && !reduceMotion,
+              primary: scheme.primary,
             ),
             if (appTheme.backgroundEffects && !reduceMotion && appTheme.backgroundImageBase64 == null)
               RepaintBoundary(
