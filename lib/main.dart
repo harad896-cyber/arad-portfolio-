@@ -73,6 +73,9 @@ String _friendlyError(String message) {
       lower.contains('timeout')) {
     return 'ارتباط با سرور برقرار نشد یا پاسخ سرور دیر رسید. چند لحظه بعد دوباره تلاش کنید.';
   }
+  if (lower.contains('535') || lower.contains('badcredentials') || lower.contains('gsmtp')) return 'سرویس ارسال ایمیل سرور اجازه ارسال نداد. تنظیمات SMTP ایمیل پروژه باید توسط مدیر اصلاح شود.';
+  if (lower.contains('refresh_token_not_found') || lower.contains('invalid refresh token')) return 'نشست ذخیره‌شده منقضی یا باطل شده است؛ دوباره با ایمیل و رمز عبور وارد شوید.';
+  if (lower.contains('invalid login credentials')) return 'ایمیل یا رمز عبور درست نیست. رمز را بررسی یا بازیابی کنید.';
   if (lower.contains('interaction_blocked')) return 'ارسال پیام یا درخواست دوستی ممکن نیست؛ یکی از دو طرف، دیگری را مسدود کرده است.';
   if (lower.contains('413') || lower.contains('payload too large') || lower.contains('file too large')) return 'این فایل خیلی بزرگ است.';
   if (lower.contains('permission denied') || lower.contains('not authorized') || lower.contains('unauthorized')) return 'دسترسی لازم برای انجام این کار را ندارید.';
@@ -4312,7 +4315,17 @@ class _AccountSwitcherPageState extends State<AccountSwitcherPage>{
     } on TimeoutException {
       if (mounted) showMsg(context, 'تغییر حساب بیش از حد طول کشید. اینترنت را بررسی و دوباره تلاش کنید.');
     } catch(e) {
-      if (mounted) showMsg(context, 'تغییر حساب ناموفق بود؛ ممکن است نشست ذخیره‌شده منقضی شده باشد. از «افزودن حساب» دوباره وارد شوید.');
+      final detail = e.toString().toLowerCase();
+      final staleSession = detail.contains('refresh_token_not_found') || detail.contains('invalid refresh token');
+      if (staleSession) {
+        // Do not keep retrying a refresh token that Supabase has revoked.
+        await _secureAccounts.delete(key:'account_refresh_${email.trim().toLowerCase()}');
+        await _removeSavedAccount(email);
+        if (mounted) await _load();
+      }
+      if (mounted) showMsg(context, staleSession
+          ? 'نشست این حساب منقضی یا باطل شده است. از «افزودن حساب» دوباره با ایمیل و رمز عبور وارد شوید.'
+          : 'تغییر حساب ناموفق بود؛ اتصال اینترنت را بررسی و دوباره تلاش کنید.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -4663,7 +4676,7 @@ class _LoginPageState extends State<LoginPage>{
           ));
         }
       } on AuthException catch (e) {
-        if (mounted) showMsg(context, 'ارسال کد ثبت‌نام ناموفق بود: ${e.message}');
+        if (mounted) showMsg(context, 'ارسال کد ثبت‌نام ناموفق بود: ${_friendlyError(e.message)}');
       } catch (e) {
         if (mounted) showMsg(context,
           e is TimeoutException
@@ -4782,7 +4795,7 @@ class _LoginPageState extends State<LoginPage>{
       ).timeout(Duration(seconds: 15));
       if (mounted) showMsg(context, 'اگر این ایمیل ثبت شده باشد، لینک بازیابی ارسال می‌شود. پوشه هرزنامه را هم بررسی کنید.');
     } on AuthException catch (e) {
-      if (mounted) showMsg(context, 'درخواست بازیابی ناموفق بود: ${e.message}');
+      if (mounted) showMsg(context, 'درخواست بازیابی ناموفق بود: ${_friendlyError(e.message)}');
     } catch (e) {
       if (mounted) showMsg(context,
         e is TimeoutException
@@ -5005,7 +5018,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
       startResendCooldown();
       code.clear();
       showMsg(context, 'کد ۶ رقمی جدید ارسال شد.');
-    } on AuthException catch (e) {      if (mounted) showMsg(context, 'ارسال کد ناموفق بود: ${e.message}');
+    } on AuthException catch (e) {      if (mounted) showMsg(context, 'ارسال کد ناموفق بود: ${_friendlyError(e.message)}');
     } catch (e) {      if (mounted) showMsg(context, 'ارسال کد ناموفق بود: $e');
     } finally {      if (mounted) setState(() => resending = false);
     }
