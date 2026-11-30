@@ -9953,7 +9953,6 @@ class _ChatPageState extends State<ChatPage> {
   bool voiceLocked = false;
   bool voiceCancelArmed = false;
   String _chatType = 'direct';
-  bool _chatTypeResolved = false;
   bool _canManageConversation = false;
   String? _localChatTitle;
   String _groupAvatarUrl = '';
@@ -10477,7 +10476,6 @@ class _ChatPageState extends State<ChatPage> {
       if (!mounted) return;
       setState(() {
         _chatType = (r?['type'] ?? 'direct').toString();
-        _chatTypeResolved = true;
         _canManageConversation = false;
       });
       // Resolve the role only after the real conversation type is known.
@@ -10486,7 +10484,6 @@ class _ChatPageState extends State<ChatPage> {
     } catch (error) {
       debugPrint('Chat type/management access could not be resolved: $error');
       if (mounted) setState(() {
-        _chatTypeResolved = true;
         _canManageConversation = false;
       });
     }
@@ -13768,12 +13765,6 @@ class _ChatPageState extends State<ChatPage> {
                   break;
                 case 'saved':
                   Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage()));
-                  break;
-                case 'appearance':
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => AppAppearancePage()));
-                  break;
-                case 'notifications':
-                  _toggleChatNotifications();
                   break;
                 case 'link':
                   _copyGroupLink();
