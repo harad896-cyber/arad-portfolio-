@@ -28,7 +28,7 @@ import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'group_management.dart';
+import 'group_management.dart' as group_management;
 import 'group_advanced_admin.dart';
 import 'channel_management.dart';
 import 'invite.dart';
@@ -8964,7 +8964,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
 class GroupProfilePage extends StatefulWidget {
   final String conversationId;
   final String title;
-  GroupProfilePage({super.key, required this.conversationId, required this.title});
+  group_management.GroupProfilePage({super.key, required this.conversationId, required this.title});
   @override State<GroupProfilePage> createState() => _GroupProfilePageState();
 }
 
@@ -9337,7 +9337,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
                   await _openGroupSettings();
                   break;
                 case 'members':
-                  await Navigator.push(context,MaterialPageRoute(builder:(_)=>GroupManagementPage(conversationId:widget.conversationId,title:title)));
+                  await Navigator.push(context,MaterialPageRoute(builder:(_)=>group_management.GroupManagementPage(conversationId:widget.conversationId,title:title)));
                   if(mounted) await _load();
                   break;
                 case 'advanced':
@@ -9530,7 +9530,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             conversationId: widget.conversationId,
             title: (conversation['title'] ?? widget.fallbackTitle).toString(),
           )
-        : GroupManagementPage(
+        : group_management.GroupManagementPage(
             conversationId: widget.conversationId,
             title: (conversation['title'] ?? widget.fallbackTitle).toString(),
           );
@@ -9668,7 +9668,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
                 trailing: const Icon(Icons.chevron_left_rounded),
                 onTap: type == 'group'
                     ? () => Navigator.push(context, MaterialPageRoute(
-                        builder: (_) => GroupProfilePage(
+                        builder: (_) => group_management.GroupProfilePage(
                           conversationId: widget.conversationId,
                           title: title,
                         ),
@@ -13902,7 +13902,7 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted) return;
     final route = _chatType == 'channel'
         ? ChannelManagementPage(conversationId: widget.id, title: widget.title)
-        : GroupManagementPage(conversationId: widget.id, title: widget.title);
+        : group_management.GroupManagementPage(conversationId: widget.id, title: widget.title);
     await Navigator.push(context, MaterialPageRoute(builder: (_) => route));
     if (mounted) {
       await load();
