@@ -405,8 +405,29 @@ class _ProfilePageState extends State<ProfilePage> {
         if (mounted) showMsg(context, 'برای تغییر عکس ابتدا وارد حساب شوید.');
         return;
       }
+      final source = await showModalBottomSheet<ImageSource>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(
+          child: Wrap(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_library_rounded),
+                title: const Text('انتخاب از گالری'),
+                onTap: () => Navigator.pop(sheet, ImageSource.gallery),
+              ),
+              ListTile(
+                leading: const Icon(Icons.camera_alt_rounded),
+                title: const Text('گرفتن عکس با دوربین'),
+                onTap: () => Navigator.pop(sheet, ImageSource.camera),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (source == null || !mounted) return;
       final x = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
+        source: source,
         imageQuality: 88,
         maxWidth: 900,
         maxHeight: 900,
@@ -453,6 +474,22 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> removeAvatar() async {
     final user = supabase.auth.currentUser;
     if (user == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('حذف عکس پروفایل'),
+        content: const Text('عکس فعلی حساب حذف شود؟ پس از حذف، تصویر پیش‌فرض نمایش داده می‌شود.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('انصراف')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(dialog).colorScheme.error),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('حذف عکس'),
+          ),
+        ],
+      ),
+    ) ?? false;
+    if (!confirmed || !mounted) return;
     try {
       await supabase.from('profiles').update({'avatar_url': null}).eq('id', user.id);
       profile.remove('avatar_url');
