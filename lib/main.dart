@@ -13116,7 +13116,7 @@ class _ChatPageState extends State<ChatPage> {
             ] else if (!mine && isGroup) SizedBox(width: 38),
             Flexible(
               child: AnimatedContainer(
-                duration: Duration(milliseconds: 220),
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220),
                 curve: Curves.easeOutCubic,
                 constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (isGroup ? .79 : .82)),
                 margin: const EdgeInsets.only(bottom: 8),
@@ -13721,6 +13721,7 @@ class _ChatPageState extends State<ChatPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     if ((keyboardInset - _lastKeyboardInset).abs() > 1) {
       final keyboardJustOpened = _lastKeyboardInset <= 0 && keyboardInset > 0;
@@ -13974,8 +13975,8 @@ class _ChatPageState extends State<ChatPage> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _AmbientChatGlow(enabled: appTheme.backgroundEffects, primary: scheme.primary),
-            if (appTheme.backgroundEffects && appTheme.backgroundImageBase64 == null)
+            _AmbientChatGlow(enabled: appTheme.backgroundEffects && !reduceMotion, primary: scheme.primary),
+            if (appTheme.backgroundEffects && !reduceMotion && appTheme.backgroundImageBase64 == null)
               ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: scheme.primary),
             Column(
           children: [
