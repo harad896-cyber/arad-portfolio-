@@ -9798,96 +9798,6 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
   }
 }
 
-class _AmbientChatGlow extends StatefulWidget {
-  final bool enabled;
-  final Color primary;
-  const _AmbientChatGlow({required this.enabled, required this.primary});
-
-  @override
-  State<_AmbientChatGlow> createState() => _AmbientChatGlowState();
-}
-
-class _AmbientChatGlowState extends State<_AmbientChatGlow> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: Duration(seconds: 22),
-    );
-    if (widget.enabled) _controller.repeat(reverse: true);
-  }
-
-  @override
-  void didUpdateWidget(covariant _AmbientChatGlow oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.enabled && !_controller.isAnimating) {
-      _controller.repeat(reverse: true);
-    } else if (!widget.enabled && _controller.isAnimating) {
-      _controller.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.enabled) return const SizedBox.shrink();
-    return Positioned.fill(
-      child: IgnorePointer(
-        child: RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: _controller,
-            builder: (context, _) {
-              final t = Curves.easeInOutSine.transform(_controller.value);
-              return Stack(children: [
-                Positioned(
-                  top: -92 + (t * 16),
-                  right: -76 + (t * 12),
-                  width: 285,
-                  height: 285,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(colors: [
-                        widget.primary.withValues(alpha: .17),
-                        widget.primary.withValues(alpha: .055),
-                        Colors.transparent,
-                      ]),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  bottom: 54 + (t * 14),
-                  left: -96 + (t * 10),
-                  width: 300,
-                  height: 300,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(colors: [
-                        Color(0xFF36B8FF).withValues(alpha: .105),
-                        Color(0xFF36B8FF).withValues(alpha: .025),
-                        Colors.transparent,
-                      ]),
-                    ),
-                  ),
-                ),
-              ]);
-            },
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _KeyboardInsetPadding extends StatefulWidget {
   final Widget child;
   final ValueChanged<double> onChanged;
@@ -14087,22 +13997,19 @@ class _ChatPageState extends State<ChatPage> {
           image: _resolvedChatBackgroundImage() == null ? null : DecorationImage(
             image: _resolvedChatBackgroundImage()!,
             fit: BoxFit.cover,
-            colorFilter: ColorFilter.mode((dark ? Colors.black : Colors.white).withValues(alpha: dark ? .22 : .08), BlendMode.darken),
+            colorFilter: chatWallpaperImageFilter(dark),
           ),
-          gradient: appTheme.backgroundEffects ? LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              dark ? Color.alphaBlend(Color(appTheme.backgroundSeed).withValues(alpha: .48), Color(0xFF090A0F)) : Color(appTheme.backgroundSeed),
-              Color.alphaBlend(scheme.primary.withValues(alpha: .045), dark ? Color.alphaBlend(Color(appTheme.backgroundSeed).withValues(alpha: .48), Color(0xFF090A0F)) : Color(appTheme.backgroundSeed)),
-              dark ? Color.alphaBlend(Color(appTheme.backgroundSeed).withValues(alpha: .48), Color(0xFF090A0F)) : Color(appTheme.backgroundSeed),
-            ],
-          ) : null,
+          gradient: chatWallpaperGradient(
+            seed: appTheme.backgroundSeed,
+            dark: dark,
+            primary: scheme.primary,
+            enabled: appTheme.backgroundEffects,
+          ),
         ),
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _AmbientChatGlow(enabled: appTheme.backgroundEffects && !reduceMotion, primary: scheme.primary),
+            ChatWallpaperGlow(enabled: appTheme.backgroundEffects && !reduceMotion, primary: scheme.primary),
             if (appTheme.backgroundEffects && !reduceMotion && appTheme.backgroundImageBase64 == null)
               ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: scheme.primary),
             Column(
