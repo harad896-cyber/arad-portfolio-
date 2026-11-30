@@ -156,7 +156,7 @@ jobs:
       - name: Install APK and launch on Android emulator
         id: android_smoke
         if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
-        continue-on-error: true
+        # A release is not published unless Android actually installs and launches it.
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
