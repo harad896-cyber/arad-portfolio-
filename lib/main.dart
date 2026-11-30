@@ -9112,8 +9112,20 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         'p_auto_delete_seconds': result['ttl'],
         'p_allow_reactions': result['reactions'],
       });
+      final persisted = await supabase.from('conversations')
+          .select('is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds')
+          .eq('id', widget.conversationId)
+          .single();
+      final verified = persisted['is_public'] == result['public'] &&
+          persisted['join_approval'] == result['approval'] &&
+          persisted['only_admins_can_post'] == result['post'] &&
+          persisted['only_admins_can_add'] == result['add'] &&
+          persisted['allow_reactions'] == result['reactions'] &&
+          (persisted['auto_delete_seconds'] as num?)?.toInt() == (result['ttl'] as num?)?.toInt();
+      if (!verified) throw StateError('تنظیمات جدید گروه از سرور تأیید نشد.');
+      if (mounted) setState(() => group = {...group, ...persisted});
       await _load();
-      if (mounted) showMsg(context, 'تنظیمات گروه ذخیره شد.');
+      if (mounted) showMsg(context, 'تنظیمات گروه ذخیره شد و از سرور تأیید شد.');
     } catch (e) {
       if (mounted) showMsg(context, 'ذخیره تنظیمات ناموفق بود: ${_friendlyError(e.toString())}');
     } finally { if (mounted) setState(() => saving = false); }
