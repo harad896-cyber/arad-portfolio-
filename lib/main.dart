@@ -11041,6 +11041,19 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  bool _isPermanentMessageWriteError(Object error) {
+    if (error is! PostgrestException) return false;
+    return const {'42501', '23503', '23514', '23502', '22023'}
+        .contains(error.code);
+  }
+
+  String _messageWriteErrorText(Object error) {
+    if (error is PostgrestException) {
+      return '[${error.code}] ${error.message}';
+    }
+    return error.toString();
+  }
+
   Future<void> sendText({bool keepKeyboardOpen = true}) async {
     final value = text.text.trim();
     final uid = supabase.auth.currentUser?.id;
@@ -11103,19 +11116,40 @@ class _ChatPageState extends State<ChatPage> {
       }
       await _deliverOfflineMessage(queuedItem);
     } catch (error) {
-      // Keep the durable local copy visible. It will be retried on reconnect
-      // and when this conversation is opened again.
-      debugPrint('Message queued for later delivery: $error');
-      if (mounted) {
-        setState(() {
-          messages = messages.map((m) => '${m['id']}' == 'pending-$clientId'
-              ? <String, dynamic>{...m, '__queued': true}
-              : m).toList();
-          timelineItems = timelineItems.map((m) => '${m['id']}' == 'pending-$clientId'
-              ? <String, dynamic>{...m, '__queued': true}
-              : m).toList();
-        });
-        showMsg(context, 'پیام ذخیره شد و پس از اتصال اینترنت ارسال می‌شود.');
+      if (_isPermanentMessageWriteError(error)) {
+        // Permission/schema failures are not network outages. Do not leave a
+        // message falsely marked as queued forever when the server rejected it.
+        debugPrint('Message rejected by backend: ${_messageWriteErrorText(error)}');
+        _offlineOutbox.removeWhere((entry) => entry['client_message_id'] == clientId);
+        try { await _persistOfflineOutbox(); } catch (_) {}
+        if (mounted) {
+          if (text.text.trim().isEmpty) {
+            text.value = TextEditingValue(
+              text: value,
+              selection: TextSelection.collapsed(offset: value.length),
+            );
+          }
+          setState(() {
+            messages = messages.where((m) => '${m['id']}' != 'pending-$clientId').toList();
+            timelineItems = timelineItems.where((m) => '${m['id']}' != 'pending-$clientId').toList();
+          });
+          showMsg(context, 'سرور پیام را نپذیرفت: ${_messageWriteErrorText(error)}');
+        }
+      } else {
+        // Keep the durable local copy visible for genuine offline/time-out
+        // failures. It will be retried on reconnect and when the chat reopens.
+        debugPrint('Message queued for later delivery: $error');
+        if (mounted) {
+          setState(() {
+            messages = messages.map((m) => '${m['id']}' == 'pending-$clientId'
+                ? <String, dynamic>{...m, '__queued': true}
+                : m).toList();
+            timelineItems = timelineItems.map((m) => '${m['id']}' == 'pending-$clientId'
+                ? <String, dynamic>{...m, '__queued': true}
+                : m).toList();
+          });
+          showMsg(context, 'پیام ذخیره شد و پس از اتصال اینترنت ارسال می‌شود.');
+        }
       }
     } finally {
       if (mounted) setState(() => sending = false);
