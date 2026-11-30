@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'chat_core/rtc_ice_config.dart';
+
 class CallSessionPage extends StatefulWidget {
   final String conversationId;
   final String title;
@@ -26,10 +28,6 @@ class CallSessionPage extends StatefulWidget {
 
 class _CallSessionPageState extends State<CallSessionPage> {
   final supabase = Supabase.instance.client;
-  static const _turnUrl = String.fromEnvironment('TURN_URL', defaultValue: '');
-  static const _turnUser = String.fromEnvironment('TURN_USERNAME', defaultValue: '');
-  static const _turnCredential = String.fromEnvironment('TURN_CREDENTIAL', defaultValue: '');
-
   RTCPeerConnection? _peer;
   MediaStream? _localStream;
   RealtimeChannel? _channel;
@@ -340,23 +338,8 @@ class _CallSessionPageState extends State<CallSessionPage> {
   }
 
   Future<void> _createPeerConnection() async {
-    final configuration = <String, dynamic>{
-      'iceServers': [
-        {'urls': 'stun:stun.l.google.com:19302'},
-        {'urls': 'stun:stun1.l.google.com:19302'},
-        {'urls': 'stun:stun.cloudflare.com:3478'},
-        // Fallback TURN; deployments can override with TURN_* environment variables.
-        {'urls': 'turn:openrelay.metered.ca:80', 'username': 'openrelayproject', 'credential': 'openrelayproject'},
-        {'urls': 'turn:openrelay.metered.ca:443', 'username': 'openrelayproject', 'credential': 'openrelayproject'},
-        if (_turnUrl.isNotEmpty && _turnUser.isNotEmpty && _turnCredential.isNotEmpty)
-          {'urls': _turnUrl, 'username': _turnUser, 'credential': _turnCredential},
-      ],
-      'iceCandidatePoolSize': 10,
-      'iceTransportPolicy': 'all',
-      'sdpSemantics': 'unified-plan',
-      'bundlePolicy': 'max-bundle',
-      'rtcpMuxPolicy': 'require',
-    };
+    // از TURN عمومی با رمز ثابت استفاده نمی‌کنیم؛ سرور خصوصی باید از تنظیمات build برسد.
+    final configuration = RtcIceServerConfig.peerConfiguration();
 
     final peer = await createPeerConnection(configuration);
     if (_ending || !mounted) {
