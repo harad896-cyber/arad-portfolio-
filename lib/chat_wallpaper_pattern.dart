@@ -138,3 +138,127 @@ class _ChatWallpaperPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _ChatWallpaperPainter old) => old.style != style || old.accent != accent;
 }
+
+
+/// Shared wallpaper color treatment used by both the settings preview and live chats.
+Color chatWallpaperBaseColor(int seed, bool dark) => dark
+    ? Color.alphaBlend(Color(seed).withValues(alpha: .48), const Color(0xFF090A0F))
+    : Color(seed);
+
+Gradient? chatWallpaperGradient({
+  required int seed,
+  required bool dark,
+  required Color primary,
+  required bool enabled,
+}) {
+  if (!enabled) return null;
+  final base = chatWallpaperBaseColor(seed, dark);
+  return LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [
+      base,
+      Color.alphaBlend(primary.withValues(alpha: .045), base),
+      base,
+    ],
+  );
+}
+
+ColorFilter chatWallpaperImageFilter(bool dark) => ColorFilter.mode(
+  (dark ? Colors.black : Colors.white).withValues(alpha: dark ? .22 : .08),
+  BlendMode.darken,
+);
+
+/// Slow, isolated ambient glow shared by preview and live conversation backgrounds.
+class ChatWallpaperGlow extends StatefulWidget {
+  final bool enabled;
+  final Color primary;
+  const ChatWallpaperGlow({super.key, required this.enabled, required this.primary});
+
+  @override
+  State<ChatWallpaperGlow> createState() => _ChatWallpaperGlowState();
+}
+
+class _ChatWallpaperGlowState extends State<ChatWallpaperGlow>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 22),
+    );
+    if (widget.enabled) _controller.repeat(reverse: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatWallpaperGlow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.enabled && !_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    } else if (!widget.enabled && _controller.isAnimating) {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return const SizedBox.shrink();
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) {
+              final t = Curves.easeInOutSine.transform(_controller.value);
+              return Stack(
+                children: [
+                  Positioned(
+                    top: -92 + (t * 16),
+                    right: -76 + (t * 12),
+                    width: 285,
+                    height: 285,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(colors: [
+                          widget.primary.withValues(alpha: .17),
+                          widget.primary.withValues(alpha: .055),
+                          Colors.transparent,
+                        ]),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 54 + (t * 14),
+                    left: -96 + (t * 10),
+                    width: 300,
+                    height: 300,
+                    child: const DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(colors: [
+                          Color(0x1A36B8FF),
+                          Color(0x0636B8FF),
+                          Colors.transparent,
+                        ]),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
