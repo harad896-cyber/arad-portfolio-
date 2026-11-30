@@ -9688,7 +9688,7 @@ class _AmbientChatGlowState extends State<_AmbientChatGlow> with SingleTickerPro
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: Duration(seconds: 12),
+      duration: Duration(seconds: 22),
     );
     if (widget.enabled) _controller.repeat(reverse: true);
   }
@@ -9721,8 +9721,8 @@ class _AmbientChatGlowState extends State<_AmbientChatGlow> with SingleTickerPro
               final t = Curves.easeInOutSine.transform(_controller.value);
               return Stack(children: [
                 Positioned(
-                  top: -92 + (t * 38),
-                  right: -76 + (t * 28),
+                  top: -92 + (t * 16),
+                  right: -76 + (t * 12),
                   width: 285,
                   height: 285,
                   child: DecoratedBox(
@@ -9737,8 +9737,8 @@ class _AmbientChatGlowState extends State<_AmbientChatGlow> with SingleTickerPro
                   ),
                 ),
                 Positioned(
-                  bottom: 54 + (t * 34),
-                  left: -96 + (t * 22),
+                  bottom: 54 + (t * 14),
+                  left: -96 + (t * 10),
                   width: 300,
                   height: 300,
                   child: DecoratedBox(
@@ -9894,6 +9894,28 @@ class _ChatPageState extends State<ChatPage> {
   final List<Map<String, dynamic>> _offlineOutbox = <Map<String, dynamic>>[];
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   bool _flushingOutbox = false;
+  String? _chatBackgroundImageData;
+  ImageProvider? _chatBackgroundImage;
+
+  ImageProvider? _resolvedChatBackgroundImage() {
+    final encoded = appTheme.backgroundImageBase64;
+    if (encoded == null || encoded.isEmpty) {
+      _chatBackgroundImageData = null;
+      _chatBackgroundImage = null;
+      return null;
+    }
+    if (encoded != _chatBackgroundImageData) {
+      try {
+        _chatBackgroundImageData = encoded;
+        _chatBackgroundImage = MemoryImage(base64Decode(encoded));
+      } catch (error) {
+        debugPrint('Chat wallpaper decode failed: $error');
+        _chatBackgroundImageData = encoded;
+        _chatBackgroundImage = null;
+      }
+    }
+    return _chatBackgroundImage;
+  }
 
   String get _offlineOutboxKey {
     final uid = supabase.auth.currentUser?.id ?? 'guest';
@@ -13707,8 +13729,8 @@ class _ChatPageState extends State<ChatPage> {
           // combination asserted during chat rendering, hiding the wallpaper
           // and its ambient effects on some builds.
           color: appTheme.backgroundEffects ? null : Color(appTheme.backgroundSeed),
-          image: appTheme.backgroundImageBase64 == null ? null : DecorationImage(
-            image: MemoryImage(base64Decode(appTheme.backgroundImageBase64!)),
+          image: _resolvedChatBackgroundImage() == null ? null : DecorationImage(
+            image: _resolvedChatBackgroundImage()!,
             fit: BoxFit.cover,
             colorFilter: ColorFilter.mode((dark ? Colors.black : Colors.white).withValues(alpha: dark ? .22 : .08), BlendMode.darken),
           ),
