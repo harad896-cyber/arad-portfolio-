@@ -101,7 +101,7 @@ begin
     raise exception 'Authentication required';
   end if;
 
-  if p_role not in ('admin', 'member') then
+  if p_role is null or p_role not in ('admin', 'member') then
     raise exception 'Invalid channel member role';
   end if;
 
