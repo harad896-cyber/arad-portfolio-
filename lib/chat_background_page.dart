@@ -103,7 +103,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> with SingleTick
                 radius: 1.35,
                 colors: [Theme.of(context).colorScheme.primary.withValues(alpha: .28), Color(selected)],
               ) : null,
-              image: appTheme.backgroundImageBase64 == null ? null : DecorationImage(image: MemoryImage(base64Decode(appTheme.backgroundImageBase64!)), fit: BoxFit.cover, colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: .12), BlendMode.darken)),
+              image: appTheme.backgroundImageProvider == null ? null : DecorationImage(image: appTheme.backgroundImageProvider!, fit: BoxFit.cover, colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: .12), BlendMode.darken)),
               borderRadius: BorderRadius.circular(kPolishRadius),
               border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
             ),
