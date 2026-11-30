@@ -12,33 +12,8 @@ class ChatBackgroundPage extends StatefulWidget {
   State<ChatBackgroundPage> createState() => _ChatBackgroundPageState();
 }
 
-class _ChatBackgroundPageState extends State<ChatBackgroundPage> with SingleTickerProviderStateMixin {
+class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
   bool _choosingImage = false;
-  late final AnimationController _previewMotion;
-
-  @override
-  void initState() {
-    super.initState();
-    _previewMotion = AnimationController(vsync: this, duration: const Duration(seconds: 22));
-    if (appTheme.backgroundEffects) _previewMotion.repeat(reverse: true);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    if (!appTheme.backgroundEffects || reduceMotion) {
-      _previewMotion.stop();
-    } else if (!_previewMotion.isAnimating) {
-      _previewMotion.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _previewMotion.dispose();
-    super.dispose();
-  }
 
   Future<void> _chooseGalleryImage() async {
     if (_choosingImage) return;
@@ -101,6 +76,8 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> with SingleTick
   Widget build(BuildContext context) {
     final selected = appTheme.backgroundSeed;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final primary = Theme.of(context).colorScheme.primary;
     return Scaffold(
       appBar: AppBar(title: const Text('پس‌زمینه چت')),
       body: ListView(
@@ -110,12 +87,8 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> with SingleTick
             height: 220,
             decoration: BoxDecoration(
               color: appTheme.backgroundEffects ? null : Color(selected),
-              gradient: appTheme.backgroundEffects ? RadialGradient(
-                center: const Alignment(-.65, -.75),
-                radius: 1.35,
-                colors: [Theme.of(context).colorScheme.primary.withValues(alpha: .28), Color(selected)],
-              ) : null,
-              image: appTheme.backgroundImageBase64 == null ? null : DecorationImage(image: MemoryImage(base64Decode(appTheme.backgroundImageBase64!)), fit: BoxFit.cover, colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: .12), BlendMode.darken)),
+              gradient: chatWallpaperGradient(seed: selected, dark: dark, primary: primary, enabled: appTheme.backgroundEffects),
+              image: appTheme.backgroundImageBase64 == null ? null : DecorationImage(image: MemoryImage(base64Decode(appTheme.backgroundImageBase64!)), fit: BoxFit.cover, colorFilter: chatWallpaperImageFilter(dark)),
               borderRadius: BorderRadius.circular(kPolishRadius),
               border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
             ),
@@ -125,40 +98,8 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> with SingleTick
                 fit: StackFit.expand,
                 children: [
                   if (appTheme.backgroundEffects && !reduceMotion && appTheme.backgroundImageBase64 == null)
-                    ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: Theme.of(context).colorScheme.primary),
-                  if (appTheme.backgroundEffects && !reduceMotion)
-                    AnimatedBuilder(
-                      animation: _previewMotion,
-                      builder: (context, _) {
-                        final t = Curves.easeInOutSine.transform(_previewMotion.value);
-                        return Stack(children: [
-                          Positioned(
-                            top: -70 + t * 22, right: -45 + t * 16, width: 200, height: 200,
-                            child: IgnorePointer(child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: RadialGradient(colors: [
-                                  Theme.of(context).colorScheme.primary.withValues(alpha: .32),
-                                  Theme.of(context).colorScheme.primary.withValues(alpha: .08),
-                                  Colors.transparent,
-                                ]),
-                              ),
-                            )),
-                          ),
-                          Positioned(
-                            bottom: -95 + t * 18, left: -45 + t * 12, width: 220, height: 220,
-                            child: IgnorePointer(child: DecoratedBox(
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: RadialGradient(colors: [
-                                  Color(0x4436B8FF), Color(0x1036B8FF), Colors.transparent,
-                                ]),
-                              ),
-                            )),
-                          ),
-                        ]);
-                      },
-                    ),
+                    ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: primary),
+                  ChatWallpaperGlow(enabled: appTheme.backgroundEffects && !reduceMotion, primary: primary),
                   Center(
                     child: Container(
                       constraints: const BoxConstraints(maxWidth: 280),
@@ -188,12 +129,6 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> with SingleTick
               onChanged: (value) async {
                 HapticFeedback.selectionClick();
                 await appTheme.setBackgroundEffects(value);
-                if (value && !MediaQuery.disableAnimationsOf(context)) {
-                  _previewMotion.repeat(reverse: true);
-                } else {
-                  _previewMotion.stop();
-                  _previewMotion.value = 0;
-                }
                 if (mounted) setState(() {});
               },
               secondary: const Icon(Icons.auto_awesome_rounded),
