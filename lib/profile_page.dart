@@ -725,7 +725,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     const SizedBox(height: 14),
                     _profileFieldLabel(sheet, 'شناسه کاربری', Icons.alternate_email_rounded),
                     const SizedBox(height: 7),
-                    TextField(controller: username, textDirection: TextDirection.ltr, textInputAction: TextInputAction.next, minLength: 5, maxLength: 32, decoration: const InputDecoration(hintText: 'your_username', counterText: '', prefixText: '@', prefixIcon: Icon(Icons.alternate_email_rounded))),
+                    TextField(controller: username, textDirection: TextDirection.ltr, textInputAction: TextInputAction.next, maxLength: 32, decoration: const InputDecoration(hintText: 'your_username', counterText: '', prefixText: '@', prefixIcon: Icon(Icons.alternate_email_rounded))),
                     const SizedBox(height: 4),
                     Text('فقط حروف انگلیسی، عدد و زیرخط؛ حداقل ۵ کاراکتر', textDirection: TextDirection.rtl, style: TextStyle(color: Theme.of(sheet).colorScheme.onSurfaceVariant, fontSize: 11.5)),
                     const SizedBox(height: 14),
