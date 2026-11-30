@@ -64,10 +64,11 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                   .inFilter('id', ids).limit(200));
       if (!mounted) return;
       var searchRequest = 0;
+      var visiblePeople = List<Map<String, dynamic>>.from(people);
       final chosen = await showDialog<List<String>>(context: context, builder: (dialog) =>
         StatefulBuilder(builder: (dialog, setDialog) {
           final q = query.text.trim().toLowerCase();
-          final visible = people.where((p) =>
+          final visible = visiblePeople.where((p) =>
             (p['display_name'] ?? '').toString().toLowerCase().contains(q) ||
             (p['username'] ?? '').toString().toLowerCase().contains(q)).toList();
           return AlertDialog(
@@ -77,7 +78,9 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                 final requestId = ++searchRequest;
                 final term = value.trim();
                 if (term.isEmpty) {
-                  setDialog(() {});
+                  setDialog(() {
+                    visiblePeople = List<Map<String, dynamic>>.from(people);
+                  });
                   return;
                 }
                 try {
@@ -97,22 +100,16 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                       .toList();
                   if (dialog.mounted && requestId == searchRequest) {
                     setDialog(() {
-                      people
-                        ..clear()
-                        ..addAll(matches);
+                      visiblePeople = matches;
                     });
                   }
                 } catch (_) {
                   if (dialog.mounted && requestId == searchRequest) {
                     final termLower = term.toLowerCase();
                     setDialog(() {
-                      people
-                        ..clear()
-                        ..addAll(ids.isEmpty
-                            ? <Map<String, dynamic>>[]
-                            : people.where((person) =>
-                                (person['display_name'] ?? '').toString().toLowerCase().contains(termLower) ||
-                                (person['username'] ?? '').toString().toLowerCase().contains(termLower)));
+                      visiblePeople = people.where((person) =>
+                        (person['display_name'] ?? '').toString().toLowerCase().contains(termLower) ||
+                        (person['username'] ?? '').toString().toLowerCase().contains(termLower)).toList();
                     });
                   }
                 }
