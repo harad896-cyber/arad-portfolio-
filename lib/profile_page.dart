@@ -434,16 +434,15 @@ class _ProfilePageState extends State<ProfilePage> {
         await prefs.setString('arad_profile_cache_$userId', jsonEncode(profile));
       } catch (_) {}
       if (!mounted) return;
-      final displayUrl = resolvedUrl.isEmpty
-          ? ''
-          : Uri.parse(resolvedUrl)
-              .replace(queryParameters: {
-                ...Uri.parse(resolvedUrl).queryParameters,
-                'profile_image_version': DateTime.now().microsecondsSinceEpoch.toString(),
-              })
-              .toString();
+      final previousAvatar = avatarImage;
+      if (previousAvatar != null) {
+        // Explicitly evict the previous bytes instead of modifying a signed
+        // Storage URL (which could invalidate its token query parameter).
+        await previousAvatar.evict();
+      }
+      if (!mounted) return;
       setState(() {
-        avatarImage = displayUrl.isEmpty ? null : NetworkImage(displayUrl);
+        avatarImage = resolvedUrl.isEmpty ? null : NetworkImage(resolvedUrl);
       });
       showMsg(context, 'عکس پروفایل به‌روزرسانی شد.');
     } catch (e) {
