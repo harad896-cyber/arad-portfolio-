@@ -4354,6 +4354,9 @@ class AuthGate extends StatelessWidget {
       stream: supabase.auth.onAuthStateChange,
       builder: (context, snapshot) {
         final session = supabase.auth.currentSession;
+        if (snapshot.data?.event == AuthChangeEvent.passwordRecovery) {
+          return PasswordSetupPage();
+        }
         if (session == null) return LoginPage();
 
         final user = supabase.auth.currentUser;
@@ -4758,8 +4761,10 @@ class _LoginPageState extends State<LoginPage>{
     if (busy) return;
     setState(() => busy = true);
     try {
-      await supabase.auth.resetPasswordForEmail(mail)
-          .timeout(Duration(seconds: 15));
+      await supabase.auth.resetPasswordForEmail(
+        mail,
+        redirectTo: kIsWeb ? authRedirectUrl() : 'arad://reset-password',
+      ).timeout(Duration(seconds: 15));
       if (mounted) showMsg(context, 'اگر این ایمیل ثبت شده باشد، لینک بازیابی ارسال می‌شود. پوشه هرزنامه را هم بررسی کنید.');
     } on AuthException catch (e) {
       if (mounted) showMsg(context, 'درخواست بازیابی ناموفق بود: ${e.message}');
@@ -4899,7 +4904,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
     setState(() => busy = true);
     try {
       final response = await supabase.auth.verifyOTP(
-        type: OtpType.email,
+        type: widget.verificationType,
         email: widget.email.trim().toLowerCase(),
         token: token,
       );
@@ -4924,7 +4929,11 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
         }
       }
 
-      if (widget.allowCreateUser) { if (!mounted) return; Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => PasswordSetupPage())); return; }
+      if (widget.allowCreateUser || widget.verificationType == OtpType.recovery) {
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => PasswordSetupPage()));
+        return;
+      }
       await rememberCurrentSession();
       // Theme is private to the signed-in account, not shared between accounts.
       await appTheme.loadForUser();
