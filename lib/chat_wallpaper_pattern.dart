@@ -71,6 +71,61 @@ class _ChatWallpaperPainter extends CustomPainter {
           canvas.drawLine(Offset(x, size.height), Offset(x + size.height * .32, 0), grid);
         }
         break;
+      case 'nebula':
+        for (var i = 0; i < 5; i++) {
+          final path = Path()
+            ..moveTo(-size.width * .12, size.height * (.18 + i * .12))
+            ..cubicTo(size.width * .22, size.height * (.02 + i * .08),
+                size.width * .62, size.height * (.44 + i * .05),
+                size.width * 1.12, size.height * (.16 + i * .11));
+          canvas.drawPath(path, Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round
+            ..strokeWidth = 34 + i * 7
+            ..color = (i.isEven ? accent : const Color(0xFF7C6BFF)).withValues(alpha: .045)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22));
+        }
+        for (var i = 0; i < 72; i++) {
+          final x = ((i * 97 + 31) % 991) / 991 * size.width;
+          final y = ((i * 173 + 17) % 983) / 983 * size.height;
+          canvas.drawCircle(Offset(x, y), .7 + (i % 4) * .35,
+              Paint()..color = Colors.white.withValues(alpha: .13 + (i % 3) * .035));
+        }
+        break;
+      case 'silk':
+        for (var i = 0; i < 7; i++) {
+          final path = Path()
+            ..moveTo(-size.width * .1, size.height * (.18 + i * .105))
+            ..cubicTo(size.width * .28, size.height * (.02 + i * .105),
+                size.width * .58, size.height * (.40 + i * .07),
+                size.width * 1.1, size.height * (.20 + i * .09));
+          canvas.drawPath(path, Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round
+            ..strokeWidth = i.isEven ? 2.2 : 1.0
+            ..color = accent.withValues(alpha: i.isEven ? .105 : .055));
+        }
+        break;
+      case 'constellation':
+        final stars = <Offset>[];
+        for (var i = 0; i < 24; i++) {
+          final x = ((i * 173 + 47) % 997) / 997 * size.width;
+          final y = ((i * 251 + 89) % 991) / 991 * size.height;
+          stars.add(Offset(x, y));
+        }
+        final lines = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = .8
+          ..color = accent.withValues(alpha: .13);
+        for (var i = 0; i < stars.length - 1; i += 3) {
+          canvas.drawLine(stars[i], stars[i + 1], lines);
+          if (i + 2 < stars.length) canvas.drawLine(stars[i + 1], stars[i + 2], lines);
+        }
+        for (var i = 0; i < stars.length; i++) {
+          canvas.drawCircle(stars[i], i % 5 == 0 ? 2.0 : 1.1,
+              Paint()..color = Colors.white.withValues(alpha: i % 5 == 0 ? .45 : .22));
+        }
+        break;
       default:
         final dots = Paint()..style = PaintingStyle.stroke..strokeWidth = 1..color = accent.withValues(alpha: .07);
         for (var i = 0; i < 8; i++) {
