@@ -12,7 +12,7 @@ void main() {
 
     test('does not expose TURN URLs without both credentials', () {
       final servers = RtcIceServerConfig.buildIceServers(
-        turnUrls: 'turn:relay.example.test:3478',
+        turnUrls: const ['turn:relay.example.test:3478'],
         username: 'gapresan',
         credential: '',
       );
@@ -21,31 +21,29 @@ void main() {
 
     test('supports multiple authenticated TURN endpoints', () {
       final servers = RtcIceServerConfig.buildIceServers(
-        turnUrls: 'turn:relay.example.test:3478, turns:relay.example.test:5349',
-        username: 'ephemeral-user',
-        credential: 'ephemeral-secret',
+        turnUrls: const [
+          'turn:relay.example.test:3478',
+          'turns:relay.example.test:5349',
+        ],
+        username: 'short-lived-user',
+        credential: 'short-lived-secret',
       );
       expect(servers.length, 3);
       expect(
         servers.last['urls'],
         ['turn:relay.example.test:3478', 'turns:relay.example.test:5349'],
       );
-      expect(servers.last['username'], 'ephemeral-user');
-      expect(servers.last['credential'], 'ephemeral-secret');
-    });
-
-    test('supports the legacy single TURN_URL setting', () {
-      final servers = RtcIceServerConfig.buildIceServers(
-        legacyTurnUrl: 'turn:legacy.example.test:3478',
-        username: 'u',
-        credential: 'p',
-      );
-      expect(servers.last['urls'], ['turn:legacy.example.test:3478']);
+      expect(servers.last['username'], 'short-lived-user');
+      expect(servers.last['credential'], 'short-lived-secret');
     });
 
     test('ignores malformed and non-TURN URLs', () {
       final servers = RtcIceServerConfig.buildIceServers(
-        turnUrls: 'https://relay.example.test, stun:other.test:3478, invalid',
+        turnUrls: const [
+          'https://relay.example.test',
+          'stun:other.test:3478',
+          'invalid',
+        ],
         username: 'u',
         credential: 'p',
       );
