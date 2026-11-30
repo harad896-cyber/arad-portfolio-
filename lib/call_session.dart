@@ -516,8 +516,6 @@ class _CallSessionPageState extends State<CallSessionPage> {
       await peer.addCandidate(candidate);
     }
     _pendingRemoteCandidates.clear();
-    _pendingSignals.clear();
-    _seenSignalFingerprints.clear();
   }
 
   Future<void> _sendSignal(Map<String, dynamic> payload) async {
@@ -834,6 +832,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
     _statusPollTimer = null;
     _durationTimer?.cancel();
     _durationTimer = null;
+    _pendingRemoteCandidates.clear();
+    _pendingSignals.clear();
+    _seenSignalFingerprints.clear();
     try {
       for (final track in _localStream?.getTracks() ?? <MediaStreamTrack>[]) {
         await track.stop();
