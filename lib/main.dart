@@ -10002,7 +10002,6 @@ class _ChatPageState extends State<ChatPage> {
   RealtimeChannel? channel;
   final ScrollController _messagesScroll = ScrollController();
   final FocusNode _composerFocus = FocusNode();
-  final GlobalKey _latestMessageKey = GlobalKey();
   final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
   bool _didJumpToTargetMessage = false;
   bool _chatLoadInProgress = false;
@@ -10306,14 +10305,31 @@ class _ChatPageState extends State<ChatPage> {
       _keepLatestVisibleOnKeyboard = position.maxScrollExtent - position.pixels < 110;
     }
     _lastKeyboardInset = keyboardInset;
-    if (keyboardInset > 0 && _keepLatestVisibleOnKeyboard) _scheduleKeyboardScroll();
+    if (keyboardInset <= 0) {
+      _keyboardScrollTimer?.cancel();
+      _keepLatestVisibleOnKeyboard = false;
+    } else if (_keepLatestVisibleOnKeyboard) {
+      _scheduleKeyboardScroll();
+    }
   }
 
   void _scheduleKeyboardScroll() {
     if (!_keepLatestVisibleOnKeyboard) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    // Android animates the IME inset over several frames. Debounce until the
+    // viewport has settled, then make one short animated correction. Repeated
+    // jumpTo calls during every inset frame were causing the timeline to snap.
+    _keyboardScrollTimer?.cancel();
+    _keyboardScrollTimer = Timer(const Duration(milliseconds: 90), () {
       if (!mounted || !_composerFocus.hasFocus || !_messagesScroll.hasClients) return;
-      _messagesScroll.jumpTo(_messagesScroll.position.maxScrollExtent);
+      final position = _messagesScroll.position;
+      if (!position.hasContentDimensions) return;
+      final target = position.maxScrollExtent;
+      if ((position.pixels - target).abs() < 2) return;
+      _messagesScroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOutCubic,
+      );
     });
   }
 
@@ -10325,34 +10341,11 @@ class _ChatPageState extends State<ChatPage> {
 
   void _scrollToLatestForKeyboard() {
     if (!mounted || !_messagesScroll.hasClients) return;
-    final position = _messagesScroll.position;
-    if (!position.hasContentDimensions) return;
-
-    // First make the actual last bubble visible. This is more reliable than
-    // relying only on maxScrollExtent while Android is animating the IME.
-    final latestContext = _latestMessageKey.currentContext;
-    if (_lastKeyboardInset > 0 && latestContext != null) {
-      Scrollable.ensureVisible(
-        latestContext,
-        alignment: 1.0,
-        duration: Duration(milliseconds: 120),
-        curve: Curves.easeOutCubic,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-      );
-    }
-
-    final target = position.maxScrollExtent;
-    if ((position.pixels - target).abs() < 2) return;
-    // After the keyboard resize settles, force the list to its real bottom.
-    // The extra bottom padding keeps the final bubble above the composer/IME.
-    if (_lastKeyboardInset > 0) {
-      position.jumpTo(target);
-    } else {
-      position.animateTo(
-        target,
-        duration: Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-      );
+    // Only follow the latest message if the user was already near the bottom
+    // when the keyboard opened. Never pull someone back down while they read
+    // older messages.
+    if (_lastKeyboardInset > 0 && _keepLatestVisibleOnKeyboard) {
+      _scheduleKeyboardScroll();
     }
   }
 
@@ -14201,11 +14194,18 @@ class _ChatPageState extends State<ChatPage> {
                                     ? _systemTimelineTile(item)
                                     : item['__kind'] == 'call' ? _callHistoryTile(item) : _glassMessageBubble(item);
                             final messageId = item['id']?.toString();
-                            final itemKey = messageId == null ? null : _messageKeys.putIfAbsent(messageId, () => GlobalKey());
-                            return KeyedSubtree(
-                              key: i == displayItems.length - 1 ? _latestMessageKey : itemKey,
-                              child: child,
-                            );
+                            // Every timeline row keeps its own identity. The old
+                            // implementation moved one GlobalKey onto whichever
+                            // row happened to be last; when a new event arrived,
+                            // Flutter detached/recreated the previous last row and
+                            // could visibly jump the scroll position.
+                            final Key itemKey = item['__kind'] == 'message' && messageId != null
+                                ? _messageKeys.putIfAbsent(messageId, () => GlobalKey())
+                                : ValueKey<String>(
+                                    '${item['__kind']}:${item['id'] ?? item['system_action'] ?? item['label'] ?? ''}:'
+                                    '${item['created_at'] ?? i}:${item['actor_id'] ?? ''}:${item['target_user_id'] ?? ''}',
+                                  );
+                            return KeyedSubtree(key: itemKey, child: child);
                           },
                         ),
               ),
