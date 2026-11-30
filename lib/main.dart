@@ -13521,10 +13521,9 @@ class _ChatPageState extends State<ChatPage> {
       child: ReplySwipeToReply(
         onReply: () => setReply(m),
         child: GestureDetector(
-          onTap: () {
-            if (_composerFocus.hasFocus) _composerFocus.unfocus();
-            showMessageActions(m);
-          },
+          // A normal tap must not open an action sheet; that made ordinary
+          // reading and scrolling feel like every message was a button.
+          // Long-press is the deliberate action gesture, double-tap reacts.
           onLongPress: () {
             if (_composerFocus.hasFocus) _composerFocus.unfocus();
             showMessageActions(m);
