@@ -10324,6 +10324,13 @@ class _ChatPageState extends State<ChatPage> {
     final distance = position.maxScrollExtent - position.pixels;
     final show = distance > 220;
     if (show != _showJumpToLatest) setState(() => _showJumpToLatest = show);
+    // Once the user deliberately scrolls away from the latest message, never
+    // let a keyboard-inset correction drag the timeline back to the bottom.
+    if (_lastKeyboardInset > 0 && distance > 120 &&
+        _keepLatestVisibleOnKeyboard) {
+      _keepLatestVisibleOnKeyboard = false;
+      _keyboardScrollTimer?.cancel();
+    }
     if (position.pixels <= 72 &&
         !_historyExhausted &&
         !_loadingOlderMessages &&
@@ -14452,8 +14459,24 @@ class _ChatPageState extends State<ChatPage> {
                           children: [
                             ListView.builder(
                           controller: _messagesScroll,
-                          // Android's native clamping physics avoids the rubber-band
-                          // feel that made long chat history appear to stick or spring.
+                          findChildIndexCallback: (key) {
+                            for (var index = 0; index < displayItems.length; index++) {
+                              final item = displayItems[index];
+                              final messageId = item['id']?.toString();
+                              final candidateKey = item['__kind'] == 'message' &&
+                                      messageId != null &&
+                                      messageId == widget.targetMessageId
+                                  ? _messageKeys.putIfAbsent(messageId, () => GlobalKey())
+                                  : ValueKey<String>(
+                                      '${item['__kind']}:${item['id'] ?? item['system_action'] ?? item['label'] ?? ''}:'
+                                      '${item['created_at'] ?? index}:${item['actor_id'] ?? ''}:${item['target_user_id'] ?? ''}',
+                                    );
+                              if (candidateKey == key) return index;
+                            }
+                            return null;
+                          },
+                          // Keep child identity stable when older messages are
+                          // prepended; otherwise Flutter may recycle visible rows.
                           physics: const BouncingScrollPhysics(
                             parent: AlwaysScrollableScrollPhysics(),
                           ),
