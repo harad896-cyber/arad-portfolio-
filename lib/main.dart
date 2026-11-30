@@ -4530,11 +4530,12 @@ class _ProfileGateState extends State<ProfileGate> {
     try {
       final profileRow = await supabase
           .from('profiles')
-          .select('id')
+          .select('id,display_name')
           .eq('id', user.id)
           .maybeSingle()
           .timeout(const Duration(seconds: 8));
-      return profileRow != null;
+      final displayName = (profileRow?['display_name'] ?? '').toString().trim();
+      return profileRow != null && displayName.isNotEmpty;
     } catch (error) {
       debugPrint('ProfileGate profile lookup failed: $error');
       throw StateError('بررسی پروفایل انجام نشد. اتصال و دسترسی حساب را بررسی کنید.');
