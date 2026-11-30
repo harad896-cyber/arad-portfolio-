@@ -10225,6 +10225,46 @@ class _ChatPageState extends State<ChatPage> {
   }
 
 
+  Widget _offlineQueueBanner() {
+    final count = _offlineOutbox.length;
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      child: Material(
+        color: scheme.tertiaryContainer.withValues(alpha: .72),
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 6, 5),
+          child: Row(
+            children: [
+              Icon(Icons.cloud_upload_outlined, size: 19, color: scheme.onTertiaryContainer),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  count == 1
+                      ? '۱ پیام در صف ارسال است؛ پس از اتصال ارسال می‌شود.'
+                      : '$count پیام در صف ارسال است؛ پس از اتصال ارسال می‌شوند.',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: scheme.onTertiaryContainer, fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _flushingOutbox ? null : _flushOfflineOutbox,
+                icon: _flushingOutbox
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.sync_rounded, size: 17),
+                label: const Text('تلاش دوباره'),
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: scheme.onTertiaryContainer, padding: const EdgeInsets.symmetric(horizontal: 8)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+
   void _onMessagesScroll() {
     if (!_messagesScroll.hasClients || !mounted) return;
     final distance = _messagesScroll.position.maxScrollExtent - _messagesScroll.position.pixels;
@@ -13549,6 +13589,9 @@ class _ChatPageState extends State<ChatPage> {
     }
     _reactionRefreshTimers.clear();
     _keyboardScrollTimer?.cancel();
+    // Release the connectivity listener with the chat route to avoid callbacks
+    // targeting a disposed page after users open and close many conversations.
+    unawaited(_connectivitySubscription?.cancel());
     // Stop voice UI timers/subscriptions before disposing the recorder. Without
     // this, leaving a chat while recording can leave periodic callbacks alive.
     _voiceTimer?.cancel();
@@ -14064,6 +14107,7 @@ class _ChatPageState extends State<ChatPage> {
               ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: scheme.primary),
             Column(
           children: [
+            if (_offlineOutbox.isNotEmpty) _offlineQueueBanner(),
             Expanded(
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
