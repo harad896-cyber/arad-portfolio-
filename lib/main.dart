@@ -1490,6 +1490,7 @@ class AppThemeController extends ChangeNotifier {
   int seed = 0xFF00C2A8;
   int backgroundSeed = 0xFF071A2D;
   String? backgroundImageBase64;
+  MemoryImage? backgroundImageProvider;
   bool backgroundEffects = true;
   String backgroundStyle = 'aurora';
   static const int _themeRevision = 6;
@@ -1497,6 +1498,11 @@ class AppThemeController extends ChangeNotifier {
   String get _scope {
     final uid = Supabase.instance.client.auth.currentUser?.id;
     return uid == null ? 'guest' : uid;
+  }
+
+  MemoryImage? _decodeBackgroundImage(String? encoded) {
+    if (encoded == null || encoded.isEmpty) return null;
+    try { return MemoryImage(base64Decode(encoded)); } catch (_) { return null; }
   }
 
   Future<void> load() async => loadForUser();
@@ -1519,6 +1525,7 @@ class AppThemeController extends ChangeNotifier {
       backgroundSeed = p.getInt('chat_background_seed_$key') ?? 0xFF071A2D;
     }
     backgroundImageBase64 = p.getString('chat_background_image_$key');
+    backgroundImageProvider = _decodeBackgroundImage(backgroundImageBase64);
     backgroundEffects = p.getBool('chat_background_effects_$key') ?? true;
     backgroundStyle = p.getString('chat_background_style_$key') ?? 'aurora';
     notifyListeners();
@@ -1531,6 +1538,7 @@ class AppThemeController extends ChangeNotifier {
   }
   Future<void> setBackgroundImage(String? encoded) async {
     backgroundImageBase64 = encoded;
+    backgroundImageProvider = _decodeBackgroundImage(encoded);
     final p = await SharedPreferences.getInstance();
     if (encoded == null || encoded.isEmpty) {
       await p.remove('chat_background_image_$_scope');
@@ -10440,7 +10448,7 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> load() async {
+  Future<void> load({bool showSyncStatus = true}) async {
     // Serialize refreshes triggered by sends, Realtime and screen lifecycle.
     // A burst queues at most one follow-up refresh instead of racing state writes.
     if (_chatLoadInProgress) {
@@ -10452,7 +10460,12 @@ class _ChatPageState extends State<ChatPage> {
     await _ensureLocalHiddenIds();
     await _restoreCachedChat();
     await _restoreOfflineOutbox();
-    if (mounted) setState(() { _isSyncing = true; loading = messages.isEmpty; });
+    // Silent background refreshes must not replace the visible conversation
+    // with a spinner or flash the header back to "connecting". Only the first
+    // empty-state load advertises connection progress.
+    if (mounted && showSyncStatus && messages.isEmpty) {
+      setState(() { _isSyncing = true; loading = true; });
+    }
     try {
       // Conversation metadata and recent messages are independent reads.
       // Run them together so opening a chat waits for one network round-trip, not two.
@@ -13025,6 +13038,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Timer? _chatReloadDebounce;
+  Timer? _callHistoryDebounce;
   final Map<String, Timer> _reactionRefreshTimers = <String, Timer>{};
 
   void _scheduleReactionRefresh(dynamic payload) {
@@ -13058,12 +13072,44 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _scheduleChatReload() {
-    // A Realtime message refresh must not cancel the connectivity listener.
-    // That listener is responsible for retrying the offline outbox after the
-    // device reconnects, and is disposed only when this chat route is closed.
+    // Structural changes (membership, group audit, deletions) may need a full
+    // reconciliation, but they should never blank or re-label an open chat.
     _chatReloadDebounce?.cancel();
     _chatReloadDebounce = Timer(const Duration(milliseconds: 350), () {
-      if (mounted) unawaited(load());
+      if (mounted) unawaited(load(showSyncStatus: false));
+    });
+  }
+
+  void _scheduleCallHistoryRefresh() {
+    _callHistoryDebounce?.cancel();
+    _callHistoryDebounce = Timer(const Duration(milliseconds: 260), () async {
+      if (!mounted) return;
+      try {
+        final rows = List<Map<String, dynamic>>.from(await supabase
+            .from('call_sessions')
+            .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at')
+            .eq('conversation_id', widget.id)
+            .order('created_at', ascending: true)
+            .limit(80)
+            .timeout(const Duration(seconds: 5)));
+        if (!mounted) return;
+        setState(() {
+          callSessions = rows;
+          final withoutCalls = timelineItems.where((item) => item['__kind'] != 'call').toList();
+          final callItems = rows.map((call) => <String, dynamic>{
+            ...call,
+            '__kind': 'call',
+            'created_at': call['created_at'] ?? call['started_at'],
+          });
+          timelineItems = [...withoutCalls, ...callItems]..sort((a, b) {
+            final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+            return ad.compareTo(bd);
+          });
+        });
+      } catch (error) {
+        debugPrint('Call history refresh deferred: $error');
+      }
     });
   }
 
@@ -13181,14 +13227,14 @@ class _ChatPageState extends State<ChatPage> {
         schema: 'public',
         table: 'call_sessions',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (_) => _scheduleCallHistoryRefresh(),
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.update,
         schema: 'public',
         table: 'call_sessions',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (_) => _scheduleCallHistoryRefresh(),
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.insert,
@@ -13228,6 +13274,7 @@ class _ChatPageState extends State<ChatPage> {
       _openChatConversationCounts[widget.id] = openCount - 1;
     }
     _chatReloadDebounce?.cancel();
+    _callHistoryDebounce?.cancel();
     for (final timer in _reactionRefreshTimers.values) {
       timer.cancel();
     }
@@ -13716,8 +13763,8 @@ class _ChatPageState extends State<ChatPage> {
           // combination asserted during chat rendering, hiding the wallpaper
           // and its ambient effects on some builds.
           color: appTheme.backgroundEffects ? null : Color(appTheme.backgroundSeed),
-          image: appTheme.backgroundImageBase64 == null ? null : DecorationImage(
-            image: MemoryImage(base64Decode(appTheme.backgroundImageBase64!)),
+          image: appTheme.backgroundImageProvider == null ? null : DecorationImage(
+            image: appTheme.backgroundImageProvider!,
             fit: BoxFit.cover,
             colorFilter: ColorFilter.mode((dark ? Colors.black : Colors.white).withValues(alpha: dark ? .22 : .08), BlendMode.darken),
           ),
