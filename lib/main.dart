@@ -9953,6 +9953,8 @@ class _ChatPageState extends State<ChatPage> {
   bool voiceLocked = false;
   bool voiceCancelArmed = false;
   String _chatType = 'direct';
+  bool _chatTypeResolved = false;
+  bool _canManageConversation = false;
   String? _localChatTitle;
   String _groupAvatarUrl = '';
   String _directPeerId = '';
@@ -10466,9 +10468,28 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _loadChatType() async {
     try {
-      final r = await supabase.from('conversations').select('type').eq('id', widget.id).maybeSingle();
-      if (mounted) setState(() { _chatType = (r?['type'] ?? 'direct').toString(); });
-    } catch (_) {}
+      final r = await supabase
+          .from('conversations')
+          .select('type')
+          .eq('id', widget.id)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 6));
+      if (!mounted) return;
+      setState(() {
+        _chatType = (r?['type'] ?? 'direct').toString();
+        _chatTypeResolved = true;
+        _canManageConversation = false;
+      });
+      // Resolve the role only after the real conversation type is known.
+      final canManage = await _isGroupAdmin();
+      if (mounted) setState(() => _canManageConversation = canManage);
+    } catch (error) {
+      debugPrint('Chat type/management access could not be resolved: $error');
+      if (mounted) setState(() {
+        _chatTypeResolved = true;
+        _canManageConversation = false;
+      });
+    }
   }
 
   String get _chatCacheKey {
@@ -13620,7 +13641,21 @@ class _ChatPageState extends State<ChatPage> {
         ? ChannelManagementPage(conversationId: widget.id, title: widget.title)
         : GroupManagementPage(conversationId: widget.id, title: widget.title);
     await Navigator.push(context, MaterialPageRoute(builder: (_) => route));
-    if (mounted) await load();
+    if (mounted) {
+      await load();
+      await _loadChatType();
+    }
+  }
+
+  Future<void> _openConversationInvite() async {
+    if (!_canManageConversation || (_chatType != 'group' && _chatType != 'channel')) return;
+    await Navigator.push(context, MaterialPageRoute(
+      builder: (_) => ConversationInvitePage(
+        conversationId: widget.id,
+        title: widget.title,
+        type: _chatType,
+      ),
+    ));
   }
 
   @override
@@ -13694,21 +13729,16 @@ class _ChatPageState extends State<ChatPage> {
               padding: const EdgeInsets.all(7),
               icon: Icon(Icons.call_rounded, color: scheme.primary, size: 20),
             ),
-          if (_chatType == 'group')
-            FutureBuilder<bool>(
-              future: _isGroupAdmin(),
-              builder: (_, snap) => snap.data == true
-                  ? IconButton(
-                      tooltip: 'شروع تماس گروهی',
-                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CallSessionPage(
-                        conversationId: widget.id, title: widget.title, video: false,
-                      ))),
-                      visualDensity: VisualDensity.compact,
-                      constraints: BoxConstraints(minWidth: 38, minHeight: 38),
-                      padding: const EdgeInsets.all(7),
-                      icon: Icon(Icons.groups_rounded, color: scheme.primary, size: 21),
-                    )
-                  : const SizedBox.shrink(),
+          if (_chatType == 'group' && _canManageConversation)
+            IconButton(
+              tooltip: 'شروع تماس گروهی',
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CallSessionPage(
+                conversationId: widget.id, title: widget.title, video: false,
+              ))),
+              visualDensity: VisualDensity.compact,
+              constraints: BoxConstraints(minWidth: 38, minHeight: 38),
+              padding: const EdgeInsets.all(7),
+              icon: Icon(Icons.groups_rounded, color: scheme.primary, size: 21),
             ),
           PopupMenuButton<String>(
             tooltip: 'ابزارها و تنظیمات چت',
@@ -13724,8 +13754,17 @@ class _ChatPageState extends State<ChatPage> {
                 case 'info':
                   Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoPage(conversationId: widget.id, fallbackTitle: widget.title)));
                   break;
-                case 'settings':
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => ChatSettingsPage()));
+                case 'manage':
+                  _openGroupManagement();
+                  break;
+                case 'invite':
+                  _openConversationInvite();
+                  break;
+                case 'appearance':
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => ChatBackgroundPage()));
+                  break;
+                case 'notifications':
+                  _toggleChatNotifications();
                   break;
                 case 'saved':
                   Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage()));
@@ -13745,16 +13784,23 @@ class _ChatPageState extends State<ChatPage> {
               PopupMenuItem(value: 'search', child: ListTile(dense: true, leading: Icon(Icons.search_rounded), title: Text(trUi('جستجوی پیام‌ها')))),
               PopupMenuItem(value: 'media', child: ListTile(dense: true, leading: Icon(Icons.photo_library_outlined), title: Text(trUi('رسانه‌ها و فایل‌ها')))),
               PopupMenuItem(value: 'info', child: ListTile(dense: true, leading: Icon(Icons.info_outline_rounded), title: Text(trUi('اطلاعات گفتگو')))),
-              PopupMenuItem(value: 'settings', child: ListTile(dense: true, leading: Icon(Icons.tune_rounded), title: Text(trUi('تنظیمات گفتگو')))),
+              if (_chatType == 'group' || _chatType == 'channel') ...[
+                if (_canManageConversation)
+                  PopupMenuItem(value: 'manage', child: ListTile(dense: true, leading: Icon(Icons.admin_panel_settings_rounded), title: Text(_chatType == 'channel' ? 'مدیریت کانال' : 'مدیریت گروه'))),
+                if (_canManageConversation)
+                  PopupMenuItem(value: 'invite', child: ListTile(dense: true, leading: Icon(Icons.link_rounded), title: Text(_chatType == 'channel' ? 'لینک دعوت کانال' : 'لینک دعوت گروه'))),
+              ],
+              PopupMenuItem(value: 'appearance', child: ListTile(dense: true, leading: Icon(Icons.wallpaper_rounded), title: Text('پس‌زمینه و ظاهر چت'))),
+              PopupMenuItem(value: 'notifications', child: ListTile(dense: true, leading: Icon(_chatNotificationsMuted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined), title: Text(_chatNotificationsMuted ? 'فعال‌کردن اعلان‌ها' : 'بی‌صداکردن این گفتگو'))),
               PopupMenuItem(value: 'saved', child: ListTile(dense: true, leading: Icon(Icons.bookmark_border_rounded), title: Text(trUi('پیام‌های ذخیره‌شده')))),
             ],
           ),
-          FutureBuilder<bool>(
-            future: _isGroupAdmin(),
-            builder: (_,snap) => snap.data==true
-                ? IconButton(onPressed:_openGroupManagement,tooltip:'مدیریت گروه/کانال',icon:Icon(Icons.admin_panel_settings_rounded))
-                : const SizedBox.shrink(),
-          ),
+          if ((_chatType == 'group' || _chatType == 'channel') && _canManageConversation)
+            IconButton(
+              onPressed: _openGroupManagement,
+              tooltip: _chatType == 'channel' ? 'مدیریت کانال' : 'مدیریت گروه',
+              icon: Icon(Icons.admin_panel_settings_rounded),
+            ),
         ],
         titleSpacing: 2,
         title: InkWell(
