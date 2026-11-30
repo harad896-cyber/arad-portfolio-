@@ -33,6 +33,26 @@ jobs:
         with:
           channel: stable
       - run: flutter --version
+      # Flutter's generated Android host requires this exact NDK. Install it
+      # before Gradle starts and retry transient/corrupt SDK mirror downloads.
+      - name: Install Android NDK with retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/cmdline-tools/latest/bin/sdkmanager"
+          NDK_VERSION="28.2.13676358"
+          for attempt in 1 2 3; do
+            if yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            if "$SDKMANAGER" --install "ndk;$NDK_VERSION"; then
+              test -d "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/ndk/$NDK_VERSION"
+              exit 0
+            fi
+            echo "NDK install attempt $attempt failed; clearing partial package before retry."
+            rm -rf "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/ndk/$NDK_VERSION"
+            sleep $((attempt * 10))
+          done
+          echo "Unable to install Android NDK $NDK_VERSION after 3 attempts."
+          exit 1
 
       # This repository currently generates its Android host on CI. Keep the
       # same TEST signing certificate across builds so Android can update an
