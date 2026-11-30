@@ -36,12 +36,114 @@ class ChannelManagementPage extends StatefulWidget{
   @override State<ChannelManagementPage> createState()=>_ChannelManagementPageState();
 }
 class _ChannelManagementPageState extends State<ChannelManagementPage>{
-  final db=Supabase.instance.client; Map<String,dynamic>? c; List<Map<String,dynamic>> subscribers=[]; bool loading=true,busy=false,canManage=false; String? loadError;
+  final db=Supabase.instance.client; Map<String,dynamic>? c; List<Map<String,dynamic>> subscribers=[]; List<Map<String,dynamic>> channelAdmins=[]; bool loading=true,busy=false,canManage=false; String? loadError;
   bool get owner=>c!=null&&c!['created_by']?.toString().isEmpty==false&&c!['created_by'].toString()==db.auth.currentUser?.id;
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
-  Future<void> load()async{try{final r=await db.from('conversations').select('id,type,title,description,avatar_url,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds').eq('id',widget.conversationId).single();if(r['type']?.toString()!='channel')throw Exception('این شناسه مربوط به کانال نیست؛ برای گروه از مدیریت گروه استفاده کنید.');final uid=db.auth.currentUser?.id;final m=uid==null?null:await db.from('conversation_members').select('role').eq('conversation_id',widget.conversationId).eq('user_id',uid).maybeSingle();final role=m?['role']?.toString();final memberAdmin=role=='admin'||role=='owner';final isOwner=uid!=null&&r['created_by']?.toString()==uid;bool adminRecord=false;if(uid!=null){try{final admin=await db.from('conversation_admins').select('role').eq('conversation_id',widget.conversationId).eq('user_id',uid).maybeSingle();adminRecord=admin!=null;}catch(_){}}List<Map<String,dynamic>> loadedMembers=[];try{loadedMembers=List<Map<String,dynamic>>.from(await db.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id',widget.conversationId).order('joined_at'));}catch(_){}if(mounted)setState((){c=Map<String,dynamic>.from(r);subscribers=loadedMembers;canManage=isOwner||memberAdmin||adminRecord;loadError=null;loading=false;});}catch(e){if(mounted){setState((){loading=false;loadError=e.toString();});toast('مدیریت کانال بارگذاری نشد.');}}}
+  Future<void> load()async{try{final r=await db.from('conversations').select('id,type,title,description,avatar_url,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds').eq('id',widget.conversationId).single();if(r['type']?.toString()!='channel')throw Exception('این شناسه مربوط به کانال نیست؛ برای گروه از مدیریت گروه استفاده کنید.');final uid=db.auth.currentUser?.id;final m=uid==null?null:await db.from('conversation_members').select('role').eq('conversation_id',widget.conversationId).eq('user_id',uid).maybeSingle();final role=m?['role']?.toString();final memberAdmin=role=='admin'||role=='owner';final isOwner=uid!=null&&r['created_by']?.toString()==uid;bool adminRecord=false;if(uid!=null){try{final admin=await db.from('conversation_admins').select('role').eq('conversation_id',widget.conversationId).eq('user_id',uid).maybeSingle();adminRecord=admin!=null;}catch(_){}}List<Map<String,dynamic>> loadedMembers=[];try{loadedMembers=List<Map<String,dynamic>>.from(await db.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id',widget.conversationId).order('joined_at'));}catch(_){}List<Map<String,dynamic>> loadedAdmins=[];try{loadedAdmins=List<Map<String,dynamic>>.from(await db.from('conversation_admins').select('user_id,role').eq('conversation_id',widget.conversationId));}catch(_){}if(mounted)setState((){c=Map<String,dynamic>.from(r);subscribers=loadedMembers;channelAdmins=loadedAdmins;canManage=isOwner||memberAdmin||adminRecord;loadError=null;loading=false;});}catch(e){if(mounted){setState((){loading=false;loadError=e.toString();});toast('مدیریت کانال بارگذاری نشد.');}}}
   Future<void> save({String? title,String? description,String? username,bool? public,bool? approval,bool? adminsPost,bool? adminsAdd,bool? reactions,int? autoDeleteSeconds})async{if(!canManage||c==null||busy)return;final x=c!;setState(()=>busy=true);try{await db.rpc('update_group_settings',params:{'p_conversation_id':widget.conversationId,'p_title':title??x['title'],'p_description':description??x['description'],'p_avatar_url':x['avatar_url'],'p_is_public':public??x['is_public']??false,'p_username':username??x['username'],'p_join_approval':approval??x['join_approval']??false,'p_only_admins_can_post':adminsPost??x['only_admins_can_post']??true,'p_only_admins_can_add':adminsAdd??x['only_admins_can_add']??false,'p_auto_delete_seconds':autoDeleteSeconds??x['auto_delete_seconds']??0,'p_allow_reactions':reactions??x['allow_reactions']??true});await load();}catch(e){toast('ذخیره نشد: $e');}finally{if(mounted)setState(()=>busy=false);}}
   Future<void> changeAvatar()async{if(!canManage||busy||c==null)return;final source=await showModalBottomSheet<ImageSource>(context:context,builder:(s)=>SafeArea(child:Wrap(children:[ListTile(leading:const Icon(Icons.photo_library_rounded),title:const Text('انتخاب از گالری'),onTap:()=>Navigator.pop(s,ImageSource.gallery)),ListTile(leading:const Icon(Icons.camera_alt_rounded),title:const Text('دوربین'),onTap:()=>Navigator.pop(s,ImageSource.camera))])));if(source==null)return;final file=await ImagePicker().pickImage(source:source,imageQuality:85,maxWidth:1200);if(file==null)return;setState(()=>busy=true);try{final bytes=await file.readAsBytes();final path='channels/${widget.conversationId}/avatar-${DateTime.now().millisecondsSinceEpoch}.jpg';await db.storage.from('avatars').uploadBinary(path,bytes,fileOptions:const FileOptions(upsert:true,contentType:'image/jpeg'));final url=db.storage.from('avatars').getPublicUrl(path);final x=c!;await db.rpc('update_group_settings',params:{'p_conversation_id':widget.conversationId,'p_title':x['title'],'p_description':x['description'],'p_avatar_url':url,'p_is_public':x['is_public']??false,'p_username':x['username'],'p_join_approval':x['join_approval']??false,'p_only_admins_can_post':x['only_admins_can_post']??true,'p_only_admins_can_add':x['only_admins_can_add']??false,'p_auto_delete_seconds':x['auto_delete_seconds']??0,'p_allow_reactions':x['allow_reactions']??true});await load();toast('عکس کانال تغییر کرد.');}catch(e){toast('تغییر عکس کانال ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
+
+  Future<void> removeAvatar() async {
+    if (!canManage || busy || c == null) return;
+    final oldUrl = (c!['avatar_url'] ?? '').toString().trim();
+    if (oldUrl.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('حذف عکس کانال'),
+        content: const Text('عکس فعلی کانال حذف شود؟ تصویر پیش‌فرض نمایش داده خواهد شد.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('انصراف')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(dialog).colorScheme.error),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('حذف عکس'),
+          ),
+        ],
+      ),
+    ) ?? false;
+    if (!confirmed || !mounted) return;
+    setState(() => busy = true);
+    try {
+      final current = c!;
+      await db.rpc('update_group_settings', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_title': current['title'],
+        'p_description': current['description'],
+        'p_avatar_url': null,
+        'p_is_public': current['is_public'] ?? false,
+        'p_username': current['username'],
+        'p_join_approval': current['join_approval'] ?? false,
+        'p_only_admins_can_post': current['only_admins_can_post'] ?? true,
+        'p_only_admins_can_add': current['only_admins_can_add'] ?? false,
+        'p_auto_delete_seconds': current['auto_delete_seconds'] ?? 0,
+        'p_allow_reactions': current['allow_reactions'] ?? true,
+      });
+      final segments = Uri.tryParse(oldUrl)?.pathSegments ?? const <String>[];
+      final bucketIndex = segments.indexOf('avatars');
+      if (bucketIndex >= 0 && bucketIndex + 1 < segments.length) {
+        final objectPath = segments.skip(bucketIndex + 1).join('/');
+        try { await db.storage.from('avatars').remove([objectPath]); } catch (_) {}
+      }
+      await load();
+      toast('عکس کانال حذف شد.');
+    } catch (e) {
+      toast('حذف عکس کانال ناموفق بود: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> setSubscriberRole(String userId, String role) async {
+    if (!owner || busy || userId == c?['created_by']?.toString()) return;
+    setState(() => busy = true);
+    try {
+      await db.rpc('set_channel_member_role', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_user_id': userId,
+        'p_role': role,
+      });
+      await load();
+      toast(role == 'admin' ? 'کاربر به مدیر کانال ارتقا یافت.' : 'دسترسی مدیریت کاربر برداشته شد.');
+    } catch (e) {
+      toast('تغییر نقش مدیر ناموفق بود: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> removeSubscriber(String userId) async {
+    if (!canManage || busy || userId == c?['created_by']?.toString()) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('حذف مشترک'),
+        content: const Text('این کاربر از کانال حذف شود؟ برای عضویت دوباره باید از لینک دعوت یا مدیر کانال اقدام کند.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('انصراف')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(dialog).colorScheme.error),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('حذف از کانال'),
+          ),
+        ],
+      ),
+    ) ?? false;
+    if (!confirmed || !mounted) return;
+    setState(() => busy = true);
+    try {
+      await db.rpc('remove_channel_subscriber', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_user_id': userId,
+      });
+      await load();
+      toast('مشترک از کانال حذف شد.');
+    } catch (e) {
+      toast('حذف مشترک ناموفق بود: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   Future<void> addSubscribers() async {
     if (!canManage || busy) return;
@@ -159,9 +261,142 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
     }
   }
 
-  Future<void> showSubscribers()async{final ids=subscribers.map((m)=>(m['user_id']??'').toString()).where((id)=>id.isNotEmpty).toSet().toList();List<Map<String,dynamic>> people=[];try{if(ids.isNotEmpty)people=List<Map<String,dynamic>>.from(await db.from('profiles').select('id,display_name,username,avatar_url').inFilter('id',ids));}catch(e){toast('فهرست مشترکین بارگذاری نشد: $e');return;}if(!mounted)return;final byId={for(final p in people)p['id'].toString():p};final search=TextEditingController();await showModalBottomSheet<void>(context:context,isScrollControlled:true,showDragHandle:true,builder:(sheet)=>StatefulBuilder(builder:(sheet,setSheet){final q=search.text.trim().toLowerCase();final visible=subscribers.where((m){final id=(m['user_id']??'').toString();final p=byId[id]??{};final name=(p['display_name']??p['username']??'کاربر').toString().toLowerCase();return q.isEmpty||name.contains(q)||(p['username']??'').toString().toLowerCase().contains(q);}).toList();return SafeArea(child:SizedBox(height:MediaQuery.sizeOf(sheet).height*.72,child:Column(children:[Padding(padding:const EdgeInsets.fromLTRB(16,4,16,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('مشترکین کانال · ${subscribers.length}',style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900)),const SizedBox(height:10),TextField(controller:search,onChanged:(_)=>setSheet((){}),decoration:const InputDecoration(prefixIcon:Icon(Icons.search_rounded),hintText:'جستجوی نام یا آیدی',border:OutlineInputBorder()))])),Expanded(child:visible.isEmpty?const Center(child:Text('مشترکی پیدا نشد.')):ListView.builder(itemCount:visible.length,itemBuilder:(context,index){final m=visible[index];final id=(m['user_id']??'').toString();final p=byId[id]??{};final avatar=(p['avatar_url']??'').toString();final role=(m['role']??'member').toString();return ListTile(leading:CircleAvatar(backgroundImage:avatar.isEmpty?null:NetworkImage(avatar),child:avatar.isEmpty?const Icon(Icons.person_outline_rounded):null),title:Text((p['display_name']??p['username']??'کاربر').toString()),subtitle:Text('${(p['username']??'').toString().isEmpty?'': '@${p['username']} · '}${role=='owner'?'مالک':role=='admin'?'مدیر':'مشترک'}'));}))]))); }));search.dispose();}
+  Future<void> showSubscribers() async {
+    final ids = subscribers
+        .map((m) => (m['user_id'] ?? '').toString())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    List<Map<String, dynamic>> people = [];
+    try {
+      if (ids.isNotEmpty) {
+        people = List<Map<String, dynamic>>.from(
+          await db.from('profiles')
+              .select('id,display_name,username,avatar_url')
+              .inFilter('id', ids),
+        );
+      }
+    } catch (e) {
+      toast('فهرست مشترکین بارگذاری نشد: $e');
+      return;
+    }
+    if (!mounted) return;
+    final byId = {for (final p in people) p['id'].toString(): p};
+    final search = TextEditingController();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, setSheet) {
+          final q = search.text.trim().toLowerCase();
+          final visible = subscribers.where((m) {
+            final id = (m['user_id'] ?? '').toString();
+            final p = byId[id] ?? {};
+            final name = (p['display_name'] ?? p['username'] ?? 'کاربر').toString().toLowerCase();
+            return q.isEmpty || name.contains(q) ||
+                (p['username'] ?? '').toString().toLowerCase().contains(q);
+          }).toList();
+          return SafeArea(
+            child: SizedBox(
+              height: MediaQuery.sizeOf(sheet).height * .72,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('مشترکین کانال · ${subscribers.length}',
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: search,
+                          onChanged: (_) => setSheet(() {}),
+                          decoration: const InputDecoration(
+                            prefixIcon: Icon(Icons.search_rounded),
+                            hintText: 'جستجوی نام یا آیدی',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: visible.isEmpty
+                        ? const Center(child: Text('مشترکی پیدا نشد.'))
+                        : ListView.builder(
+                            itemCount: visible.length,
+                            itemBuilder: (context, index) {
+                              final member = visible[index];
+                              final id = (member['user_id'] ?? '').toString();
+                              final person = byId[id] ?? {};
+                              final avatar = (person['avatar_url'] ?? '').toString();
+                              final isAdmin = channelAdmins.any(
+                                (a) => a['user_id']?.toString() == id && a['role'] == 'admin',
+                              ) || member['role'] == 'admin';
+                              final isOwner = id == c?['created_by']?.toString();
+                              final role = isOwner ? 'مالک کانال' : (isAdmin ? 'مدیر کانال' : 'مشترک');
+                              return ListTile(
+                                leading: CircleAvatar(
+                                  backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
+                                  child: avatar.isEmpty ? const Icon(Icons.person_outline_rounded) : null,
+                                ),
+                                title: Text((person['display_name'] ?? person['username'] ?? 'کاربر').toString()),
+                                subtitle: Text('${(person['username'] ?? '').toString().isEmpty ? '' : '@${person['username']} · '}$role'),
+                                trailing: isOwner
+                                    ? const Icon(Icons.lock_rounded)
+                                    : (canManage
+                                        ? PopupMenuButton<String>(
+                                            enabled: !busy,
+                                            onSelected: (value) {
+                                              if (value == 'remove') {
+                                                removeSubscriber(id).then((_) {
+                                                  if (sheet.mounted) setSheet(() {});
+                                                });
+                                              } else if (owner) {
+                                                setSubscriberRole(id, value).then((_) {
+                                                  if (sheet.mounted) setSheet(() {});
+                                                });
+                                              }
+                                            },
+                                            itemBuilder: (_) => <PopupMenuEntry<String>>[
+                                              if (owner)
+                                                PopupMenuItem(
+                                                  value: isAdmin ? 'member' : 'admin',
+                                                  child: ListTile(
+                                                    contentPadding: EdgeInsets.zero,
+                                                    leading: Icon(isAdmin ? Icons.person_rounded : Icons.admin_panel_settings_rounded),
+                                                    title: Text(isAdmin ? 'برداشتن مدیریت' : 'مدیر کردن'),
+                                                  ),
+                                                ),
+                                              const PopupMenuItem(
+                                                value: 'remove',
+                                                child: ListTile(
+                                                  contentPadding: EdgeInsets.zero,
+                                                  leading: Icon(Icons.person_remove_alt_1_rounded),
+                                                  title: Text('حذف از کانال'),
+                                                ),
+                                              ),
+                                            ],
+                                          )
+                                        : null),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    search.dispose();
+  }
+
   Future<void> edit()async{if(!canManage||c==null)return;final t=TextEditingController(text:'${c!['title']??widget.title}'),d=TextEditingController(text:'${c!['description']??''}'),u=TextEditingController(text:'${c!['username']??''}');await showDialog(context:context,builder:(q)=>AlertDialog(title:const Text('ویرایش کانال'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:t,decoration:const InputDecoration(labelText:'نام کانال')),TextField(controller:u,decoration:const InputDecoration(labelText:'نام کاربری',prefixText:'@')),TextField(controller:d,maxLines:3,decoration:const InputDecoration(labelText:'توضیحات'))]),actions:[TextButton(onPressed:()=>Navigator.pop(q),child:const Text('لغو')),FilledButton(onPressed:(){Navigator.pop(q);save(title:t.text.trim(),description:d.text.trim(),username:u.text.trim().replaceFirst('@',''));},child:const Text('ذخیره'))]));t.dispose();d.dispose();u.dispose();}
   Future<void> delete()async{if(!owner||busy)return;final ok=await showDialog<bool>(context:context,builder:(q)=>AlertDialog(title:const Text('حذف کامل کانال'),content:const Text('کانال و پیام‌های آن برای همه حذف می‌شود.'),actions:[TextButton(onPressed:()=>Navigator.pop(q,false),child:const Text('لغو')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(q).colorScheme.error,foregroundColor:Theme.of(q).colorScheme.onError),onPressed:()=>Navigator.pop(q,true),child:const Text('حذف دائمی'))]))??false;if(!ok)return;setState(()=>busy=true);try{await db.rpc('delete_channel',params:{'p_conversation_id':widget.conversationId});if(mounted)Navigator.pop(context,true);}catch(e){toast('حذف ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
   @override void initState(){super.initState();load();}
-  @override Widget build(BuildContext context){if(loading)return Scaffold(appBar:AppBar(title:const Text('مدیریت کانال')),body:const AppSkeletonList(count: 6));if(c==null)return Scaffold(appBar:AppBar(title:const Text('مدیریت کانال')),body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.cloud_off_rounded,size:48),const SizedBox(height:12),const Text('اطلاعات کانال بارگذاری نشد. اتصال اینترنت یا دسترسی حساب را بررسی کنید.',textAlign:TextAlign.center),if((loadError??'').isNotEmpty)Padding(padding:const EdgeInsets.only(top:8),child:Text(loadError!,maxLines:3,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,style:TextStyle(fontSize:11,color:Theme.of(context).colorScheme.onSurfaceVariant))),const SizedBox(height:16),FilledButton.icon(onPressed:load,icon:const Icon(Icons.refresh_rounded),label:const Text('تلاش دوباره'))]))));final x=c!;return Scaffold(appBar:AppBar(title:const Text('مدیریت کانال')),body:ListView(padding:const EdgeInsets.all(16),children:[const Text('۱. نمای کلی کانال',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900)),const SizedBox(height:8),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[GestureDetector(onTap:canManage&&!busy?changeAvatar:null,child:Stack(alignment:Alignment.bottomRight,children:[CircleAvatar(radius:42,backgroundImage:(x['avatar_url']??'').toString().isEmpty?null:NetworkImage(x['avatar_url'].toString()),child:(x['avatar_url']??'').toString().isEmpty?const Icon(Icons.campaign_rounded,size:38):null),if(canManage)Container(padding:const EdgeInsets.all(7),decoration:const BoxDecoration(color:Colors.black54,shape:BoxShape.circle),child:const Icon(Icons.camera_alt_rounded,color:Colors.white,size:16))])),const SizedBox(height:10),Text('${x['title']??widget.title}',textAlign:TextAlign.center,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:21)),const SizedBox(height:4),Text('${x['username']==null||x['username'].toString().isEmpty?'بدون نام کاربری':'@${x['username']}'} · ${x['is_public']==true?'عمومی':'خصوصی'}'),const SizedBox(height:10),Wrap(alignment:WrapAlignment.center,spacing:8,runSpacing:8,children:[OutlinedButton.icon(onPressed:showSubscribers,icon:const Icon(Icons.people_alt_rounded),label:Text(subscribers.length.toString()+' مشترک')),if(canManage)FilledButton.icon(onPressed:busy?null:addSubscribers,icon:const Icon(Icons.person_add_alt_1_rounded),label:const Text('افزودن مشترک'))])]))),const SizedBox(height:14),const Text('۲. هویت و لینک دعوت',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900)),const SizedBox(height:8),Card(child:Column(children:[ListTile(leading:const Icon(Icons.edit),title:const Text('ویرایش پروفایل کانال'),onTap:canManage?edit:null),const Divider(height:1),ListTile(leading:const Icon(Icons.link),title:const Text('لینک کانال'),subtitle:const Text('ساخت، کپی، اشتراک‌گذاری و باطل کردن'),onTap:canManage?()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ConversationInvitePage(conversationId:widget.conversationId,title:widget.title,type:'channel'))):null)])),const SizedBox(height:14),const Text('۳. دسترسی و انتشار',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900)),const SizedBox(height:8),Card(child:Column(children:[SwitchListTile(title:const Text('ارسال پیام فقط برای مدیران'),subtitle:const Text('روشن: فقط مدیران می‌توانند پست منتشر کنند. خاموش: اعضای مجاز هم می‌توانند.'),value:x['only_admins_can_post']??true,onChanged:canManage&&!busy?(v)=>save(adminsPost:v):null),const Divider(height:1),SwitchListTile(title:const Text('تأیید درخواست عضویت'),subtitle:const Text('روشن: درخواست افراد پیش از عضویت باید تأیید شود.'),value:x['join_approval']??false,onChanged:canManage&&!busy?(v)=>save(approval:v):null),const Divider(height:1),SwitchListTile(title:const Text('افزودن مشترک فقط توسط مدیران'),subtitle:const Text('روشن: فقط مدیران می‌توانند افراد را اضافه کنند.'),value:x['only_admins_can_add']??false,onChanged:canManage&&!busy?(v)=>save(adminsAdd:v):null),const Divider(height:1),SwitchListTile(title:const Text('واکنش به پست‌ها'),subtitle:const Text('امکان واکنش با ایموجی را برای مشترکین فعال یا غیرفعال می‌کند.'),value:x['allow_reactions']??true,onChanged:canManage&&!busy?(v)=>save(reactions:v):null),const Divider(height:1),SwitchListTile(title:const Text('قابل جستجو بودن کانال'),subtitle:const Text('روشن: کانال عمومی و قابل پیدا کردن است. خاموش: کانال خصوصی و فقط با دعوت.'),value:x['is_public']??false,onChanged:canManage&&!busy?(v)=>save(public:v):null),const Divider(height:1),ListTile(title:const Text('حذف خودکار پیام‌ها'),subtitle:const Text('پیام‌های جدید پس از مدت انتخاب‌شده خودکار حذف می‌شوند'),trailing:DropdownButton<int>(value:[0,86400,604800,2592000].contains(int.tryParse('${x['auto_delete_seconds']??0}')??0)?(int.tryParse('${x['auto_delete_seconds']??0}')??0):0,items:const [DropdownMenuItem(value:0,child:Text('خاموش')),DropdownMenuItem(value:86400,child:Text('۱ روز')),DropdownMenuItem(value:604800,child:Text('۷ روز')),DropdownMenuItem(value:2592000,child:Text('۳۰ روز'))],onChanged:canManage&&!busy?(v)=>save(autoDeleteSeconds:v??0):null))])),const SizedBox(height:14),const Text('۴. عملیات مالک',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900)),const SizedBox(height:8),Card(child:ListTile(leading:const Icon(Icons.delete_forever),title:const Text('حذف کامل کانال'),subtitle:const Text('فقط مالک کانال'),onTap:owner?delete:null)),if(busy)const Padding(padding:EdgeInsets.all(16),child:Center(child:CircularProgressIndicator()))]));}
+  @override Widget build(BuildContext context){if(loading)return Scaffold(appBar:AppBar(title:const Text('مدیریت کانال')),body:const AppSkeletonList(count: 6));if(c==null)return Scaffold(appBar:AppBar(title:const Text('مدیریت کانال')),body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.cloud_off_rounded,size:48),const SizedBox(height:12),const Text('اطلاعات کانال بارگذاری نشد. اتصال اینترنت یا دسترسی حساب را بررسی کنید.',textAlign:TextAlign.center),if((loadError??'').isNotEmpty)Padding(padding:const EdgeInsets.only(top:8),child:Text(loadError!,maxLines:3,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,style:TextStyle(fontSize:11,color:Theme.of(context).colorScheme.onSurfaceVariant))),const SizedBox(height:16),FilledButton.icon(onPressed:load,icon:const Icon(Icons.refresh_rounded),label:const Text('تلاش دوباره'))]))));final x=c!;return Scaffold(appBar:AppBar(title:const Text('مدیریت کانال')),body:ListView(padding:const EdgeInsets.all(16),children:[const Text('۱. نمای کلی کانال',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900)),const SizedBox(height:8),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[GestureDetector(onTap:canManage&&!busy?changeAvatar:null,child:Stack(alignment:Alignment.bottomRight,children:[CircleAvatar(radius:42,backgroundImage:(x['avatar_url']??'').toString().isEmpty?null:NetworkImage(x['avatar_url'].toString()),child:(x['avatar_url']??'').toString().isEmpty?const Icon(Icons.campaign_rounded,size:38):null),if(canManage)Container(padding:const EdgeInsets.all(7),decoration:const BoxDecoration(color:Colors.black54,shape:BoxShape.circle),child:const Icon(Icons.camera_alt_rounded,color:Colors.white,size:16))])),if(canManage&&(x['avatar_url']??'').toString().isNotEmpty)TextButton.icon(onPressed:busy?null:removeAvatar,icon:const Icon(Icons.delete_outline_rounded),label:const Text('حذف عکس کانال')),const SizedBox(height:10),Text('${x['title']??widget.title}',textAlign:TextAlign.center,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:21)),const SizedBox(height:4),Text('${x['username']==null||x['username'].toString().isEmpty?'بدون نام کاربری':'@${x['username']}'} · ${x['is_public']==true?'عمومی':'خصوصی'}'),const SizedBox(height:10),Wrap(alignment:WrapAlignment.center,spacing:8,runSpacing:8,children:[OutlinedButton.icon(onPressed:showSubscribers,icon:const Icon(Icons.people_alt_rounded),label:Text(subscribers.length.toString()+' مشترک')),if(canManage)FilledButton.icon(onPressed:busy?null:addSubscribers,icon:const Icon(Icons.person_add_alt_1_rounded),label:const Text('افزودن مشترک'))])]))),const SizedBox(height:14),const Text('۲. هویت و لینک دعوت',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900)),const SizedBox(height:8),Card(child:Column(children:[ListTile(leading:const Icon(Icons.edit),title:const Text('ویرایش پروفایل کانال'),onTap:canManage?edit:null),const Divider(height:1),ListTile(leading:const Icon(Icons.link),title:const Text('لینک کانال'),subtitle:const Text('ساخت، کپی، اشتراک‌گذاری و باطل کردن'),onTap:canManage?()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ConversationInvitePage(conversationId:widget.conversationId,title:widget.title,type:'channel'))):null)])),const SizedBox(height:14),const Text('۳. دسترسی و انتشار',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900)),const SizedBox(height:8),Card(child:Column(children:[SwitchListTile(title:const Text('ارسال پیام فقط برای مدیران'),subtitle:const Text('روشن: فقط مدیران می‌توانند پست منتشر کنند. خاموش: اعضای مجاز هم می‌توانند.'),value:x['only_admins_can_post']??true,onChanged:canManage&&!busy?(v)=>save(adminsPost:v):null),const Divider(height:1),SwitchListTile(title:const Text('تأیید درخواست عضویت'),subtitle:const Text('روشن: درخواست افراد پیش از عضویت باید تأیید شود.'),value:x['join_approval']??false,onChanged:canManage&&!busy?(v)=>save(approval:v):null),const Divider(height:1),SwitchListTile(title:const Text('افزودن مشترک فقط توسط مدیران'),subtitle:const Text('روشن: فقط مدیران می‌توانند افراد را اضافه کنند.'),value:x['only_admins_can_add']??false,onChanged:canManage&&!busy?(v)=>save(adminsAdd:v):null),const Divider(height:1),SwitchListTile(title:const Text('واکنش به پست‌ها'),subtitle:const Text('امکان واکنش با ایموجی را برای مشترکین فعال یا غیرفعال می‌کند.'),value:x['allow_reactions']??true,onChanged:canManage&&!busy?(v)=>save(reactions:v):null),const Divider(height:1),SwitchListTile(title:const Text('قابل جستجو بودن کانال'),subtitle:const Text('روشن: کانال عمومی و قابل پیدا کردن است. خاموش: کانال خصوصی و فقط با دعوت.'),value:x['is_public']??false,onChanged:canManage&&!busy?(v)=>save(public:v):null),const Divider(height:1),ListTile(title:const Text('حذف خودکار پیام‌ها'),subtitle:const Text('پیام‌های جدید پس از مدت انتخاب‌شده خودکار حذف می‌شوند'),trailing:DropdownButton<int>(value:[0,86400,604800,2592000].contains(int.tryParse('${x['auto_delete_seconds']??0}')??0)?(int.tryParse('${x['auto_delete_seconds']??0}')??0):0,items:const [DropdownMenuItem(value:0,child:Text('خاموش')),DropdownMenuItem(value:86400,child:Text('۱ روز')),DropdownMenuItem(value:604800,child:Text('۷ روز')),DropdownMenuItem(value:2592000,child:Text('۳۰ روز'))],onChanged:canManage&&!busy?(v)=>save(autoDeleteSeconds:v??0):null))])),const SizedBox(height:14),const Text('۴. عملیات مالک',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900)),const SizedBox(height:8),Card(child:ListTile(leading:const Icon(Icons.delete_forever),title:const Text('حذف کامل کانال'),subtitle:const Text('فقط مالک کانال'),onTap:owner?delete:null)),if(busy)const Padding(padding:EdgeInsets.all(16),child:Center(child:CircularProgressIndicator()))]));}
 }
