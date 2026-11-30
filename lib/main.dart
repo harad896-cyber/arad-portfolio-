@@ -13274,20 +13274,19 @@ class _ChatPageState extends State<ChatPage> {
 
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: GestureDetector(
-        onTap: () {
-          if (_composerFocus.hasFocus) _composerFocus.unfocus();
-          showMessageActions(m);
-        },
-        onLongPress: () {
-          if (_composerFocus.hasFocus) _composerFocus.unfocus();
-          showMessageActions(m);
-        },
-        onDoubleTap: () => reactTo(m, '❤️'),
-        onHorizontalDragEnd: (details) {
-          if ((details.primaryVelocity ?? 0).abs() > 450) setReply(m);
-        },
-        child: Row(
+      child: ReplySwipeToReply(
+        onReply: () => setReply(m),
+        child: GestureDetector(
+          onTap: () {
+            if (_composerFocus.hasFocus) _composerFocus.unfocus();
+            showMessageActions(m);
+          },
+          onLongPress: () {
+            if (_composerFocus.hasFocus) _composerFocus.unfocus();
+            showMessageActions(m);
+          },
+          onDoubleTap: () => reactTo(m, '❤️'),
+          child: Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
@@ -13439,6 +13438,7 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
           ],
+          ),
         ),
       ),
     );
@@ -14213,7 +14213,11 @@ class _ChatPageState extends State<ChatPage> {
                       ? Center(child: Text(trUi('هنوز پیامی یا سابقه تماسی وجود ندارد.')))
                       : ListView.builder(
                           controller: _messagesScroll,
-                          physics: BouncingScrollPhysics(),
+                          // Android's native clamping physics avoids the rubber-band
+                          // feel that made long chat history appear to stick or spring.
+                          physics: const ClampingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
+                          ),
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
                           // Keep a real breathing zone below the last bubble.
                           // It scales with the IME instead of using a fixed value,
@@ -14237,7 +14241,12 @@ class _ChatPageState extends State<ChatPage> {
                             // row happened to be last; when a new event arrived,
                             // Flutter detached/recreated the previous last row and
                             // could visibly jump the scroll position.
-                            final Key itemKey = item['__kind'] == 'message' && messageId != null
+                            // Only the explicitly requested deep-link target needs a
+                            // GlobalKey. ValueKeys are cheaper for the thousands of
+                            // ordinary timeline rows in a long conversation.
+                            final Key itemKey = item['__kind'] == 'message' &&
+                                    messageId != null &&
+                                    messageId == widget.targetMessageId
                                 ? _messageKeys.putIfAbsent(messageId, () => GlobalKey())
                                 : ValueKey<String>(
                                     '${item['__kind']}:${item['id'] ?? item['system_action'] ?? item['label'] ?? ''}:'
@@ -15016,4 +15025,76 @@ class _AppLockGateState extends State<AppLockGate> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// A message-local horizontal reply gesture. Keeping drag state in this small
+/// widget prevents every movement frame from rebuilding the whole chat page.
+class ReplySwipeToReply extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onReply;
+
+  const ReplySwipeToReply({
+    super.key,
+    required this.child,
+    required this.onReply,
+  });
+
+  @override
+  State<ReplySwipeToReply> createState() => _ReplySwipeToReplyState();
+}
+
+class _ReplySwipeToReplyState extends State<ReplySwipeToReply> {
+  double _dragX = 0;
+  bool _thresholdHapticSent = false;
+
+  void _handleUpdate(DragUpdateDetails details) {
+    final next = (_dragX + details.delta.dx).clamp(-76.0, 76.0).toDouble();
+    if (!_thresholdHapticSent && next.abs() >= 48) {
+      _thresholdHapticSent = true;
+      HapticFeedback.selectionClick();
+    } else if (next.abs() < 30) {
+      _thresholdHapticSent = false;
+    }
+    setState(() => _dragX = next);
+  }
+
+  void _handleEnd(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+    final shouldReply = _dragX.abs() >= 48 ||
+        (_dragX.abs() >= 24 && velocity.abs() >= 850);
+    setState(() => _dragX = 0);
+    _thresholdHapticSent = false;
+    if (shouldReply) widget.onReply();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (_dragX.abs() / 58).clamp(0.0, 1.0).toDouble();
+    final scheme = Theme.of(context).colorScheme;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: Align(
+            alignment: _dragX < 0 ? Alignment.centerLeft : Alignment.centerRight,
+            child: Opacity(
+              opacity: progress,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Icon(
+                  Icons.reply_rounded,
+                  size: 21,
+                  color: scheme.primary,
+                ),
+              ),
+            ),
+          ),
+        ),
+        Transform.translate(
+          offset: Offset(_dragX, 0),
+          child: widget.child,
+        ),
+      ],
+    );
+  }
 }
