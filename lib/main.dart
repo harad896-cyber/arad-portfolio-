@@ -9888,6 +9888,40 @@ class _AmbientChatGlowState extends State<_AmbientChatGlow> with SingleTickerPro
   }
 }
 
+class _KeyboardInsetPadding extends StatefulWidget {
+  final Widget child;
+  final ValueChanged<double> onChanged;
+  const _KeyboardInsetPadding({required this.child, required this.onChanged});
+
+  @override
+  State<_KeyboardInsetPadding> createState() => _KeyboardInsetPaddingState();
+}
+
+class _KeyboardInsetPaddingState extends State<_KeyboardInsetPadding> {
+  double _bottomInset = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = MediaQuery.viewInsetsOf(context).bottom;
+    if ((next - _bottomInset).abs() > 1) {
+      _bottomInset = next;
+      widget.onChanged(next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return AnimatedPadding(
+      duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      padding: EdgeInsets.only(bottom: _bottomInset),
+      child: widget.child,
+    );
+  }
+}
+
 class ChatPage extends StatefulWidget {
   final String id;
   final String title;
@@ -10199,7 +10233,20 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _onComposerFocus() {
-    // Preserve the current reading position when the keyboard opens.
+    // Focus changes are discrete; let only these events rebuild the chat shell.
+    // Keyboard animation frames are handled by _KeyboardInsetPadding below.
+    if (mounted) setState(() {});
+  }
+
+  void _onKeyboardInsetChanged(double keyboardInset) {
+    if ((keyboardInset - _lastKeyboardInset).abs() <= 1) return;
+    final keyboardJustOpened = _lastKeyboardInset <= 0 && keyboardInset > 0;
+    if (keyboardJustOpened && _messagesScroll.hasClients) {
+      final position = _messagesScroll.position;
+      _keepLatestVisibleOnKeyboard = position.maxScrollExtent - position.pixels < 110;
+    }
+    _lastKeyboardInset = keyboardInset;
+    if (keyboardInset > 0 && _keepLatestVisibleOnKeyboard) _scheduleKeyboardScroll();
   }
 
   void _scheduleKeyboardScroll() {
@@ -13722,17 +13769,6 @@ class _ChatPageState extends State<ChatPage> {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-    if ((keyboardInset - _lastKeyboardInset).abs() > 1) {
-      final keyboardJustOpened = _lastKeyboardInset <= 0 && keyboardInset > 0;
-      if (keyboardJustOpened && _messagesScroll.hasClients) {
-        final position = _messagesScroll.position;
-        _keepLatestVisibleOnKeyboard =
-            position.maxScrollExtent - position.pixels < 110;
-      }
-      _lastKeyboardInset = keyboardInset;
-      if (keyboardInset > 0 && _keepLatestVisibleOnKeyboard) _scheduleKeyboardScroll();
-    }
     final displayItems = _displayTimelineItems;
     return Scaffold(
       // The chat body manages IME space explicitly below. This prevents
@@ -13935,7 +13971,7 @@ class _ChatPageState extends State<ChatPage> {
       ),
       floatingActionButton: _showJumpToLatest
           ? Padding(
-              padding: EdgeInsets.only(bottom: keyboardInset > 0 ? 104 : 86),
+              padding: EdgeInsets.only(bottom: _composerFocus.hasFocus ? 104 : 86),
               child: FloatingActionButton.small(
                 heroTag: 'jump-to-latest-${widget.id}',
                 onPressed: _jumpToLatest,
@@ -13947,10 +13983,8 @@ class _ChatPageState extends State<ChatPage> {
               ),
             )
           : null,
-      body: AnimatedPadding(
-        duration: Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        padding: EdgeInsets.only(bottom: keyboardInset),
+      body: _KeyboardInsetPadding(
+        onChanged: _onKeyboardInsetChanged,
         child: Container(
         decoration: BoxDecoration(
           // BoxDecoration forbids setting both color and gradient. The old
@@ -14085,7 +14119,7 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
               ),
-            if (!recordingVoice && keyboardInset <= 0 && !_composerFocus.hasFocus)
+            if (!recordingVoice && !_composerFocus.hasFocus)
               SizedBox(
                 height: 44,
                 child: ListView(
