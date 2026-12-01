@@ -19,7 +19,13 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
       final group=Map<String,dynamic>.from(await db.from('conversations').select('created_by,type').eq('id',widget.conversationId).single());
       final isOwner=db.auth.currentUser?.id!=null && group['created_by']?.toString()==db.auth.currentUser!.id && group['type']=='group';
       if(!isOwner){if(mounted)setState(() { owner=false; loading=false; });return;}
-      final rs=List<Map<String,dynamic>>.from(await db.from('group_join_requests').select('id,user_id,created_at,status').eq('conversation_id',widget.conversationId).eq('status','pending').order('created_at',ascending:false));
+      final legacyRequests=List<Map<String,dynamic>>.from(await db.from('group_join_requests').select('id,user_id,created_at,status').eq('conversation_id',widget.conversationId).eq('status','pending').order('created_at',ascending:false))
+          .map((r)=>{...r,'request_source':'legacy'}).toList();
+      final unifiedRequests=List<Map<String,dynamic>>.from(await db.rpc('list_conversation_join_requests',params:{'p_conversation_id':widget.conversationId}) as List)
+          .map((r)=>{...r,'request_source':'unified'}).toList();
+      final rs=<Map<String,dynamic>>[...legacyRequests,...unifiedRequests]
+        ..sort((a,b)=>(DateTime.tryParse('${b['created_at']??''}')??DateTime(1970))
+            .compareTo(DateTime.tryParse('${a['created_at']??''}')??DateTime(1970)));
       final adminRows=List<Map<String,dynamic>>.from(await db.from('conversation_admins').select('user_id,role').eq('conversation_id',widget.conversationId).order('role'));
       final bs=List<Map<String,dynamic>>.from(await db.from('group_banned_members').select('user_id,reason,created_at').eq('conversation_id',widget.conversationId).order('created_at',ascending:false));
       final ps=List<Map<String,dynamic>>.from(await db.from('group_pinned_messages').select('message_id,pinned_by,pinned_at').eq('conversation_id',widget.conversationId).order('pinned_at',ascending:false));
@@ -29,7 +35,20 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
       if(!mounted)return; setState(() { owner=true; requests=rs; admins=adminRows; banned=bs; pinned=ps; messages=ms; profiles={for(final p in prof)p['id'].toString():p}; loading=false; });
     }catch(e){if(mounted){setState(()=>loading=false);toast('مدیریت پیشرفته بارگذاری نشد: $e');}}
   }
-  Future<void> review(String id,bool approve)async{if(!owner||busy)return;setState(()=>busy=true);try{await db.rpc('review_group_join_request',params:{'p_request_id':id,'p_approve':approve});toast(approve?'درخواست پذیرفته شد.':'درخواست رد شد.');await load();}catch(e){toast('عملیات ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
+  Future<void> review(String id,bool approve,{required bool legacy})async{
+    if(!owner||busy)return;
+    setState(()=>busy=true);
+    try{
+      if(legacy){
+        await db.rpc('review_group_join_request',params:{'p_request_id':id,'p_approve':approve});
+      }else{
+        await db.rpc('review_conversation_join_request',params:{'p_request_id':id,'p_approve':approve});
+      }
+      toast(approve?'درخواست پذیرفته شد.':'درخواست رد شد.');
+      await load();
+    }catch(e){toast('عملیات ناموفق بود: $e');}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
   Future<void> unban(String id)async{if(!owner||busy)return;setState(()=>busy=true);try{await db.rpc('unban_group_member',params:{'p_conversation_id':widget.conversationId,'p_user_id':id});toast('محرومیت برداشته شد.');await load();}catch(e){toast('رفع محرومیت ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
   Future<void> restrict(String id)async{
     if(!owner||busy)return;
@@ -222,18 +241,18 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
                           child: a.isEmpty ? const Icon(Icons.person, size: 19) : null,
                         ),
                         title: Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: const Text('درخواست عضویت'),
+                        subtitle: Text(r['request_source']=='legacy' ? 'درخواست قدیمی عضویت' : 'درخواست عضویت از لینک امن'),
                         trailing: Wrap(
                           spacing: 0,
                           children: [
                             IconButton(
                               tooltip: 'رد درخواست',
-                              onPressed: busy ? null : () => review(r['id'].toString(), false),
+                              onPressed: busy ? null : () => review(r['id'].toString(), false, legacy: r['request_source']=='legacy'),
                               icon: const Icon(Icons.close_rounded),
                             ),
                             IconButton(
                               tooltip: 'پذیرش درخواست',
-                              onPressed: busy ? null : () => review(r['id'].toString(), true),
+                              onPressed: busy ? null : () => review(r['id'].toString(), true, legacy: r['request_source']=='legacy'),
                               icon: const Icon(Icons.check_rounded),
                             ),
                           ],
