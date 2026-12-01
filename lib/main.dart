@@ -13193,16 +13193,81 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _reportConversation() async {
-    final reason = TextEditingController();
-    final value = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('گزارش گفتگو'),
-      content: TextField(controller: reason, maxLines: 3, decoration: const InputDecoration(hintText: 'دلیل گزارش را بنویسید')),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لغو')), FilledButton(onPressed: () => Navigator.pop(ctx, reason.text.trim()), child: const Text('ارسال گزارش'))],
+    var selectedReason = 'other';
+    final details = TextEditingController();
+    final value = await showDialog<Map<String, String>>(context: context, builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AlertDialog(
+        title: const Text('گزارش گفتگو'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<String>(
+            value: selectedReason,
+            decoration: const InputDecoration(labelText: 'دلیل گزارش'),
+            items: const [
+              DropdownMenuItem(value: 'spam', child: Text('هرزنامه و تبلیغات')),
+              DropdownMenuItem(value: 'abuse', child: Text('توهین و آزار')),
+              DropdownMenuItem(value: 'violence', child: Text('محتوای خشونت‌آمیز')),
+              DropdownMenuItem(value: 'scam', child: Text('کلاهبرداری')),
+              DropdownMenuItem(value: 'other', child: Text('سایر موارد')),
+            ],
+            onChanged: (v) { if (v != null) setDialogState(() => selectedReason = v); },
+          ),
+          const SizedBox(height: 10),
+          TextField(controller: details, maxLines: 3, maxLength: 2000,
+            decoration: const InputDecoration(hintText: 'توضیحات تکمیلی (اختیاری)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لغو')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, {'reason': selectedReason, 'details': details.text.trim()}), child: const Text('ارسال گزارش')),
+        ],
+      ),
     ));
-    reason.dispose();
-    if (value == null || value.isEmpty) return;
-    try { await supabase.rpc('report_conversation', params: {'p_conversation_id': widget.id, 'p_reason': value}); if (mounted) showMsg(context, 'گزارش شما ثبت شد.'); }
-    catch (e) { if (mounted) showMsg(context, 'ثبت گزارش ناموفق بود: ${_friendlyError(e.toString())}'); }
+    details.dispose();
+    if (value == null) return;
+    try {
+      await ConversationSecurityService(supabase).reportConversation(
+        widget.id, value['reason']!, details: value['details'] ?? '',
+      );
+      if (mounted) showMsg(context, 'گزارش شما ثبت شد.');
+    } catch (e) {
+      if (mounted) showMsg(context, 'ثبت گزارش ناموفق بود: ${_friendlyError(e.toString())}');
+    }
+  }
+
+  Future<void> _openAddConversationMembers() async {
+    if (_chatType != 'group' || _conversationAccess?.can('add_members') != true) {
+      if (mounted) showMsg(context, 'مجوز افزودن عضو در این گفتگو را ندارید.');
+      return;
+    }
+    final added = await Navigator.push<int>(context, MaterialPageRoute(
+      builder: (_) => ConversationAddMembersPage(conversationId: widget.id, title: widget.title),
+    ));
+    if (added != null && mounted) {
+      await _loadChatType();
+      await load();
+      showMsg(context, added > 0 ? '$added عضو به گروه اضافه شد.' : 'کاربرها از قبل عضو بودند.');
+    }
+  }
+
+  Future<void> _copyConversationLink() async {
+    try {
+      final row = await supabase.from('conversations')
+          .select('type,username,is_public').eq('id', widget.id).single();
+      final username = (row['username'] ?? '').toString().trim();
+      if (row['is_public'] == true && username.isNotEmpty) {
+        final link = 'arad://group/${Uri.encodeComponent(username)}';
+        await Clipboard.setData(ClipboardData(text: link));
+        if (mounted) showMsg(context, 'لینک عمومی کپی شد.');
+        return;
+      }
+      if (_lastSecureInviteUrl != null && _lastSecureInviteUrl!.isNotEmpty) {
+        await Clipboard.setData(ClipboardData(text: _lastSecureInviteUrl!));
+        if (mounted) showMsg(context, 'لینک دعوت امن کپی شد.');
+        return;
+      }
+      await _showSecureInviteDialog();
+    } catch (e) {
+      if (mounted) showMsg(context, 'کپی لینک ناموفق بود: ${_friendlyError(e.toString())}');
+    }
   }
 
   Future<void> copyMessageLink(Map<String, dynamic> message) async {
@@ -15559,9 +15624,13 @@ class _ChatPageState extends State<ChatPage> {
                 type: _chatType,
                 muted: _chatNotificationsMuted,
                 canCreateInvite: _conversationAccess?.can('create_invite_link') ?? false,
+                canAddMembers: _chatType == 'group' && (_conversationAccess?.can('add_members') ?? false),
                 isAdmin: _conversationAccess?.isManager ?? false,
                 onToggleMute: _toggleChatNotifications,
                 onInvite: _openConversationInvite,
+                onAddMembers: _openAddConversationMembers,
+                onCopyLink: _copyConversationLink,
+                onReport: _reportConversation,
                 onLeave: _conversationAccess?.role == 'owner' ? null : _leaveConversation,
                 onSearch: _openConversationSearch,
                 onInfo: _openChatProfile,
