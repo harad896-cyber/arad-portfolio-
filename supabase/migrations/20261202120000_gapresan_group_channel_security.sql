@@ -233,7 +233,7 @@ begin
   if exists(select 1 from public.conversations c where c.id=p_conversation_id and c.created_by=v_uid) then raise exception 'owner_must_transfer_ownership'; end if;
   delete from public.conversation_members where conversation_id=p_conversation_id and user_id=v_uid;
   if not found then raise exception 'not_conversation_member'; end if;
-end $;
+end $$;
 
 create or replace function private.enforce_group_channel_message_permission()
 returns trigger language plpgsql security definer set search_path=''
