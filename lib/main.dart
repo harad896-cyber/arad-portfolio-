@@ -13106,8 +13106,43 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) showMsg(context, 'مجوز ساخت لینک دعوت را ندارید.');
       return;
     }
+    final maxUsesController = TextEditingController();
+    var expiryDays = 7;
+    var requiresApproval = false;
+    final config = await showDialog<Map<String, dynamic>>(context: context, builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setDialogState) => AlertDialog(
+        title: const Text('تنظیم لینک دعوت'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<int>(
+            value: expiryDays,
+            decoration: const InputDecoration(labelText: 'مدت اعتبار'),
+            items: const [1,7,30,90].map((d) => DropdownMenuItem(value: d, child: Text('$d روز'))).toList(),
+            onChanged: (v) { if (v != null) setDialogState(() => expiryDays = v); },
+          ),
+          const SizedBox(height: 8),
+          TextField(controller: maxUsesController, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'سقف استفاده (خالی = نامحدود)')),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('تأیید مدیر برای ورود'), value: requiresApproval, onChanged: (v) => setDialogState(() => requiresApproval = v)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('لغو')),
+          FilledButton(onPressed: () {
+            final raw = maxUsesController.text.trim();
+            final max = raw.isEmpty ? null : int.tryParse(raw);
+            if (raw.isNotEmpty && (max == null || max < 1)) return;
+            Navigator.pop(dialogContext, {'days': expiryDays, 'max_uses': max, 'approval': requiresApproval});
+          }, child: const Text('ساخت لینک')),
+        ],
+      ),
+    ));
+    maxUsesController.dispose();
+    if (config == null || !mounted) return;
     try {
-      final invite = await ConversationSecurityService(supabase).createInvite(widget.id, expiresAt: DateTime.now().toUtc().add(const Duration(days: 7)));
+      final invite = await ConversationSecurityService(supabase).createInvite(
+        widget.id,
+        expiresAt: DateTime.now().toUtc().add(Duration(days: config['days'] as int)),
+        maxUses: config['max_uses'] as int?,
+        approval: config['approval'] == true,
+      );
       final token = invite['token']?.toString() ?? '';
       final inviteId = invite['id']?.toString() ?? '';
       if (token.isEmpty || inviteId.isEmpty) throw StateError('سرور لینک دعوت معتبر برنگرداند.');
@@ -13118,7 +13153,7 @@ class _ChatPageState extends State<ChatPage> {
       await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
         title: const Text('لینک دعوت امن'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('این لینک از بک‌اند ساخته شده و پس از ۷ روز منقضی می‌شود.'),
+          Text('اعتبار: ${config['days']} روز • سقف استفاده: ${config['max_uses'] ?? 'نامحدود'} • تأیید مدیر: ${config['approval'] == true ? 'فعال' : 'خاموش'}'),
           const SizedBox(height: 12),
           SelectableText(link, style: const TextStyle(fontSize: 13)),
           const SizedBox(height: 8),
@@ -14945,7 +14980,7 @@ class _ChatPageState extends State<ChatPage> {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPermissionMatrixPage(conversationId: widget.id, title: widget.title)));
                   break;
                 case 'invite':
-                  _openConversationInvite();
+                  _showSecureInviteDialog();
                   break;
                 case 'appearance':
                   Navigator.push(context, MaterialPageRoute(builder: (_) => ChatBackgroundPage()));
