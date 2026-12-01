@@ -567,14 +567,9 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
           Card(
             child: ExpansionTile(
               leading: const Icon(Icons.tune_rounded),
-              title: const Text('مشخصات و دسترسی کانال'),
-              subtitle: const Text('ویرایش اطلاعات و عمومی یا خصوصی بودن'),
+              title: const Text('دسترسی کانال'),
+              subtitle: const Text('عمومی یا خصوصی بودن و لینک دعوت'),
               children: [
-                ListTile(
-                  leading: const Icon(Icons.edit_outlined),
-                  title: const Text('ویرایش نام و توضیحات'),
-                  onTap: canManage && !busy ? edit : null,
-                ),
                 SwitchListTile(
                   title: const Text('کانال عمومی'),
                   subtitle: Text(x['is_public'] == true
@@ -593,11 +588,6 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                       type: 'channel',
                     ),
                   )) : null,
-                ),
-                const ListTile(
-                  leading: Icon(Icons.campaign_outlined),
-                  title: Text('ارسال پست فقط برای مالک و مدیران فعال است'),
-                  subtitle: Text('مشترکین فقط می‌توانند پست‌ها را ببینند و واکنش نشان دهند.'),
                 ),
               ],
             ),
