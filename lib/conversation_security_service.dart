@@ -44,6 +44,32 @@ class ConversationSecurityService {
     return Map<String, dynamic>.from(raw as Map);
   }
 
+  Future<List<Map<String, dynamic>>> searchAddableUsers(String conversationId, String query) async {
+    final raw = await client.rpc('search_conversation_addable_users', params: {
+      'p_conversation_id': conversationId,
+      'p_query': query,
+    });
+    return List<Map<String, dynamic>>.from(
+      (raw as List).map((row) => Map<String, dynamic>.from(row as Map)),
+    );
+  }
+
+  Future<String> addMember(String conversationId, String userId) async {
+    final raw = await client.rpc('add_conversation_member', params: {
+      'p_conversation_id': conversationId,
+      'p_user_id': userId,
+    });
+    return (raw as Map)['status']?.toString() ?? 'unknown';
+  }
+
+  Future<void> reportConversation(String conversationId, String reason, {String details = ''}) async {
+    await client.rpc('report_conversation', params: {
+      'p_conversation_id': conversationId,
+      'p_reason': reason,
+      'p_details': details,
+    });
+  }
+
   Future<void> leave(String id) async {
     await client.rpc('leave_conversation', params: {'p_conversation_id': id});
   }
