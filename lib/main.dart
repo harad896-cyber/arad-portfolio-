@@ -15377,7 +15377,6 @@ class _ChatPageState extends State<ChatPage> {
           image: _resolvedChatBackgroundImage() == null ? null : DecorationImage(
             image: _resolvedChatBackgroundImage()!,
             fit: BoxFit.cover,
-            colorFilter: chatWallpaperImageFilter(dark),
           ),
           gradient: chatWallpaperGradient(
             seed: appTheme.backgroundSeed,
