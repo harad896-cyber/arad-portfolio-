@@ -22,7 +22,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   List<Map<String, dynamic>> auditEvents = [];
   Map<String, Map<String, dynamic>> profiles = {};
   int onlineCount = 0;
-  bool loading = true, admin = false, owner = false, busy = false, canAddMembers = false, canEditGroup = false, canMuteMembers = false;
+  bool loading = true, admin = false, owner = false, busy = false, canAddMembers = false, canRemoveMembers = false, canEditGroup = false, canMuteMembers = false;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   String? loadError;
 
@@ -974,9 +974,9 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         ]),
       )),
     );
-    if (!admin) return Scaffold(
+    if (!admin && !canAddMembers && !canRemoveMembers && !canEditGroup && !canMuteMembers) return Scaffold(
       appBar: AppBar(title: const Text('مدیریت گروه')),
-      body: const Center(child: Text('این بخش فقط برای مدیران گروه است.')),
+      body: const Center(child: Text('برای مدیریت اعضا یا تنظیمات گروه مجوز لازم دارید.')),
     );
 
     final theme = Theme.of(context);
