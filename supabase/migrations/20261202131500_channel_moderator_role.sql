@@ -370,3 +370,23 @@ begin
 end; $$;
 revoke all on function public.set_conversation_member_mute(uuid,uuid,boolean,timestamptz),public.list_conversation_member_restrictions(uuid) from public,anon;
 grant execute on function public.set_conversation_member_mute(uuid,uuid,boolean,timestamptz),public.list_conversation_member_restrictions(uuid) to authenticated;
+
+
+create or replace function public.set_conversation_member_mute(p_conversation_id uuid,p_user_id uuid,p_muted boolean,p_expires_at timestamptz default null)
+returns void language plpgsql security definer set search_path=public,private
+as $$
+declare v_actor_role text; v_target_role text;
+begin
+ if not private.has_conversation_permission(p_conversation_id,'MUTE_MEMBER'::public.conversation_permission_v2,auth.uid()) then raise exception using errcode='42501',message='mute_member_not_permitted'; end if;
+ if not exists(select 1 from public.conversation_members where conversation_id=p_conversation_id and user_id=p_user_id) then raise exception 'member_not_found'; end if;
+ v_actor_role:=public.conversation_actor_role(p_conversation_id,auth.uid());
+ v_target_role:=public.conversation_actor_role(p_conversation_id,p_user_id);
+ if v_target_role in ('owner','admin','moderator') and v_actor_role<>'owner' then raise exception using errcode='42501',message='only_owner_can_restrict_channel_staff'; end if;
+ if p_muted then
+  perform public.restrict_group_member(p_conversation_id,p_user_id,false,false,false,p_expires_at);
+ else
+  delete from public.group_member_restrictions where conversation_id=p_conversation_id and user_id=p_user_id;
+  insert into public.group_audit_logs(conversation_id,actor_id,action,target_user_id) values(p_conversation_id,auth.uid(),'member_unmuted',p_user_id);
+  insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id) values(p_conversation_id,auth.uid(),'member_unmuted',p_user_id);
+ end if;
+end; $$;
