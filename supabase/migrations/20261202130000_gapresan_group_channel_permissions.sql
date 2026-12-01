@@ -814,3 +814,7 @@ grant execute on function public.conversation_actor_role(uuid,uuid),public.has_c
  public.create_conversation_invite(uuid,integer,timestamptz,boolean),public.revoke_conversation_invite(uuid),public.join_conversation_by_invite(text),
  public.get_home_conversations() to authenticated;
 grant execute on function private.has_conversation_permission(uuid,public.conversation_permission_v2,uuid) to authenticated;
+
+alter table public.conversation_role_permissions drop constraint if exists conversation_role_permissions_role_check;
+alter table public.conversation_role_permissions add constraint conversation_role_permissions_role_check
+ check(role in ('owner','admin','moderator','member','subscriber'));
