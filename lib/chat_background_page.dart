@@ -38,6 +38,13 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     _WallpaperPreset('forest', 'جنگل مه‌آلود', 'طبیعت', 'سبزی و آرامش طبیعت', 'https://images.unsplash.com/photo-1448375240586-882707db888b?fit=crop&w=960&q=72&fm=jpg', 0xFF86C99C),
     _WallpaperPreset('city', 'شهر در شب', 'شهر و هنر', 'نورهای شهری و خیابان', 'https://images.unsplash.com/photo-1519608487953-e999c86e7455?fit=crop&w=960&q=72&fm=jpg', 0xFFFFA06E),
     _WallpaperPreset('architecture', 'معماری مدرن', 'شهر و هنر', 'خطوط و فرم‌های هنری', 'https://images.unsplash.com/photo-1487958449943-2429e8be8625?fit=crop&w=960&q=72&fm=jpg', 0xFF9AB7FF),
+    _WallpaperPreset('starry-mountain', 'شب پرستاره', 'کهکشان', 'کوهستان زیر آسمان ستاره‌ای', 'https://images.unsplash.com/photo-1519681393784-d120267933ba?fit=crop&w=960&q=78&fm=jpg', 0xFF8DAAFF),
+    _WallpaperPreset('concert', 'کنسرت زنده', 'موسیقی', 'نور و انرژی اجرای زنده', 'https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?fit=crop&w=960&q=78&fm=jpg', 0xFFFF8B72),
+    _WallpaperPreset('microphone', 'میکروفون', 'موسیقی', 'استیج و صدای حرفه‌ای', 'https://images.unsplash.com/photo-1516280440614-37939bbacd81?fit=crop&w=960&q=78&fm=jpg', 0xFFFFB36B),
+    _WallpaperPreset('lake', 'دریاچه آرام', 'طبیعت', 'انعکاس کوه‌ها در آب', 'https://images.unsplash.com/photo-1501785888041-af3ef285b470?fit=crop&w=960&q=78&fm=jpg', 0xFF76C9D7),
+    _WallpaperPreset('green-hills', 'تپه‌های سبز', 'طبیعت', 'منظره باز و سرسبز', 'https://images.unsplash.com/photo-1470770841072-f978cf4d019e?fit=crop&w=960&q=78&fm=jpg', 0xFF8FCB91),
+    _WallpaperPreset('city-skyline', 'آسمان‌خراش‌ها', 'شهر و هنر', 'نمای مدرن شهر', 'https://images.unsplash.com/photo-1519501025264-65ba15a82390?fit=crop&w=960&q=78&fm=jpg', 0xFF8DBBFF),
+    _WallpaperPreset('sunrise', 'طلوع خورشید', 'طبیعت', 'نور گرم صبحگاهی', 'https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?fit=crop&w=960&q=78&fm=jpg', 0xFFFFB46F),
   ];
 
   String category = 'همه';
@@ -80,11 +87,11 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     try {
       final data = await NetworkAssetBundle(Uri.parse(preset.url)).load(preset.url)
           .timeout(const Duration(seconds: 25));
-      await _applyPhoto(data.buffer.asUint8List(), style: 'photo_\${preset.id}', accent: preset.accent);
+      await _applyPhoto(data.buffer.asUint8List(), style: 'photo_${preset.id}', accent: preset.accent);
       if (!mounted) return;
       HapticFeedback.selectionClick();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('پس‌زمینه «\${preset.title}» ذخیره شد؛ آفلاین هم نمایش داده می‌شود.')),
+        SnackBar(content: Text('پس‌زمینه «${preset.title}» ذخیره شد؛ آفلاین هم نمایش داده می‌شود.')),
       );
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -118,6 +125,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
 
   Future<void> _removePhoto() async {
     await appTheme.setBackgroundImage(null);
+    await appTheme.setBackgroundStyle('aurora');
     await appTheme.setBackgroundEffects(true);
     if (mounted) setState(() {});
   }
@@ -208,7 +216,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
           itemBuilder: (context, index) {
             final p = visiblePresets[index];
             final busy = loadingId == p.id;
-            final selected = appTheme.backgroundStyle == 'photo_\${p.id}';
+            final selected = appTheme.backgroundStyle == 'photo_${p.id}';
             return Material(
               color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(18), clipBehavior: Clip.antiAlias,
               child: InkWell(
@@ -295,7 +303,14 @@ class _AccentDot extends StatelessWidget {
     final selected = appTheme.seed == value;
     return InkWell(
       customBorder: const CircleBorder(),
-      onTap: () async { await appTheme.setSeed(value); },
+      onTap: () async {
+        await appTheme.setSeed(value);
+        if (context.mounted) {
+          // ThemeController notifies the app; this local rebuild refreshes the
+          // selected ring immediately without touching the message timeline.
+          (context as Element).markNeedsBuild();
+        }
+      },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160), width: 42, height: 42,
         decoration: BoxDecoration(
