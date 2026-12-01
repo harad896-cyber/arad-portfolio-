@@ -16180,9 +16180,8 @@ class _ChatPageState extends State<ChatPage> {
               ConversationActionBar(
                 type: _chatType,
                 muted: _chatNotificationsMuted,
-                canCreateInvite: _conversationAccess?.can('create_invite_link') ?? false,
-                canRevokeInvite: _conversationAccess?.can('revoke_invite_link') ?? false,
-                canAddMembers: _chatType == 'group' && (_conversationAccess?.can('add_members') ?? false),
+                canManageInvite: (_conversationAccess?.can('create_invite_link') ?? false) ||
+                    (_conversationAccess?.can('revoke_invite_link') ?? false),
                 isAdmin: _conversationAccess?.isManager ?? false,
                 onToggleMute: _toggleChatNotifications,
                 onInvite: _openConversationInvite,
@@ -16190,9 +16189,6 @@ class _ChatPageState extends State<ChatPage> {
                 onSearch: _openConversationSearch,
                 onInfo: _openChatProfile,
                 onMembers: _showConversationMembers,
-                onAddMembers: _openAddConversationMembers,
-                onCopyLink: _copyConversationLink,
-                onReport: _reportConversation,
                 onShare: _shareConversation,
                 onSendPost: _focusPostComposer,
               ),],
