@@ -524,3 +524,52 @@ for each row execute function private.enforce_group_ban_permission();
 revoke all on function private.enforce_message_update_delete_permission(),
   private.enforce_conversation_info_permission(),private.enforce_group_pin_permission(),
   private.enforce_group_ban_permission() from public,anon,authenticated;
+
+
+create or replace function private.enforce_conversation_membership_mutations()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+declare v_cid uuid; v_target uuid;
+begin
+  if tg_op='INSERT' then v_cid:=new.conversation_id; v_target:=new.user_id;
+    if v_target<>auth.uid() and not public.has_conversation_permission(v_cid,'add_members',auth.uid()) then
+      raise exception 'add_member_permission_denied' using errcode='42501';
+    end if;
+    return new;
+  end if;
+  v_cid:=old.conversation_id; v_target:=old.user_id;
+  if v_target<>auth.uid() and not public.has_conversation_permission(v_cid,'remove_members',auth.uid()) then
+    raise exception 'remove_member_permission_denied' using errcode='42501';
+  end if;
+  return old;
+end $$;
+
+drop trigger if exists conversation_members_permission_guard on public.conversation_members;
+create trigger conversation_members_permission_guard
+before insert or delete on public.conversation_members
+for each row execute function private.enforce_conversation_membership_mutations();
+
+create or replace function private.enforce_conversation_admin_roster()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+declare v_cid uuid; v_owner uuid;
+begin
+  v_cid:=case when tg_op='DELETE' then old.conversation_id else new.conversation_id end;
+  select c.created_by into v_owner from public.conversations c where c.id=v_cid;
+  if auth.uid() is distinct from v_owner then
+    raise exception 'only_conversation_owner_can_change_admin_roster' using errcode='42501';
+  end if;
+  if tg_op='DELETE' then return old; end if;
+  if new.role='owner' and new.user_id is distinct from v_owner then
+    raise exception 'owner_role_must_match_conversation_owner' using errcode='42501';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists conversation_admins_owner_guard on public.conversation_admins;
+create trigger conversation_admins_owner_guard
+before insert or update or delete on public.conversation_admins
+for each row execute function private.enforce_conversation_admin_roster();
+
+revoke all on function private.enforce_conversation_membership_mutations(),
+  private.enforce_conversation_admin_roster() from public,anon,authenticated;
