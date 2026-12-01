@@ -40,9 +40,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
         canRevokeInvite=invite?['can_revoke']==true;
         activeInviteCount=(invite?['active_count'] as num? ?? 0).toInt();
         requiresApproval=groupRequiresApproval || invite?['requires_approval']==true;
-        activeInviteExists=invite!=null &&
-          (invite['expires_at']==null || DateTime.tryParse(invite['expires_at'].toString())?.isAfter(DateTime.now().toUtc())==true) &&
-          (invite['max_uses']==null || (invite['use_count'] as num? ?? 0)<(invite['max_uses'] as num));
+        activeInviteExists=activeInviteCount>0;
         loading=false;
       });
     } catch(e) {
