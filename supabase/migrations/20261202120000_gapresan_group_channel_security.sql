@@ -86,7 +86,7 @@ returns boolean language plpgsql stable security definer set search_path=''
 as $$
 declare v_type text; v_role text; v_enabled boolean;
 begin
-  if p_permission not in ('send_messages','add_members','create_invite_link','revoke_invite_link','pin_messages','delete_messages','edit_group_info','mention_all','mute_members','approve_join') then return false; end if;
+  if p_permission not in ('send_messages','add_members','remove_members','create_invite_link','revoke_invite_link','pin_messages','delete_messages','edit_group_info','mention_all','mute_members','approve_join') then return false; end if;
   select c.type into v_type from public.conversations c where c.id=p_conversation_id;
   v_role := public.conversation_actor_role(p_conversation_id,p_user_id);
   if v_role is null then return false; end if;
