@@ -5,7 +5,6 @@ import 'group_moderation.dart';
 import 'group_advanced_admin.dart';
 import 'channel_management.dart';
 import 'polish_widgets.dart';
-import 'chat_core/conversation_permissions_page.dart';
 import 'conversation_permission_matrix_page.dart';
 import 'conversation_security_service.dart';
 
@@ -1095,19 +1094,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                       builder: (_) => ConversationPermissionMatrixPage(
                         conversationId: widget.conversationId,
                         title: widget.title,
-                      ),
-                    )),
-                  ),
-                if (admin)
-                  ListTile(
-                    leading: const Icon(Icons.security_rounded),
-                    title: const Text('تنظیم دقیق مجوزها'),
-                    subtitle: const Text('افزودن عضو، ارسال، سنجاق و ویرایش اطلاعات'),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(
-                      builder: (_) => ConversationPermissionsPage(
-                        conversationId: widget.conversationId,
-                        title: widget.title,
-                        type: 'group',
                       ),
                     )),
                   ),
