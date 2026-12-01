@@ -72,7 +72,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
         approval: requiresApproval || groupRequiresApproval,
       );
       if(mounted)setState(() { code=r['token']?.toString(); inviteId=r['id']?.toString(); activeInviteExists=true; });
-      toast('لینک امن \${channel?'کانال':'گروه'} ساخته شد. کد محرمانه فقط در همین صفحه نمایش داده می‌شود.');
+      toast('لینک امن ${channel?'کانال':'گروه'} ساخته شد. کد محرمانه فقط در همین صفحه نمایش داده می‌شود.');
     } catch(e) {
       toast('ساخت لینک ناموفق بود: $e');
     } finally {
@@ -95,11 +95,11 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
   }
 
   Future<void> copy(String value)async{await Clipboard.setData(ClipboardData(text:value));toast('کپی شد.');}
-  Future<void> share()async{if(link.isNotEmpty)await Share.share('\${widget.title}\n\${channel?'لینک دعوت کانال':'لینک دعوت گروه'}:\n$link');}
+  Future<void> share()async{if(link.isNotEmpty)await Share.share('${widget.title}\n${channel?'لینک دعوت کانال':'لینک دعوت گروه'}:\n$link');}
   @override void initState(){super.initState();load();}
 
   @override Widget build(BuildContext context) {
-    final localExpiry=expiresAt==null?'بدون انقضا':'\${expiresAt!.year}/\${expiresAt!.month.toString().padLeft(2,'0')}/\${expiresAt!.day.toString().padLeft(2,'0')} • \${expiresAt!.hour.toString().padLeft(2,'0')}:\${expiresAt!.minute.toString().padLeft(2,'0')}';
+    final localExpiry=expiresAt==null?'بدون انقضا':'${expiresAt!.year}/${expiresAt!.month.toString().padLeft(2,'0')}/${expiresAt!.day.toString().padLeft(2,'0')} • ${expiresAt!.hour.toString().padLeft(2,'0')}:${expiresAt!.minute.toString().padLeft(2,'0')}';
     if(loading)return Scaffold(appBar:AppBar(title:Text(channel?'لینک کانال':'لینک گروه')),body:const AppSkeletonList(count:5));
     return Scaffold(
       appBar:AppBar(title:Text(channel?'لینک دعوت کانال':'لینک دعوت گروه')),
