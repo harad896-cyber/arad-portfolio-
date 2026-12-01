@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'polish_widgets.dart';
 import 'chat_core/conversation_permissions_page.dart';
 import 'conversation_security_service.dart';
+import 'conversation_permission_matrix_page.dart';
 
 class ConversationInvitePage extends StatefulWidget {
   final String conversationId, title, type;
@@ -695,6 +696,18 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                   value: x['is_public'] == true,
                   onChanged: canManage && !busy ? (v) => save(public: v) : null,
                 ),
+                if (canManage)
+                  ListTile(
+                    leading: const Icon(Icons.admin_panel_settings_rounded),
+                    title: const Text('ماتریس دسترسی نقش‌ها'),
+                    subtitle: const Text('کنترل نقش مدیر، ناظر و مشترک کانال'),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => ConversationPermissionMatrixPage(
+                        conversationId: widget.conversationId,
+                        title: widget.title,
+                      ),
+                    )),
+                  ),
                 if (canManage)
                   ListTile(
                     leading: const Icon(Icons.security_rounded),
