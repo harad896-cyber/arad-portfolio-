@@ -13253,6 +13253,10 @@ class _ChatPageState extends State<ChatPage> {
       final row = await supabase.from('conversations')
           .select('type,username,is_public').eq('id', widget.id).single();
       final username = (row['username'] ?? '').toString().trim();
+      if (_conversationAccess?.can('create_invite_link') != true && !(row['is_public'] == true && username.isNotEmpty)) {
+        if (mounted) showMsg(context, 'مجوز ساخت لینک دعوت را ندارید.');
+        return;
+      }
       if (row['is_public'] == true && username.isNotEmpty) {
         final link = 'arad://group/${Uri.encodeComponent(username)}';
         await Clipboard.setData(ClipboardData(text: link));
@@ -15073,7 +15077,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _openChannelPostComments(Map<String,dynamic> message) async {
-    if (_chatType != 'channel' || _conversationAccess?.can('comments_enabled') != true) return;
+    if (_chatType != 'channel' || _conversationAccess?.can('comment') != true) return;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
