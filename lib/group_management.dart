@@ -699,11 +699,11 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       );
       if (added == null || added.isEmpty) return;
       setState(() => busy = true);
-      var count = 0;
-      for (final userId in added) {
-        final status = await ConversationSecurityService(db).addMember(widget.conversationId, userId);
-        if (status == 'added') count++;
-      }
+      final rawCount = await db.rpc('add_group_members', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_user_ids': added,
+      });
+      final count = (rawCount as num).toInt();
       await load();
       toast(count == 0 ? 'کاربرها از قبل عضو بودند.' : '${count} عضو به گروه اضافه شد.');
     } catch (e) {
