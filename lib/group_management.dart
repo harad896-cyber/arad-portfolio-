@@ -141,6 +141,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         owner = access.role == 'owner';
         admin = access.isManager;
         canAddMembers = access.can('add_members');
+        canRemoveMembers = access.can('remove_members');
         canEditGroup = access.can('edit_group_info');
         canMuteMembers = access.can('mute_members');
         memberRestrictions = {for (final r in restrictions) r['user_id'].toString(): r};
@@ -531,7 +532,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   Map<String, dynamic>? group;
   List<Map<String, dynamic>> members = [];
   Map<String, Map<String, dynamic>> profiles = {};
-  bool loading = true, busy = false, admin = false, owner = false, canEditGroup = false, canRemoveMembers = false, canAddMembers = false, canDeleteMessages = false;
+  bool loading = true, busy = false, admin = false, owner = false, canEditGroup = false, canRemoveMembers = false, canAddMembers = false, canDeleteMessages = false, canMuteMembers = false;
+  Map<String, Map<String, dynamic>> memberRestrictions = {};
   String memberQuery = '';
   String? loadError;
 
@@ -550,12 +552,23 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             .select('user_id,role,joined_at')
             .eq('conversation_id', widget.conversationId).order('joined_at'),
         ConversationSecurityService(db).loadAccess(widget.conversationId),
+        () async {
+          try {
+            return await db.rpc('list_conversation_member_restrictions', params: {
+              'p_conversation_id': widget.conversationId,
+            });
+          } catch (error) {
+            debugPrint('Group member restrictions unavailable: $error');
+            return <Map<String, dynamic>>[];
+          }
+        }(),
       ]);
       final g = Map<String, dynamic>.from(results[0] as Map);
       if (g['type']?.toString() != 'group') {
         throw Exception('این شناسه مربوط به گروه نیست؛ مدیریت کانال مسیر جداگانه دارد.');
       }
       final ms = List<Map<String, dynamic>>.from(results[1] as List);
+      final restrictions = List<Map<String, dynamic>>.from(results[3] as List);
       final ids = ms.map((m) => m['user_id'].toString()).toList();
       List<Map<String, dynamic>> ps = [];
       if (ids.isNotEmpty) {
@@ -580,6 +593,11 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         canRemoveMembers = access.can('remove_members');
         canDeleteMessages = access.can('delete_messages');
         canEditGroup = access.can('edit_group_info');
+        canMuteMembers = access.can('mute_members');
+        memberRestrictions = {
+          for (final restriction in restrictions)
+            restriction['user_id'].toString(): restriction,
+        };
         loading = false;
       });
     } catch (e) {
@@ -944,6 +962,47 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     }
   }
 
+  Future<void> leaveGroup() async {
+    if (owner) {
+      toast('مالک نمی‌تواند خارج شود؛ برای مالک فقط حذف کامل گروه فعال است.');
+      return;
+    }
+    if (busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('خروج از گروه'),
+        content: const Text('فقط حساب شما از گروه خارج می‌شود.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialog).colorScheme.error,
+              foregroundColor: Theme.of(dialog).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('خروج'),
+          ),
+        ],
+      ),
+    ) ?? false;
+    if (!confirmed || !mounted) return;
+    setState(() => busy = true);
+    try {
+      await db.rpc('leave_group', params: {
+        'p_conversation_id': widget.conversationId,
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      toast('خروج ناموفق بود: $error');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> deleteGroup() async {
     if (!owner || busy) return;
     final c = TextEditingController();
@@ -1031,7 +1090,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   ListTile(
                     leading: const Icon(Icons.person_add_alt_1_rounded),
                     title: const Text('افزودن عضو'),
-                    onTap: busy ? null : addMembersFromContacts,
+                    onTap: busy ? null : addMembers,
                   ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
