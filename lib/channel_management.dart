@@ -19,7 +19,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
   final db=Supabase.instance.client;
   String? code;
   String? inviteId;
-  bool loading=true,busy=false,requiresApproval=false,groupRequiresApproval=false,activeInviteExists=false,canRevokeInvite=false;
+  bool loading=true,busy=false,requiresApproval=false,groupRequiresApproval=false,activeInviteExists=false,canRevokeInvite=false,canCreateInvite=false;
   int maxUses=0,activeInviteCount=0;
   DateTime? expiresAt;
   bool get channel=>widget.type=='channel';
@@ -31,10 +31,14 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
       final results=await Future.wait<dynamic>([
         db.from('conversations').select('join_approval').eq('id',widget.conversationId).maybeSingle(),
         db.rpc('get_active_conversation_invite',params:{'p_conversation_id':widget.conversationId}),
+        ConversationSecurityService(db).loadAccess(widget.conversationId),
       ]);
       final conversation=results[0] as Map?;
       final invite=results[1] as Map?;
+      final access=results[2] as ConversationAccess;
+      if(access.type!=widget.type) throw StateError('نوع گفتگو با صفحه دعوت یکسان نیست.');
       if(mounted)setState((){
+        canCreateInvite=access.can('create_invite_link');
         groupRequiresApproval=conversation?['join_approval']==true;
         inviteId=invite?['id']?.toString();
         canRevokeInvite=invite?['can_revoke']==true;
@@ -137,10 +141,10 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
             subtitle:Text(localExpiry),trailing:TextButton(onPressed:busy?null:_pickExpiry,child:Text(expiresAt==null?'انتخاب':'تغییر'))),
           if(expiresAt!=null)Align(alignment:AlignmentDirectional.centerEnd,child:TextButton(onPressed:busy?null:()=>setState(()=>expiresAt=null),child:const Text('حذف زمان انقضا'))),
         ]))),
-        Card(child:SwitchListTile(secondary:const Icon(Icons.verified_user_rounded),title:const Text('نیاز به تأیید مدیر'),
+        if(canCreateInvite) Card(child:SwitchListTile(secondary:const Icon(Icons.verified_user_rounded),title:const Text('نیاز به تأیید مدیر'),
           subtitle:const Text('درخواست عضویت تا زمان تأیید مدیر در حالت انتظار می‌ماند.'),
           value:requiresApproval || groupRequiresApproval,onChanged:(busy || groupRequiresApproval)?null:(v)=>setState(()=>requiresApproval=v))),
-        if(code==null)...[
+        if(code==null && canCreateInvite)...[
           if(activeInviteExists)Card(child:ListTile(leading:const Icon(Icons.info_outline_rounded),title:const Text('یک لینک فعال وجود دارد'),
             subtitle:const Text('به دلیل ذخیره‌نشدن متن خام توکن، لینک قبلی دوباره نمایش داده نمی‌شود. ساخت لینک تازه، لینک قبلی را باطل می‌کند.'))),
           Card(child:ListTile(leading:const Icon(Icons.link_rounded),title:Text(activeInviteExists?'ساخت لینک تازه':'هنوز لینک فعالی وجود ندارد'),
@@ -183,38 +187,27 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
         db.from('conversations')
             .select('id,type,title,description,avatar_url,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds')
             .eq('id', widget.conversationId).single(),
-        uid == null ? Future<dynamic>.value(null) : db.from('conversation_members')
-            .select('role').eq('conversation_id', widget.conversationId)
-            .eq('user_id', uid).maybeSingle(),
         db.from('conversation_members').select('user_id,role,joined_at')
             .eq('conversation_id', widget.conversationId).order('joined_at'),
         db.from('conversation_admins').select('user_id,role')
             .eq('conversation_id', widget.conversationId),
-        uid == null ? Future<dynamic>.value(null) : db.from('conversation_admins')
-            .select('role').eq('conversation_id', widget.conversationId)
-            .eq('user_id', uid).maybeSingle(),
+        ConversationSecurityService(db).loadAccess(widget.conversationId),
       ]);
       final r = Map<String, dynamic>.from(results[0] as Map);
       if (r['type']?.toString() != 'channel') {
         throw Exception('این شناسه مربوط به کانال نیست؛ برای گروه از مدیریت گروه استفاده کنید.');
       }
-      final membership = results[1] as Map?;
-      final role = membership?['role']?.toString();
-      final memberAdmin = role == 'admin' || role == 'owner';
-      final isOwner = uid != null && r['created_by']?.toString() == uid;
-      final adminMembership = results[4] as Map?;
-      final adminRole = adminMembership?['role']?.toString();
-      // A row in conversation_admins is not enough: only privileged roles
-      // may open management controls.
-      final adminRecord = adminRole == 'admin' || adminRole == 'owner';
-      final loadedMembers = List<Map<String, dynamic>>.from(results[2] as List);
-      final loadedAdmins = List<Map<String, dynamic>>.from(results[3] as List);
+      final access = results[3] as ConversationAccess;
+      if (access.type != 'channel') throw StateError('این صفحه فقط برای کانال است.');
+      final isOwner = access.role == 'owner';
+      final loadedMembers = List<Map<String, dynamic>>.from(results[1] as List);
+      final loadedAdmins = List<Map<String, dynamic>>.from(results[2] as List);
       if (!mounted) return;
       setState(() {
         c = r;
         subscribers = loadedMembers;
         channelAdmins = loadedAdmins;
-        canManage = isOwner || memberAdmin || adminRecord;
+        canManage = access.can('edit_group_info') || access.can('add_members') || access.can('remove_members') || access.can('manage_admins');
         loadError = null;
         loading = false;
       });
