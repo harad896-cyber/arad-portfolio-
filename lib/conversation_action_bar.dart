@@ -7,7 +7,7 @@ class ConversationActionBar extends StatelessWidget {
   final bool isAdmin;
   final VoidCallback onToggleMute;
   final VoidCallback onInvite;
-  final VoidCallback onLeave;
+  final VoidCallback? onLeave;
   final VoidCallback onSearch;
   final VoidCallback onInfo;
   final VoidCallback? onMembers;
