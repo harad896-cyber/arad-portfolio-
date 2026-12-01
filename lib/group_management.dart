@@ -651,7 +651,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                         backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null,
                         child: avatar.isEmpty ? const Icon(Icons.person) : null,
                       ),
-                      title: Text((user['display_name'] ?? username.isEmpty ? 'کاربر' : username).toString()),
+                      title: Text(((user['display_name'] ?? '').toString().trim().isNotEmpty ? user['display_name'].toString() : (username.isEmpty ? 'کاربر' : username))),
                       subtitle: username.isEmpty ? null : Text('@$username'),
                     );
                   }).toList()),
