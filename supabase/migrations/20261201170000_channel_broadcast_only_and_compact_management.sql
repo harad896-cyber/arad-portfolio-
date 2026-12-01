@@ -1,10 +1,10 @@
 -- Channels are broadcast-only. Do not rely on a client-editable setting
 -- to decide whether subscribers can publish.
-create or replace function public.enforce_channel_admin_posting()
+create or replace function private.enforce_channel_admin_posting()
 returns trigger
 language plpgsql
 security definer
-set search_path = pg_catalog, public
+set search_path = ''
 as $$
 declare
   v_type text;
@@ -58,10 +58,9 @@ drop trigger if exists messages_channel_admin_only on public.messages;
 create trigger messages_channel_admin_only
 before insert on public.messages
 for each row
-execute function public.enforce_channel_admin_posting();
+execute function private.enforce_channel_admin_posting();
 
-revoke all on function public.enforce_channel_admin_posting() from public, anon;
-grant execute on function public.enforce_channel_admin_posting() to authenticated;
+revoke all on function private.enforce_channel_admin_posting() from public, anon, authenticated;
 
 -- Keep the flag consistent for UI/read clients, but enforcement above does not
 -- depend on this value for channels.
