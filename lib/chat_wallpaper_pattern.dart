@@ -165,7 +165,7 @@ Gradient? chatWallpaperGradient({
 }
 
 ColorFilter chatWallpaperImageFilter(bool dark) => ColorFilter.mode(
-  (dark ? Colors.black : Colors.white).withValues(alpha: dark ? .22 : .08),
+  (dark ? Colors.black : Colors.white).withValues(alpha: dark ? .08 : .025),
   BlendMode.darken,
 );
 
