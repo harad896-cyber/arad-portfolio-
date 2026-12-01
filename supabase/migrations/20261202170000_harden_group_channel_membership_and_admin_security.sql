@@ -35,6 +35,7 @@ for each row execute function private.enforce_conversation_member_role_type();
 
 -- Direct table writes must never be a shortcut for adding arbitrary members.
 drop policy if exists members_insert_creator_or_group_admin on public.conversation_members;
+drop policy if exists members_insert_conversation_creator_self on public.conversation_members;
 create policy members_insert_conversation_creator_self
 on public.conversation_members
 for insert to authenticated
