@@ -77,7 +77,9 @@ class ConversationActionBar extends StatelessWidget {
         selected: false),
     ];
 
-    return Container(
+    return SafeArea(
+      top: false,
+      child: Container(
       height: 68,
       decoration: BoxDecoration(
         color: scheme.surface.withValues(alpha: .96),
@@ -118,6 +120,7 @@ class ConversationActionBar extends StatelessWidget {
             ),
           );
         },
+      ),
       ),
     );
   }
