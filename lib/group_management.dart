@@ -40,6 +40,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       'joined_after_approval': 'درخواست عضویت تأیید شد',
       'member_removed': 'عضو از گروه حذف شد',
       'member_banned': 'عضو محروم شد',
+      'member_restricted': 'محدودیت ارسال عضو فعال شد',
+      'member_unmuted': 'محدودیت ارسال عضو برداشته شد',
       'member_unbanned': 'محرومیت عضو برداشته شد',
       'admin_promoted': 'عضو مدیر شد',
       'admin_demoted': 'دسترسی مدیریت برداشته شد',
@@ -1061,7 +1063,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                     title: Text(nameOf(id)),
                     subtitle: Text(isGroupOwner ? 'مالک گروه' : (isAdmin ? 'مدیر' : (isModerator ? 'ناظر' : 'عضو'))),
                     trailing: isGroupOwner ? const Icon(Icons.lock_outline) : PopupMenuButton<String>(
-                      enabled: !busy && (owner || canRemoveMembers),
+                      enabled: !busy && (owner || canRemoveMembers || canMuteMembers),
                       onSelected: (value) {
                         if (value == 'make_admin') setRole(id, 'admin');
                         if (value == 'make_moderator') setRole(id, 'moderator');
