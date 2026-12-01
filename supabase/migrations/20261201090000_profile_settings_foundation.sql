@@ -268,38 +268,43 @@ create trigger on_auth_user_created_gapresan_profile
 after insert on auth.users
 for each row execute function public.bootstrap_gapresan_profile();
 
--- خصوصی‌سازی آواتارها؛ دسترسی عمومی قدیمی باید حذف شود و مسیر گروه/کانال حفظ گردد.
+-- آواتارهای شخصی در bucket خصوصی جداگانه نگهداری می‌شوند.
+-- Bucket avatars عمومی فعلی برای عکس گروه‌ها/کانال‌ها و سازگاری قدیمی دست‌نخورده می‌ماند.
 insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)
-values ('avatars', 'avatars', false, 5242880, array['image/jpeg','image/png','image/webp'])
+values ('profile-avatars', 'profile-avatars', false, 5242880, array['image/jpeg','image/png','image/webp'])
 on conflict (id) do update set
   public = false,
   file_size_limit = 5242880,
   allowed_mime_types = array['image/jpeg','image/png','image/webp'];
 
-drop policy if exists avatar_public_read on storage.objects;
-drop policy if exists avatars_read_by_profile_privacy on storage.objects;
-create policy avatars_read_by_profile_privacy on storage.objects
+drop policy if exists profile_avatars_read_by_profile_privacy on storage.objects;
+create policy profile_avatars_read_by_profile_privacy on storage.objects
   for select to authenticated using (
-    bucket_id = 'avatars'
-    and case
-      when (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
-        (storage.foldername(name))[1] = (select auth.uid())::text
-        or public.can_view_profile_field(((storage.foldername(name))[1])::uuid, 'profile_photo_visibility')
-      when (storage.foldername(name))[1] in ('groups','channels')
-        and (storage.foldername(name))[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
-        exists (
-          select 1 from public.conversations c
-          where c.id = ((storage.foldername(name))[2])::uuid
-            and (
-              (c.type = 'channel' and c.is_public)
-              or exists (
-                select 1 from public.conversation_members cm
-                where cm.conversation_id = c.id and cm.user_id = (select auth.uid())
-              )
-            )
-        )
-      else false
-    end
+    bucket_id = 'profile-avatars'
+    and (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    and (
+      (storage.foldername(name))[1] = (select auth.uid())::text
+      or public.can_view_profile_field(((storage.foldername(name))[1])::uuid, 'profile_photo_visibility')
+    )
+  );
+
+drop policy if exists profile_avatars_insert_own_folder on storage.objects;
+create policy profile_avatars_insert_own_folder on storage.objects
+  for insert to authenticated with check (
+    bucket_id = 'profile-avatars'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+drop policy if exists profile_avatars_update_own_folder on storage.objects;
+create policy profile_avatars_update_own_folder on storage.objects
+  for update to authenticated using (
+    bucket_id = 'profile-avatars' and (storage.foldername(name))[1] = (select auth.uid())::text
+  ) with check (
+    bucket_id = 'profile-avatars' and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+drop policy if exists profile_avatars_delete_own_folder on storage.objects;
+create policy profile_avatars_delete_own_folder on storage.objects
+  for delete to authenticated using (
+    bucket_id = 'profile-avatars' and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
 commit;
