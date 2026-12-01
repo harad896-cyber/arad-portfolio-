@@ -19,8 +19,8 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
   final db=Supabase.instance.client;
   String? code;
   String? inviteId;
-  bool loading=true,busy=false,requiresApproval=false,groupRequiresApproval=false,activeInviteExists=false;
-  int maxUses=0;
+  bool loading=true,busy=false,requiresApproval=false,groupRequiresApproval=false,activeInviteExists=false,canRevokeInvite=false;
+  int maxUses=0,activeInviteCount=0;
   DateTime? expiresAt;
   bool get channel=>widget.type=='channel';
   String get link=>code==null?'':'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(code!)}';
@@ -37,6 +37,8 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
       if(mounted)setState((){
         groupRequiresApproval=conversation?['join_approval']==true;
         inviteId=invite?['id']?.toString();
+        canRevokeInvite=invite?['can_revoke']==true;
+        activeInviteCount=(invite?['active_count'] as num? ?? 0).toInt();
         requiresApproval=groupRequiresApproval || invite?['requires_approval']==true;
         activeInviteExists=invite!=null &&
           (invite['expires_at']==null || DateTime.tryParse(invite['expires_at'].toString())?.isAfter(DateTime.now().toUtc())==true) &&
@@ -71,7 +73,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
         maxUses: maxUses == 0 ? null : maxUses,
         approval: requiresApproval || groupRequiresApproval,
       );
-      if(mounted)setState(() { code=r['token']?.toString(); inviteId=r['id']?.toString(); activeInviteExists=true; });
+      if(mounted)setState(() { code=r['token']?.toString(); inviteId=r['id']?.toString(); canRevokeInvite=r['can_revoke']==true; activeInviteCount=(r['active_count'] as num? ?? activeInviteCount+1).toInt(); activeInviteExists=true; });
       toast('لینک امن ${channel?'کانال':'گروه'} ساخته شد. کد محرمانه فقط در همین صفحه نمایش داده می‌شود.');
     } catch(e) {
       toast('ساخت لینک ناموفق بود: $e');
@@ -82,13 +84,29 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
 
   Future<void> revoke() async {
     if((code==null && !activeInviteExists)||busy)return;
+    if(!canRevokeInvite){toast('ابطال لینک فقط برای مدیر یا نقشی با مجوز REVOKE_INVITE_LINK مجاز است.');return;}
     setState(()=>busy=true);
     try {
       if (inviteId != null) await ConversationSecurityService(db).revokeInvite(inviteId!);
-      if(mounted)setState(() { code=null; inviteId=null; activeInviteExists=false; });
+      if(mounted)setState(() { code=null; inviteId=null; activeInviteCount=(activeInviteCount-1).clamp(0,999999); activeInviteExists=activeInviteCount>0; });
+      await load();
       toast('لینک دعوت در سرور باطل شد.');
     } catch(e) {
       toast('باطل کردن لینک ناموفق بود: $e');
+    } finally {
+      if(mounted)setState(()=>busy=false);
+    }
+  }
+
+  Future<void> revokeAll() async {
+    if(!canRevokeInvite || busy || activeInviteCount==0)return;
+    setState(()=>busy=true);
+    try {
+      await db.rpc('revoke_all_conversation_invites',params:{'p_conversation_id':widget.conversationId});
+      if(mounted)setState(() { code=null; inviteId=null; activeInviteCount=0; activeInviteExists=false; });
+      toast('تمام لینک‌های دعوت فعال باطل شدند.');
+    } catch(e) {
+      toast('ابطال لینک‌ها ناموفق بود: $e');
     } finally {
       if(mounted)setState(()=>busy=false);
     }
@@ -141,7 +159,8 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
           FilledButton.icon(onPressed:busy?null:share,icon:const Icon(Icons.share),label:const Text('اشتراک‌گذاری لینک')),
           OutlinedButton.icon(onPressed:busy?null:make,icon:const Icon(Icons.autorenew),label:const Text('ساخت لینک جدید و باطل‌کردن قبلی')),
         ],
-        if(activeInviteExists || code!=null)TextButton.icon(onPressed:busy?null:revoke,icon:const Icon(Icons.link_off_rounded),label:const Text('باطل‌کردن لینک')),
+        if((activeInviteExists || code!=null) && canRevokeInvite)TextButton.icon(onPressed:busy?null:revoke,icon:const Icon(Icons.link_off_rounded),label:const Text('باطل‌کردن این لینک')),
+        if(activeInviteCount>1 && canRevokeInvite)OutlinedButton.icon(onPressed:busy?null:revokeAll,icon:const Icon(Icons.link_off_rounded),label:Text('ابطال همه لینک‌های فعال ($activeInviteCount)')),
         if(busy)const Padding(padding:EdgeInsets.all(16),child:Center(child:CircularProgressIndicator())),
       ]),
     );
