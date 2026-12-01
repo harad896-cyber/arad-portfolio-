@@ -12886,6 +12886,11 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> reactTo(Map<String, dynamic> message, String emoji) async {
+    if ((_chatType == 'group' || _chatType == 'channel') &&
+        _conversationAccess?.can('react') != true) {
+      if (mounted) showMsg(context, 'واکنش‌گذاری در این گفتگو برای نقش شما فعال نیست.');
+      return;
+    }
     final uid = supabase.auth.currentUser?.id;
     final messageId = message['id']?.toString();
     if (uid == null || messageId == null || messageId.isEmpty) return;
