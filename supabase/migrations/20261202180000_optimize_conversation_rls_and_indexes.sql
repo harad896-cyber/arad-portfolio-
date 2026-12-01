@@ -41,6 +41,7 @@ using (
 
 drop policy if exists "admins read group audit" on public.group_audit_logs;
 drop policy if exists "group members read group audit" on public.group_audit_logs;
+drop policy if exists group_audit_logs_read_member_or_admin on public.group_audit_logs;
 create policy group_audit_logs_read_member_or_admin
 on public.group_audit_logs for select to authenticated
 using (
@@ -50,6 +51,7 @@ using (
 
 drop policy if exists "admins manage group invites" on public.group_invites;
 drop policy if exists "members read group invites" on public.group_invites;
+drop policy if exists group_invites_select_member_or_admin on public.group_invites;
 create policy group_invites_select_member_or_admin
 on public.group_invites for select to authenticated
 using (
@@ -60,19 +62,26 @@ using (
       and cm.user_id=(select auth.uid())
   )
 );
+drop policy if exists group_invites_insert_admin on public.group_invites;
 create policy group_invites_insert_admin
 on public.group_invites for insert to authenticated
 with check (public.is_conversation_admin(conversation_id));
+drop policy if exists group_invites_update_admin on public.group_invites;
 create policy group_invites_update_admin
 on public.group_invites for update to authenticated
 using (public.is_conversation_admin(conversation_id))
 with check (public.is_conversation_admin(conversation_id));
+drop policy if exists group_invites_delete_admin on public.group_invites;
 create policy group_invites_delete_admin
 on public.group_invites for delete to authenticated
 using (public.is_conversation_admin(conversation_id));
 
 drop policy if exists "admins manage group restrictions" on public.group_member_restrictions;
 drop policy if exists "members read group restrictions" on public.group_member_restrictions;
+drop policy if exists group_member_restrictions_select_owner_or_admin_or_target on public.group_member_restrictions;
+drop policy if exists group_member_restrictions_insert_admin on public.group_member_restrictions;
+drop policy if exists group_member_restrictions_update_admin on public.group_member_restrictions;
+drop policy if exists group_member_restrictions_delete_admin on public.group_member_restrictions;
 create policy group_member_restrictions_select_owner_or_admin_or_target
 on public.group_member_restrictions for select to authenticated
 using (
