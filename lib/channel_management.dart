@@ -5,7 +5,6 @@ import 'package:share_plus/share_plus.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'polish_widgets.dart';
-import 'chat_core/conversation_permissions_page.dart';
 import 'conversation_security_service.dart';
 import 'conversation_permission_matrix_page.dart';
 
@@ -740,19 +739,6 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                       builder: (_) => ConversationPermissionMatrixPage(
                         conversationId: widget.conversationId,
                         title: widget.title,
-                      ),
-                    )),
-                  ),
-                if (canManage)
-                  ListTile(
-                    leading: const Icon(Icons.security_rounded),
-                    title: const Text('تنظیم واکنش و دیدگاه‌ها'),
-                    subtitle: const Text('کنترل واکنش اعضا و اجازه ارسال دیدگاه زیر پست‌ها'),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(
-                      builder: (_) => ConversationPermissionsPage(
-                        conversationId: widget.conversationId,
-                        title: widget.title,
-                        type: 'channel',
                       ),
                     )),
                   ),
