@@ -1,10 +1,18 @@
 import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
-import 'polish_widgets.dart';
-import 'chat_wallpaper_pattern.dart';
+
 import 'main.dart';
+
+class _WallpaperPreset {
+  final String id, title, category, subtitle, url;
+  final int accent;
+  const _WallpaperPreset(this.id, this.title, this.category, this.subtitle, this.url, this.accent);
+}
 
 class ChatBackgroundPage extends StatefulWidget {
   const ChatBackgroundPage({super.key});
@@ -13,253 +21,288 @@ class ChatBackgroundPage extends StatefulWidget {
 }
 
 class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
-  bool _choosingImage = false;
+  static const int _maxBytes = 700 * 1024;
+  static const categories = ['همه', 'کهکشان', 'موسیقی', 'کاراکتر', 'طبیعت', 'شهر و هنر'];
+  static const presets = <_WallpaperPreset>[
+    _WallpaperPreset('nebula', 'سحابی آبی', 'کهکشان', 'فضای عمیق و ستاره‌ها', 'https://images.unsplash.com/photo-1462331940025-496dfbfc7564?fit=crop&w=960&q=72&fm=jpg', 0xFF69B8FF),
+    _WallpaperPreset('milky-way', 'راه شیری', 'کهکشان', 'آسمان پرستاره واقعی', 'https://images.unsplash.com/photo-1534796636912-3b95b3ab5986?fit=crop&w=960&q=72&fm=jpg', 0xFF9D8BFF),
+    _WallpaperPreset('planet', 'سیاره‌ها', 'کهکشان', 'سیاره و مدار فضایی', 'https://images.unsplash.com/photo-1614730321146-b6fa6a46bcb4?fit=crop&w=960&q=72&fm=jpg', 0xFF76D7E8),
+    _WallpaperPreset('studio', 'استودیو موسیقی', 'موسیقی', 'سازها و نور صحنه', 'https://images.unsplash.com/photo-1511379938547-c1f69419868d?fit=crop&w=960&q=72&fm=jpg', 0xFFFF9B75),
+    _WallpaperPreset('headphones', 'هدفون و صدا', 'موسیقی', 'فضای شنیدن موسیقی', 'https://images.unsplash.com/photo-1505774903704-9b6b7b6d2b7c?fit=crop&w=960&q=72&fm=jpg', 0xFF78BFFF),
+    _WallpaperPreset('vinyl', 'صفحه موسیقی', 'موسیقی', 'حس نوستالژیک و گرم', 'https://images.unsplash.com/photo-1461360228754-6e81c478b882?fit=crop&w=960&q=72&fm=jpg', 0xFFFFC078),
+    _WallpaperPreset('anime', 'کاراکتر هنری', 'کاراکتر', 'تصویرسازی و هنر دیجیتال', 'https://images.unsplash.com/photo-1578632767115-351597cf2477?fit=crop&w=960&q=72&fm=jpg', 0xFFFF83B8),
+    _WallpaperPreset('portrait', 'پرتره سینمایی', 'کاراکتر', 'حال‌وهوای فیلم و شخصیت', 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?fit=crop&w=960&q=72&fm=jpg', 0xFFDAA5FF),
+    _WallpaperPreset('aurora', 'شفق قطبی', 'طبیعت', 'نورهای رنگی در آسمان', 'https://images.unsplash.com/photo-1531366936337-7c912a4589a7?fit=crop&w=960&q=72&fm=jpg', 0xFF65E3C0),
+    _WallpaperPreset('mountain', 'کوهستان', 'طبیعت', 'منظره واقعی و آرام', 'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?fit=crop&w=960&q=72&fm=jpg', 0xFF8DC9A8),
+    _WallpaperPreset('ocean', 'اقیانوس', 'طبیعت', 'آب عمیق و موج دریا', 'https://images.unsplash.com/photo-1500375592092-40eb2168fd21?fit=crop&w=960&q=72&fm=jpg', 0xFF59C7E8),
+    _WallpaperPreset('forest', 'جنگل مه‌آلود', 'طبیعت', 'سبزی و آرامش طبیعت', 'https://images.unsplash.com/photo-1448375240586-882707db888b?fit=crop&w=960&q=72&fm=jpg', 0xFF86C99C),
+    _WallpaperPreset('city', 'شهر در شب', 'شهر و هنر', 'نورهای شهری و خیابان', 'https://images.unsplash.com/photo-1519608487953-e999c86e7455?fit=crop&w=960&q=72&fm=jpg', 0xFFFFA06E),
+    _WallpaperPreset('architecture', 'معماری مدرن', 'شهر و هنر', 'خطوط و فرم‌های هنری', 'https://images.unsplash.com/photo-1487958449943-2429e8be8625?fit=crop&w=960&q=72&fm=jpg', 0xFF9AB7FF),
+  ];
 
-  Future<void> _chooseGalleryImage() async {
-    if (_choosingImage) return;
-    setState(() => _choosingImage = true);
+  String category = 'همه';
+  String? loadingId;
+  bool picking = false;
+
+  bool get hasImage => (appTheme.backgroundImageBase64 ?? '').isNotEmpty;
+  List<_WallpaperPreset> get visiblePresets => category == 'همه'
+      ? presets : presets.where((p) => p.category == category).toList();
+
+  Future<Uint8List> _compress(Uint8List source) async {
+    final decoded = img.decodeImage(source);
+    if (decoded == null) throw StateError('فرمت تصویر پشتیبانی نمی‌شود.');
+    final resized = decoded.width > 1100 ? img.copyResize(decoded, width: 1100) : decoded;
+    var quality = 76;
+    var bytes = Uint8List.fromList(img.encodeJpg(resized, quality: quality));
+    while (bytes.length > _maxBytes && quality > 42) {
+      quality -= 8;
+      bytes = Uint8List.fromList(img.encodeJpg(resized, quality: quality));
+    }
+    if (bytes.length > _maxBytes) {
+      bytes = Uint8List.fromList(img.encodeJpg(img.copyResize(resized, width: 760), quality: 48));
+    }
+    if (bytes.length > _maxBytes) throw StateError('حجم تصویر برای ذخیره آفلاین زیاد است.');
+    return bytes;
+  }
+
+  Future<void> _applyPhoto(Uint8List source, {String style = 'photo_gallery', int? accent}) async {
+    final bytes = await _compress(source);
+    await appTheme.setBackgroundImage(base64Encode(bytes));
+    await appTheme.setBackgroundSeed(0xFF101722);
+    if (accent != null) await appTheme.setSeed(accent);
+    await appTheme.setBackgroundStyle(style);
+    await appTheme.setBackgroundEffects(false);
+  }
+
+  Future<void> _select(_WallpaperPreset preset) async {
+    if (loadingId != null) return;
+    setState(() => loadingId = preset.id);
     try {
-      final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 60, maxWidth: 900, maxHeight: 900);
-      if (file == null) return;
-      final bytes = await file.readAsBytes();
-      if (bytes.length > 700 * 1024) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تصویر خیلی بزرگ است؛ عکس کوچک‌تری انتخاب کن.')));
-        return;
-      }
-      await appTheme.setBackgroundImage(base64Encode(bytes));
-      if (mounted) setState(() {});
+      final data = await NetworkAssetBundle(Uri.parse(preset.url)).load(preset.url)
+          .timeout(const Duration(seconds: 25));
+      await _applyPhoto(data.buffer.asUint8List(), style: 'photo_\${preset.id}', accent: preset.accent);
+      if (!mounted) return;
+      HapticFeedback.selectionClick();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('پس‌زمینه «\${preset.title}» ذخیره شد؛ آفلاین هم نمایش داده می‌شود.')),
+      );
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('انتخاب تصویر انجام نشد.')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('دریافت تصویر انجام نشد؛ اتصال اینترنت را بررسی کن.')),
+      );
     } finally {
-      if (mounted) setState(() => _choosingImage = false);
+      if (mounted) setState(() => loadingId = null);
     }
   }
 
-  Future<void> _removeGalleryImage() async {
+  Future<void> _pickGallery() async {
+    if (picking || loadingId != null) return;
+    setState(() => picking = true);
+    try {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery, imageQuality: 76, maxWidth: 1400, maxHeight: 1800,
+      );
+      if (file == null) return;
+      await _applyPhoto(await file.readAsBytes());
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('عکس ذخیره شد و بدون اینترنت هم در دسترس است.')),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('انتخاب تصویر انجام نشد: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
+  Future<void> _removePhoto() async {
     await appTheme.setBackgroundImage(null);
+    await appTheme.setBackgroundEffects(true);
     if (mounted) setState(() {});
   }
-  static const colors = <int>[
-    0xFF11131A,
-    0xFF17152B,
-    0xFF10202D,
-    0xFF20242B,
-    0xFF302047,
-    0xFF173A45,
-    0xFF3B2437,
-    0xFF0B1220,
-    0xFFF5F5F7,
-    0xFFEAF4FF,
-    0xFFEAFBF3,
-    0xFFFFF4E5,
-    0xFFFFEEF5,
-    0xFFF1ECFF,
-  ];
-  static const colorLabels = <int, String>{
-    0xFF11131A: 'ذغالی',
-    0xFF17152B: 'بنفش شب',
-    0xFF10202D: 'آبی نفتی',
-    0xFF20242B: 'خاکستری تیره',
-    0xFF302047: 'بنفش عمیق',
-    0xFF173A45: 'سبز دریایی',
-    0xFF3B2437: 'زرشکی تیره',
-    0xFF0B1220: 'سرمه‌ای',
-    0xFFF5F5F7: 'سفید روشن',
-    0xFFEAF4FF: 'آبی روشن',
-    0xFFEAFBF3: 'سبز روشن',
-    0xFFFFF4E5: 'کرم',
-    0xFFFFEEF5: 'صورتی روشن',
-    0xFFF1ECFF: 'یاسی روشن',
-  };
+
+  Widget _bubble(String value, bool mine) => Align(
+    alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+    child: Container(
+      constraints: const BoxConstraints(maxWidth: 245),
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+      decoration: BoxDecoration(
+        color: mine ? const Color(0xFF147F75) : const Color(0xFF263442),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withValues(alpha: .16)),
+        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 3))],
+      ),
+      child: Text(value, style: const TextStyle(color: Colors.white, fontSize: 12)),
+    ),
+  );
+
+  Widget _preview() {
+    final provider = hasImage
+        ? MemoryImage(base64Decode(appTheme.backgroundImageBase64!)) : null;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(23),
+      child: Container(
+        height: 236,
+        decoration: BoxDecoration(
+          color: const Color(0xFF101722),
+          image: provider == null ? null : DecorationImage(image: provider, fit: BoxFit.cover),
+          gradient: provider == null ? const LinearGradient(
+            begin: Alignment.topLeft, end: Alignment.bottomRight,
+            colors: [Color(0xFF101722), Color(0xFF263B59)],
+          ) : null,
+        ),
+        child: Stack(children: [
+          Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+              colors: [Colors.black.withValues(alpha: .14), Colors.black.withValues(alpha: .5)]),
+          ))),
+          Positioned(top: 12, left: 14, right: 14, child: Row(children: [
+            const CircleAvatar(radius: 17, backgroundColor: Color(0xFFB6D7F5),
+              child: Icon(Icons.person, color: Color(0xFF254A6B), size: 19)),
+            const SizedBox(width: 9),
+            const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('گپ‌رسان • پیش‌نمایش گفتگو', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+              Text('آنلاین', style: TextStyle(color: Colors.white70, fontSize: 11)),
+            ])),
+            Icon(Icons.more_vert, color: Colors.white.withValues(alpha: .9)),
+          ])),
+          Positioned(left: 0, right: 0, bottom: 47, child: _bubble('سلام! این پس‌زمینه چطوره؟', false)),
+          Positioned(left: 0, right: 0, bottom: 5, child: _bubble('خیلی زیبا و واضح است ✨', true)),
+          if (!hasImage) const Center(child: Text('یک تصویر واقعی انتخاب کن',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
+        ]),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final selected = appTheme.backgroundSeed;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('پس‌زمینه چت')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 30),
-        children: [
-          Container(
-            height: 220,
-            decoration: BoxDecoration(
-              color: appTheme.backgroundEffects ? null : Color(selected),
-              gradient: chatWallpaperGradient(seed: selected, dark: dark, primary: primary, enabled: appTheme.backgroundEffects),
-              image: appTheme.backgroundImageBase64 == null ? null : DecorationImage(image: MemoryImage(base64Decode(appTheme.backgroundImageBase64!)), fit: BoxFit.cover, colorFilter: chatWallpaperImageFilter(dark)),
-              borderRadius: BorderRadius.circular(kPolishRadius),
-              border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(kPolishRadius),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (appTheme.backgroundEffects && !reduceMotion && appTheme.backgroundImageBase64 == null)
-                    ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: primary),
-                  ChatWallpaperGlow(enabled: appTheme.backgroundEffects && !reduceMotion, primary: primary),
-                  Center(
-                    child: Container(
-                      constraints: const BoxConstraints(maxWidth: 280),
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface.withValues(alpha: .68),
-                        borderRadius: BorderRadius.circular(kPolishRadius),
-                        border: Border.all(color: Theme.of(context).colorScheme.outline.withValues(alpha: .15)),
-                      ),
-                      child: const Text('پیش‌نمایش پس‌زمینه پیام‌ها', textAlign: TextAlign.center),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _choosingImage ? null : _chooseGalleryImage,
-            icon: _choosingImage ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.photo_library_outlined),
-            label: Text(_choosingImage ? 'در حال انتخاب...' : 'انتخاب عکس از گالری'),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: SwitchListTile(
-              value: appTheme.backgroundEffects,
-              onChanged: (value) async {
-                HapticFeedback.selectionClick();
-                await appTheme.setBackgroundEffects(value);
-                if (mounted) setState(() {});
-              },
-              secondary: const Icon(Icons.auto_awesome_rounded),
-              title: const Text('افکت نور ملایم'),
-              subtitle: const Text('درخشش بنفش و آبی با مصرف سبک؛ هر زمان خواستی خاموشش کن.'),
-            ),
-          ),
-          if (appTheme.backgroundImageBase64 != null)
-            TextButton.icon(onPressed: () { HapticFeedback.selectionClick(); _removeGalleryImage(); }, icon: const Icon(Icons.delete_outline), label: const Text('حذف عکس پس‌زمینه')),
-          const SizedBox(height: 22),
-          const Text('قالب‌های آمادهٔ گفتگو', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, letterSpacing: -.2)),
-          const SizedBox(height: 6),
-          Text('قالب دلخواه را انتخاب کن؛ رنگ‌ها و ظاهر پیام‌ها هماهنگ می‌شوند.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.45)),
-          const SizedBox(height: 12),
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.62,
-            children: const [
-              _ChatPreset(label: 'بنفش فضایی', colors: [Color(0xFF302047), Color(0xFF11131A)], seed: 0xFF8B5CF6, style: 'galaxy'),
-              _ChatPreset(label: 'اقیانوس آبی', colors: [Color(0xFF10202D), Color(0xFF0B1220)], seed: 0xFF36B8FF, style: 'ocean'),
-              _ChatPreset(label: 'سبز آرام', colors: [Color(0xFF173A45), Color(0xFF11131A)], seed: 0xFF39C6A5, style: 'aurora'),
-              _ChatPreset(label: 'رز تیره', colors: [Color(0xFF3B2437), Color(0xFF17152B)], seed: 0xFFFF78B7, style: 'neon'),
-              _ChatPreset(label: 'یاسی روشن', colors: [Color(0xFFF1ECFF), Color(0xFFF6F7FB)], seed: 0xFF8B5CF6),
-              _ChatPreset(label: 'سفید مینیمال', colors: [Color(0xFFF5F5F7), Color(0xFFEAF4FF)], seed: 0xFF5264D8),
-              _ChatPreset(label: 'غروب گرم', colors: [Color(0xFF552B42), Color(0xFF21172D)], seed: 0xFFFF916D),
-              _ChatPreset(label: 'زمردی لوکس', colors: [Color(0xFF123B35), Color(0xFF0C191A)], seed: 0xFF40D6A0, style: 'aurora'),
-              _ChatPreset(label: 'گرافیت مدرن', colors: [Color(0xFF303643), Color(0xFF11141B)], seed: 0xFF9AA8C5),
-              _ChatPreset(label: 'یخ آبی', colors: [Color(0xFFE6F5FF), Color(0xFFF8FBFF)], seed: 0xFF2586D8, style: 'ocean'),
-              _ChatPreset(label: 'موج موسیقی', colors: [Color(0xFF101B32), Color(0xFF24365A)], seed: 0xFF6CB8FF, style: 'music'),
-              _ChatPreset(label: 'مدار سیاره‌ها', colors: [Color(0xFF10172A), Color(0xFF1E3150)], seed: 0xFF80C8FF, style: 'orbit'),
-              _ChatPreset(label: 'شفق قطبی', colors: [Color(0xFF08272D), Color(0xFF102B42)], seed: 0xFF62E6C5, style: 'aurora'),
-              _ChatPreset(label: 'شب نئونی', colors: [Color(0xFF171329), Color(0xFF261B3F)], seed: 0xFFFF72C6, style: 'neon'),
-              _ChatPreset(label: 'سحابی بنفش', colors: [Color(0xFF17132D), Color(0xFF0A182B)], seed: 0xFF9B83FF, style: 'nebula'),
-              _ChatPreset(label: 'ابریشم فیروزه‌ای', colors: [Color(0xFF0B2930), Color(0xFF10202D)], seed: 0xFF63E4D0, style: 'silk'),
-              _ChatPreset(label: 'صورت‌های فلکی', colors: [Color(0xFF0B1427), Color(0xFF17233C)], seed: 0xFF8FC7FF, style: 'constellation'),
-            ],
-          ),
-          const SizedBox(height: 22),
-          const Text('رنگ پس‌زمینه', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: colors.map((value) {
-              final active = value == selected;
-              return Tooltip(
-                message: active ? '${colorLabels[value]} — انتخاب‌شده' : 'انتخاب ${colorLabels[value]}',
-                child: Semantics(
-                  button: true,
-                  selected: active,
-                  label: active ? 'رنگ فعلی: ${colorLabels[value]}' : 'انتخاب رنگ ${colorLabels[value]}',
-                  child: GestureDetector(
-                    onTap: () async {
-                      HapticFeedback.selectionClick();
-                      await appTheme.setBackgroundSeed(value);
-                      if (mounted) setState(() {});
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      width: 58,
-                      height: 58,
-                  decoration: BoxDecoration(
-                    color: Color(value),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: active ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.outlineVariant,
-                      width: active ? 3 : 1,
-                    ),
-                    boxShadow: const [BoxShadow(blurRadius: 8, offset: Offset(0, 3), color: Color(0x22000000))],
-                  ),
-                      child: active ? Icon(Icons.check_rounded, color: value == 0xFF20242B || value == 0xFF111827 ? Colors.white : Colors.black87) : null,
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 18),
-          Text('این انتخاب برای همین حساب روی دستگاه ذخیره می‌شود.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-        ],
+      appBar: AppBar(
+        title: const Text('پس‌زمینه و قالب گفتگو'),
+        actions: [if (hasImage) IconButton(
+          tooltip: 'حذف تصویر', onPressed: _removePhoto, icon: const Icon(Icons.delete_outline_rounded),
+        )],
       ),
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: [
+        _preview(),
+        const SizedBox(height: 18),
+        const Text('تصاویر واقعی برای گفتگو', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 5),
+        Text('یک عکس را انتخاب کن؛ نسخه فشرده روی گوشی ذخیره می‌شود تا بعداً بدون اینترنت هم نمایش داده شود.',
+          style: TextStyle(color: scheme.onSurfaceVariant, height: 1.5)),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: categories.map((item) => ChoiceChip(
+          label: Text(item), selected: category == item, onSelected: (_) => setState(() => category = item),
+        )).toList()),
+        const SizedBox(height: 14),
+        GridView.builder(
+          shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+          itemCount: visiblePresets.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.16,
+          ),
+          itemBuilder: (context, index) {
+            final p = visiblePresets[index];
+            final busy = loadingId == p.id;
+            final selected = appTheme.backgroundStyle == 'photo_\${p.id}';
+            return Material(
+              color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(18), clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: loadingId == null ? () => _select(p) : null,
+                child: Stack(fit: StackFit.expand, children: [
+                  Image.network(p.url, fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      color: scheme.surfaceContainerHighest,
+                      child: const Center(child: Icon(Icons.broken_image_outlined, size: 30)),
+                    ),
+                    loadingBuilder: (context, child, progress) => progress == null ? child :
+                      Container(color: scheme.surfaceContainerHighest,
+                        child: const Center(child: CircularProgressIndicator(strokeWidth: 2))),
+                  ),
+                  const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+                    begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Color(0xD9000000)], stops: [0.35, 1],
+                  ))),
+                  Positioned(left: 10, right: 10, bottom: 10, child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(p.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14)),
+                      Text(p.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                    ],
+                  )),
+                  Positioned(top: 8, right: 8, child: CircleAvatar(
+                    radius: 15, backgroundColor: Colors.black.withValues(alpha: .55),
+                    child: busy
+                      ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : Icon(selected ? Icons.check_rounded : Icons.download_rounded, size: 17, color: Colors.white),
+                  )),
+                ]),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 18),
+        FilledButton.icon(
+          onPressed: picking || loadingId != null ? null : _pickGallery,
+          icon: picking ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.add_photo_alternate_outlined),
+          label: Text(picking ? 'در حال ذخیره تصویر…' : 'انتخاب عکس دلخواه از گالری'),
+        ),
+        const SizedBox(height: 20),
+        const Text('رنگ قالب پیام‌ها', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 5),
+        Text('رنگ حباب پیام‌های ارسالی و ظاهر گفتگو با این انتخاب هماهنگ می‌شود.',
+          style: TextStyle(color: scheme.onSurfaceVariant)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 12, runSpacing: 12, children: const [
+          0xFF229ED9, 0xFF18A889, 0xFF8B5CF6, 0xFFE87979,
+          0xFFFF9B55, 0xFF4779D8, 0xFFB36AD8, 0xFF64748B,
+        ].map((value) => _AccentDot(value: value)).toList()),
+        const SizedBox(height: 12),
+        Card(child: SwitchListTile(
+          value: appTheme.dark,
+          onChanged: (value) async { await appTheme.setDark(value); if (mounted) setState(() {}); },
+          secondary: Icon(appTheme.dark ? Icons.dark_mode_rounded : Icons.light_mode_rounded),
+          title: const Text('حالت تاریک'), subtitle: const Text('ظاهر کلی برنامه و گفتگوها'),
+        )),
+        Card(child: SwitchListTile(
+          value: appTheme.backgroundEffects,
+          onChanged: (value) async { await appTheme.setBackgroundEffects(value); if (mounted) setState(() {}); },
+          secondary: const Icon(Icons.auto_awesome_rounded),
+          title: const Text('افکت نور ملایم'), subtitle: const Text('افکت‌های تزئینی پس‌زمینه'),
+        )),
+        if (hasImage) OutlinedButton.icon(
+          onPressed: _removePhoto, icon: const Icon(Icons.image_not_supported_outlined),
+          label: const Text('حذف عکس و بازگشت به پس‌زمینه ساده'),
+        ),
+        const SizedBox(height: 8),
+        Text('تصویر پس‌زمینه برای همین حساب ذخیره می‌شود و در همه گفتگوها، حتی بدون اینترنت، نمایش داده خواهد شد.',
+          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12, height: 1.5)),
+      ]),
     );
   }
 }
 
-
-class _ChatPreset extends StatelessWidget {
-  final String label;
-  final List<Color> colors;
-  final int seed;
-  final String style;
-  const _ChatPreset({required this.label, required this.colors, required this.seed, this.style = 'aurora'});
-
+class _AccentDot extends StatelessWidget {
+  final int value;
+  const _AccentDot({required this.value});
   @override
   Widget build(BuildContext context) {
-    final selected = appTheme.backgroundSeed == colors.first.value;
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: () async {
-          HapticFeedback.selectionClick();
-          await appTheme.setBackgroundSeed(colors.first.value);
-          await appTheme.setSeed(seed);
-          await appTheme.setBackgroundStyle(style);
-          await appTheme.setBackgroundEffects(true);
-        },
-        child: Ink(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: colors, begin: Alignment.topRight, end: Alignment.bottomLeft),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: selected ? scheme.primary : scheme.outlineVariant, width: selected ? 2.5 : 1),
-            boxShadow: const [BoxShadow(color: Color(0x18000000), blurRadius: 12, offset: Offset(0, 4))],
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Icon(selected ? Icons.check_circle_rounded : Icons.palette_outlined, color: colors.first.computeLuminance() < .35 ? Colors.white : const Color(0xFF252238), size: 20),
-                Text(label, style: TextStyle(fontWeight: FontWeight.w900, color: colors.first.computeLuminance() < .35 ? Colors.white : const Color(0xFF252238))),
-              ],
-            ),
-          ),
+    final selected = appTheme.seed == value;
+    return InkWell(
+      customBorder: const CircleBorder(),
+      onTap: () async { await appTheme.setSeed(value); },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160), width: 42, height: 42,
+        decoration: BoxDecoration(
+          color: Color(value), shape: BoxShape.circle,
+          border: Border.all(color: selected ? Theme.of(context).colorScheme.onSurface : Colors.transparent, width: selected ? 3 : 1),
         ),
+        child: selected ? const Icon(Icons.check, color: Colors.white, size: 19) : null,
       ),
     );
   }
