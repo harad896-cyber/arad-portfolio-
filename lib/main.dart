@@ -8339,10 +8339,20 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
     try {
       final uid = supabase.auth.currentUser!.id;
       final c = await supabase.from('conversations').insert({'type': 'group', 'title': title.text.trim(), 'created_by': uid}).select().single();
-      final uniqueIds = <String>{uid, ...selected.map((p) => '${p['id']}')};
-      final members = uniqueIds.map((memberId) => {'conversation_id': c['id'], 'user_id': memberId}).toList();
-      await supabase.from('conversation_members').insert(members);
-      await supabase.from('conversation_admins').insert({'conversation_id':c['id'],'user_id':uid,'role':'owner'});
+      final memberIds = selected
+          .map((person) => person['id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty && id != uid)
+          .toSet()
+          .toList();
+      if (memberIds.isNotEmpty) {
+        await supabase.rpc('add_group_members', params: {
+          'p_conversation_id': c['id'],
+          'p_user_ids': memberIds,
+        });
+      }
+      await supabase.from('conversation_admins').insert({
+        'conversation_id': c['id'], 'user_id': uid, 'role': 'owner',
+      });
       if (mounted) {
         Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatPage(id: '${c['id']}', title: title.text.trim())));
       }
@@ -8577,7 +8587,9 @@ class _ChannelCreatePageState extends State<ChannelCreatePage> {
     try {
       final uid = supabase.auth.currentUser!.id;
       final c = await supabase.from('conversations').insert({'type':'channel','title':title.text.trim(),'description':about.text.trim(),'created_by':uid}).select().single();
-      await supabase.from('conversation_members').insert({'conversation_id':c['id'],'user_id':uid});
+      await supabase.from('conversation_members').insert({
+        'conversation_id': c['id'], 'user_id': uid, 'role': 'subscriber',
+      });
       await supabase.from('conversation_admins').insert({'conversation_id':c['id'],'user_id':uid,'role':'owner'});
       if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatPage(id:c['id'].toString(),title:title.text.trim())));
     } catch(e) { if(mounted) showMsg(context, 'ساخت کانال ناموفق بود: ' + e.toString()); }
@@ -13254,25 +13266,25 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _copyConversationLink() async {
+    if (_conversationAccess?.can('create_invite_link') != true) {
+      if (mounted) showMsg(context, 'مجوز ساخت یا کپی لینک دعوت را ندارید.');
+      return;
+    }
     try {
-      final row = await supabase.from('conversations')
-          .select('type,username,is_public').eq('id', widget.id).single();
-      final username = (row['username'] ?? '').toString().trim();
-      if (_conversationAccess?.can('create_invite_link') != true && !(row['is_public'] == true && username.isNotEmpty)) {
-        if (mounted) showMsg(context, 'مجوز ساخت لینک دعوت را ندارید.');
+      final active = await supabase.rpc('get_active_conversation_invite', params: {
+        'p_conversation_id': widget.id,
+      });
+      final activeId = (active is Map ? active['id'] : null)?.toString();
+      final cachedLink = _lastSecureInviteUrl;
+      if (activeId != null && activeId.isNotEmpty &&
+          activeId == _lastSecureInviteId &&
+          cachedLink != null && cachedLink.isNotEmpty) {
+        await Clipboard.setData(ClipboardData(text: cachedLink));
+        if (mounted) showMsg(context, 'لینک دعوت امن و فعال کپی شد.');
         return;
       }
-      if (row['is_public'] == true && username.isNotEmpty) {
-        final link = 'arad://group/${Uri.encodeComponent(username)}';
-        await Clipboard.setData(ClipboardData(text: link));
-        if (mounted) showMsg(context, 'لینک عمومی کپی شد.');
-        return;
-      }
-      if (_lastSecureInviteUrl != null && _lastSecureInviteUrl!.isNotEmpty) {
-        await Clipboard.setData(ClipboardData(text: _lastSecureInviteUrl!));
-        if (mounted) showMsg(context, 'لینک دعوت امن کپی شد.');
-        return;
-      }
+      _lastSecureInviteUrl = null;
+      _lastSecureInviteId = null;
       await _showSecureInviteDialog();
     } catch (e) {
       if (mounted) showMsg(context, 'کپی لینک ناموفق بود: ${_friendlyError(e.toString())}');
