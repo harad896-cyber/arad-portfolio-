@@ -257,12 +257,12 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
         'p_is_public': public ?? current['is_public'] ?? false,
         'p_username': username ?? current['username'],
         'p_join_approval': approval ?? current['join_approval'] ?? false,
-        'p_only_admins_can_post': adminsPost ?? current['only_admins_can_post'] ?? true,
-        'p_only_admins_can_add': adminsAdd ?? current['only_admins_can_add'] ?? false,
+        'p_only_admins_can_post': true,
+        'p_only_admins_can_add': true,
         'p_auto_delete_seconds': autoDeleteSeconds ?? current['auto_delete_seconds'] ?? 0,
         'p_allow_reactions': reactions ?? current['allow_reactions'] ?? true,
       };
-      await db.rpc('update_group_settings', params: params);
+      await db.rpc('update_channel_settings', params: params);
       final persisted = Map<String, dynamic>.from(await db
           .from('conversations')
           .select('title,description,avatar_url,is_public,username,join_approval,only_admins_can_post,only_admins_can_add,auto_delete_seconds,allow_reactions')
@@ -292,7 +292,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
       if (mounted) setState(() => busy = false);
     }
   }
-  Future<void> changeAvatar()async{if(!canEditChannel||busy||c==null)return;final source=await showModalBottomSheet<ImageSource>(context:context,builder:(s)=>SafeArea(child:Wrap(children:[ListTile(leading:const Icon(Icons.photo_library_rounded),title:const Text('انتخاب از گالری'),onTap:()=>Navigator.pop(s,ImageSource.gallery)),ListTile(leading:const Icon(Icons.camera_alt_rounded),title:const Text('دوربین'),onTap:()=>Navigator.pop(s,ImageSource.camera))])));if(source==null)return;final file=await ImagePicker().pickImage(source:source,imageQuality:85,maxWidth:1200);if(file==null)return;setState(()=>busy=true);try{final bytes=await file.readAsBytes();final path='channels/${widget.conversationId}/avatar-${DateTime.now().millisecondsSinceEpoch}.jpg';await db.storage.from('avatars').uploadBinary(path,bytes,fileOptions:const FileOptions(upsert:true,contentType:'image/jpeg'));final url=db.storage.from('avatars').getPublicUrl(path);final x=c!;await db.rpc('update_group_settings',params:{'p_conversation_id':widget.conversationId,'p_title':x['title'],'p_description':x['description'],'p_avatar_url':url,'p_is_public':x['is_public']??false,'p_username':x['username'],'p_join_approval':x['join_approval']??false,'p_only_admins_can_post':x['only_admins_can_post']??true,'p_only_admins_can_add':x['only_admins_can_add']??false,'p_auto_delete_seconds':x['auto_delete_seconds']??0,'p_allow_reactions':x['allow_reactions']??true});
+  Future<void> changeAvatar()async{if(!canEditChannel||busy||c==null)return;final source=await showModalBottomSheet<ImageSource>(context:context,builder:(s)=>SafeArea(child:Wrap(children:[ListTile(leading:const Icon(Icons.photo_library_rounded),title:const Text('انتخاب از گالری'),onTap:()=>Navigator.pop(s,ImageSource.gallery)),ListTile(leading:const Icon(Icons.camera_alt_rounded),title:const Text('دوربین'),onTap:()=>Navigator.pop(s,ImageSource.camera))])));if(source==null)return;final file=await ImagePicker().pickImage(source:source,imageQuality:85,maxWidth:1200);if(file==null)return;setState(()=>busy=true);try{final bytes=await file.readAsBytes();final path='channels/${widget.conversationId}/avatar-${DateTime.now().millisecondsSinceEpoch}.jpg';await db.storage.from('avatars').uploadBinary(path,bytes,fileOptions:const FileOptions(upsert:true,contentType:'image/jpeg'));final url=db.storage.from('avatars').getPublicUrl(path);final x=c!;await db.rpc('update_channel_settings',params:{'p_conversation_id':widget.conversationId,'p_title':x['title'],'p_description':x['description'],'p_avatar_url':url,'p_is_public':x['is_public']??false,'p_username':x['username'],'p_join_approval':x['join_approval']??false,'p_only_admins_can_post':true,'p_only_admins_can_add':true,'p_auto_delete_seconds':x['auto_delete_seconds']??0,'p_allow_reactions':x['allow_reactions']??true});
       final persistedAvatar=await db.from('conversations').select('avatar_url').eq('id',widget.conversationId).single();
       if(persistedAvatar['avatar_url']?.toString()!=url)throw StateError('عکس کانال از سرور تأیید نشد.');
       if(mounted)setState(()=>c={...x,...persistedAvatar});
