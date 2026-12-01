@@ -15,6 +15,7 @@ class ConversationActionBar extends StatelessWidget {
   final VoidCallback onSearch;
   final VoidCallback onInfo;
   final VoidCallback? onMembers;
+  final VoidCallback? onAddMembers;
   final VoidCallback? onShare;
   final VoidCallback? onSendPost;
 
@@ -34,6 +35,7 @@ class ConversationActionBar extends StatelessWidget {
     required this.onSearch,
     required this.onInfo,
     this.onMembers,
+    this.onAddMembers,
     this.onShare,
     this.onSendPost,
   });
