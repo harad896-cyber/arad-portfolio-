@@ -9316,25 +9316,15 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       final byId = {for(final p in profiles) p['id'].toString():p};
       final enriched = rows.map((m)=>{...m,'_profile':byId[m['user_id'].toString()] ?? <String,dynamic>{}}).toList()
         ..sort((a,b) => (a['role']=='owner' ? 0 : a['role']=='admin' ? 1 : 2).compareTo(b['role']=='owner' ? 0 : b['role']=='admin' ? 1 : 2));
-      final mine = rows.where((m)=>m['user_id'].toString()==uid).toList();
-      final resolvedRole = mine.isEmpty ? 'member' : (mine.first['role'] ?? 'member').toString();
-      final creatorNow = c['created_by']?.toString() == uid;
-      Map<String, dynamic> adminPermissions = {};
-      if (!creatorNow && resolvedRole == 'admin') {
-        try {
-          final permissionRow = await supabase.from('group_admin_permissions')
-              .select('can_add_members,can_remove_members,can_edit_group')
-              .eq('conversation_id', widget.conversationId).eq('user_id', uid).maybeSingle();
-          if (permissionRow != null) adminPermissions = Map<String, dynamic>.from(permissionRow);
-        } catch (_) {}
-      }
-      if(!mounted)return;
+      final access = await ConversationSecurityService(supabase).loadAccess(widget.conversationId);
+      final resolvedRole = access.role;
+            if(!mounted)return;
       setState(() {
         group=Map<String,dynamic>.from(c); members=enriched; myRole=resolvedRole; loadError=null;
-        canAddMembers=creatorNow || resolvedRole=='owner' || adminPermissions['can_add_members']==true;
-        canRemoveMembers=creatorNow || resolvedRole=='owner' || adminPermissions['can_remove_members']==true;
+        canAddMembers=access.can('add_members');
+        canRemoveMembers=access.can('remove_members');
         canManageMembers=canAddMembers || canRemoveMembers;
-        canEditRules=creatorNow || resolvedRole=='owner' || adminPermissions['can_edit_group']==true;
+        canEditRules=access.can('edit_group_info');
         loading=false;
       });
     } catch(e) {
