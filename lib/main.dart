@@ -6033,7 +6033,27 @@ class _HomePageState extends State<HomePage> {
         }
       }();
 
-      final rpcResults = await Future.wait<dynamic>([previewFuture, unreadFuture]);
+      // Peer membership is independent of previews and unread counters.
+      // Fetch it in the same round-trip window instead of waiting for both RPCs.
+      final memberFuture = () async {
+        try {
+          final response = await supabase
+              .from('conversation_members')
+              .select('conversation_id,user_id')
+              .inFilter('conversation_id', visibleIds)
+              .timeout(const Duration(seconds: 8));
+          return List<Map<String, dynamic>>.from(response as List);
+        } catch (memberError) {
+          debugPrint('Peer membership lookup failed; keeping chat list: $memberError');
+          return <Map<String, dynamic>>[];
+        }
+      }();
+
+      final rpcResults = await Future.wait<dynamic>([
+        previewFuture,
+        unreadFuture,
+        memberFuture,
+      ]);
       for (final row in rpcResults[0] as List<Map<String, dynamic>>) {
         final id = row['conversation_id']?.toString() ?? '';
         if (id.isNotEmpty) latestByConversation[id] = row;
@@ -6082,21 +6102,12 @@ class _HomePageState extends State<HomePage> {
       // 4) Peer names are optional too. If membership/profile hydration fails,
       // keep each chat visible using the conversation's own title as fallback.
       final peerByConversation = <String, String>{};
-      try {
-        final memberResponse = await supabase
-            .from('conversation_members')
-            .select('conversation_id,user_id')
-            .inFilter('conversation_id', visibleIds)
-            .timeout(const Duration(seconds: 8));
-        for (final row in List<Map<String, dynamic>>.from(memberResponse as List)) {
-          final conversationId = row['conversation_id']?.toString() ?? '';
-          final memberId = row['user_id']?.toString() ?? '';
-          if (conversationId.isNotEmpty && memberId.isNotEmpty && memberId != uid) {
-            peerByConversation.putIfAbsent(conversationId, () => memberId);
-          }
+      for (final row in rpcResults[2] as List<Map<String, dynamic>>) {
+        final conversationId = row['conversation_id']?.toString() ?? '';
+        final memberId = row['user_id']?.toString() ?? '';
+        if (conversationId.isNotEmpty && memberId.isNotEmpty && memberId != uid) {
+          peerByConversation.putIfAbsent(conversationId, () => memberId);
         }
-      } catch (memberError) {
-        debugPrint('Peer membership lookup failed; keeping chat list: $memberError');
       }
       final peerIds = peerByConversation.values.toSet().toList();
       final profilesById = <String, Map<String, dynamic>>{};
