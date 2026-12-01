@@ -92,7 +92,6 @@ begin
   if v_role is null then return false; end if;
   if v_type='channel' then
     if p_permission='send_messages' then return v_role in ('owner','admin'); end if;
-    if v_role not in ('owner','admin') then return false; end if;
   end if;
   select rp.enabled into v_enabled from public.conversation_role_permissions rp
    where rp.conversation_id=p_conversation_id and rp.role=v_role and rp.permission_key=p_permission;
