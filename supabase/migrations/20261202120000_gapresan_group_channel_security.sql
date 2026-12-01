@@ -105,7 +105,7 @@ begin
   end if;
   if v_type='channel' and v_role='admin' then return true; end if;
   return false;
-end $;
+end $$;
 
 create or replace function public.get_conversation_access(p_conversation_id uuid)
 returns jsonb language plpgsql stable security definer set search_path=''
