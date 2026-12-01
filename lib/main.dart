@@ -39,6 +39,8 @@ import 'invite.dart';
 import 'profile_page.dart' hide PostgrestException;
 import 'chat_background_page.dart';
 import 'chat_wallpaper_pattern.dart';
+import 'chat_ui/chat_theme.dart';
+import 'chat_ui/chat_empty_state.dart';
 import 'call_session.dart';
 import 'voice_message_player.dart';
 import 'polish_widgets.dart';
@@ -10269,6 +10271,28 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  bool get _directPeerIsOnline {
+    final peer = profiles[_directPeerId];
+    final value = peer?['is_online'];
+    return value == true || value?.toString().toLowerCase() == 'true';
+  }
+
+  String get _directPeerPresenceLabel {
+    final peer = profiles[_directPeerId];
+    if (peer == null) return 'گفتگوی خصوصی';
+    if (_directPeerIsOnline) return 'آنلاین';
+    final rawLastSeen = peer['last_seen'];
+    final lastSeen = rawLastSeen == null
+        ? null
+        : DateTime.tryParse(rawLastSeen.toString())?.toLocal();
+    if (lastSeen == null) return 'گفتگوی خصوصی';
+    final elapsed = DateTime.now().difference(lastSeen);
+    if (elapsed.isNegative || elapsed.inMinutes < 1) return 'آخرین بازدید: به‌تازگی';
+    if (elapsed.inMinutes < 60) return 'آخرین بازدید: ${elapsed.inMinutes} دقیقه پیش';
+    if (elapsed.inHours < 24) return 'آخرین بازدید: ${elapsed.inHours} ساعت پیش';
+    return 'آخرین بازدید: ${_dateLabel(lastSeen.toIso8601String())}';
+  }
+
   Widget _dateSeparator(String label) {
     final scheme = Theme.of(context).colorScheme;
     return Center(
@@ -11950,6 +11974,31 @@ class _ChatPageState extends State<ChatPage> {
         )).toList(),
       ),
     );
+  }
+
+  Future<void> _retryQueuedMessage(String clientMessageId) async {
+    if (_flushingOutbox || !mounted) return;
+    final index = _offlineOutbox.indexWhere(
+      (item) => item['client_message_id']?.toString() == clientMessageId,
+    );
+    if (index < 0) {
+      await load();
+      return;
+    }
+    setState(() => _flushingOutbox = true);
+    try {
+      final connectivity = await Connectivity().checkConnectivity();
+      if (connectivity.contains(ConnectivityResult.none)) {
+        if (mounted) showMsg(context, 'اتصال اینترنت برقرار نیست؛ پیام در صف باقی می‌ماند.');
+        return;
+      }
+      await _deliverOfflineMessage(_offlineOutbox[index]);
+    } catch (error) {
+      debugPrint('Single queued message retry failed: $error');
+      if (mounted) showMsg(context, 'ارسال دوباره ناموفق بود؛ پیام در صف باقی ماند.');
+    } finally {
+      if (mounted) setState(() => _flushingOutbox = false);
+    }
   }
 
   bool _isPermanentMessageWriteError(Object error) {
@@ -13741,8 +13790,8 @@ class _ChatPageState extends State<ChatPage> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     // Use the active app accent in both light and dark modes so selecting a
     // palette changes real message bubbles, not just the settings preview.
-    final myBubble = scheme.primary.withValues(alpha: dark ? .88 : .82);
-    final otherBubble = scheme.surfaceContainerHighest.withValues(alpha: dark ? .94 : .92);
+    final myBubble = GapResanChatTheme.outgoingBubble(scheme, dark);
+    final otherBubble = GapResanChatTheme.incomingBubble(scheme, dark);
     final textColor = mine
         ? Colors.white
         : scheme.onSurface;
@@ -13927,31 +13976,14 @@ class _ChatPageState extends State<ChatPage> {
                             Color.lerp(otherBubble, scheme.primary, dark ? .06 : .035)!,
                           ],
                   ),
-                  borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(22),
-                    topRight: const Radius.circular(22),
-                    bottomLeft: Radius.circular(mine ? 22 : 7),
-                    bottomRight: Radius.circular(mine ? 7 : 22),
-                  ),
+                  borderRadius: GapResanChatTheme.bubbleRadius(mine),
                   border: Border.all(
                     color: mine
                         ? Colors.white.withValues(alpha: dark ? .13 : .26)
                         : scheme.primary.withValues(alpha: dark ? .18 : .10),
                     width: 1,
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (mine ? myBubble : Colors.black).withValues(alpha: dark ? .34 : .13),
-                      blurRadius: 14,
-                      spreadRadius: -5,
-                      offset: Offset(0, 4),
-                    ),
-                    BoxShadow(
-                      color: Colors.white.withValues(alpha: dark ? .025 : .70),
-                      blurRadius: 2,
-                      offset: Offset(0, -1),
-                    ),
-                  ],
+                  boxShadow: GapResanChatTheme.bubbleShadows(mine: mine, dark: dark, bubble: myBubble),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -14663,7 +14695,7 @@ class _ChatPageState extends State<ChatPage> {
       resizeToAvoidBottomInset: false,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        backgroundColor: scheme.surface.withValues(alpha: .88),
+        backgroundColor: GapResanChatTheme.headerSurface(scheme, dark),
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
@@ -14815,10 +14847,10 @@ class _ChatPageState extends State<ChatPage> {
                     right: -1,
                     bottom: -1,
                     child: Container(
-                      width: 9,
-                      height: 9,
+                      width: 10,
+                      height: 10,
                       decoration: BoxDecoration(
-                        color: Color(0xFF35C759),
+                        color: _directPeerIsOnline ? const Color(0xFF20B978) : scheme.outline,
                         shape: BoxShape.circle,
                         border: Border.all(color: scheme.surface, width: 2),
                       ),
@@ -14837,7 +14869,7 @@ class _ChatPageState extends State<ChatPage> {
                     _isSyncing
                         ? 'در حال اتصال…'
                         : (_chatType == 'direct'
-                            ? 'گفتگوی خصوصی'
+                            ? _directPeerPresenceLabel
                             : (_chatType == 'group'
                                 ? '$_groupMemberCount عضو • $_groupOnlineCount فعال'
                                 : 'کانال')),
@@ -14917,8 +14949,8 @@ class _ChatPageState extends State<ChatPage> {
                 },
                 child: loading
                   ? Center(child: CircularProgressIndicator())
-                  : messages.isEmpty
-                      ? Center(child: Text(trUi('هنوز پیامی یا سابقه تماسی وجود ندارد.')))
+                  : displayItems.isEmpty
+                      ? const ChatEmptyState()
                       : Stack(
                           children: [
                             ListView.builder(
