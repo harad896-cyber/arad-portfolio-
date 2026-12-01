@@ -68,7 +68,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
         'p_expires_at':expiresAt?.toUtc().toIso8601String(),
         'p_requires_approval':requiresApproval || groupRequiresApproval,
       });
-      if(mounted)setState(()=>{code:r.toString(),activeInviteExists:true});
+      if(mounted)setState(() { code=r.toString(); activeInviteExists=true; });
       toast('لینک امن \${channel?'کانال':'گروه'} ساخته شد. کد محرمانه فقط در همین صفحه نمایش داده می‌شود.');
     } catch(e) {
       toast('ساخت لینک ناموفق بود: $e');
@@ -82,7 +82,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
     setState(()=>busy=true);
     try {
       await db.rpc('revoke_conversation_invite',params:{'p_conversation_id':widget.conversationId});
-      if(mounted)setState(()=>{code=null,activeInviteExists:false});
+      if(mounted)setState(() { code=null; activeInviteExists=false; });
       toast('لینک دعوت در سرور باطل شد.');
     } catch(e) {
       toast('باطل کردن لینک ناموفق بود: $e');
