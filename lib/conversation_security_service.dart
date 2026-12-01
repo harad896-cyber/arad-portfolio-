@@ -18,13 +18,9 @@ class ConversationSecurityService {
     final map = Map<String, dynamic>.from(raw as Map);
     final permissions = Map<String, dynamic>.from(map['permissions'] as Map? ?? const {});
     permissions['comments_enabled'] = map['comments_enabled'] == true;
-    for (final key in const ['mention_all','approve_join','remove_members']) {
-      final result = await client.rpc('has_conversation_permission', params: {
-        'p_conversation_id': conversationId,
-        'p_permission': key,
-      });
-      permissions[key] = result == true;
-    }
+    // One authoritative server round-trip returns the complete permission
+    // snapshot. Do not call the SECURITY DEFINER helper once per permission.
+    permissions['remove_members'] = permissions['ban_members'] == true;
     return ConversationAccess(
       type: map['type']?.toString() ?? 'group',
       role: map['role']?.toString() ?? 'member',
