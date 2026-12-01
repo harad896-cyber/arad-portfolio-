@@ -10408,6 +10408,7 @@ class _ChatPageState extends State<ChatPage> {
   bool voiceCancelArmed = false;
   String _chatType = 'direct';
   bool _canManageConversation = false;
+  bool _canModerateConversation = false;
   bool _chatTypeReady = false;
   ConversationAccess? _conversationAccess;
   String? _lastSecureInviteUrl;
@@ -11264,6 +11265,7 @@ class _ChatPageState extends State<ChatPage> {
       setState(() {
         _chatType = resolvedType;
         _canManageConversation = false;
+        _canModerateConversation = false;
         _conversationAccess = null;
         _chatTypeReady = false;
       });
@@ -11276,12 +11278,14 @@ class _ChatPageState extends State<ChatPage> {
         _conversationAccess = access;
         _chatType = access.type;
         _canManageConversation = access.isManager;
+        _canModerateConversation = access.can('add_members') || access.can('remove_members') || access.can('ban_members') || access.can('mute_members');
         _chatTypeReady = true;
       });
     } catch (error) {
       debugPrint('Chat type/management access could not be resolved: $error');
       if (mounted) setState(() {
         _canManageConversation = false;
+        _canModerateConversation = false;
         _conversationAccess = null;
         _chatTypeReady = false;
       });
@@ -15044,8 +15048,8 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _openGroupManagement() async {
-    if (!await _isGroupAdmin()) {
-      if (mounted) showMsg(context, 'فقط مدیر یا مالک می‌تواند این بخش را مدیریت کند.');
+    if (!_canManageConversation && !_canModerateConversation) {
+      if (mounted) showMsg(context, 'برای مدیریت اعضا یا تنظیمات این گفتگو مجوز لازم است.');
       return;
     }
     if (!mounted) return;
@@ -15060,8 +15064,10 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _openConversationInvite() async {
-    if (_conversationAccess?.can('create_invite_link') != true) {
-      if (mounted) showMsg(context, 'طبق مجوزهای این گفتگو، اجازه ساخت لینک دعوت را ندارید.');
+    final canCreate = _conversationAccess?.can('create_invite_link') == true;
+    final canRevoke = _conversationAccess?.can('revoke_invite_link') == true;
+    if (!canCreate && !canRevoke) {
+      if (mounted) showMsg(context, 'مجوز مدیریت لینک دعوت را ندارید.');
       return;
     }
     await Navigator.push(context, MaterialPageRoute(
@@ -15267,11 +15273,11 @@ class _ChatPageState extends State<ChatPage> {
               PopupMenuItem(value: 'media', child: ListTile(dense: true, leading: Icon(Icons.photo_library_outlined), title: Text(trUi('رسانه‌ها و فایل‌ها')))),
               PopupMenuItem(value: 'info', child: ListTile(dense: true, leading: Icon(Icons.info_outline_rounded), title: Text(trUi('اطلاعات گفتگو')))),
               if (_chatType == 'group' || _chatType == 'channel') ...[
-                if (_canManageConversation)
+                if (_canManageConversation || _canModerateConversation)
                   PopupMenuItem(value: 'manage', child: ListTile(dense: true, leading: Icon(Icons.admin_panel_settings_rounded), title: Text(_chatType == 'channel' ? 'مدیریت کانال' : 'مدیریت گروه'))),
                 if (_conversationAccess?.isManager == true)
                   PopupMenuItem(value: 'permissions', child: ListTile(dense: true, leading: Icon(Icons.tune_rounded), title: Text('ماتریس مجوزها'))),
-                if (_canManageConversation)
+                if (_conversationAccess?.can('create_invite_link') == true || _conversationAccess?.can('revoke_invite_link') == true)
                   PopupMenuItem(value: 'invite', child: ListTile(dense: true, leading: Icon(Icons.link_rounded), title: Text(_chatType == 'channel' ? 'لینک دعوت کانال' : 'لینک دعوت گروه'))),
               ],
               PopupMenuItem(value: 'appearance', child: ListTile(dense: true, leading: Icon(Icons.wallpaper_rounded), title: Text('پس‌زمینه و ظاهر چت'))),
@@ -16170,11 +16176,12 @@ class _ChatPageState extends State<ChatPage> {
               ConversationActionBar(
                 type: _chatType,
                 muted: _chatNotificationsMuted,
-                canCreateInvite: (_conversationAccess?.can('create_invite_link') ?? false) || (_conversationAccess?.can('revoke_invite_link') ?? false),
+                canCreateInvite: _conversationAccess?.can('create_invite_link') ?? false,
+                canRevokeInvite: _conversationAccess?.can('revoke_invite_link') ?? false,
                 canAddMembers: _chatType == 'group' && (_conversationAccess?.can('add_members') ?? false),
                 isAdmin: _conversationAccess?.isManager ?? false,
                 onToggleMute: _toggleChatNotifications,
-                onInvite: _showSecureInviteDialog,
+                onInvite: _openConversationInvite,
                 onLeave: _conversationAccess?.role == 'owner' ? null : _leaveConversation,
                 onSearch: _openConversationSearch,
                 onInfo: _openChatProfile,
