@@ -36,6 +36,8 @@ import 'group_management.dart' as group_management;
 import 'group_advanced_admin.dart';
 import 'channel_management.dart';
 import 'invite.dart';
+import 'conversation_security_service.dart';
+import 'conversation_action_bar.dart';
 import 'profile_page.dart' hide PostgrestException;
 import 'chat_background_page.dart';
 import 'chat_wallpaper_pattern.dart';
@@ -10366,6 +10368,9 @@ class _ChatPageState extends State<ChatPage> {
   bool voiceCancelArmed = false;
   String _chatType = 'direct';
   bool _canManageConversation = false;
+  ConversationAccess? _conversationAccess;
+  String? _lastSecureInviteUrl;
+  String? _lastSecureInviteId;
   bool get _canPostToConversation => _chatType != 'channel' || _canManageConversation;
   String? _localChatTitle;
   String _groupAvatarUrl = '';
@@ -11211,8 +11216,18 @@ class _ChatPageState extends State<ChatPage> {
         _canManageConversation = false;
       });
       // Resolve the role only after the real conversation type is known.
-      final canManage = await _isGroupAdmin();
-      if (mounted) setState(() => _canManageConversation = canManage);
+      try {
+        final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
+        if (mounted) setState(() {
+          _conversationAccess = access;
+          _chatType = access.type;
+          _canManageConversation = access.isManager;
+        });
+      } catch (accessError) {
+        debugPrint('Conversation permission matrix is not available yet: $accessError');
+        final canManage = await _isGroupAdmin();
+        if (mounted) setState(() => _canManageConversation = canManage);
+      }
     } catch (error) {
       debugPrint('Chat type/management access could not be resolved: $error');
       if (mounted) setState(() {
@@ -13053,6 +13068,68 @@ class _ChatPageState extends State<ChatPage> {
     } catch (e) {
       if (mounted) showMsg(context, 'ساخت لینک گروه ناموفق بود: ${_friendlyError(e.toString())}');
     }
+  }
+
+  Future<void> _showSecureInviteDialog() async {
+    final access = _conversationAccess;
+    if (access == null || !access.can('create_invite_link')) {
+      if (mounted) showMsg(context, 'مجوز ساخت لینک دعوت را ندارید.');
+      return;
+    }
+    try {
+      final invite = await ConversationSecurityService(supabase).createInvite(widget.id, expiresAt: DateTime.now().toUtc().add(const Duration(days: 7)));
+      final token = invite['token']?.toString() ?? '';
+      final inviteId = invite['id']?.toString() ?? '';
+      if (token.isEmpty || inviteId.isEmpty) throw StateError('سرور لینک دعوت معتبر برنگرداند.');
+      final link = 'arad://invite/$token';
+      _lastSecureInviteUrl = link;
+      _lastSecureInviteId = inviteId;
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('لینک دعوت امن'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('این لینک از بک‌اند ساخته شده و پس از ۷ روز منقضی می‌شود.'),
+          const SizedBox(height: 12),
+          SelectableText(link, style: const TextStyle(fontSize: 13)),
+          const SizedBox(height: 8),
+          Text('وضعیت: فعال', style: TextStyle(color: Theme.of(dialogContext).colorScheme.primary, fontWeight: FontWeight.w800)),
+        ]),
+        actions: [
+          TextButton(onPressed: () async { await Clipboard.setData(ClipboardData(text: link)); if (dialogContext.mounted) Navigator.pop(dialogContext); if (mounted) showMsg(context, 'لینک دعوت کپی شد.'); }, child: const Text('کپی لینک')),
+          if (access.can('revoke_invite_link')) TextButton(onPressed: () async {
+            try { await ConversationSecurityService(supabase).revokeInvite(inviteId); _lastSecureInviteUrl = null; _lastSecureInviteId = null; if (dialogContext.mounted) Navigator.pop(dialogContext); if (mounted) showMsg(context, 'لینک دعوت باطل شد.'); }
+            catch (e) { if (mounted) showMsg(context, 'ابطال لینک ناموفق بود: ${_friendlyError(e.toString())}'); }
+          }, child: const Text('ابطال لینک')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('بستن')),
+        ],
+      ));
+    } catch (e) {
+      if (mounted) showMsg(context, 'ساخت لینک دعوت ناموفق بود: ${_friendlyError(e.toString())}');
+    }
+  }
+
+  Future<void> _leaveConversation() async {
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('خروج از گفتگو'),
+      content: const Text('آیا مطمئن هستید که می‌خواهید از این گفتگو خارج شوید؟'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('لغو')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('خروج'))],
+    ));
+    if (confirmed != true) return;
+    try { await ConversationSecurityService(supabase).leave(widget.id); if (mounted) Navigator.of(context).pop(); }
+    catch (e) { if (mounted) showMsg(context, 'خروج ناموفق بود: ${_friendlyError(e.toString())}'); }
+  }
+
+  Future<void> _reportConversation() async {
+    final reason = TextEditingController();
+    final value = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('گزارش گفتگو'),
+      content: TextField(controller: reason, maxLines: 3, decoration: const InputDecoration(hintText: 'دلیل گزارش را بنویسید')),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لغو')), FilledButton(onPressed: () => Navigator.pop(ctx, reason.text.trim()), child: const Text('ارسال گزارش'))],
+    ));
+    reason.dispose();
+    if (value == null || value.isEmpty) return;
+    try { await supabase.rpc('report_conversation', params: {'p_conversation_id': widget.id, 'p_reason': value}); if (mounted) showMsg(context, 'گزارش شما ثبت شد.'); }
+    catch (e) { if (mounted) showMsg(context, 'ثبت گزارش ناموفق بود: ${_friendlyError(e.toString())}'); }
   }
 
   Future<void> copyMessageLink(Map<String, dynamic> message) async {
@@ -15269,6 +15346,24 @@ class _ChatPageState extends State<ChatPage> {
                     ],
                   ),
                 ),
+              ),
+            if (!recordingVoice && (_chatType == 'group' || _chatType == 'channel') && _conversationAccess != null)
+              ConversationActionBar(
+                type: _chatType,
+                muted: _chatNotificationsMuted,
+                canAddMembers: _chatType == 'group' && (_conversationAccess?.can('add_members') ?? false),
+                canCreateInvite: _conversationAccess?.can('create_invite_link') ?? false,
+                onToggleMute: _toggleChatNotifications,
+                onAddMembers: _openGroupManagement,
+                onInvite: _showSecureInviteDialog,
+                onCopyLink: () async {
+                  final link = _lastSecureInviteUrl;
+                  if (link == null) { await _showSecureInviteDialog(); return; }
+                  await Clipboard.setData(ClipboardData(text: link));
+                  if (mounted) showMsg(context, 'لینک دعوت کپی شد.');
+                },
+                onLeave: _leaveConversation,
+                onReport: _reportConversation,
               ),
             if (!recordingVoice)
               SafeArea(
