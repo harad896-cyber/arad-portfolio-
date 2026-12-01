@@ -7,6 +7,7 @@ import 'channel_management.dart';
 import 'polish_widgets.dart';
 import 'chat_core/conversation_permissions_page.dart';
 import 'conversation_permission_matrix_page.dart';
+import 'conversation_security_service.dart';
 
 class GroupProfilePage extends StatefulWidget {
   final String conversationId;
@@ -52,10 +53,12 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   }
 
   Future<void> load() async {
-    if (mounted && group == null) setState(() { loading = true; loadError = null; });
+    if (mounted && group == null) {
+      setState(() { loading = true; loadError = null; });
+    }
     try {
-      // Group details, membership and audit history are independent reads.
-      // Load them together to avoid serial network waits when opening management.
+      // The server is the authority for role resolution and permissions.
+      // Never infer add/edit rights from legacy UI flags or a partial member row.
       final initialReads = await Future.wait<dynamic>([
         db.from('conversations')
             .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds')
@@ -77,48 +80,58 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             return <Map<String, dynamic>>[];
           }
         }(),
+        ConversationSecurityService(db).loadAccess(widget.conversationId),
       ]);
+
       final g = Map<String, dynamic>.from(initialReads[0] as Map);
-      if (g['type']?.toString() != 'group') throw Exception('این شناسه مربوط به گروه نیست؛ برای کانال از مدیریت کانال استفاده کنید.');
+      if (g['type']?.toString() != 'group') {
+        throw Exception('این شناسه مربوط به گروه نیست؛ برای کانال از مدیریت کانال استفاده کنید.');
+      }
       final ms = List<Map<String, dynamic>>.from(initialReads[1] as List);
       final events = List<Map<String, dynamic>>.from(initialReads[2] as List);
+      final access = initialReads[3] as ConversationAccess;
+
       final ids = ms.map((m) => m['user_id'].toString()).toSet();
-      for (final event in events) { if (event['actor_id'] != null) ids.add(event['actor_id'].toString()); if (event['target_user_id'] != null) ids.add(event['target_user_id'].toString()); }
+      for (final event in events) {
+        if (event['actor_id'] != null) ids.add(event['actor_id'].toString());
+        if (event['target_user_id'] != null) ids.add(event['target_user_id'].toString());
+      }
       final idList = ids.toList();
       List<Map<String, dynamic>> ps = [];
       if (idList.isNotEmpty) {
-        // Optional presence/verification columns may not exist in older Supabase schemas.
-        // Keep the group page usable even if those optional profile fields are unavailable.
         try {
-          ps = List<Map<String, dynamic>>.from(await db.from('profiles').select('id,display_name,username,avatar_url,is_verified,is_online,last_seen').inFilter('id', idList));
+          ps = List<Map<String, dynamic>>.from(
+            await db.from('profiles')
+                .select('id,display_name,username,avatar_url,is_verified,is_online,last_seen')
+                .inFilter('id', idList),
+          );
         } catch (_) {
           try {
-            ps = List<Map<String, dynamic>>.from(await db.from('profiles').select('id,display_name,username,avatar_url').inFilter('id', idList));
+            ps = List<Map<String, dynamic>>.from(
+              await db.from('profiles')
+                  .select('id,display_name,username,avatar_url')
+                  .inFilter('id', idList),
+            );
           } catch (_) {
             ps = [];
           }
         }
       }
-      final uid = db.auth.currentUser?.id;
-      final isOwner = uid != null && g['created_by']?.toString() == uid;
-      final isAdmin = isOwner || (uid != null && ms.any((m) => m['user_id']?.toString() == uid && ['admin', 'owner'].contains(m['role'])));
-      Map<String,dynamic> permissions = {};
-      if (isAdmin && !isOwner && uid != null) {
-        try {
-          final row = await db.from('group_admin_permissions').select('can_add_members,can_edit_group').eq('conversation_id', widget.conversationId).eq('user_id', uid).maybeSingle();
-          if (row != null) permissions = Map<String,dynamic>.from(row);
-        } catch (_) {}
-      }
+
       if (!mounted) return;
       setState(() {
-        group = g; members = ms; auditEvents = events; loadError = null;
+        group = g;
+        members = ms;
+        auditEvents = events;
+        loadError = null;
         final memberIds = ms.map((m) => m['user_id'].toString()).toSet();
-        onlineCount = ps.where((p) => memberIds.contains(p['id'].toString()) && p['is_online'] == true).length;
+        onlineCount = ps.where((p) =>
+            memberIds.contains(p['id'].toString()) && p['is_online'] == true).length;
         profiles = {for (final p in ps) p['id'].toString(): p};
-        owner = isOwner;
-        admin = isAdmin;
-        canAddMembers = isOwner || (isAdmin && permissions['can_add_members'] != false) || g['only_admins_can_add'] != true;
-        canEditGroup = isOwner || permissions['can_edit_group'] == true;
+        owner = access.role == 'owner';
+        admin = access.isManager;
+        canAddMembers = access.can('add_members');
+        canEditGroup = access.can('edit_group_info');
         loading = false;
       });
     } catch (e) {
