@@ -39,6 +39,7 @@ import 'invite.dart';
 import 'conversation_security_service.dart';
 import 'conversation_action_bar.dart';
 import 'conversation_permission_matrix_page.dart';
+import 'conversation_add_members_page.dart';
 import 'profile_page.dart' hide PostgrestException;
 import 'chat_background_page.dart';
 import 'chat_wallpaper_pattern.dart';
@@ -14860,6 +14861,20 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _openAddMembers() async {
+    if (_chatType != 'group' || _conversationAccess?.can('add_members') != true) {
+      if (mounted) showMsg(context, 'مجوز افزودن عضو را ندارید.');
+      return;
+    }
+    final added = await Navigator.push<int>(context, MaterialPageRoute(
+      builder: (_) => ConversationAddMembersPage(conversationId: widget.id, title: widget.title),
+    ));
+    if (added != null && mounted) {
+      await load();
+      showMsg(context, added > 0 ? '$added عضو به گروه اضافه شد.' : 'عضو جدیدی اضافه نشد.');
+    }
+  }
+
   Future<void> _openGroupManagement() async {
     if (!await _isGroupAdmin()) {
       if (mounted) showMsg(context, 'فقط مدیر یا مالک می‌تواند این بخش را مدیریت کند.');
@@ -15424,7 +15439,7 @@ class _ChatPageState extends State<ChatPage> {
                 canAddMembers: _chatType == 'group' && (_conversationAccess?.can('add_members') ?? false),
                 canCreateInvite: _conversationAccess?.can('create_invite_link') ?? false,
                 onToggleMute: _toggleChatNotifications,
-                onAddMembers: _openGroupManagement,
+                onAddMembers: _openAddMembers,
                 onInvite: _showSecureInviteDialog,
                 onCopyLink: () async {
                   final link = _lastSecureInviteUrl;
