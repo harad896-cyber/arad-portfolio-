@@ -186,6 +186,20 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
   final db=Supabase.instance.client; Map<String,dynamic>? c; List<Map<String,dynamic>> subscribers=[]; List<Map<String,dynamic>> channelAdmins=[]; bool loading=true,busy=false,canManage=false,canEditChannel=false,canAddSubscribers=false,canRemoveSubscribers=false,canMuteSubscribers=false; String? loadError;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   bool get owner=>c!=null&&c!['created_by']?.toString().isEmpty==false&&c!['created_by'].toString()==db.auth.currentUser?.id;
+  String _roleFor(Map<String, dynamic> member) {
+    final id = member['user_id']?.toString() ?? '';
+    if (id.isEmpty) return 'subscriber';
+    if (id == c?['created_by']?.toString()) return 'owner';
+    final admin = channelAdmins.where((row) => row['user_id']?.toString() == id).firstOrNull;
+    final role = admin?['role']?.toString() ?? member['role']?.toString();
+    if (role == 'owner') return 'owner';
+    if (role == 'admin') return 'admin';
+    if (role == 'moderator') return 'moderator';
+    return 'subscriber';
+  }
+  int get _subscriberCount => subscribers.where((m) => _roleFor(m) == 'subscriber').length;
+  int get _adminCount => subscribers.where((m) => _roleFor(m) == 'admin').length;
+  int get _moderatorCount => subscribers.where((m) => _roleFor(m) == 'moderator').length;
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
   Future<void> load() async {
     try {
@@ -601,7 +615,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                               ) || member['role'] == 'admin';
                               final isModerator = channelAdmins.any(
                                 (a) => a['user_id']?.toString() == id && a['role'] == 'moderator',
-                              );
+                              ) || member['role'] == 'moderator';
                               final isOwner = id == c?['created_by']?.toString();
                               final isMuted = memberRestrictions[id]?['muted'] == true;
                               final canTargetMute = id != c?['created_by']?.toString() &&
@@ -733,7 +747,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
               ),
               title: Text((x['title'] ?? widget.title).toString(),
                   style: const TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: Text('${subscribers.length} مشترک • ${x['is_public'] == true ? 'عمومی' : 'خصوصی'}'),
+              subtitle: Text('${_subscriberCount} مشترک • ${_adminCount} مدیر • ${_moderatorCount} ناظر • ${x['is_public'] == true ? 'عمومی' : 'خصوصی'}'),
               trailing: IconButton(
                 tooltip: 'ویرایش نام و توضیحات',
                 onPressed: canEditChannel && !busy ? edit : null,
@@ -766,8 +780,27 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
             child: ExpansionTile(
               leading: const Icon(Icons.tune_rounded),
               title: const Text('دسترسی کانال'),
+              subtitle: const Text('قوانین انتشار، عضویت و دیده‌شدن کانال'),
               subtitle: const Text('عمومی یا خصوصی بودن و لینک دعوت'),
               children: [
+                ListTile(
+                  leading: const Icon(Icons.campaign_outlined),
+                  title: const Text('انتشار پیام فقط برای مدیریت'),
+                  subtitle: const Text('مشترکان فقط می‌خوانند؛ مالک و مدیران پست منتشر می‌کنند.'),
+                  trailing: const Icon(Icons.lock_rounded),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.person_add_alt_1_rounded),
+                  title: const Text('افزودن مشترک فقط توسط مدیریت'),
+                  subtitle: const Text('مشترک عادی نمی‌تواند افراد را به کانال اضافه کند.'),
+                  trailing: const Icon(Icons.lock_rounded),
+                ),
+                SwitchListTile(
+                  title: const Text('تأیید عضویت توسط مدیریت'),
+                  subtitle: const Text('درخواست عضویت قبل از اضافه شدن بررسی می‌شود.'),
+                  value: x['join_approval'] == true,
+                  onChanged: canEditChannel && !busy ? (v) => save(approval: v) : null,
+                ),
                 SwitchListTile(
                   title: const Text('کانال عمومی'),
                   subtitle: Text(x['is_public'] == true
