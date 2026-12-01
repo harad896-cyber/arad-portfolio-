@@ -417,3 +417,110 @@ revoke all on function public.add_group_members(uuid,uuid[]),public.add_channel_
   public.seed_conversation_role_permissions() from public,anon;
 grant execute on function public.add_group_members(uuid,uuid[]),public.add_channel_subscribers(uuid,uuid[]),
   public.remove_group_member(uuid,uuid),public.get_conversation_permission_matrix(uuid) to authenticated;
+
+
+-- Enforce non-send permissions at the database boundary as well.
+create or replace function private.enforce_group_channel_message_permission()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+declare v_type text;
+begin
+  select c.type into v_type from public.conversations c where c.id=new.conversation_id;
+  if v_type='channel' and not public.has_conversation_permission(new.conversation_id,'send_messages',new.sender_id) then
+    raise exception 'channel_admins_only' using errcode='42501';
+  end if;
+  if v_type='group' and not public.has_conversation_permission(new.conversation_id,'send_messages',new.sender_id) then
+    raise exception 'group_send_permission_denied' using errcode='42501';
+  end if;
+  if v_type='group' and coalesce(new.body,'') ~* '(^|[[:space:]])@(all|everyone)([[:space:]]|$)'
+     and not public.has_conversation_permission(new.conversation_id,'mention_all',new.sender_id) then
+    raise exception 'mention_all_permission_denied' using errcode='42501';
+  end if;
+  return new;
+end $$;
+
+create or replace function private.enforce_message_update_delete_permission()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+declare v_conversation_id uuid; v_sender_id uuid;
+begin
+  v_conversation_id:=old.conversation_id;
+  v_sender_id:=old.sender_id;
+  if tg_op='DELETE' then
+    if v_sender_id<>auth.uid() and not public.has_conversation_permission(v_conversation_id,'delete_messages',auth.uid()) then
+      raise exception 'delete_message_permission_denied' using errcode='42501';
+    end if;
+    return old;
+  end if;
+  if (new.deleted_at is distinct from old.deleted_at or new.body is distinct from old.body)
+     and v_sender_id<>auth.uid()
+     and not public.has_conversation_permission(v_conversation_id,'delete_messages',auth.uid()) then
+    raise exception 'edit_or_delete_message_permission_denied' using errcode='42501';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists messages_enforce_update_delete_permission on public.messages;
+create trigger messages_enforce_update_delete_permission
+before update or delete on public.messages
+for each row execute function private.enforce_message_update_delete_permission();
+
+create or replace function private.enforce_conversation_info_permission()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+begin
+  if (new.title is distinct from old.title
+      or new.description is distinct from old.description
+      or new.username is distinct from old.username
+      or new.avatar_url is distinct from old.avatar_url
+      or new.is_public is distinct from old.is_public)
+     and not public.has_conversation_permission(old.id,'edit_group_info',auth.uid()) then
+    raise exception 'edit_conversation_info_permission_denied' using errcode='42501';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists conversations_enforce_info_permission on public.conversations;
+create trigger conversations_enforce_info_permission
+before update on public.conversations
+for each row execute function private.enforce_conversation_info_permission();
+
+create or replace function private.enforce_group_pin_permission()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+declare v_cid uuid;
+begin
+  v_cid:=case when tg_op='DELETE' then old.conversation_id else new.conversation_id end;
+  if not public.has_conversation_permission(v_cid,'pin_messages',auth.uid()) then
+    raise exception 'pin_message_permission_denied' using errcode='42501';
+  end if;
+  if tg_op='DELETE' then return old; end if;
+  return new;
+end $$;
+
+drop trigger if exists group_pinned_messages_permission on public.group_pinned_messages;
+create trigger group_pinned_messages_permission
+before insert or delete on public.group_pinned_messages
+for each row execute function private.enforce_group_pin_permission();
+
+create or replace function private.enforce_group_ban_permission()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+declare v_cid uuid;
+begin
+  v_cid:=case when tg_op='DELETE' then old.conversation_id else new.conversation_id end;
+  if not public.has_conversation_permission(v_cid,'mute_members',auth.uid()) then
+    raise exception 'mute_member_permission_denied' using errcode='42501';
+  end if;
+  if tg_op='DELETE' then return old; end if;
+  return new;
+end $$;
+
+drop trigger if exists group_banned_members_permission on public.group_banned_members;
+create trigger group_banned_members_permission
+before insert or update or delete on public.group_banned_members
+for each row execute function private.enforce_group_ban_permission();
+
+revoke all on function private.enforce_message_update_delete_permission(),
+  private.enforce_conversation_info_permission(),private.enforce_group_pin_permission(),
+  private.enforce_group_ban_permission() from public,anon,authenticated;
