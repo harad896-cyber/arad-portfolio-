@@ -19,15 +19,19 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
 
   static const permissions = <String,String>{
     'send_messages':'ارسال پیام',
+    'send_media':'ارسال رسانه',
     'add_members':'افزودن عضو',
-    'remove_members':'حذف عضو',
+    'ban_members':'محروم‌سازی عضو',
     'create_invite_link':'ساخت لینک دعوت',
     'revoke_invite_link':'ابطال لینک دعوت',
     'pin_messages':'سنجاق پیام',
     'delete_messages':'حذف پیام',
     'edit_group_info':'ویرایش اطلاعات',
     'mention_all':'منشن همه',
-    'mute_members':'محدودکردن اعضا',
+    'mute_members':'بی‌صداکردن عضو',
+    'react':'واکنش به پست‌ها',
+    'comment':'دیدگاه‌گذاری',
+    'view_members':'مشاهده اعضا',
     'approve_join':'تأیید درخواست عضویت',
   };
 
@@ -91,13 +95,20 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
                 subtitle: Text(role == 'admin' && access?.role != 'owner' ? 'تغییر مجوز مدیر فقط در اختیار مالک است.' : 'تنظیم دسترسی‌های این نقش'),
                 children: [
                   for (final entry in permissions.entries)
-                    if (!(isChannel && role != 'admin' && entry.key == 'send_messages'))
-                      SwitchListTile(
-                        dense: true,
-                        title: Text(entry.value),
-                        value: valueOf(role, entry.key),
-                        onChanged: saving || (role == 'admin' && access?.role != 'owner') || (isChannel && entry.key == 'send_messages') ? null : (v) => update(role, entry.key, v),
-                      ),
+                    SwitchListTile(
+                      dense: true,
+                      title: Text(entry.value),
+                      value: valueOf(role, entry.key),
+                      onChanged: saving ||
+                        (role == 'admin' && access?.role != 'owner') ||
+                        (entry.key == 'delete_messages' && role != 'admin') ||
+                        (isChannel && role != 'admin' && const {
+                          'send_messages','send_media','add_members','remove_members','create_invite_link',
+                          'revoke_invite_link','pin_messages','delete_messages','edit_group_info',
+                          'mute_members','ban_members','approve_join',
+                        }.contains(entry.key))
+                        ? null : (v) => update(role, entry.key, v),
+                    ),
                 ],
               ),
             ),
