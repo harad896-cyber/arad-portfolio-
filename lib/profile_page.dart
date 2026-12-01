@@ -114,7 +114,7 @@ class _ProfilePageState extends State<ProfilePage> {
         }
       }
       if (avatarBucket != null && avatarBucket.public == false) {
-        return await supabase.storage.from('avatars')
+        return await supabase.storage.from('profile-avatars')
             .createSignedUrl(objectPath, 3600)
             .timeout(const Duration(seconds: 5));
       }
@@ -123,7 +123,7 @@ class _ProfilePageState extends State<ProfilePage> {
       // so continue with its canonical public URL.
       debugPrint('Could not inspect avatars bucket visibility: $error');
     }
-    return supabase.storage.from('avatars').getPublicUrl(objectPath);
+    return supabase.storage.from('profile-avatars').getPublicUrl(objectPath);
   }
 
   Future<void> loadProfile() async {
@@ -452,8 +452,8 @@ class _ProfilePageState extends State<ProfilePage> {
       final bytes = _prepareAvatarBytes(originalBytes);
       final uid = supabase.auth.currentUser!.id;
       final path = '$uid/avatar.jpg';
-      await supabase.storage.from('avatars').uploadBinary(path, bytes, fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
-      final canonicalUrl = supabase.storage.from('avatars').getPublicUrl(path);
+      await supabase.storage.from('profile-avatars').uploadBinary(path, bytes, fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
+      final canonicalUrl = supabase.storage.from('profile-avatars').getPublicUrl(path);
       // Store a stable Storage URL in profiles; resolve public/signed URL at read time
       // so private bucket changes and cached signed URLs do not break the profile.
       await supabase.from('profiles').upsert({'id': uid, 'avatar_url': canonicalUrl});
@@ -486,7 +486,7 @@ class _ProfilePageState extends State<ProfilePage> {
       }
       // The profile is cleared even if storage cleanup is blocked by bucket policy.
       try {
-        await supabase.storage.from('avatars').remove(['${user.id}/avatar.jpg']);
+        await supabase.storage.from('profile-avatars').remove(['${user.id}/avatar.jpg']);
       } catch (_) {}
       if (mounted) showMsg(context, 'عکس پروفایل حذف شد.');
     } catch (e) {
@@ -760,7 +760,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final verified = profile['is_verified'] == true;
     final owner = profile['is_owner'] == true || supabase.auth.currentUser?.email?.toLowerCase() == 'harad896@gmail.com';
     final profileAvatarUrl = '${profile['avatar_url'] ?? ''}'.trim();
-    final profileAvatarFallbackUrl = supabase.auth.currentUser?.id == null ? '' : supabase.storage.from('avatars').getPublicUrl('${supabase.auth.currentUser!.id}/avatar.jpg');
+    final profileAvatarFallbackUrl = supabase.auth.currentUser?.id == null ? '' : supabase.storage.from('profile-avatars').getPublicUrl('${supabase.auth.currentUser!.id}/avatar.jpg');
 
     final email = supabase.auth.currentUser?.email?.trim() ?? '';
     final phone = supabase.auth.currentUser?.phone?.trim() ?? '';
