@@ -38,6 +38,13 @@ class ConversationSecurityService {
     return Map<String, dynamic>.from(raw as Map);
   }
 
+  Future<Map<String, dynamic>> getActiveInvite(String conversationId) async {
+    final raw = await client.rpc('get_active_conversation_invite', params: {
+      'p_conversation_id': conversationId,
+    });
+    return Map<String, dynamic>.from(raw as Map);
+  }
+
   Future<void> revokeInvite(String inviteId) async {
     await client.rpc('revoke_secure_conversation_invite', params: {'p_invite_link_id': inviteId});
   }
