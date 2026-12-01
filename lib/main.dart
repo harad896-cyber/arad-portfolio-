@@ -10116,22 +10116,65 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
   Future<void> _openPublicConversation(BuildContext context, Map<String,dynamic> row) async {
     final navigator = Navigator.of(context, rootNavigator: true);
     final messenger = ScaffoldMessenger.of(context);
+    final type = (row['type'] ?? 'group').toString();
+    final uid = supabase.auth.currentUser?.id;
     try {
-      final rawId = await supabase.rpc('join_public_conversation', params: {'p_username': row['username']});
+      // Make channel subscription an explicit action. A visitor must know that
+      // channel subscribers are read-only before they join.
+      if (type == 'channel' && uid != null && row['id'] != null) {
+        final existing = await supabase.from('conversation_members')
+            .select('user_id')
+            .eq('conversation_id', row['id'])
+            .eq('user_id', uid)
+            .maybeSingle();
+        if (existing == null) {
+          if (!context.mounted) return;
+          final accepted = await showDialog<bool>(
+            context: context,
+            builder: (dialog) => AlertDialog(
+              title: const Text('عضویت در کانال'),
+              content: const Text(
+                'شما هنوز مشترک این کانال نیستید. پس از عضویت می‌توانید پست‌ها را ببینید؛ انتشار پیام فقط برای مالک و مدیران کانال است.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialog, false),
+                  child: const Text('فعلاً نه'),
+                ),
+                FilledButton.icon(
+                  onPressed: () => Navigator.pop(dialog, true),
+                  icon: const Icon(Icons.notifications_active_outlined),
+                  label: const Text('عضویت در کانال'),
+                ),
+              ],
+            ),
+          ) ?? false;
+          if (!accepted || !context.mounted) return;
+        }
+      }
+
+      final rawId = await supabase.rpc('join_public_conversation', params: {
+        'p_username': row['username'],
+      });
       final id = rawId.toString();
-      final uid = supabase.auth.currentUser?.id;
       final membership = uid == null ? null : await supabase.from('conversation_members')
-          .select('user_id').eq('conversation_id', id).eq('user_id', uid).maybeSingle();
+          .select('user_id,role').eq('conversation_id', id).eq('user_id', uid).maybeSingle();
       if (membership == null) {
         close(context, null);
-        messenger.showSnackBar(SnackBar(content: Text(trUi('درخواست عضویت ثبت شد؛ پس از تأیید مدیر می‌توانید وارد شوید.'))));
+        messenger.showSnackBar(SnackBar(content: Text(
+          type == 'channel'
+              ? 'درخواست عضویت کانال ثبت شد؛ تا تأیید مدیریت فقط مشترک محسوب نمی‌شوید.'
+              : 'درخواست عضویت ثبت شد؛ پس از تأیید مدیر می‌توانید وارد شوید.',
+        )));
         return;
       }
-      final title = (row['title'] ?? row['username'] ?? 'گروه عمومی').toString();
+      final title = (row['title'] ?? row['username'] ?? 'گفتگو').toString();
       close(context, null);
       await navigator.push(MaterialPageRoute(builder: (_) => ChatPage(id: id, title: title)));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(trUi('باز کردن گروه عمومی ناموفق بود: ${_friendlyError(e.toString())}'))));
+      messenger.showSnackBar(SnackBar(content: Text(
+        trUi('باز کردن گفتگوی عمومی ناموفق بود: ${_friendlyError(e.toString())}'),
+      )));
     }
   }
 
