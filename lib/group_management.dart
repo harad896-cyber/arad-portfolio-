@@ -1077,14 +1077,9 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           Card(
             child: ExpansionTile(
               leading: const Icon(Icons.tune_rounded),
-              title: const Text('مشخصات و دسترسی گروه'),
-              subtitle: const Text('نام، بیو، عمومی یا خصوصی بودن و عضویت'),
+              title: const Text('اختیارات گروه'),
+              subtitle: const Text('عمومی یا خصوصی بودن و شیوه عضویت'),
               children: [
-                ListTile(
-                  leading: const Icon(Icons.edit_outlined),
-                  title: const Text('ویرایش نام و بیو'),
-                  onTap: canEditGroup && !busy ? editInfo : null,
-                ),
                 SwitchListTile(
                   title: const Text('گروه عمومی'),
                   subtitle: Text(group!['is_public'] == true
@@ -1117,36 +1112,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                     ),
                   )) : null,
                 ),
-              ],
-            ),
-          ),
-          Card(
-            child: ExpansionTile(
-              leading: const Icon(Icons.shield_outlined),
-              title: const Text('ابزارهای مدیریتی'),
-              subtitle: const Text('درخواست عضویت، محدودیت و محرومیت اعضا'),
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.gavel_rounded),
-                  title: const Text('مدیریت تخلفات و محدودیت اعضا'),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(
-                    builder: (_) => GroupModerationPage(
-                      conversationId: widget.conversationId,
-                      title: widget.title,
-                    ),
-                  )),
-                ),
-                if (owner)
-                  ListTile(
-                    leading: const Icon(Icons.admin_panel_settings_outlined),
-                    title: const Text('درخواست‌ها و اختیارات مدیران'),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(
-                      builder: (_) => GroupAdvancedAdminPage(
-                        conversationId: widget.conversationId,
-                        title: widget.title,
-                      ),
-                    )),
-                  ),
               ],
             ),
           ),
