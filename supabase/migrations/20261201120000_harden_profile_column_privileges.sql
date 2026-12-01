@@ -17,7 +17,8 @@ grant select (
 ) on table public.profiles to authenticated;
 
 grant insert (
-  id, username, display_name, avatar_url, bio, is_online, last_seen
+  id, username, display_name, avatar_url, bio, is_online, last_seen,
+  profile_status, status_emoji, name_emoji
 ) on table public.profiles to authenticated;
 
 grant update (
