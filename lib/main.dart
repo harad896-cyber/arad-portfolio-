@@ -10413,6 +10413,7 @@ class _ChatPageState extends State<ChatPage> {
   ConversationAccess? _conversationAccess;
   String? _lastSecureInviteUrl;
   String? _lastSecureInviteId;
+  bool get _canReactInConversation => _chatType == 'direct' || _conversationAccess?.can('react') == true;
   bool get _canPostToConversation {
     if (!_chatTypeReady) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
@@ -11849,6 +11850,7 @@ class _ChatPageState extends State<ChatPage> {
 
   final List<String> quickReactions = const ['❤️','👍','😂','🔥','🥰','👏','😮','😢','🙏','🎉','💯','🤔'];
   Future<void> _toggleReaction(String messageId, String emoji) async {
+    if (!_canReactInConversation) return;
     final message = messages.cast<Map<String, dynamic>>().firstWhere(
       (item) => '${item['id']}' == messageId,
       orElse: () => <String, dynamic>{},
@@ -11857,6 +11859,7 @@ class _ChatPageState extends State<ChatPage> {
     await reactTo(message, emoji);
   }
   Future<void> _showReactionPicker(Map<String,dynamic> m) async {
+    if (!_canReactInConversation) return;
     final id = m['id'].toString();
     const categories = <String, List<String>>{
       'محبوب': ['❤️','👍','😂','🔥','🥰','👏','😮','😢','🙏','🎉','💯','🤔'],
@@ -13614,7 +13617,7 @@ class _ChatPageState extends State<ChatPage> {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 38, height: 4, decoration: BoxDecoration(color: scheme.onSurfaceVariant.withValues(alpha: .45), borderRadius: BorderRadius.circular(4))),
         SizedBox(height: 8),
-        Container(
+        if (_canReactInConversation) Container(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           decoration: BoxDecoration(color: scheme.surfaceContainerHighest.withValues(alpha: .65), borderRadius: BorderRadius.circular(24)),
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
@@ -13662,6 +13665,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _showMoreReactions(Map<String, dynamic> message) async {
+    if (!_canReactInConversation) return;
     const more = ['😂','😍','😎','😢','😡','👏','🎉','❤️‍🔥','💯','🙏','🤝','👀','🚀','⭐','⚡','😮','🥳','🤩','💖','🤣','😇','💪','✨','🫶','🤯'];
     final selected = await showModalBottomSheet<String>(
       context: context,
@@ -14288,7 +14292,7 @@ class _ChatPageState extends State<ChatPage> {
             if (_composerFocus.hasFocus) _composerFocus.unfocus();
             showMessageActions(m);
           },
-          onDoubleTap: () => reactTo(m, '❤️'),
+          onDoubleTap: _canReactInConversation ? () => reactTo(m, '❤️') : null,
           child: Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -15144,7 +15148,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _openChannelPostComments(Map<String,dynamic> message) async {
-    if (_chatType != 'channel' || _conversationAccess?.can('comment') != true) return;
+    if (_chatType != 'channel' || _conversationAccess?.can('comments_enabled') != true) return;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
