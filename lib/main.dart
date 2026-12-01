@@ -5509,6 +5509,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   XFile? avatarImage;
   Uint8List? avatarBytes;
   String? existingAvatarUrl;
+  String existingUsername = '';
   String? selectedCharacter;
   String? nameError;
   String? usernameError;
@@ -5521,6 +5522,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       final row = await supabase.from('profiles').select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at').eq('id', user.id).maybeSingle();
       if (row != null) {
         existingAvatarUrl = '${row['avatar_url'] ?? ''}';
+        existingUsername = '${row['username'] ?? ''}'.trim().toLowerCase();
         if ((existingAvatarUrl ?? '').startsWith('emoji:')) selectedCharacter = existingAvatarUrl!.substring(6);
         name.text = '${row['display_name'] ?? ''}';
         username.text = '${row['username'] ?? ''}';
@@ -5564,8 +5566,8 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       setState(() => nameError = 'نام نمایشی را وارد کنید.');
       return;
     }
-    if (userName.isNotEmpty && !RegExp(r'^[A-Za-z0-9_]{3,32}$').hasMatch(userName)) {
-      setState(() => usernameError = 'نام کاربری باید ۳ تا ۳۲ کاراکتر و فقط شامل حروف انگلیسی، عدد یا _ باشد.');
+    if (userName.isNotEmpty && userName.toLowerCase() != existingUsername && !RegExp(r'^[A-Za-z0-9_]{5,32}$').hasMatch(userName)) {
+      setState(() => usernameError = 'نام کاربری جدید باید ۵ تا ۳۲ کاراکتر و فقط شامل حروف انگلیسی، عدد یا _ باشد.');
       return;
     }
     setState(() => busy = true);
