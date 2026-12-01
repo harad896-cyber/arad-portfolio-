@@ -1,9 +1,8 @@
 -- GapResan: پایهٔ امن پروفایل، لینک‌ها و حریم خصوصی
--- این مهاجرت فقط ستون‌ها و جدول‌های افزایشی می‌سازد و داده‌های فعلی را حذف نمی‌کند.
+-- این مهاجرت افزایشی است و داده‌های فعلی را حذف نمی‌کند.
 
 begin;
 
--- وضعیت کوتاه پروفایل و ایموجی کنار نام
 alter table public.profiles
   add column if not exists profile_status text not null default '',
   add column if not exists status_emoji text not null default '',
@@ -12,20 +11,16 @@ alter table public.profiles
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'profiles_profile_status_length_check') then
-    alter table public.profiles add constraint profiles_profile_status_length_check
-      check (char_length(profile_status) <= 70);
+    alter table public.profiles add constraint profiles_profile_status_length_check check (char_length(profile_status) <= 70);
   end if;
   if not exists (select 1 from pg_constraint where conname = 'profiles_status_emoji_length_check') then
-    alter table public.profiles add constraint profiles_status_emoji_length_check
-      check (char_length(status_emoji) <= 16);
+    alter table public.profiles add constraint profiles_status_emoji_length_check check (char_length(status_emoji) <= 16);
   end if;
   if not exists (select 1 from pg_constraint where conname = 'profiles_name_emoji_length_check') then
-    alter table public.profiles add constraint profiles_name_emoji_length_check
-      check (char_length(name_emoji) <= 16);
+    alter table public.profiles add constraint profiles_name_emoji_length_check check (char_length(name_emoji) <= 16);
   end if;
 end $$;
 
--- سیاست‌های حریم خصوصی از داده‌های عمومی پروفایل جدا هستند.
 create table if not exists public.privacy_settings (
   user_id uuid primary key references auth.users(id) on delete cascade,
   phone_visibility text not null default 'contacts',
@@ -47,7 +42,7 @@ create table if not exists public.privacy_settings (
   constraint privacy_calls_visibility_check check (calls_visibility in ('everybody','contacts','nobody')),
   constraint privacy_forwards_visibility_check check (forwards_visibility in ('everybody','contacts','nobody'))
 );
--- انتقال تنظیمات حریم خصوصی قبلی بدون حذف یا بازنویسی داده‌ها.
+
 insert into public.privacy_settings (
   user_id, phone_visibility, profile_photo_visibility, last_seen_visibility,
   bio_visibility, groups_visibility, calls_visibility, forwards_visibility
@@ -72,7 +67,6 @@ create policy privacy_settings_update_own on public.privacy_settings
 grant select, insert, update on public.privacy_settings to authenticated;
 revoke all on public.privacy_settings from anon;
 
--- لینک‌های شخصی؛ فقط http و https و حداکثر پنج لینک برای هر حساب.
 create table if not exists public.profile_links (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -86,28 +80,35 @@ create table if not exists public.profile_links (
   constraint profile_links_sort_order_check check (sort_order between 0 and 4)
 );
 create index if not exists profile_links_user_sort_idx on public.profile_links(user_id, sort_order, created_at);
+
 create or replace function public.enforce_profile_links_limit()
-returns trigger language plpgsql security definer
+returns trigger
+language plpgsql
+security definer
 set search_path = pg_catalog, public
 as $$
 declare v_count integer;
 begin
-  if auth.uid() is distinct from new.user_id then
+  if auth.uid() is not null and auth.uid() is distinct from new.user_id then
     raise exception 'not_authorized';
   end if;
-  select count(*) into v_count from public.profile_links
-    where user_id = new.user_id and id is distinct from new.id;
+  perform pg_advisory_xact_lock(hashtextextended(new.user_id::text, 0));
+  select count(*) into v_count
+  from public.profile_links
+  where user_id = new.user_id and id is distinct from new.id;
   if v_count >= 5 then raise exception 'profile_link_limit_exceeded'; end if;
   new.label := trim(new.label);
   new.url := trim(new.url);
   if new.url !~* '^https?://[^[:space:]]+$' then raise exception 'invalid_profile_link_url'; end if;
   return new;
-end $$;
+end
+$$;
 revoke all on function public.enforce_profile_links_limit() from public, anon, authenticated;
 drop trigger if exists profile_links_validate_before_write on public.profile_links;
 create trigger profile_links_validate_before_write
 before insert or update on public.profile_links
 for each row execute function public.enforce_profile_links_limit();
+
 alter table public.profile_links enable row level security;
 drop policy if exists profile_links_insert_own on public.profile_links;
 create policy profile_links_insert_own on public.profile_links
@@ -122,7 +123,6 @@ create policy profile_links_delete_own on public.profile_links
 grant select, insert, update, delete on public.profile_links to authenticated;
 revoke all on public.profile_links from anon;
 
--- آلبوم عکس پروفایل، بدون ذخیرهٔ فایل در جدول.
 create table if not exists public.profile_photos (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -150,26 +150,30 @@ create policy profile_photos_delete_own on public.profile_photos
 grant select, insert, update, delete on public.profile_photos to authenticated;
 revoke all on public.profile_photos from anon;
 
--- تشخیص مخاطب بر پایهٔ عضویت مشترک در گفتگوی مستقیم موجود؛
--- از جدول یا رابطهٔ حدسیِ مخاطبین استفاده نمی‌کنیم.
+-- فقط خود کاربر می‌تواند رابطهٔ مخاطب بودن را برای خودش بررسی کند.
 create or replace function public.are_profile_contacts(p_owner uuid, p_viewer uuid)
-returns boolean language sql stable security definer
+returns boolean
+language sql
+stable
+security definer
 set search_path = pg_catalog, public
 as $$
-  select exists (
+  select p_viewer = (select auth.uid()) and exists (
     select 1
     from public.conversation_members a
     join public.conversation_members b on b.conversation_id = a.conversation_id
     join public.conversations c on c.id = a.conversation_id
-    where a.user_id = p_owner and b.user_id = p_viewer
-      and c.type = 'direct'
+    where a.user_id = p_owner and b.user_id = p_viewer and c.type = 'direct'
   );
 $$;
 revoke all on function public.are_profile_contacts(uuid, uuid) from public, anon;
 grant execute on function public.are_profile_contacts(uuid, uuid) to authenticated;
 
 create or replace function public.can_view_profile_field(p_owner uuid, p_field text)
-returns boolean language plpgsql stable security definer
+returns boolean
+language plpgsql
+stable
+security definer
 set search_path = pg_catalog, public
 as $$
 declare v_visibility text; v_viewer uuid := auth.uid();
@@ -189,7 +193,7 @@ begin
   end into v_visibility
   from public.privacy_settings where user_id = p_owner;
   v_visibility := coalesce(v_visibility, case
-    when p_field = 'profile_photo_visibility' or p_field = 'bio_visibility' or p_field = 'links_visibility' then 'everybody'
+    when p_field in ('profile_photo_visibility','bio_visibility','links_visibility') then 'everybody'
     else 'contacts'
   end);
   return v_visibility = 'everybody'
@@ -199,7 +203,6 @@ $$;
 revoke all on function public.can_view_profile_field(uuid, text) from public, anon;
 grant execute on function public.can_view_profile_field(uuid, text) to authenticated;
 
--- خواندن لینک‌ها فقط برای صاحب پروفایل یا افراد مجاز است.
 drop policy if exists profile_links_select_visible on public.profile_links;
 create policy profile_links_select_visible on public.profile_links
   for select to authenticated using (
@@ -207,10 +210,7 @@ create policy profile_links_select_visible on public.profile_links
     or public.can_view_profile_field(user_id, 'links_visibility')
   );
 
--- تنظیمات ظاهری/ایموجی به user_settings فعلی اضافه می‌شوند.
--- ستون theme_mode از قبل با محدودیت dark/light وجود دارد؛ حالت خودکار را امن اضافه می‌کنیم.
 alter table public.user_settings drop constraint if exists user_settings_theme_mode_check;
-
 alter table public.user_settings
   add column if not exists large_emoji_enabled boolean not null default true,
   add column if not exists quick_reactions jsonb not null default '["👍","❤️","😂","😮","😢","🙏"]'::jsonb,
@@ -222,33 +222,30 @@ alter table public.user_settings
   add column if not exists auto_download_mobile boolean not null default false,
   add column if not exists message_preview_enabled boolean not null default true,
   add column if not exists notification_sound_enabled boolean not null default true;
+
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname='user_settings_theme_mode_full_check') then
-    alter table public.user_settings add constraint user_settings_theme_mode_full_check
-      check (theme_mode in ('auto','dark','light'));
+    alter table public.user_settings add constraint user_settings_theme_mode_full_check check (theme_mode in ('auto','dark','light'));
   end if;
   if not exists (select 1 from pg_constraint where conname='user_settings_text_scale_check') then
-    alter table public.user_settings add constraint user_settings_text_scale_check
-      check (text_scale between 0.85 and 1.35);
+    alter table public.user_settings add constraint user_settings_text_scale_check check (text_scale between 0.85 and 1.35);
   end if;
   if not exists (select 1 from pg_constraint where conname='user_settings_calendar_type_check') then
-    alter table public.user_settings add constraint user_settings_calendar_type_check
-      check (calendar_type in ('jalali','gregorian'));
+    alter table public.user_settings add constraint user_settings_calendar_type_check check (calendar_type in ('jalali','gregorian'));
   end if;
   if not exists (select 1 from pg_constraint where conname='user_settings_quick_reactions_check') then
-    alter table public.user_settings add constraint user_settings_quick_reactions_check
-      check (jsonb_typeof(quick_reactions) = 'array' and jsonb_array_length(quick_reactions) = 6);
+    alter table public.user_settings add constraint user_settings_quick_reactions_check check (jsonb_typeof(quick_reactions) = 'array' and jsonb_array_length(quick_reactions) = 6);
   end if;
 end $$;
 
--- دسترسی فقط به فیلدهای جدید؛ ستون‌های حساس پروفایل همچنان بسته می‌مانند.
 grant select (profile_status, status_emoji, name_emoji) on public.profiles to authenticated;
 grant update (profile_status, status_emoji, name_emoji) on public.profiles to authenticated;
 
--- ساخت پروفایل حداقلی بعد از ثبت‌نام؛ upsert فقط در نبود ردیف اثر می‌گذارد.
 create or replace function public.bootstrap_gapresan_profile()
-returns trigger language plpgsql security definer
+returns trigger
+language plpgsql
+security definer
 set search_path = pg_catalog, public
 as $$
 begin
@@ -263,14 +260,15 @@ begin
   insert into public.privacy_settings(user_id) values (new.id)
   on conflict (user_id) do nothing;
   return new;
-end $$;
+end
+$$;
 revoke all on function public.bootstrap_gapresan_profile() from public, anon, authenticated;
 drop trigger if exists on_auth_user_created_gapresan_profile on auth.users;
 create trigger on_auth_user_created_gapresan_profile
 after insert on auth.users
 for each row execute function public.bootstrap_gapresan_profile();
 
--- Bucket خصوصی تا تنظیم نمایش عکس واقعاً قابل اعمال باشد.
+-- خصوصی‌سازی آواتارها؛ دسترسی عمومی قدیمی باید حذف شود و مسیر گروه/کانال حفظ گردد.
 insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)
 values ('avatars', 'avatars', false, 5242880, array['image/jpeg','image/png','image/webp'])
 on conflict (id) do update set
@@ -278,58 +276,30 @@ on conflict (id) do update set
   file_size_limit = 5242880,
   allowed_mime_types = array['image/jpeg','image/png','image/webp'];
 
+drop policy if exists avatar_public_read on storage.objects;
 drop policy if exists avatars_read_by_profile_privacy on storage.objects;
 create policy avatars_read_by_profile_privacy on storage.objects
   for select to authenticated using (
     bucket_id = 'avatars'
-    and (storage.foldername(name))[1] is not null
-    and (
-      (storage.foldername(name))[1] = (select auth.uid())::text
-      or (
-        (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
-  );
-drop policy if exists avatars_insert_own_folder on storage.objects;
-create policy avatars_insert_own_folder on storage.objects
-  for insert to authenticated with check (
-    bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = (select auth.uid())::text
-  );
-drop policy if exists avatars_update_own_folder on storage.objects;
-create policy avatars_update_own_folder on storage.objects
-  for update to authenticated using (
-    bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text
-  ) with check (
-    bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text
-  );
-drop policy if exists avatars_delete_own_folder on storage.objects;
-create policy avatars_delete_own_folder on storage.objects
-  for delete to authenticated using (
-    bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text
-  );
-
-commit;
-
-        and public.can_view_profile_field(((storage.foldername(name))[1])::uuid, 'profile_photo_visibility')
-      )
-    )
-  );
-drop policy if exists avatars_insert_own_folder on storage.objects;
-create policy avatars_insert_own_folder on storage.objects
-  for insert to authenticated with check (
-    bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = (select auth.uid())::text
-  );
-drop policy if exists avatars_update_own_folder on storage.objects;
-create policy avatars_update_own_folder on storage.objects
-  for update to authenticated using (
-    bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text
-  ) with check (
-    bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text
-  );
-drop policy if exists avatars_delete_own_folder on storage.objects;
-create policy avatars_delete_own_folder on storage.objects
-  for delete to authenticated using (
-    bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text
+    and case
+      when (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+        (storage.foldername(name))[1] = (select auth.uid())::text
+        or public.can_view_profile_field(((storage.foldername(name))[1])::uuid, 'profile_photo_visibility')
+      when (storage.foldername(name))[1] in ('groups','channels')
+        and (storage.foldername(name))[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+        exists (
+          select 1 from public.conversations c
+          where c.id = ((storage.foldername(name))[2])::uuid
+            and (
+              (c.type = 'channel' and c.is_public)
+              or exists (
+                select 1 from public.conversation_members cm
+                where cm.conversation_id = c.id and cm.user_id = (select auth.uid())
+              )
+            )
+        )
+      else false
+    end
   );
 
 commit;
