@@ -13129,6 +13129,53 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) showMsg(context, 'مجوز ساخت لینک دعوت را ندارید.');
       return;
     }
+    try {
+      final active = await ConversationSecurityService(supabase).getActiveInvite(widget.id);
+      final activeCount = (active['active_count'] as num?)?.toInt() ?? 0;
+      if (activeCount > 0 && mounted) {
+        final activeId = active['id']?.toString() ?? '';
+        final expires = DateTime.tryParse(active['expires_at']?.toString() ?? '');
+        final maxUses = active['max_uses'];
+        final useCount = (active['use_count'] as num?)?.toInt() ?? 0;
+        final action = await showDialog<String>(context: context, builder: (dialogContext) => AlertDialog(
+          title: const Text('وضعیت لینک دعوت'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('وضعیت: فعال • تعداد لینک‌های فعال: $activeCount'),
+            Text('استفاده: $useCount / ${maxUses ?? 'نامحدود'}'),
+            Text('انقضا: ${expires == null ? 'بدون انقضا' : expires.toLocal()}'),
+            Text('تأیید مدیر: ${active['requires_approval'] == true ? 'فعال' : 'خاموش'}'),
+            if (_lastSecureInviteUrl == null)
+              const Padding(padding: EdgeInsets.only(top: 8), child: Text('توکن لینک قبلی فقط هنگام ساخت نمایش داده می‌شود؛ برای کپی دوباره، لینک تازه بسازید.')),
+          ]),
+          actions: [
+            if (_lastSecureInviteUrl != null)
+              TextButton(onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: _lastSecureInviteUrl!));
+                if (dialogContext.mounted) Navigator.pop(dialogContext, 'copied');
+              }, child: const Text('کپی لینک')),
+            if (active['can_revoke'] == true && activeId.isNotEmpty)
+              TextButton(onPressed: () => Navigator.pop(dialogContext, 'revoke'), child: const Text('ابطال لینک')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, 'create'), child: const Text('ساخت لینک جدید')),
+            TextButton(onPressed: () => Navigator.pop(dialogContext, 'close'), child: const Text('بستن')),
+          ],
+        ));
+        if (action == 'revoke' && activeId.isNotEmpty) {
+          await ConversationSecurityService(supabase).revokeInvite(activeId);
+          _lastSecureInviteUrl = null;
+          _lastSecureInviteId = null;
+          if (mounted) showMsg(context, 'لینک فعال باطل شد.');
+          return;
+        }
+        if (action == 'copied') {
+          if (mounted) showMsg(context, 'لینک دعوت کپی شد.');
+          return;
+        }
+        if (action != 'create') return;
+      }
+    } catch (e) {
+      if (mounted) showMsg(context, 'خواندن وضعیت لینک دعوت ناموفق بود: ${_friendlyError(e.toString())}');
+      return;
+    }
     final maxUsesController = TextEditingController();
     var expiryDays = 7;
     var requiresApproval = false;
