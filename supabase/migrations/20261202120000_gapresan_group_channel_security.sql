@@ -573,3 +573,46 @@ for each row execute function private.enforce_conversation_admin_roster();
 
 revoke all on function private.enforce_conversation_membership_mutations(),
   private.enforce_conversation_admin_roster() from public,anon,authenticated;
+
+
+-- These guards must not change direct-message membership or profile-title behavior.
+create or replace function private.enforce_conversation_membership_mutations()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+declare v_cid uuid; v_target uuid; v_type text;
+begin
+  if tg_op='INSERT' then v_cid:=new.conversation_id; v_target:=new.user_id;
+  else v_cid:=old.conversation_id; v_target:=old.user_id; end if;
+  select c.type into v_type from public.conversations c where c.id=v_cid;
+  if v_type not in ('group','channel') then
+    if tg_op='DELETE' then return old; else return new; end if;
+  end if;
+  if tg_op='INSERT' then
+    if v_target<>auth.uid() and not public.has_conversation_permission(v_cid,'add_members',auth.uid()) then
+      raise exception 'add_member_permission_denied' using errcode='42501';
+    end if;
+    return new;
+  end if;
+  if v_target<>auth.uid() and not public.has_conversation_permission(v_cid,'remove_members',auth.uid()) then
+    raise exception 'remove_member_permission_denied' using errcode='42501';
+  end if;
+  return old;
+end $$;
+
+create or replace function private.enforce_conversation_info_permission()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+declare v_type text;
+begin
+  select c.type into v_type from public.conversations c where c.id=old.id;
+  if v_type not in ('group','channel') then return new; end if;
+  if (new.title is distinct from old.title
+      or new.description is distinct from old.description
+      or new.username is distinct from old.username
+      or new.avatar_url is distinct from old.avatar_url
+      or new.is_public is distinct from old.is_public)
+     and not public.has_conversation_permission(old.id,'edit_group_info',auth.uid()) then
+    raise exception 'edit_conversation_info_permission_denied' using errcode='42501';
+  end if;
+  return new;
+end $$;
