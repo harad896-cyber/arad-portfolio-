@@ -17,6 +17,10 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
   bool loading = true;
   String? error;
   bool saving = false;
+  bool allowReactions = true;
+  bool commentsEnabled = false;
+  String whoCanReact = 'all_members';
+  String whoCanComment = 'all_members';
 
   static const permissions = <String,String>{
     'send_messages':'ارسال پیام',
@@ -54,13 +58,28 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
         setState(() { access = a; rows = []; requests = []; loading = false; });
         return;
       }
-      final raw = await db.rpc('get_conversation_permission_matrix', params: {'p_conversation_id': widget.conversationId});
-      final list = List<Map<String,dynamic>>.from(raw as List);
+      final results = await Future.wait<dynamic>([
+        db.rpc('get_conversation_permission_matrix', params: {'p_conversation_id': widget.conversationId}),
+        db.from('conversation_settings')
+            .select('allow_reactions,who_can_react,comments_enabled,who_can_comment')
+            .eq('conversation_id', widget.conversationId).maybeSingle(),
+      ]);
+      final list = List<Map<String,dynamic>>.from(results[0] as List);
+      final settings = results[1] as Map?;
       final pending = a.can('approve_join')
           ? List<Map<String,dynamic>>.from(await db.rpc('list_conversation_join_requests', params: {'p_conversation_id': widget.conversationId}) as List)
           : <Map<String,dynamic>>[];
       if (!mounted) return;
-      setState(() { access = a; rows = list; requests = pending; loading = false; });
+      setState(() {
+        access = a;
+        rows = list;
+        requests = pending;
+        allowReactions = settings?['allow_reactions'] != false;
+        whoCanReact = (settings?['who_can_react'] ?? 'all_members').toString();
+        commentsEnabled = settings?['comments_enabled'] == true;
+        whoCanComment = (settings?['who_can_comment'] ?? 'all_members').toString();
+        loading = false;
+      });
     } catch (e) {
       if (mounted) setState(() { error = e.toString(); loading = false; });
     }
@@ -79,6 +98,37 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ذخیره مجوز ناموفق بود: $e')));
     } finally { if (mounted) setState(() => saving = false); }
   }
+
+  Future<void> saveSharedSettings() async {
+    if (saving) return;
+    setState(() => saving = true);
+    try {
+      await ConversationSecurityService(db).updateSharedSettings(
+        widget.conversationId,
+        allowReactions: allowReactions,
+        whoCanReact: whoCanReact,
+        commentsEnabled: access?.type == 'channel' && commentsEnabled,
+        whoCanComment: whoCanComment,
+      );
+      await load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تنظیمات مشترک در سرور ذخیره شد.')),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('ذخیره تنظیمات مشترک ناموفق بود: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  String scopeLabel(String value) => switch (value) {
+    'all_members' => 'همه اعضا',
+    'admins_only' => 'فقط مدیران',
+    'owner_only' => 'فقط مالک',
+    _ => value,
+  };
 
   Future<void> reviewRequest(String id, bool approve) async {
     try {
@@ -107,6 +157,60 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
             Text(widget.title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
             const SizedBox(height: 6),
             Text(isChannel ? 'در کانال فقط مالک و مدیر اجازه انتشار دارند. این محدودیت در دیتابیس هم اعمال می‌شود.' : 'مجوزهای اعضای گروه مستقل از مجوزهای کانال ذخیره می‌شوند.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('تنظیمات مشترک', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                  const SizedBox(height: 4),
+                  Text('این گزینه‌ها بین گروه و کانال مشترک‌اند؛ محدودیت هر نقش همچنان جداگانه اعمال می‌شود.',
+                    style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('فعال‌بودن واکنش‌ها'),
+                    value: allowReactions,
+                    onChanged: saving ? null : (v) => setState(() => allowReactions = v),
+                  ),
+                  DropdownButtonFormField<String>(
+                    value: whoCanReact,
+                    decoration: const InputDecoration(labelText: 'چه کسانی واکنش بدهند؟'),
+                    items: const [
+                      DropdownMenuItem(value: 'all_members', child: Text('همه اعضا')),
+                      DropdownMenuItem(value: 'admins_only', child: Text('فقط مدیران')),
+                      DropdownMenuItem(value: 'owner_only', child: Text('فقط مالک')),
+                    ],
+                    onChanged: saving ? null : (v) { if (v != null) setState(() => whoCanReact = v); },
+                  ),
+                  if (isChannel) ...[
+                    const Divider(height: 24),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('فعال‌کردن گفتگوی مرتبط و دیدگاه‌ها'),
+                      subtitle: const Text('مشترکان فقط در صورت فعال‌بودن این گزینه می‌توانند زیر پست‌ها نظر بدهند.'),
+                      value: commentsEnabled,
+                      onChanged: saving ? null : (v) => setState(() => commentsEnabled = v),
+                    ),
+                    DropdownButtonFormField<String>(
+                      value: whoCanComment,
+                      decoration: const InputDecoration(labelText: 'چه کسانی دیدگاه بگذارند؟'),
+                      items: const [
+                        DropdownMenuItem(value: 'all_members', child: Text('همه مشترکان و مدیران')),
+                        DropdownMenuItem(value: 'admins_only', child: Text('فقط مدیران')),
+                        DropdownMenuItem(value: 'owner_only', child: Text('فقط مالک')),
+                      ],
+                      onChanged: saving ? null : (v) { if (v != null) setState(() => whoCanComment = v); },
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  SizedBox(width: double.infinity, child: FilledButton.icon(
+                    onPressed: saving ? null : saveSharedSettings,
+                    icon: const Icon(Icons.save_rounded),
+                    label: const Text('ذخیره تنظیمات مشترک'),
+                  )),
+                ]),
+              ),
+            ),
             const SizedBox(height: 12),
             if (access?.can('approve_join') == true) ...[
               Card(child: ExpansionTile(
