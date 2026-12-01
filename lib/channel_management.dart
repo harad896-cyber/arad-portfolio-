@@ -65,6 +65,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
   }
 
   Future<void> make() async {
+    if(!canCreateInvite){toast('مجوز ساخت لینک دعوت را ندارید.');return;}
     if(busy)return;
     setState(()=>busy=true);
     try {
@@ -143,12 +144,13 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
         if(canCreateInvite) Card(child:SwitchListTile(secondary:const Icon(Icons.verified_user_rounded),title:const Text('نیاز به تأیید مدیر'),
           subtitle:const Text('درخواست عضویت تا زمان تأیید مدیر در حالت انتظار می‌ماند.'),
           value:requiresApproval || groupRequiresApproval,onChanged:(busy || groupRequiresApproval)?null:(v)=>setState(()=>requiresApproval=v))),
-        if(code==null && canCreateInvite)...[
+        if(code==null && (canCreateInvite || canRevokeInvite))...[
           if(activeInviteExists)Card(child:ListTile(leading:const Icon(Icons.info_outline_rounded),title:const Text('یک لینک فعال وجود دارد'),
             subtitle:const Text('به دلیل ذخیره‌نشدن متن خام توکن، لینک قبلی دوباره نمایش داده نمی‌شود. لینک‌های قبلی تا زمان ابطال توسط مدیر معتبر می‌مانند.'))),
-          Card(child:ListTile(leading:const Icon(Icons.link_rounded),title:Text(activeInviteExists?'ساخت لینک تازه':'هنوز لینک فعالی وجود ندارد'),
-            subtitle:const Text('توکن تصادفی ۲۵۶ بیتی ساخته و فقط هش آن در پایگاه داده نگهداری می‌شود.'),
-            trailing:FilledButton(onPressed:busy?null:make,child:Text(activeInviteExists?'ساخت تازه':'ساخت لینک')))),
+          if(canCreateInvite)
+            Card(child:ListTile(leading:const Icon(Icons.link_rounded),title:Text(activeInviteExists?'ساخت لینک تازه':'هنوز لینک فعالی وجود ندارد'),
+              subtitle:const Text('توکن تصادفی ۲۵۶ بیتی ساخته و فقط هش آن در پایگاه داده نگهداری می‌شود.'),
+              trailing:FilledButton(onPressed:busy?null:make,child:Text(activeInviteExists?'ساخت تازه':'ساخت لینک')))),
         ],
         if(code!=null)...[
           Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[
