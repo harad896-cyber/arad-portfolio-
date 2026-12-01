@@ -619,6 +619,10 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                                                 removeSubscriber(id).then((_) {
                                                   if (sheet.mounted) setSheet(() {});
                                                 });
+                                              } else if (value == 'mute' || value == 'unmute') {
+                                                setSubscriberMute(id, value == 'mute').then((_) {
+                                                  if (sheet.mounted) setSheet(() {});
+                                                });
                                               } else if (owner) {
                                                 setSubscriberRole(id, value).then((_) {
                                                   if (sheet.mounted) setSheet(() {});
