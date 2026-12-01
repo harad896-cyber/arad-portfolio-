@@ -13,6 +13,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
   final db = Supabase.instance.client;
   ConversationAccess? access;
   List<Map<String,dynamic>> rows = [];
+  List<Map<String,dynamic>> requests = [];
   bool loading = true;
   String? error;
   bool saving = false;
@@ -50,8 +51,11 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
       final a = await service.loadAccess(widget.conversationId);
       final raw = await db.rpc('get_conversation_permission_matrix', params: {'p_conversation_id': widget.conversationId});
       final list = List<Map<String,dynamic>>.from(raw as List);
+      final pending = a.can('approve_join')
+          ? List<Map<String,dynamic>>.from(await db.rpc('list_conversation_join_requests', params: {'p_conversation_id': widget.conversationId}) as List)
+          : <Map<String,dynamic>>[];
       if (!mounted) return;
-      setState(() { access = a; rows = list; loading = false; });
+      setState(() { access = a; rows = list; requests = pending; loading = false; });
     } catch (e) {
       if (mounted) setState(() { error = e.toString(); loading = false; });
     }
@@ -71,6 +75,16 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
     } finally { if (mounted) setState(() => saving = false); }
   }
 
+  Future<void> reviewRequest(String id, bool approve) async {
+    try {
+      await db.rpc('review_conversation_join_request', params: {'p_request_id': id, 'p_approve': approve});
+      await load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(approve ? 'عضویت تأیید شد.' : 'درخواست رد شد.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('بررسی درخواست ناموفق بود: $e')));
+    }
+  }
+
   @override void initState() { super.initState(); load(); }
 
   @override Widget build(BuildContext context) {
@@ -87,6 +101,22 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
             const SizedBox(height: 6),
             Text(isChannel ? 'در کانال فقط مالک و مدیر اجازه انتشار دارند. این محدودیت در دیتابیس هم اعمال می‌شود.' : 'مجوزهای اعضای گروه مستقل از مجوزهای کانال ذخیره می‌شوند.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             const SizedBox(height: 12),
+            if (access?.can('approve_join') == true) ...[
+              Card(child: ExpansionTile(
+                title: Text('درخواست‌های عضویت (${requests.length})', style: const TextStyle(fontWeight: FontWeight.w800)),
+                children: requests.isEmpty
+                  ? [const ListTile(title: Text('درخواست معلقی وجود ندارد.'))]
+                  : [for (final request in requests) ListTile(
+                      title: Text('کاربر ${request['user_id']}'),
+                      subtitle: Text('ثبت‌شده: ${request['created_at']}'),
+                      trailing: Wrap(spacing: 4, children: [
+                        IconButton(tooltip: 'رد', onPressed: () => reviewRequest(request['id'].toString(), false), icon: const Icon(Icons.close_rounded)),
+                        IconButton(tooltip: 'تأیید', onPressed: () => reviewRequest(request['id'].toString(), true), icon: const Icon(Icons.check_rounded)),
+                      ]),
+                    )],
+              )),
+              const SizedBox(height: 8),
+            ],
             for (final role in roles) Card(
               clipBehavior: Clip.antiAlias,
               child: ExpansionTile(
