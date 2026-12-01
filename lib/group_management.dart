@@ -1185,6 +1185,15 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                       ? (v) => updateSettings(approval: v) : null,
                 ),
                 SwitchListTile(
+                  title: const Text('فقط مدیران پیام بفرستند'),
+                  subtitle: Text(group!['only_admins_can_post'] == true
+                      ? 'اعضای عادی فقط پیام‌ها را می‌بینند.'
+                      : 'همه اعضای گروه می‌توانند پیام بفرستند.'),
+                  value: group!['only_admins_can_post'] == true,
+                  onChanged: canEditGroup && !busy
+                      ? (v) => updateSettings(adminsPost: v) : null,
+                ),
+                SwitchListTile(
                   title: const Text('فقط مدیران عضو اضافه کنند'),
                   value: group!['only_admins_can_add'] == true,
                   onChanged: canEditGroup && !busy
