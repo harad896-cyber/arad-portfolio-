@@ -9620,44 +9620,20 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             icon:Icon(Icons.person_add_alt_1_rounded,size:18),
             label:Text(trUi('افزودن عضو')),
           ),
-          PopupMenuButton<String>(
-            enabled:!saving && (canEditRules || canManageMembers || isCreator),
-            tooltip:'گزینه‌های گروه',
-            onSelected:(action) async {
-              switch(action) {
-                case 'edit':
-                  await _editRules();
-                  break;
-                case 'settings':
-                  await _openGroupSettings();
-                  break;
-                case 'members':
-                  await Navigator.push(context,MaterialPageRoute(builder:(_)=>group_management.GroupManagementPage(conversationId:widget.conversationId,title:title)));
-                  if(mounted) await _load();
-                  break;
-                case 'advanced':
-                  await Navigator.push(context,MaterialPageRoute(builder:(_)=>GroupAdvancedAdminPage(conversationId:widget.conversationId,title:title)));
-                  if(mounted) await _load();
-                  break;
-              }
-            },
-            itemBuilder:(_)=>[
-              if(canEditRules) PopupMenuItem(value:'edit',child:Row(children:[Icon(Icons.edit_note_rounded),SizedBox(width:10),Text(trUi('ویرایش نام و توضیحات'))])),
-              if(canEditRules) PopupMenuItem(value:'settings',child:Row(children:[Icon(Icons.tune_rounded),SizedBox(width:10),Text(trUi('تنظیمات و اختیارات'))])),
-              if(canManageMembers) PopupMenuItem(value:'members',child:Row(children:[Icon(Icons.people_alt_rounded),SizedBox(width:10),Text(trUi('مدیریت اعضا'))])),
-              if(isCreator) PopupMenuItem(value:'advanced',child:Row(children:[Icon(Icons.shield_rounded),SizedBox(width:10),Text(trUi('مدیریت پیشرفته'))])),
-            ],
-            child:Container(
-              padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),
-              decoration:BoxDecoration(
-                border:Border.all(color:scheme.outlineVariant),
-                borderRadius:BorderRadius.circular(14),
-              ),
-              child:Row(mainAxisSize:MainAxisSize.min,children:[
-                Icon(Icons.more_horiz_rounded,size:20),SizedBox(width:7),Text(trUi('مدیریت گروه')),
-              ]),
+          if (canEditRules || canManageMembers || isCreator)
+            FilledButton.tonalIcon(
+              onPressed: saving ? null : () async {
+                await Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => group_management.GroupManagementPage(
+                    conversationId: widget.conversationId,
+                    title: title,
+                  ),
+                ));
+                if (mounted) await _load();
+              },
+              icon: const Icon(Icons.settings_rounded, size: 18),
+              label: Text(trUi('مدیریت گروه')),
             ),
-          ),
         ]),
       ])),
       SizedBox(height:20),
