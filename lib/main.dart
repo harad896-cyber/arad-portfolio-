@@ -6629,6 +6629,7 @@ class _HomePageState extends State<HomePage> {
       .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'conversation_members', callback: (_) => _scheduleHomeRefresh())
       .onPostgresChanges(event: PostgresChangeEvent.delete, schema: 'public', table: 'conversation_members', callback: (_) => _scheduleHomeRefresh())
       .onPostgresChanges(event: PostgresChangeEvent.update, schema: 'public', table: 'conversations', callback: (_) => _scheduleHomeRefresh())
+      .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'chat_mutes', callback: (_) => _scheduleHomeRefresh())
       .subscribe();
     _callChannel = supabase.channel('incoming-calls-' + (supabase.auth.currentUser?.id ?? 'guest'))
       .onPostgresChanges(
@@ -14587,6 +14588,13 @@ class _ChatPageState extends State<ChatPage> {
         table: 'conversation_members',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
         callback: (_) { _scheduleChatReload(); _scheduleAccessRefresh(); },
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'chat_mutes',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
+        callback: (_) => _loadChatNotificationPreference(),
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.insert,
