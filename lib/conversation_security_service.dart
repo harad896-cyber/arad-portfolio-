@@ -80,6 +80,22 @@ class ConversationSecurityService {
     });
   }
 
+  Future<void> updateSharedSettings(
+    String id, {
+    required bool allowReactions,
+    required String whoCanReact,
+    required bool commentsEnabled,
+    required String whoCanComment,
+  }) async {
+    await client.rpc('update_conversation_shared_settings', params: {
+      'p_conversation_id': id,
+      'p_allow_reactions': allowReactions,
+      'p_who_can_react': whoCanReact,
+      'p_comments_enabled': commentsEnabled,
+      'p_who_can_comment': whoCanComment,
+    });
+  }
+
   Future<void> leave(String id) async {
     await client.rpc('leave_conversation', params: {'p_conversation_id': id});
   }
