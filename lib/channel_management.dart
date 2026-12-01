@@ -332,7 +332,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
         'p_role': role,
       });
       await load();
-      toast(role == 'admin' ? 'کاربر به مدیر کانال ارتقا یافت.' : 'دسترسی مدیریت کاربر برداشته شد.');
+      toast(role == 'admin' ? 'کاربر به مدیر کانال ارتقا یافت.' : role == 'moderator' ? 'کاربر به ناظر کانال ارتقا یافت.' : 'نقش کاربر به مشترک عادی بازگشت.');
     } catch (e) {
       toast('تغییر نقش مدیر ناموفق بود: $e');
     } finally {
@@ -563,8 +563,11 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                               final isAdmin = channelAdmins.any(
                                 (a) => a['user_id']?.toString() == id && a['role'] == 'admin',
                               ) || member['role'] == 'admin';
+                              final isModerator = channelAdmins.any(
+                                (a) => a['user_id']?.toString() == id && a['role'] == 'moderator',
+                              );
                               final isOwner = id == c?['created_by']?.toString();
-                              final role = isOwner ? 'مالک کانال' : (isAdmin ? 'مدیر کانال' : 'مشترک');
+                              final role = isOwner ? 'مالک کانال' : (isAdmin ? 'مدیر کانال' : (isModerator ? 'ناظر کانال' : 'مشترک'));
                               return ListTile(
                                 leading: CircleAvatar(
                                   backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
@@ -589,13 +592,31 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                                               }
                                             },
                                             itemBuilder: (_) => <PopupMenuEntry<String>>[
-                                              if (owner)
-                                                PopupMenuItem(
-                                                  value: isAdmin ? 'member' : 'admin',
+                                              if (owner && !isAdmin)
+                                                const PopupMenuItem(
+                                                  value: 'admin',
                                                   child: ListTile(
                                                     contentPadding: EdgeInsets.zero,
-                                                    leading: Icon(isAdmin ? Icons.person_rounded : Icons.admin_panel_settings_rounded),
-                                                    title: Text(isAdmin ? 'برداشتن مدیریت' : 'مدیر کردن'),
+                                                    leading: Icon(Icons.admin_panel_settings_rounded),
+                                                    title: Text('مدیر کردن'),
+                                                  ),
+                                                ),
+                                              if (owner && !isModerator)
+                                                const PopupMenuItem(
+                                                  value: 'moderator',
+                                                  child: ListTile(
+                                                    contentPadding: EdgeInsets.zero,
+                                                    leading: Icon(Icons.shield_outlined),
+                                                    title: Text('ناظر کردن'),
+                                                  ),
+                                                ),
+                                              if (owner && (isAdmin || isModerator))
+                                                const PopupMenuItem(
+                                                  value: 'subscriber',
+                                                  child: ListTile(
+                                                    contentPadding: EdgeInsets.zero,
+                                                    leading: Icon(Icons.person_rounded),
+                                                    title: Text('بازگرداندن به مشترک'),
                                                   ),
                                                 ),
                                               const PopupMenuItem(
