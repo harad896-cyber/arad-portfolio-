@@ -13,8 +13,6 @@ class ConversationActionBar extends StatelessWidget {
   final VoidCallback? onMembers;
   final VoidCallback? onShare;
   final VoidCallback? onSendPost;
-  final VoidCallback onCopyLink;
-  final VoidCallback onReport;
 
   const ConversationActionBar({
     super.key,
@@ -30,41 +28,47 @@ class ConversationActionBar extends StatelessWidget {
     this.onMembers,
     this.onShare,
     this.onSendPost,
-    required this.onCopyLink,
-    required this.onReport,
   });
 
   @override
   Widget build(BuildContext context) {
     final isChannel = type == 'channel';
+    final scheme = Theme.of(context).colorScheme;
     final items = <({IconData icon, String label, VoidCallback? action, String? hint, bool selected})>[
-      (icon: muted ? Icons.notifications_active_rounded : Icons.notifications_off_rounded,
-       label: muted ? 'فعال‌کردن صدا' : 'بی‌صدا', action: onToggleMute, hint: null, selected: muted),
+      (
+        icon: muted ? Icons.notifications_active_rounded : Icons.notifications_off_rounded,
+        label: muted ? 'فعال‌کردن صدا' : 'بی‌صدا',
+        action: onToggleMute,
+        hint: null,
+        selected: muted,
+      ),
       (icon: Icons.search_rounded, label: 'جستجو', action: onSearch, hint: null, selected: false),
       if (isChannel) ...[
         (icon: Icons.info_outline_rounded, label: 'اطلاعات کانال', action: onInfo, hint: null, selected: false),
         (icon: Icons.share_rounded, label: 'اشتراک‌گذاری', action: onShare, hint: null, selected: false),
-        if (canCreateInvite)
-          (icon: Icons.link_rounded, label: 'لینک دعوت', action: onInvite, hint: null, selected: false),
         if (isAdmin)
           (icon: Icons.edit_note_rounded, label: 'ارسال پست', action: onSendPost, hint: null, selected: false),
       ] else ...[
-        if (onMembers != null)
-          (icon: Icons.person_add_alt_1_rounded, label: 'افزودن عضو', action: onMembers, hint: null, selected: false),
-        (icon: Icons.link_rounded, label: 'لینک دعوت', action: canCreateInvite ? onInvite : null,
-         hint: canCreateInvite ? null : 'طبق مجوزهای گروه، اجازه ساخت لینک دعوت ندارید.', selected: false),
+        (icon: Icons.people_alt_rounded, label: 'اعضا', action: onMembers, hint: null, selected: false),
+        (
+          icon: Icons.link_rounded,
+          label: 'لینک دعوت',
+          action: canCreateInvite ? onInvite : null,
+          hint: canCreateInvite ? null : 'طبق مجوزهای گروه، اجازه ساخت لینک دعوت ندارید.',
+          selected: false,
+        ),
         (icon: Icons.info_outline_rounded, label: 'اطلاعات گروه', action: onInfo, hint: null, selected: false),
       ],
-      (icon: Icons.copy_rounded, label: 'کپی لینک', action: onCopyLink, hint: null, selected: false),
-      (icon: Icons.flag_outlined, label: 'گزارش', action: onReport, hint: null, selected: false),
-      (icon: Icons.logout_rounded, label: 'خروج', action: onLeave, hint: null, selected: false),
+      (icon: Icons.logout_rounded, label: 'خروج', action: onLeave,
+        hint: onLeave == null ? 'مالک گروه ابتدا باید مالکیت را منتقل کند یا گفتگو را حذف کند.' : null,
+        selected: false),
     ];
 
     return Container(
       height: 68,
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface.withValues(alpha: .96),
-        border: Border(top: BorderSide(color: Theme.of(context).dividerColor.withValues(alpha: .35))),
+        color: scheme.surface.withValues(alpha: .96),
+        border: Border(top: BorderSide(color: scheme.outlineVariant.withValues(alpha: .55))),
       ),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
@@ -88,12 +92,12 @@ class ConversationActionBar extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(item.icon, size: 21,
-                        color: item.selected ? Theme.of(context).colorScheme.primary :
-                          (enabled ? Theme.of(context).colorScheme.onSurfaceVariant : Theme.of(context).disabledColor)),
+                        color: item.selected ? scheme.primary :
+                          (enabled ? scheme.onSurfaceVariant : Theme.of(context).disabledColor)),
                       const SizedBox(height: 3),
                       Text(item.label, maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700,
-                          color: Theme.of(context).colorScheme.onSurface)),
+                          color: scheme.onSurface)),
                     ],
                   ),
                 ),
