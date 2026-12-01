@@ -12,23 +12,137 @@ class ConversationInvitePage extends StatefulWidget {
   const ConversationInvitePage({super.key, required this.conversationId, required this.title, required this.type});
   @override State<ConversationInvitePage> createState()=>_ConversationInvitePageState();
 }
-class _ConversationInvitePageState extends State<ConversationInvitePage>{
-  final db=Supabase.instance.client; String? code; bool loading=true,busy=false,requiresApproval=false,groupRequiresApproval=false; int maxUses=0,expirationDays=0;
+
+class _ConversationInvitePageState extends State<ConversationInvitePage> {
+  final db=Supabase.instance.client;
+  String? code;
+  bool loading=true,busy=false,requiresApproval=false,groupRequiresApproval=false,activeInviteExists=false;
+  int maxUses=0;
+  DateTime? expiresAt;
   bool get channel=>widget.type=='channel';
-  String get link=>code==null?'':'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(code!)}';
+  String get link=>code==null?'':'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=\${Uri.encodeComponent(code!)}';
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
-  Future<void> load()async{try{final r=await db.from('conversations').select('invite_code,join_approval').eq('id',widget.conversationId).maybeSingle();if(mounted)setState((){code=(r?['invite_code']??'').toString().trim().isEmpty?null:r!['invite_code'].toString();groupRequiresApproval=r?['join_approval']==true;requiresApproval=groupRequiresApproval;loading=false;});}catch(_){if(mounted)setState(()=>loading=false);}}
-  Future<void> make()async{if(busy)return;setState(()=>busy=true);try{final r=await db.rpc('create_conversation_invite',params:{'p_conversation_id':widget.conversationId,'p_max_uses':maxUses,'p_expires_at':expirationDays==0?null:DateTime.now().toUtc().add(Duration(days:expirationDays)).toIso8601String(),'p_requires_approval':(requiresApproval || groupRequiresApproval)});if(mounted)setState(()=>code=r.toString());toast('لینک ${channel?'کانال':'گروه'} ساخته شد.');}catch(e){toast('ساخت لینک ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
-  Future<void> revoke()async{if(code==null||busy)return;setState(()=>busy=true);try{await db.rpc('revoke_conversation_invite',params:{'p_conversation_id':widget.conversationId});if(mounted)setState(()=>code=null);toast('لینک باطل شد.');}catch(e){toast('باطل کردن لینک ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
-  Future<void> copy(String s)async{await Clipboard.setData(ClipboardData(text:s));toast('کپی شد.');}
-  Future<void> share()async{if(link.isNotEmpty)await Share.share('${widget.title}\n${channel?'لینک کانال':'لینک گروه'}:\n$link\nکد: $code');}
+
+  Future<void> load() async {
+    try {
+      final results=await Future.wait<dynamic>([
+        db.from('conversations').select('join_approval').eq('id',widget.conversationId).maybeSingle(),
+        db.from('group_invites').select('id,expires_at,max_uses,uses_count,requires_approval')
+          .eq('conversation_id',widget.conversationId).isFilter('revoked_at',null)
+          .order('created_at',ascending:false).limit(1).maybeSingle(),
+      ]);
+      final conversation=results[0] as Map?;
+      final invite=results[1] as Map?;
+      if(mounted)setState((){
+        groupRequiresApproval=conversation?['join_approval']==true;
+        requiresApproval=groupRequiresApproval || invite?['requires_approval']==true;
+        activeInviteExists=invite!=null &&
+          (invite['expires_at']==null || DateTime.tryParse(invite['expires_at'].toString())?.isAfter(DateTime.now().toUtc())==true) &&
+          (invite['max_uses']==null || (invite['uses_count'] as num? ?? 0)<(invite['max_uses'] as num));
+        loading=false;
+      });
+    } catch(e) {
+      if(mounted)setState(()=>loading=false);
+      debugPrint('Invite metadata load failed: $e');
+    }
+  }
+
+  Future<void> _pickExpiry() async {
+    final now=DateTime.now();
+    final initial=expiresAt ?? now.add(const Duration(days:7));
+    final date=await showDatePicker(context:context,initialDate:initial.isBefore(now)?now:initial,firstDate:now,lastDate:now.add(const Duration(days:365)),helpText:'تاریخ انقضای لینک');
+    if(date==null || !mounted)return;
+    final time=await showTimePicker(context:context,initialTime:TimeOfDay.fromDateTime(initial),helpText:'ساعت انقضای لینک');
+    if(time==null || !mounted)return;
+    final value=DateTime(date.year,date.month,date.day,time.hour,time.minute);
+    if(!value.isAfter(now)){toast('زمان انقضا باید در آینده باشد.');return;}
+    setState(()=>expiresAt=value);
+  }
+
+  Future<void> make() async {
+    if(busy)return;
+    setState(()=>busy=true);
+    try {
+      final r=await db.rpc('create_conversation_invite',params:{
+        'p_conversation_id':widget.conversationId,'p_max_uses':maxUses,
+        'p_expires_at':expiresAt?.toUtc().toIso8601String(),
+        'p_requires_approval':requiresApproval || groupRequiresApproval,
+      });
+      if(mounted)setState(()=>{code:r.toString(),activeInviteExists:true});
+      toast('لینک امن \${channel?'کانال':'گروه'} ساخته شد. کد محرمانه فقط در همین صفحه نمایش داده می‌شود.');
+    } catch(e) {
+      toast('ساخت لینک ناموفق بود: $e');
+    } finally {
+      if(mounted)setState(()=>busy=false);
+    }
+  }
+
+  Future<void> revoke() async {
+    if((code==null && !activeInviteExists)||busy)return;
+    setState(()=>busy=true);
+    try {
+      await db.rpc('revoke_conversation_invite',params:{'p_conversation_id':widget.conversationId});
+      if(mounted)setState(()=>{code=null,activeInviteExists:false});
+      toast('لینک دعوت در سرور باطل شد.');
+    } catch(e) {
+      toast('باطل کردن لینک ناموفق بود: $e');
+    } finally {
+      if(mounted)setState(()=>busy=false);
+    }
+  }
+
+  Future<void> copy(String value)async{await Clipboard.setData(ClipboardData(text:value));toast('کپی شد.');}
+  Future<void> share()async{if(link.isNotEmpty)await Share.share('\${widget.title}\n\${channel?'لینک دعوت کانال':'لینک دعوت گروه'}:\n$link');}
   @override void initState(){super.initState();load();}
-  @override Widget build(BuildContext context){if(loading)return Scaffold(appBar:AppBar(title:Text(channel?'لینک کانال':'لینک گروه')),body:const AppSkeletonList(count: 5));return Scaffold(appBar:AppBar(title:Text(channel?'لینک کانال':'لینک گروه')),body:ListView(padding:const EdgeInsets.all(16),children:[Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(children:[Icon(channel?Icons.campaign_rounded:Icons.groups_rounded,size:48,color:Theme.of(context).colorScheme.primary),const SizedBox(height:10),Text(widget.title,style:const TextStyle(fontSize:21,fontWeight:FontWeight.w900)),const SizedBox(height:5),Text(channel?'لینک دعوت کانال':'لینک دعوت گروه')])),),const SizedBox(height:12),Card(child:Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:8),child:Column(children:[
-  ListTile(contentPadding:EdgeInsets.zero,title:const Text('محدودیت تعداد استفاده'),subtitle:const Text('تعداد دفعات قابل استفاده از لینک'),trailing:DropdownButton<int>(value:maxUses,items:const [DropdownMenuItem(value:0,child:Text('نامحدود')),DropdownMenuItem(value:1,child:Text('۱ بار')),DropdownMenuItem(value:10,child:Text('۱۰ بار')),DropdownMenuItem(value:50,child:Text('۵۰ بار'))],onChanged:busy?null:(v)=>setState(()=>maxUses=v??0))),
-  const Divider(height:1),
-  ListTile(contentPadding:EdgeInsets.zero,title:const Text('انقضای لینک'),subtitle:const Text('بعد از این زمان لینک دیگر معتبر نیست'),trailing:DropdownButton<int>(value:expirationDays,items:const [DropdownMenuItem(value:0,child:Text('بدون انقضا')),DropdownMenuItem(value:1,child:Text('۱ روز')),DropdownMenuItem(value:7,child:Text('۷ روز')),DropdownMenuItem(value:30,child:Text('۳۰ روز'))],onChanged:busy?null:(v)=>setState(()=>expirationDays=v??0))),
-]))),
-if(!channel)Card(child:SwitchListTile(secondary:const Icon(Icons.verified_user_rounded),title:const Text('عضویت با تأیید مدیر'),subtitle:const Text('اگر این گزینه یا تنظیم تأیید عضویت گروه فعال باشد، درخواست باید توسط مدیر تأیید شود. برای اعمال روی لینک موجود، لینک جدید بسازید.'),value:requiresApproval || groupRequiresApproval,onChanged:(busy || groupRequiresApproval)?null:(v)=>setState(()=>requiresApproval=v))),if(code==null)Card(child:ListTile(leading:const Icon(Icons.link_off),title:Text('لینک ${channel?'کانال':'گروه'} وجود ندارد'),subtitle:const Text('لینک جدید بسازید.'),trailing:FilledButton(onPressed:busy?null:make,child:const Text('ساخت')))),if(code!=null)...[Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[QrImageView(data:link,size:190,backgroundColor:Colors.white),const SizedBox(height:8),const Text('اسکن کنید تا لینک دعوت باز شود.',textAlign:TextAlign.center)]))),Card(child:ListTile(leading:const Icon(Icons.link),title:const Text('لینک دعوت'),subtitle:SelectableText(link),trailing:IconButton(onPressed:()=>copy(link),icon:const Icon(Icons.copy)))),Card(child:ListTile(leading:const Icon(Icons.key),title:const Text('کد دعوت'),subtitle:SelectableText(code!),trailing:IconButton(onPressed:()=>copy(code!),icon:const Icon(Icons.copy)))),FilledButton.icon(onPressed:busy?null:share,icon:const Icon(Icons.share),label:const Text('اشتراک‌گذاری')),OutlinedButton.icon(onPressed:busy?null:make,icon:const Icon(Icons.autorenew),label:const Text('ساخت لینک جدید')),TextButton.icon(onPressed:busy?null:revoke,icon:const Icon(Icons.link_off),label:const Text('باطل کردن لینک'))],if(busy)const Padding(padding:EdgeInsets.all(16),child:Center(child:CircularProgressIndicator()))]));}
+
+  @override Widget build(BuildContext context) {
+    final localExpiry=expiresAt==null?'بدون انقضا':'\${expiresAt!.year}/\${expiresAt!.month.toString().padLeft(2,'0')}/\${expiresAt!.day.toString().padLeft(2,'0')} • \${expiresAt!.hour.toString().padLeft(2,'0')}:\${expiresAt!.minute.toString().padLeft(2,'0')}';
+    if(loading)return Scaffold(appBar:AppBar(title:Text(channel?'لینک کانال':'لینک گروه')),body:const AppSkeletonList(count:5));
+    return Scaffold(
+      appBar:AppBar(title:Text(channel?'لینک دعوت کانال':'لینک دعوت گروه')),
+      body:ListView(padding:const EdgeInsets.all(16),children:[
+        Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(children:[
+          Icon(channel?Icons.campaign_rounded:Icons.groups_rounded,size:48,color:Theme.of(context).colorScheme.primary),
+          const SizedBox(height:10),Text(widget.title,style:const TextStyle(fontSize:21,fontWeight:FontWeight.w900)),
+          const SizedBox(height:5),Text(channel?'دعوت امن برای عضویت در کانال':'دعوت امن برای عضویت در گروه'),
+        ]))),
+        const SizedBox(height:12),
+        Card(child:Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:8),child:Column(children:[
+          ListTile(contentPadding:EdgeInsets.zero,title:const Text('حداکثر تعداد استفاده'),subtitle:const Text('پس از رسیدن به این تعداد، لینک خودکار نامعتبر می‌شود.'),
+            trailing:DropdownButton<int>(value:maxUses,items:const [
+              DropdownMenuItem(value:0,child:Text('نامحدود')),DropdownMenuItem(value:1,child:Text('۱ بار')),
+              DropdownMenuItem(value:10,child:Text('۱۰ بار')),DropdownMenuItem(value:50,child:Text('۵۰ بار')),
+            ],onChanged:busy?null:(v)=>setState(()=>maxUses=v??0))),
+          const Divider(height:1),
+          ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.schedule_rounded),title:const Text('تاریخ و ساعت انقضا'),
+            subtitle:Text(localExpiry),trailing:TextButton(onPressed:busy?null:_pickExpiry,child:Text(expiresAt==null?'انتخاب':'تغییر'))),
+          if(expiresAt!=null)Align(alignment:AlignmentDirectional.centerEnd,child:TextButton(onPressed:busy?null:()=>setState(()=>expiresAt=null),child:const Text('حذف زمان انقضا'))),
+        ]))),
+        if(!channel)Card(child:SwitchListTile(secondary:const Icon(Icons.verified_user_rounded),title:const Text('نیاز به تأیید مدیر'),
+          subtitle:const Text('درخواست عضویت تا زمان تأیید مدیر در حالت انتظار می‌ماند.'),
+          value:requiresApproval || groupRequiresApproval,onChanged:(busy || groupRequiresApproval)?null:(v)=>setState(()=>requiresApproval=v))),
+        if(code==null)...[
+          if(activeInviteExists)Card(child:ListTile(leading:const Icon(Icons.info_outline_rounded),title:const Text('یک لینک فعال وجود دارد'),
+            subtitle:const Text('به دلیل ذخیره‌نشدن متن خام توکن، لینک قبلی دوباره نمایش داده نمی‌شود. ساخت لینک تازه، لینک قبلی را باطل می‌کند.'))),
+          Card(child:ListTile(leading:const Icon(Icons.link_rounded),title:Text(activeInviteExists?'ساخت لینک تازه':'هنوز لینک فعالی وجود ندارد'),
+            subtitle:const Text('توکن تصادفی ۲۵۶ بیتی ساخته و فقط هش آن در پایگاه داده نگهداری می‌شود.'),
+            trailing:FilledButton(onPressed:busy?null:make,child:Text(activeInviteExists?'ساخت تازه':'ساخت لینک')))),
+        ],
+        if(code!=null)...[
+          Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[
+            QrImageView(data:link,size:190,backgroundColor:Colors.white),const SizedBox(height:8),
+            const Text('این لینک را فقط با افراد موردنظر به اشتراک بگذارید.',textAlign:TextAlign.center),
+          ]))),
+          Card(child:ListTile(leading:const Icon(Icons.link),title:const Text('لینک دعوت'),subtitle:SelectableText(link),
+            trailing:IconButton(onPressed:()=>copy(link),icon:const Icon(Icons.copy)))),
+          FilledButton.icon(onPressed:busy?null:share,icon:const Icon(Icons.share),label:const Text('اشتراک‌گذاری لینک')),
+          OutlinedButton.icon(onPressed:busy?null:make,icon:const Icon(Icons.autorenew),label:const Text('ساخت لینک جدید و باطل‌کردن قبلی')),
+        ],
+        if(activeInviteExists || code!=null)TextButton.icon(onPressed:busy?null:revoke,icon:const Icon(Icons.link_off_rounded),label:const Text('باطل‌کردن لینک')),
+        if(busy)const Padding(padding:EdgeInsets.all(16),child:Center(child:CircularProgressIndicator())),
+      ]),
+    );
+  }
 }
 
 class ChannelManagementPage extends StatefulWidget{
