@@ -6,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'polish_widgets.dart';
 import 'chat_core/conversation_permissions_page.dart';
+import 'conversation_security_service.dart';
 
 class ConversationInvitePage extends StatefulWidget {
   final String conversationId, title, type;
@@ -16,29 +17,29 @@ class ConversationInvitePage extends StatefulWidget {
 class _ConversationInvitePageState extends State<ConversationInvitePage> {
   final db=Supabase.instance.client;
   String? code;
+  String? inviteId;
   bool loading=true,busy=false,requiresApproval=false,groupRequiresApproval=false,activeInviteExists=false;
   int maxUses=0;
   DateTime? expiresAt;
   bool get channel=>widget.type=='channel';
-  String get link=>code==null?'':'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=\${Uri.encodeComponent(code!)}';
+  String get link=>code==null?'':'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(code!)}';
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
 
   Future<void> load() async {
     try {
       final results=await Future.wait<dynamic>([
         db.from('conversations').select('join_approval').eq('id',widget.conversationId).maybeSingle(),
-        db.from('group_invites').select('id,expires_at,max_uses,uses_count,requires_approval')
-          .eq('conversation_id',widget.conversationId).isFilter('revoked_at',null)
-          .order('created_at',ascending:false).limit(1).maybeSingle(),
+        db.rpc('get_active_conversation_invite',params:{'p_conversation_id':widget.conversationId}),
       ]);
       final conversation=results[0] as Map?;
       final invite=results[1] as Map?;
       if(mounted)setState((){
         groupRequiresApproval=conversation?['join_approval']==true;
+        inviteId=invite?['id']?.toString();
         requiresApproval=groupRequiresApproval || invite?['requires_approval']==true;
         activeInviteExists=invite!=null &&
           (invite['expires_at']==null || DateTime.tryParse(invite['expires_at'].toString())?.isAfter(DateTime.now().toUtc())==true) &&
-          (invite['max_uses']==null || (invite['uses_count'] as num? ?? 0)<(invite['max_uses'] as num));
+          (invite['max_uses']==null || (invite['use_count'] as num? ?? 0)<(invite['max_uses'] as num));
         loading=false;
       });
     } catch(e) {
@@ -63,12 +64,13 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
     if(busy)return;
     setState(()=>busy=true);
     try {
-      final r=await db.rpc('create_conversation_invite',params:{
-        'p_conversation_id':widget.conversationId,'p_max_uses':maxUses,
-        'p_expires_at':expiresAt?.toUtc().toIso8601String(),
-        'p_requires_approval':requiresApproval || groupRequiresApproval,
-      });
-      if(mounted)setState(() { code=r.toString(); activeInviteExists=true; });
+      final r=await ConversationSecurityService(db).createInvite(
+        widget.conversationId,
+        expiresAt: expiresAt,
+        maxUses: maxUses == 0 ? null : maxUses,
+        approval: requiresApproval || groupRequiresApproval,
+      );
+      if(mounted)setState(() { code=r['token']?.toString(); inviteId=r['id']?.toString(); activeInviteExists=true; });
       toast('لینک امن \${channel?'کانال':'گروه'} ساخته شد. کد محرمانه فقط در همین صفحه نمایش داده می‌شود.');
     } catch(e) {
       toast('ساخت لینک ناموفق بود: $e');
@@ -81,8 +83,8 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
     if((code==null && !activeInviteExists)||busy)return;
     setState(()=>busy=true);
     try {
-      await db.rpc('revoke_conversation_invite',params:{'p_conversation_id':widget.conversationId});
-      if(mounted)setState(() { code=null; activeInviteExists=false; });
+      if (inviteId != null) await ConversationSecurityService(db).revokeInvite(inviteId!);
+      if(mounted)setState(() { code=null; inviteId=null; activeInviteExists=false; });
       toast('لینک دعوت در سرور باطل شد.');
     } catch(e) {
       toast('باطل کردن لینک ناموفق بود: $e');
@@ -118,7 +120,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
             subtitle:Text(localExpiry),trailing:TextButton(onPressed:busy?null:_pickExpiry,child:Text(expiresAt==null?'انتخاب':'تغییر'))),
           if(expiresAt!=null)Align(alignment:AlignmentDirectional.centerEnd,child:TextButton(onPressed:busy?null:()=>setState(()=>expiresAt=null),child:const Text('حذف زمان انقضا'))),
         ]))),
-        if(!channel)Card(child:SwitchListTile(secondary:const Icon(Icons.verified_user_rounded),title:const Text('نیاز به تأیید مدیر'),
+        Card(child:SwitchListTile(secondary:const Icon(Icons.verified_user_rounded),title:const Text('نیاز به تأیید مدیر'),
           subtitle:const Text('درخواست عضویت تا زمان تأیید مدیر در حالت انتظار می‌ماند.'),
           value:requiresApproval || groupRequiresApproval,onChanged:(busy || groupRequiresApproval)?null:(v)=>setState(()=>requiresApproval=v))),
         if(code==null)...[
