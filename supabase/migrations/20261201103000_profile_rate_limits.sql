@@ -1,18 +1,7 @@
 -- اعتبارسنجی نام کاربری و محدودسازی درخواست‌های حساس در سمت سرور.
 begin;
 
-do $$
-begin
-  if not exists (
-    select 1 from pg_constraint
-    where conrelid = 'public.profiles'::regclass
-      and conname = 'profiles_username_format_check'
-  ) then
-    alter table public.profiles
-      add constraint profiles_username_format_check
-      check (username is null or username = '' or username ~ '^[a-z0-9_]{5,32}$');
-  end if;
-end $$;
+-- فرمت نام کاربری هنگام تغییر توسط trigger بررسی می‌شود؛ نام‌های قدیمی بدون تغییر باقی می‌مانند.
 
 create table if not exists public.username_change_events (
   id bigint generated always as identity primary key,
