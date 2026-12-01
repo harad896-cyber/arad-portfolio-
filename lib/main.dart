@@ -9294,7 +9294,6 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     // look like the group had reset or the screen had jumped.
     if (mounted && group.isEmpty) setState(() { loading = true; loadError = null; });
     try {
-      final uid = supabase.auth.currentUser!.id;
       final groupRows = await Future.wait<dynamic>([
         supabase.from('conversations').select().eq('id', widget.conversationId).single(),
         supabase.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id', widget.conversationId),
