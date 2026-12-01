@@ -14983,17 +14983,19 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _shareConversation() async {
     try {
-      final row=await supabase.from('conversations').select('type,username,is_public,title')
+      final row=await supabase.from('conversations').select('username,is_public,title')
           .eq('id',widget.id).maybeSingle();
       final username=(row?['username'] ?? '').toString().trim();
       final title=(row?['title'] ?? widget.title).toString();
-      final String link;
       if(row?['is_public']==true && username.isNotEmpty) {
-        link='arad://group/${Uri.encodeComponent(username)}';
-      } else {
-        link='arad://chat/${widget.id}';
+        await Share.share('$title\nگروه یا کانال عمومی در گپ‌رسان\narad://group/${Uri.encodeComponent(username)}');
+        return;
       }
-      await Share.share('$title\nگفتگو در گپ‌رسان\n$link');
+      if (_conversationAccess?.can('create_invite_link') == true) {
+        await _openConversationInvite();
+      } else if (mounted) {
+        showMsg(context,'برای اشتراک‌گذاری این گفتگوی خصوصی، مدیر باید مجوز ساخت لینک دعوت را فعال کند.');
+      }
     } catch(e) {
       if(mounted) showMsg(context,'اشتراک‌گذاری ناموفق بود: ${_friendlyError(e.toString())}');
     }
