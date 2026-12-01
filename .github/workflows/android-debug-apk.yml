@@ -11,6 +11,9 @@ on:
       - 'pubspec.yaml'
       - 'pubspec.lock'
       - 'analysis_options.yaml'
+      - 'supabase/**'
+      - 'supabase_migrations/**'
+      - '.github/workflows/**'
       - '.github/keys/**'
       - '.github/scripts/android-smoke-test.sh'
       - '.github/workflows/android-debug-apk.yml'
@@ -150,14 +153,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Emulator startup can fail because of the hosted runner, independently
-      # of APK integrity. Keep the smoke-test result visible but do not discard
-      # a package that already passed archive, package-ID and signature checks.
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
       - name: Install APK and launch on Android emulator
         id: android_smoke
         if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
-        # Hosted emulator startup is flaky; keep its result visible without discarding a verified APK.
-        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -169,12 +169,7 @@ jobs:
           script: |
             APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
 
-      - name: Report emulator smoke-test limitation
-        if: steps.android_smoke.outcome == 'failure'
-        run: echo "::warning::The hosted Android emulator did not complete the install/launch smoke test. The APK passed archive, package ID and signing verification; emulator installation remains unverified."
-
-      # Publish after analyzer, tests, archive, package-ID and signing verification.
-      # Emulator smoke-test failures are reported as warnings and remain unverified.
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
       - name: Publish direct-install APK to GitHub Releases
         if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
         uses: softprops/action-gh-release@v3
@@ -186,7 +181,7 @@ jobs:
             Project 2 / GapResan test build.
             Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
             Download GapResan.apk and install it directly; no ZIP extraction is required.
-            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, and signing verification. The Android emulator smoke-test result is shown separately in this workflow run.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
             This is a test build, not a production Play Store release.
           prerelease: true
           make_latest: false
