@@ -4,12 +4,17 @@ class ConversationActionBar extends StatelessWidget {
   final String type;
   final bool muted;
   final bool canManageInvite;
+  final bool canCopyInvite;
+  final bool canAddMembers;
   final bool isAdmin;
   final VoidCallback onToggleMute;
   final VoidCallback onSearch;
   final VoidCallback onInfo;
   final VoidCallback? onMembers;
+  final VoidCallback? onAddMembers;
   final VoidCallback? onInvite;
+  final VoidCallback? onCopyLink;
+  final VoidCallback? onReport;
   final VoidCallback? onShare;
   final VoidCallback? onLeave;
   final VoidCallback? onSendPost;
@@ -19,12 +24,17 @@ class ConversationActionBar extends StatelessWidget {
     required this.type,
     required this.muted,
     required this.canManageInvite,
+    required this.canCopyInvite,
+    required this.canAddMembers,
     required this.isAdmin,
     required this.onToggleMute,
     required this.onSearch,
     required this.onInfo,
     this.onMembers,
+    this.onAddMembers,
     this.onInvite,
+    this.onCopyLink,
+    this.onReport,
     this.onShare,
     this.onLeave,
     this.onSendPost,
@@ -45,20 +55,29 @@ class ConversationActionBar extends StatelessWidget {
       (icon: Icons.search_rounded, label: 'جستجو', action: onSearch, hint: null, selected: false),
       if (isChannel) ...[
         (icon: Icons.info_outline_rounded, label: 'اطلاعات کانال', action: onInfo, hint: null, selected: false),
-        (icon: Icons.share_rounded, label: 'اشتراک‌گذاری', action: onShare, hint: onShare == null ? 'مجوز مدیریت لینک دعوت را ندارید.' : null, selected: false),
+        if (canManageInvite)
+          (icon: Icons.link_rounded, label: 'مدیریت لینک دعوت', action: onInvite, hint: null, selected: false),
+        if (canCopyInvite)
+          (icon: Icons.copy_rounded, label: 'کپی لینک', action: onCopyLink, hint: null, selected: false),
+        if (onShare != null)
+          (icon: Icons.share_rounded, label: 'اشتراک‌گذاری', action: onShare, hint: null, selected: false),
         if (isAdmin)
           (icon: Icons.edit_note_rounded, label: 'ارسال پست', action: onSendPost, hint: null, selected: false),
       ] else ...[
-        (icon: Icons.people_alt_rounded, label: 'اعضا', action: onMembers, hint: onMembers == null ? 'اجازه مشاهده فهرست اعضا را ندارید.' : null, selected: false),
-        (
-          icon: Icons.link_rounded,
-          label: 'لینک دعوت',
-          action: canManageInvite ? onInvite : null,
-          hint: canManageInvite ? null : 'مجوز ساخت یا باطل‌کردن لینک دعوت را ندارید.',
-          selected: false,
-        ),
+        if (onMembers != null)
+          (icon: Icons.people_alt_rounded, label: 'اعضا', action: onMembers, hint: null, selected: false),
+        if (canAddMembers && onAddMembers != null)
+          (icon: Icons.person_add_alt_1_rounded, label: 'افزودن عضو', action: onAddMembers, hint: null, selected: false),
+        if (canManageInvite)
+          (icon: Icons.link_rounded, label: 'مدیریت لینک دعوت', action: onInvite, hint: null, selected: false),
+        if (canCopyInvite)
+          (icon: Icons.copy_rounded, label: 'کپی لینک', action: onCopyLink, hint: null, selected: false),
         (icon: Icons.info_outline_rounded, label: 'اطلاعات گروه', action: onInfo, hint: null, selected: false),
+        if (onShare != null)
+          (icon: Icons.share_rounded, label: 'اشتراک‌گذاری', action: onShare, hint: null, selected: false),
       ],
+      if (onReport != null)
+        (icon: Icons.flag_outlined, label: 'گزارش', action: onReport, hint: null, selected: false),
       (
         icon: Icons.logout_rounded,
         label: 'خروج',
