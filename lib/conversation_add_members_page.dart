@@ -23,14 +23,14 @@ class _ConversationAddMembersPageState extends State<ConversationAddMembersPage>
     if (q.length < 2) { setState(() { results = []; error = 'برای جستجو حداقل دو نویسه وارد کنید.'; }); return; }
     setState(() { loading = true; error = null; });
     try {
-      final current = await db.from('conversation_members').select('user_id').eq('conversation_id', widget.conversationId);
-      existing = List<Map<String,dynamic>>.from(current).map((r) => r['user_id'].toString()).toSet();
-      final byName = await db.from('profiles').select('id,display_name,username,avatar_url').ilike('display_name','%$q%').limit(30);
-      final byUsername = await db.from('profiles').select('id,display_name,username,avatar_url').ilike('username','%$q%').limit(30);
+      final found = await db.rpc('search_conversation_member_candidates', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_query': q,
+      });
       final merged = <String,Map<String,dynamic>>{};
-      for (final row in [...List<Map<String,dynamic>>.from(byName),...List<Map<String,dynamic>>.from(byUsername)]) {
+      for (final row in List<Map<String,dynamic>>.from(found as List)) {
         final id = row['id']?.toString() ?? '';
-        if (id.isNotEmpty && !existing.contains(id) && id != db.auth.currentUser?.id) merged[id] = row;
+        if (id.isNotEmpty) merged[id] = row;
       }
       if (!mounted) return;
       setState(() { results = merged.values.toList(); selected.removeWhere((id) => !merged.containsKey(id)); loading = false; });
@@ -64,7 +64,7 @@ class _ConversationAddMembersPageState extends State<ConversationAddMembersPage>
         textInputAction: TextInputAction.search,
         onSubmitted: (_) => findPeople(),
         decoration: InputDecoration(
-          hintText: 'نام یا نام کاربری',
+          hintText: 'نام، نام کاربری یا شماره تلفن',
           prefixIcon: const Icon(Icons.search_rounded),
           suffixIcon: IconButton(onPressed: loading ? null : findPeople, icon: const Icon(Icons.search_rounded)),
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
@@ -73,7 +73,7 @@ class _ConversationAddMembersPageState extends State<ConversationAddMembersPage>
       if (error != null) Padding(padding: const EdgeInsets.all(12), child: Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
       if (loading) const LinearProgressIndicator(),
       Expanded(child: results.isEmpty
-        ? Center(child: Text(loading ? 'در حال جستجو…' : 'برای پیدا کردن کاربر، نام یا نام کاربری را جستجو کنید.'))
+        ? Center(child: Text(loading ? 'در حال جستجو…' : 'برای پیدا کردن کاربر، نام، نام کاربری یا شماره تلفن را جستجو کنید.'))
         : ListView.builder(itemCount: results.length,itemBuilder: (context,index) {
             final person=results[index], id=person['id'].toString();
             final name=(person['display_name'] ?? person['username'] ?? 'کاربر').toString();
