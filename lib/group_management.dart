@@ -1063,7 +1063,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                     title: Text(nameOf(id)),
                     subtitle: Text(isGroupOwner ? 'مالک گروه' : (isAdmin ? 'مدیر' : (isModerator ? 'ناظر' : 'عضو'))),
                     trailing: isGroupOwner ? const Icon(Icons.lock_outline) : PopupMenuButton<String>(
-                      enabled: !busy && (owner || canRemoveMembers || canMuteMembers),
+                      enabled: !busy && (owner || ((canRemoveMembers || canMuteMembers) && canTargetMute)),
                       onSelected: (value) {
                         if (value == 'make_admin') setRole(id, 'admin');
                         if (value == 'make_moderator') setRole(id, 'moderator');
@@ -1082,9 +1082,9 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                           const PopupMenuItem(value: 'make_member', child: Text('تبدیل به عضو عادی')),
                         if (canMuteMembers && canTargetMute)
                           PopupMenuItem(value: isMuted ? 'unmute' : 'mute', child: Text(isMuted ? 'رفع بی‌صدایی' : 'بی‌صدا کردن برای ۱ ساعت')),
-                        if (owner || canRemoveMembers)
+                        if ((owner || canRemoveMembers) && canTargetMute)
                           const PopupMenuItem(value: 'remove', child: Text('حذف از گروه')),
-                        if (owner || canRemoveMembers)
+                        if ((owner || canRemoveMembers) && canTargetMute)
                           const PopupMenuItem(value: 'ban', child: Text('محروم کردن')),
                       ],
                     ),
