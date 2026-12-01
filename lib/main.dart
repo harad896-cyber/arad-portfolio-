@@ -10412,6 +10412,10 @@ class _ChatPageState extends State<ChatPage> {
   final List<Map<String, dynamic>> _offlineOutbox = <Map<String, dynamic>>[];
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   bool _flushingOutbox = false;
+  bool _peerTyping = false;
+  bool _localTypingActive = false;
+  Timer? _typingStopTimer;
+  Timer? _typingExpiryTimer;
   String? _chatBackgroundImageData;
   ImageProvider? _chatBackgroundImage;
 
@@ -11974,6 +11978,54 @@ class _ChatPageState extends State<ChatPage> {
         )).toList(),
       ),
     );
+  }
+
+  Future<void> _sendTypingStatus(bool typing) async {
+    final activeChannel = channel;
+    final uid = supabase.auth.currentUser?.id;
+    if (activeChannel == null || uid == null) return;
+    try {
+      await activeChannel.sendBroadcastMessage(
+        event: 'typing',
+        payload: {'user_id': uid, 'typing': typing},
+      );
+    } catch (error) {
+      // Typing is ephemeral UI feedback; it must never block message sending.
+      debugPrint('Typing status broadcast skipped: $error');
+    }
+  }
+
+  void _broadcastTyping(String value) {
+    _typingStopTimer?.cancel();
+    if (value.trim().isEmpty) {
+      if (_localTypingActive) {
+        _localTypingActive = false;
+        unawaited(_sendTypingStatus(false));
+      }
+      return;
+    }
+    if (!_localTypingActive) {
+      _localTypingActive = true;
+      unawaited(_sendTypingStatus(true));
+    }
+    _typingStopTimer = Timer(const Duration(seconds: 3), () {
+      _localTypingActive = false;
+      unawaited(_sendTypingStatus(false));
+    });
+  }
+
+  void _handleTypingBroadcast(Map<String, dynamic> payload) {
+    final senderId = payload['user_id']?.toString() ?? '';
+    final uid = supabase.auth.currentUser?.id ?? '';
+    if (senderId.isEmpty || senderId == uid || _chatType != 'direct') return;
+    final typing = payload['typing'] == true;
+    _typingExpiryTimer?.cancel();
+    if (mounted && _peerTyping != typing) setState(() => _peerTyping = typing);
+    if (typing) {
+      _typingExpiryTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted && _peerTyping) setState(() => _peerTyping = false);
+      });
+    }
   }
 
   Future<void> _retryQueuedMessage(String clientMessageId) async {
@@ -14312,6 +14364,10 @@ class _ChatPageState extends State<ChatPage> {
     unawaited(_flushOfflineOutbox());
     _loadChatType();
     channel = supabase.channel('chat-${widget.id}')
+      .onBroadcast(
+        event: 'typing',
+        callback: (payload) => _handleTypingBroadcast(payload),
+      )
       .onPostgresChanges(
         event: PostgresChangeEvent.insert,
         schema: 'public',
@@ -14417,6 +14473,9 @@ class _ChatPageState extends State<ChatPage> {
     }
     _reactionRefreshTimers.clear();
     _keyboardScrollTimer?.cancel();
+    _typingStopTimer?.cancel();
+    _typingExpiryTimer?.cancel();
+    if (_localTypingActive) unawaited(_sendTypingStatus(false));
     // Release the connectivity listener with the chat route to avoid callbacks
     // targeting a disposed page after users open and close many conversations.
     unawaited(_connectivitySubscription?.cancel());
@@ -14874,14 +14933,14 @@ class _ChatPageState extends State<ChatPage> {
                     _isSyncing
                         ? 'در حال اتصال…'
                         : (_chatType == 'direct'
-                            ? _directPeerPresenceLabel
+                            ? (_peerTyping ? 'در حال تایپ…' : _directPeerPresenceLabel)
                             : (_chatType == 'group'
                                 ? '$_groupMemberCount عضو • $_groupOnlineCount فعال'
                                 : 'کانال')),
                     style: TextStyle(
                       fontSize: 10,
                       height: 1.1,
-                      color: _isSyncing ? scheme.primary : scheme.onSurfaceVariant,
+                      color: (_isSyncing || _peerTyping) ? scheme.primary : scheme.onSurfaceVariant,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -15367,6 +15426,7 @@ class _ChatPageState extends State<ChatPage> {
                                 );
                               },
                               onChanged: (value) {
+                                _broadcastTyping(value);
                                 _updateMentionSuggestions(value);
                                 // Rebuild the composer immediately so the right-hand
                                 // action switches between microphone and send.
