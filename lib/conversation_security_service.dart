@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ConversationAccess {
@@ -52,9 +51,5 @@ class ConversationSecurityService {
     await client.rpc('set_conversation_role_permission', params: {
       'p_conversation_id': id, 'p_role': role, 'p_permission': permission, 'p_enabled': enabled,
     });
-  }
-
-  Future<void> copyInvite(String token, String type) async {
-    await Clipboard.setData(ClipboardData(text: 'https://gapresan.app/invite/$token'));
   }
 }
