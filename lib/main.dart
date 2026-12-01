@@ -9885,7 +9885,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
         padding: const EdgeInsets.fromLTRB(16,12,16,32),
         children: [
           Center(child: Column(children: [
-            CircleAvatar(radius:54,backgroundColor:scheme.primaryContainer,backgroundImage:avatarUrl.isNotEmpty?NetworkImage(avatarUrl):null,child:avatarUrl.isEmpty?Icon(type=='group'?Icons.groups_rounded:type=='channel'?Icons.campaign_rounded:Icons.person_rounded,size:46,color:scheme.primary):null),
+            type == 'direct' ? avatar(peer, size: 108) : CircleAvatar(radius:54,backgroundColor:scheme.primaryContainer,backgroundImage:avatarUrl.isNotEmpty?NetworkImage(avatarUrl):null,child:avatarUrl.isEmpty?Icon(type=='group'?Icons.groups_rounded:Icons.campaign_rounded,size:46,color:scheme.primary):null),
             SizedBox(height:12),
             Row(mainAxisAlignment:MainAxisAlignment.center,children:[Flexible(child:Text(title,textAlign:TextAlign.center,style:TextStyle(fontSize:23,fontWeight:FontWeight.w900))),if(type=='direct'&&peer['is_verified']==true) Padding(padding:EdgeInsets.only(right:5),child:Icon(Icons.verified_rounded,color:Color(0xFF2F9BFF)))]),
             if(type=='direct'&&'${peer['username'] ?? ''}'.isNotEmpty) Text('@'+'${peer['username']}',style:TextStyle(color:scheme.primary,fontWeight:FontWeight.w700)),
@@ -13668,6 +13668,9 @@ class _ChatPageState extends State<ChatPage> {
     final isDelivered = _chatType == 'direct' && !isRead && m['delivered_at'] != null;
     final sender = _senderName(m);
     final avatarUrl = profiles['${m['sender_id']}']?['avatar_url']?.toString() ?? '';
+    final senderProfile = profiles['${m['sender_id']}'] is Map
+        ? Map<String, dynamic>.from(profiles['${m['sender_id']}'] as Map)
+        : <String, dynamic>{'id': m['sender_id'], 'avatar_url': avatarUrl};
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     // Use the active app accent in both light and dark modes so selecting a
@@ -13833,11 +13836,7 @@ class _ChatPageState extends State<ChatPage> {
               GestureDetector(
                 onTap: () => _openGroupMemberProfile('${m['sender_id']}'),
                 onLongPress: () => _showGroupMemberActions(m),
-                child: CircleAvatar(
-                  radius: 16,
-                  backgroundImage: avatarUrl.isNotEmpty ? NetworkImage(avatarUrl) : null,
-                  child: avatarUrl.isEmpty ? Icon(Icons.person, size: 17) : null,
-                ),
+                child: avatar(senderProfile, size: 32),
               ),
               SizedBox(width: 6),
             ] else if (!mine && isGroup) SizedBox(width: 38),
