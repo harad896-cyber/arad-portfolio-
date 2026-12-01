@@ -20,7 +20,7 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
       final isOwner=db.auth.currentUser?.id!=null && group['created_by']?.toString()==db.auth.currentUser!.id && group['type']=='group';
       if(!isOwner){if(mounted)setState(() { owner=false; loading=false; });return;}
       final rs=List<Map<String,dynamic>>.from(await db.from('group_join_requests').select('id,user_id,created_at,status').eq('conversation_id',widget.conversationId).eq('status','pending').order('created_at',ascending:false));
-      final adminRows=List<Map<String,dynamic>>.from(await db.from('conversation_members').select('user_id,role').eq('conversation_id',widget.conversationId).eq('role','admin').order('joined_at'));
+      final adminRows=List<Map<String,dynamic>>.from(await db.from('conversation_admins').select('user_id,role').eq('conversation_id',widget.conversationId).order('role'));
       final bs=List<Map<String,dynamic>>.from(await db.from('group_banned_members').select('user_id,reason,created_at').eq('conversation_id',widget.conversationId).order('created_at',ascending:false));
       final ps=List<Map<String,dynamic>>.from(await db.from('group_pinned_messages').select('message_id,pinned_by,pinned_at').eq('conversation_id',widget.conversationId).order('pinned_at',ascending:false));
       final ms=List<Map<String,dynamic>>.from(await db.from('messages').select('id,sender_id,body,message_type,created_at').eq('conversation_id',widget.conversationId).order('created_at',ascending:false).limit(60));
@@ -111,31 +111,6 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
       if (mounted) setState(() => busy = false);
     }
   }
-  Future<void> permissions(String id)async{
-    if(!owner||busy)return;
-    try {
-      final raw=await db.from('group_admin_permissions').select().eq('conversation_id',widget.conversationId).eq('user_id',id).maybeSingle();
-      final current=Map<String,dynamic>.from(raw??{});
-      bool add=current['can_add_members']??true,remove=current['can_remove_members']??false,del=current['can_delete_messages']??false,edit=current['can_edit_group']??false,pinx=current['can_pin_messages']??false;
-      final ok=await showDialog<bool>(context:context,builder:(d)=>StatefulBuilder(builder:(d,setD)=>AlertDialog(
-        title:Text('اختیارات '+nameOf(id)),
-        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-          const Text('فقط دسترسی‌های لازم را فعال کنید. مالک گروه همیشه اختیار کامل دارد.'),
-          const SizedBox(height:8),
-          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('افزودن عضو'),subtitle:const Text('دعوت یا افزودن کاربران به گروه'),value:add,onChanged:(v)=>setD(()=>add=v)),
-          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('حذف عضو'),subtitle:const Text('اخراج اعضا از گروه'),value:remove,onChanged:(v)=>setD(()=>remove=v)),
-          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('حذف پیام‌ها'),subtitle:const Text('مدیریت و حذف پیام‌های گروه'),value:del,onChanged:(v)=>setD(()=>del=v)),
-          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('ویرایش گروه'),subtitle:const Text('تغییر نام، توضیحات، عکس و تنظیمات'),value:edit,onChanged:(v)=>setD(()=>edit=v)),
-          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('سنجاق پیام'),subtitle:const Text('سنجاق یا برداشتن سنجاق پیام‌ها'),value:pinx,onChanged:(v)=>setD(()=>pinx=v)),
-        ])),
-        actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:const Text('لغو')),FilledButton(onPressed:()=>Navigator.pop(d,true),child:const Text('ذخیره اختیارات'))])));
-      if(ok!=true)return;
-      setState(()=>busy=true);
-      await db.rpc('set_group_admin_permissions',params:{'p_conversation_id':widget.conversationId,'p_user_id':id,'p_can_add_members':add,'p_can_remove_members':remove,'p_can_delete_messages':del,'p_can_edit_group':edit,'p_can_pin_messages':pinx});
-      toast('اختیارات مدیر ذخیره شد.');
-    }catch(e){toast('خواندن یا ذخیره اختیارات ناموفق بود: $e');}
-    finally{if(mounted)setState(()=>busy=false);}
-  }
   @override void initState(){super.initState();load();}
   @override
   Widget build(BuildContext context) {
@@ -196,7 +171,7 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
                   const Text('مدیران و اختیارات', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 3),
                   Text(
-                    'اختیارات هر مدیر را جداگانه تنظیم کنید.',
+                    'اختیارات نقش‌ها در «ماتریس دسترسی» تنظیم می‌شود تا یک مرجع واحد و هماهنگ وجود داشته باشد.',
                     style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant),
                   ),
                   if (admins.isEmpty)
@@ -219,11 +194,8 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
                         child: a.isEmpty ? const Icon(Icons.person, size: 19) : null,
                       ),
                       title: Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: const Text('مدیر گروه'),
-                      trailing: IconButton(
-                        tooltip: 'تنظیم اختیارات',
-                        onPressed: busy ? null : () => permissions(id),
-                        icon: const Icon(Icons.tune_rounded),
+                      subtitle: Text(
+                        id == db.auth.currentUser?.id ? 'مالک گروه' : (m['role'] == 'moderator' ? 'ناظر گروه' : (m['role'] == 'owner' ? 'مالک گروه' : 'مدیر گروه')),
                       ),
                     );
                   }),
