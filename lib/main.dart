@@ -10057,7 +10057,8 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
         'messages': <Map<String,dynamic>>[],
         'users': List<Map<String,dynamic>>.from(results[0] as List),
         'chats': <Map<String,dynamic>>[],
-        'public_chats': List<Map<String,dynamic>>.from(results[1] as List),
+        'public_chats': List<Map<String,dynamic>>.from(results[1] as List)
+            .map((c) => {...c, '_is_member': false}).toList(),
       };
     }
     final chatsFuture = supabase.from('conversations').select('id,type,title,avatar_url,created_at').inFilter('id', ids.toList()).or('title.ilike.%$q%,username.ilike.%$q%').limit(30).then((value) => value);
@@ -10071,7 +10072,9 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
         .then((value) => value);
     final results = await Future.wait<dynamic>([usersFuture, chatsFuture, messagesFuture, publicFuture]);
     final publicChats = List<Map<String,dynamic>>.from(results[3] as List)
-        .where((c) => !ids.contains(c['id'].toString())).toList();
+        .where((c) => !ids.contains(c['id'].toString()))
+        .map((c) => {...c, '_is_member': false})
+        .toList();
 
     // Search must follow the same deletion rules as the chat timeline. Without
     // this filter, messages removed "for me" could still appear in global search.
@@ -10208,7 +10211,9 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
           ],
           if (publicChats.isNotEmpty) ...[
             const _SearchSectionHeader(title: 'گروه‌ها و کانال‌های عمومی', icon: Icons.public_rounded),
-            ...publicChats.map((c) { final type = (c['type'] ?? 'group').toString(); final url = (c['avatar_url'] ?? '').toString(); return ListTile(leading: CircleAvatar(backgroundImage: url.isNotEmpty ? NetworkImage(url) : null, child: url.isEmpty ? Icon(type == 'channel' ? Icons.campaign_rounded : Icons.groups_rounded) : null), title: Text((c['title'] ?? c['username'] ?? 'گروه عمومی').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800)), subtitle: Text('@${c['username'] ?? ''} • ${type == 'channel' ? 'کانال عمومی' : 'گروه عمومی'}'), trailing: Icon(Icons.arrow_forward_rounded), onTap: () => _openPublicConversation(context, c)); }),
+            ...publicChats.map((c) { final type = (c['type'] ?? 'group').toString(); final url = (c['avatar_url'] ?? '').toString(); return ListTile(leading: CircleAvatar(backgroundImage: url.isNotEmpty ? NetworkImage(url) : null, child: url.isEmpty ? Icon(type == 'channel' ? Icons.campaign_rounded : Icons.groups_rounded) : null), title: Text((c['title'] ?? c['username'] ?? 'گروه عمومی').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(type == 'channel'
+              ? '@${c['username'] ?? ''} • کانال عمومی • هنوز مشترک نیستید'
+              : '@${c['username'] ?? ''} • گروه عمومی'), trailing: Icon(Icons.arrow_forward_rounded), onTap: () => _openPublicConversation(context, c)); }),
           ],
           if (messages.isNotEmpty) ...[
             const _SearchSectionHeader(title: 'پیام‌ها', icon: Icons.chat_bubble_outline_rounded),
