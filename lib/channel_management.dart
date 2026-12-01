@@ -454,20 +454,8 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                   return;
                 }
                 try {
-                  final raw = await db.rpc('search_profiles', params: {'search_text': term});
-                  final currentIds = subscribers
-                      .map((member) => (member['user_id'] ?? '').toString())
-                      .toSet();
-                  final actorId = db.auth.currentUser?.id;
-                  final matches = List<Map<String, dynamic>>.from(raw as List)
-                      .where((person) {
-                        final id = (person['id'] ?? '').toString();
-                        return id.isNotEmpty &&
-                            id != actorId &&
-                            !existing.contains(id) &&
-                            !currentIds.contains(id);
-                      })
-                      .toList();
+                  final matches = await ConversationSecurityService(db)
+                      .searchAddableUsers(widget.conversationId, term);
                   if (dialog.mounted && requestId == searchRequest) {
                     setDialog(() {
                       visiblePeople = matches;
@@ -485,7 +473,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                 }
               }, decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.search_rounded),
-                hintText: 'جستجوی مخاطب، نام یا آیدی کاربر',
+                hintText: 'نام، @نام‌کاربری یا شماره تلفن',
               )),
               const SizedBox(height: 8),
               Expanded(child: visible.isEmpty ? const Center(child: Text('مخاطبی پیدا نشد.')) :
