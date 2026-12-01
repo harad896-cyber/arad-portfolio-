@@ -8337,24 +8337,19 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
     if (selected.isEmpty) { showMsg(context, 'حداقل یک مخاطب را انتخاب کنید.'); return; }
     setState(() => busy = true);
     try {
-      final uid = supabase.auth.currentUser!.id;
-      final c = await supabase.from('conversations').insert({'type': 'group', 'title': title.text.trim(), 'created_by': uid}).select().single();
       final memberIds = selected
           .map((person) => person['id']?.toString() ?? '')
-          .where((id) => id.isNotEmpty && id != uid)
+          .where((id) => id.isNotEmpty)
           .toSet()
           .toList();
-      if (memberIds.isNotEmpty) {
-        await supabase.rpc('add_group_members', params: {
-          'p_conversation_id': c['id'],
-          'p_user_ids': memberIds,
-        });
-      }
-      await supabase.from('conversation_admins').insert({
-        'conversation_id': c['id'], 'user_id': uid, 'role': 'owner',
+      final conversationId = await supabase.rpc('create_group_with_members', params: {
+        'p_title': title.text.trim(),
+        'p_user_ids': memberIds,
       });
       if (mounted) {
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatPage(id: '${c['id']}', title: title.text.trim())));
+        Navigator.pushReplacement(context, MaterialPageRoute(
+          builder: (_) => ChatPage(id: conversationId.toString(), title: title.text.trim()),
+        ));
       }
     } catch (e) {
       if (mounted) showMsg(context, 'ساخت گروه ناموفق بود: $e');
@@ -8585,13 +8580,13 @@ class _ChannelCreatePageState extends State<ChannelCreatePage> {
     if (title.text.trim().isEmpty) { setState(() => channelTitleError = 'نام کانال را وارد کنید.'); return; }
     setState(() => busy = true);
     try {
-      final uid = supabase.auth.currentUser!.id;
-      final c = await supabase.from('conversations').insert({'type':'channel','title':title.text.trim(),'description':about.text.trim(),'created_by':uid}).select().single();
-      await supabase.from('conversation_members').insert({
-        'conversation_id': c['id'], 'user_id': uid, 'role': 'subscriber',
+      final conversationId = await supabase.rpc('create_channel_with_owner', params: {
+        'p_title': title.text.trim(),
+        'p_description': about.text.trim(),
       });
-      await supabase.from('conversation_admins').insert({'conversation_id':c['id'],'user_id':uid,'role':'owner'});
-      if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatPage(id:c['id'].toString(),title:title.text.trim())));
+      if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(
+        builder: (_) => ChatPage(id: conversationId.toString(), title: title.text.trim()),
+      ));
     } catch(e) { if(mounted) showMsg(context, 'ساخت کانال ناموفق بود: ' + e.toString()); }
     finally { if(mounted) setState(() => busy=false); }
   }
