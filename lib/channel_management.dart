@@ -39,7 +39,59 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
   final db=Supabase.instance.client; Map<String,dynamic>? c; List<Map<String,dynamic>> subscribers=[]; List<Map<String,dynamic>> channelAdmins=[]; bool loading=true,busy=false,canManage=false; String? loadError;
   bool get owner=>c!=null&&c!['created_by']?.toString().isEmpty==false&&c!['created_by'].toString()==db.auth.currentUser?.id;
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
-  Future<void> load()async{try{final r=await db.from('conversations').select('id,type,title,description,avatar_url,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds').eq('id',widget.conversationId).single();if(r['type']?.toString()!='channel')throw Exception('این شناسه مربوط به کانال نیست؛ برای گروه از مدیریت گروه استفاده کنید.');final uid=db.auth.currentUser?.id;final m=uid==null?null:await db.from('conversation_members').select('role').eq('conversation_id',widget.conversationId).eq('user_id',uid).maybeSingle();final role=m?['role']?.toString();final memberAdmin=role=='admin'||role=='owner';final isOwner=uid!=null&&r['created_by']?.toString()==uid;bool adminRecord=false;if(uid!=null){try{final admin=await db.from('conversation_admins').select('role').eq('conversation_id',widget.conversationId).eq('user_id',uid).maybeSingle();adminRecord=admin!=null;}catch(_){}}List<Map<String,dynamic>> loadedMembers=[];try{loadedMembers=List<Map<String,dynamic>>.from(await db.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id',widget.conversationId).order('joined_at'));}catch(_){}List<Map<String,dynamic>> loadedAdmins=[];try{loadedAdmins=List<Map<String,dynamic>>.from(await db.from('conversation_admins').select('user_id,role').eq('conversation_id',widget.conversationId));}catch(_){}if(mounted)setState((){c=Map<String,dynamic>.from(r);subscribers=loadedMembers;channelAdmins=loadedAdmins;canManage=isOwner||memberAdmin||adminRecord;loadError=null;loading=false;});}catch(e){if(mounted){setState((){loading=false;loadError=e.toString();});toast('مدیریت کانال بارگذاری نشد.');}}}
+  Future<void> load() async {
+    try {
+      final uid = db.auth.currentUser?.id;
+      // Fetch independent channel data together so opening management does not
+      // wait for each Supabase round-trip in sequence.
+      final results = await Future.wait<dynamic>([
+        db.from('conversations')
+            .select('id,type,title,description,avatar_url,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds')
+            .eq('id', widget.conversationId).single(),
+        uid == null ? Future<dynamic>.value(null) : db.from('conversation_members')
+            .select('role').eq('conversation_id', widget.conversationId)
+            .eq('user_id', uid).maybeSingle(),
+        db.from('conversation_members').select('user_id,role,joined_at')
+            .eq('conversation_id', widget.conversationId).order('joined_at'),
+        db.from('conversation_admins').select('user_id,role')
+            .eq('conversation_id', widget.conversationId),
+        uid == null ? Future<dynamic>.value(null) : db.from('conversation_admins')
+            .select('role').eq('conversation_id', widget.conversationId)
+            .eq('user_id', uid).maybeSingle(),
+      ]);
+      final r = Map<String, dynamic>.from(results[0] as Map);
+      if (r['type']?.toString() != 'channel') {
+        throw Exception('این شناسه مربوط به کانال نیست؛ برای گروه از مدیریت گروه استفاده کنید.');
+      }
+      final membership = results[1] as Map?;
+      final role = membership?['role']?.toString();
+      final memberAdmin = role == 'admin' || role == 'owner';
+      final isOwner = uid != null && r['created_by']?.toString() == uid;
+      final adminMembership = results[4] as Map?;
+      final adminRole = adminMembership?['role']?.toString();
+      // A row in conversation_admins is not enough: only privileged roles
+      // may open management controls.
+      final adminRecord = adminRole == 'admin' || adminRole == 'owner';
+      final loadedMembers = List<Map<String, dynamic>>.from(results[2] as List);
+      final loadedAdmins = List<Map<String, dynamic>>.from(results[3] as List);
+      if (!mounted) return;
+      setState(() {
+        c = r;
+        subscribers = loadedMembers;
+        channelAdmins = loadedAdmins;
+        canManage = isOwner || memberAdmin || adminRecord;
+        loadError = null;
+        loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        loadError = e.toString();
+      });
+      toast('مدیریت کانال بارگذاری نشد.');
+    }
+  }
   Future<void> save({String? title,String? description,String? username,bool? public,bool? approval,bool? adminsPost,bool? adminsAdd,bool? reactions,int? autoDeleteSeconds}) async {
     if (!canManage || c == null || busy) return;
     final current = c!;
