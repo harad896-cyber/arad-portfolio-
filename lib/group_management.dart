@@ -467,22 +467,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         if (canAddMembers) ListTile(leading: const Icon(Icons.person_add_alt_1_rounded), title: const Text('افزودن اعضا از مخاطبین'), subtitle: const Text('انتخاب مخاطب و افزودن مستقیم به گروه'), trailing: const Icon(Icons.chevron_left), onTap: addMembersFromContacts),
         if (admin) const Divider(height: 1),
         if (admin) ListTile(leading: const Icon(Icons.link_rounded), title: const Text('لینک گروه'), subtitle: const Text('ساخت، کپی، اشتراک‌گذاری و باطل کردن لینک دعوت'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInvitePage(conversationId: widget.conversationId, title: title, type: 'group')))),
-        if (admin) ListTile(leading: const Icon(Icons.admin_panel_settings_rounded), title: const Text('مدیریت گروه'), subtitle: const Text('حذف عضو، محرومیت، نقش‌ها و تنظیمات'), trailing: const Icon(Icons.chevron_left), onTap: openManagement),
-        if (owner) ListTile(
-          leading: const Icon(Icons.dashboard_customize_rounded),
-          title: const Text('مدیریت پیشرفته'),
-          subtitle: const Text('درخواست عضویت، محدودیت‌ها، محروم‌ها و پیام‌های سنجاق‌شده'),
-          trailing: const Icon(Icons.chevron_left),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => GroupAdvancedAdminPage(
-                conversationId: widget.conversationId,
-                title: title,
-              ),
-            ),
-          ),
-        ),
+        if (admin) ListTile(leading: const Icon(Icons.admin_panel_settings_rounded), title: const Text('تنظیمات و مدیریت گروه'), subtitle: const Text('اعضا، مدیران، مشخصات و دسترسی‌ها'), trailing: const Icon(Icons.chevron_left), onTap: openManagement),
         const Divider(height: 1),
         ListTile(leading: Icon(owner ? Icons.delete_forever_rounded : Icons.logout_rounded), title: Text(owner ? 'حذف کامل گروه' : 'خروج از گروه', style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(owner ? 'برای همه حذف می‌شود' : 'فقط شما خارج می‌شوید'), onTap: owner ? deleteGroup : leaveGroup),
       ])),
@@ -965,154 +950,229 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   @override void initState() { super.initState(); load(); }
 
   @override Widget build(BuildContext context) {
-    if (loading) return Scaffold(appBar: AppBar(title: const Text('مدیریت گروه')), body: const AppSkeletonList(count: 6));
+    if (loading) return Scaffold(appBar: AppBar(title: const Text('مدیریت گروه')), body: const AppSkeletonList(count: 4));
     if (group == null) return Scaffold(
       appBar: AppBar(title: const Text('مدیریت گروه')),
       body: Center(child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.cloud_off_rounded, size: 46),
+          const Icon(Icons.cloud_off_rounded, size: 44),
+          const SizedBox(height: 10),
+          const Text('اطلاعات گروه بارگذاری نشد.', textAlign: TextAlign.center),
+          if ((loadError ?? '').isNotEmpty) Text(loadError!, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
           const SizedBox(height: 12),
-          const Text('اطلاعات مدیریت گروه بارگذاری نشد.', textAlign: TextAlign.center),
-          if ((loadError ?? '').isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(loadError!, maxLines: 3, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ],
-          const SizedBox(height: 16),
-          FilledButton.icon(onPressed: load, icon: const Icon(Icons.refresh_rounded), label: const Text('تلاش دوباره')),
+          FilledButton.icon(onPressed: load, icon: const Icon(Icons.refresh), label: const Text('تلاش دوباره')),
         ]),
       )),
     );
     if (!admin) return Scaffold(
       appBar: AppBar(title: const Text('مدیریت گروه')),
-      body: Center(child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.lock_outline_rounded, size: 48, color: Theme.of(context).colorScheme.onSurfaceVariant),
-          const SizedBox(height: 12),
-          const Text('این بخش فقط برای مدیران گروه قابل دسترسی است.', textAlign: TextAlign.center),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(onPressed: load, icon: const Icon(Icons.refresh_rounded), label: const Text('بررسی دوباره')),
-        ]),
-      )),
+      body: const Center(child: Text('این بخش فقط برای مدیران گروه است.')),
     );
-    return Scaffold(appBar: AppBar(title: const Text('مدیریت گروه'), actions: [if (canEditGroup) IconButton(tooltip: 'تغییر عکس گروه', onPressed: busy ? null : changeGroupAvatar, icon: const Icon(Icons.add_a_photo_rounded)), if (canEditGroup) IconButton(tooltip: 'ویرایش نام و توضیحات', onPressed: busy ? null : editInfo, icon: const Icon(Icons.edit_rounded))]), body: ListView(padding: const EdgeInsets.all(12), children: [
-      Card(child: ListTile(leading: CircleAvatar(backgroundImage: (group!['avatar_url'] ?? '').toString().isNotEmpty ? NetworkImage(group!['avatar_url'].toString()) : null, child: (group!['avatar_url'] ?? '').toString().isEmpty ? const Icon(Icons.groups) : null), title: Text((group!['title'] ?? widget.title).toString(), style: const TextStyle(fontWeight: FontWeight.w900)), subtitle: Text(owner ? 'مالک گروه' : 'مدیر گروه'))),
-      const SizedBox(height: 14),
-      Text('۱. اعضا و نقش‌ها', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-      const SizedBox(height: 8),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('مدیریت اعضا', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-                const SizedBox(height: 4),
-                Text('${members.length} عضو • ${members.where((m) => (m['role'] ?? 'member').toString() == 'admin').length} مدیر',
-                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-              ])),
-              CircleAvatar(backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                child: Icon(Icons.groups_rounded, color: Theme.of(context).colorScheme.onPrimaryContainer)),
-            ]),
-            const SizedBox(height: 12),
-            TextField(
-              onChanged: (value) => setState(() => memberQuery = value.trim().toLowerCase()),
-              decoration: InputDecoration(
-                hintText: 'جستجوی نام یا نام کاربری عضو',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: memberQuery.isEmpty ? null : IconButton(
-                  tooltip: 'پاک کردن جستجو',
-                  onPressed: () => setState(() => memberQuery = ''),
-                  icon: const Icon(Icons.close_rounded)),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                filled: true,
+
+    final theme = Theme.of(context);
+    final visibleMembers = members.where((m) {
+      if (memberQuery.isEmpty) return true;
+      final id = m['user_id'].toString();
+      return nameOf(id).toLowerCase().contains(memberQuery) ||
+          (profiles[id]?['username'] ?? '').toString().toLowerCase().contains(memberQuery);
+    }).toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('مدیریت گروه'),
+        actions: [
+          if (canEditGroup) IconButton(
+            tooltip: 'ویرایش عکس گروه',
+            onPressed: busy ? null : changeGroupAvatar,
+            icon: const Icon(Icons.camera_alt_outlined),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundImage: (group!['avatar_url'] ?? '').toString().isEmpty
+                    ? null : NetworkImage(group!['avatar_url'].toString()),
+                child: (group!['avatar_url'] ?? '').toString().isEmpty
+                    ? const Icon(Icons.groups_rounded) : null,
+              ),
+              title: Text((group!['title'] ?? widget.title).toString(),
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text('${members.length} عضو • ${members.where((m) => m['role'] == 'admin').length} مدیر'),
+              trailing: IconButton(
+                tooltip: 'ویرایش نام و بیو',
+                onPressed: canEditGroup && !busy ? editInfo : null,
+                icon: const Icon(Icons.edit_outlined),
               ),
             ),
-            const SizedBox(height: 8),
-            Text('«حذف از گروه» فقط اخراج است؛ «محروم کردن» از عضویت دوباره جلوگیری می‌کند.',
-              style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ]),
-        ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: ExpansionTile(
+              initiallyExpanded: true,
+              leading: const Icon(Icons.people_alt_outlined),
+              title: const Text('اعضا و مدیران'),
+              subtitle: const Text('افزودن عضو و تعیین یا برداشتن مدیر'),
+              children: [
+                if (canAddMembers)
+                  ListTile(
+                    leading: const Icon(Icons.person_add_alt_1_rounded),
+                    title: const Text('افزودن عضو'),
+                    onTap: busy ? null : addMembersFromContacts,
+                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  child: TextField(
+                    onChanged: (v) => setState(() => memberQuery = v.trim().toLowerCase()),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search_rounded),
+                      hintText: 'جستجوی اعضا',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                if (visibleMembers.isEmpty)
+                  const ListTile(title: Text('عضوی پیدا نشد.')),
+                ...visibleMembers.map((m) {
+                  final id = m['user_id'].toString();
+                  final isGroupOwner = group!['created_by']?.toString() == id;
+                  final isAdmin = m['role'] == 'admin';
+                  final avatar = avatarOf(id);
+                  return ListTile(
+                    dense: true,
+                    leading: CircleAvatar(
+                      backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
+                      child: avatar.isEmpty ? const Icon(Icons.person_outline) : null,
+                    ),
+                    title: Text(nameOf(id)),
+                    subtitle: Text(isGroupOwner ? 'مالک گروه' : (isAdmin ? 'مدیر' : 'عضو')),
+                    trailing: isGroupOwner ? const Icon(Icons.lock_outline) : PopupMenuButton<String>(
+                      enabled: !busy && (owner || canRemoveMembers),
+                      onSelected: (value) {
+                        if (value == 'promote') setRole(id, 'admin');
+                        if (value == 'demote') setRole(id, 'member');
+                        if (value == 'remove') removeMember(id);
+                        if (value == 'ban') banMember(id);
+                      },
+                      itemBuilder: (_) => [
+                        if (owner && !isAdmin)
+                          const PopupMenuItem(value: 'promote', child: Text('تعیین به‌عنوان مدیر')),
+                        if (owner && isAdmin)
+                          const PopupMenuItem(value: 'demote', child: Text('برداشتن مدیریت')),
+                        if (owner || canRemoveMembers)
+                          const PopupMenuItem(value: 'remove', child: Text('حذف از گروه')),
+                        if (owner || canRemoveMembers)
+                          const PopupMenuItem(value: 'ban', child: Text('محروم کردن')),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+          Card(
+            child: ExpansionTile(
+              leading: const Icon(Icons.tune_rounded),
+              title: const Text('مشخصات و دسترسی گروه'),
+              subtitle: const Text('نام، بیو، عمومی یا خصوصی بودن و عضویت'),
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('ویرایش نام و بیو'),
+                  onTap: canEditGroup && !busy ? editInfo : null,
+                ),
+                SwitchListTile(
+                  title: const Text('گروه عمومی'),
+                  subtitle: Text(group!['is_public'] == true
+                      ? 'همه می‌توانند گروه را پیدا کنند.'
+                      : 'گروه خصوصی است و فقط با دعوت قابل دسترسی است.'),
+                  value: group!['is_public'] == true,
+                  onChanged: canEditGroup && !busy ? changePublicVisibility : null,
+                ),
+                SwitchListTile(
+                  title: const Text('تأیید عضویت توسط مدیر'),
+                  subtitle: const Text('درخواست ورود قبل از عضویت بررسی می‌شود.'),
+                  value: group!['join_approval'] == true,
+                  onChanged: canEditGroup && !busy
+                      ? (v) => updateSettings(approval: v) : null,
+                ),
+                SwitchListTile(
+                  title: const Text('فقط مدیران عضو اضافه کنند'),
+                  value: group!['only_admins_can_add'] == true,
+                  onChanged: canEditGroup && !busy
+                      ? (v) => updateSettings(adminsAdd: v) : null,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.link_rounded),
+                  title: const Text('لینک دعوت گروه'),
+                  onTap: admin ? () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => ConversationInvitePage(
+                      conversationId: widget.conversationId,
+                      title: widget.title,
+                      type: 'group',
+                    ),
+                  )) : null,
+                ),
+              ],
+            ),
+          ),
+          Card(
+            child: ExpansionTile(
+              leading: const Icon(Icons.shield_outlined),
+              title: const Text('ابزارهای مدیریتی'),
+              subtitle: const Text('درخواست عضویت، محدودیت و محرومیت اعضا'),
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.gavel_rounded),
+                  title: const Text('مدیریت تخلفات و محدودیت اعضا'),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => GroupModerationPage(
+                      conversationId: widget.conversationId,
+                      title: widget.title,
+                    ),
+                  )),
+                ),
+                if (owner)
+                  ListTile(
+                    leading: const Icon(Icons.admin_panel_settings_outlined),
+                    title: const Text('درخواست‌ها و اختیارات مدیران'),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => GroupAdvancedAdminPage(
+                        conversationId: widget.conversationId,
+                        title: widget.title,
+                      ),
+                    )),
+                  ),
+              ],
+            ),
+          ),
+          if (owner)
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.delete_forever_rounded, color: theme.colorScheme.error),
+                title: const Text('حذف کامل گروه'),
+                subtitle: const Text('این کار گروه و محتوای آن را برای همه حذف می‌کند.'),
+                onTap: busy ? null : deleteGroup,
+              ),
+            )
+          else
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.logout_rounded),
+                title: const Text('خروج از گروه'),
+                onTap: busy ? null : leaveGroup,
+              ),
+            ),
+          if (busy) const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
       ),
-      const SizedBox(height: 8),
-      if (members.where((m) {
-        if (memberQuery.isEmpty) return true;
-        final id = m['user_id'].toString();
-        final name = nameOf(id).toLowerCase();
-        final username = (profiles[id]?['username'] ?? '').toString().toLowerCase();
-        final role = (m['role'] ?? 'member').toString().toLowerCase();
-        final roleLabel = role == 'owner' || group!['created_by']?.toString() == id
-            ? 'مالک owner'
-            : role == 'admin' ? 'مدیر admin' : 'عضو member';
-        return name.contains(memberQuery) || username.contains(memberQuery) ||
-          role.contains(memberQuery) || roleLabel.contains(memberQuery);
-      }).isEmpty)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
-          child: Column(children: [
-            Icon(Icons.person_search_rounded, size: 38, color: Theme.of(context).colorScheme.onSurfaceVariant),
-            const SizedBox(height: 8),
-            Text(memberQuery.isEmpty ? 'هنوز عضوی در گروه نیست.' : 'عضوی با این نام، آیدی یا نقش پیدا نشد.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ]),
-        ),
-      ...members.where((m) {
-        if (memberQuery.isEmpty) return true;
-        final id = m['user_id'].toString();
-        final name = nameOf(id).toLowerCase();
-        final username = (profiles[id]?['username'] ?? '').toString().toLowerCase();
-        final role = (m['role'] ?? 'member').toString().toLowerCase();
-        final roleLabel = role == 'owner' || group!['created_by']?.toString() == id
-            ? 'مالک owner'
-            : role == 'admin' ? 'مدیر admin' : 'عضو member';
-        return name.contains(memberQuery) || username.contains(memberQuery) ||
-          role.contains(memberQuery) || roleLabel.contains(memberQuery);
-      }).map((m) {
-        final id = m['user_id'].toString(); final isGroupOwner = group!['created_by']?.toString() == id; final role = (m['role'] ?? 'member').toString(); final a = avatarOf(id);
-        return Card(margin: const EdgeInsets.symmetric(vertical: 4), child: ListTile(leading: CircleAvatar(backgroundImage: a.isNotEmpty ? NetworkImage(a) : null, child: a.isEmpty ? const Icon(Icons.person) : null), title: Text(nameOf(id)), subtitle: Text(isGroupOwner ? '👑 مالک' : role), trailing: isGroupOwner ? const Icon(Icons.lock_rounded) : ((canRemoveMembers || owner) ? PopupMenuButton<String>(onSelected: (v) { if (v == 'remove') removeMember(id); else if (v == 'ban') banMember(id); else if (v == 'admin') setRole(id, 'admin'); else if (v == 'member') setRole(id, 'member'); }, itemBuilder: (_) => <PopupMenuEntry<String>>[const PopupMenuItem(value: 'remove', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.person_remove_rounded), title: Text('حذف از گروه'))), const PopupMenuItem(value: 'ban', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.block_rounded), title: Text('محروم کردن'))), if (owner) const PopupMenuItem(value: 'admin', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.admin_panel_settings_rounded), title: Text('مدیر کردن'))), if (owner) const PopupMenuItem(value: 'member', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.person_rounded), title: Text('برداشتن مدیریت')))]) : null)));
-      }),
-      const SizedBox(height: 14),
-      Text('۲. دسترسی و تنظیمات گروه', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-      const SizedBox(height: 8),
-      Card(child: Column(children: [
-        const ListTile(title: Text('تنظیمات گروه', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
-        SwitchListTile(title: const Text('قابل جستجو بودن گروه'), subtitle: Text((group!['username'] ?? '').toString().isEmpty ? 'روشن‌کردن این گزینه نیازمند نام کاربری یکتا است.' : 'عمومی: @${group!['username']} • خصوصی: فقط با دعوت'), value: group!['is_public'] == true, onChanged: canEditGroup && !busy ? changePublicVisibility : null),
-        SwitchListTile(title: const Text('تأیید درخواست عضویت'), subtitle: const Text('روشن: افراد پس از درخواست و تأیید مدیر وارد گروه می‌شوند.'), value: group!['join_approval'] == true, onChanged: canEditGroup && !busy ? (v) => updateSettings(approval: v) : null),
-        SwitchListTile(title: const Text('ارسال پیام فقط برای مدیران'), subtitle: const Text('روشن: فقط مدیران پیام می‌فرستند. خاموش: اعضای مجاز هم می‌توانند گفتگو کنند.'), value: group!['only_admins_can_post'] == true, onChanged: canEditGroup && !busy ? (v) => updateSettings(adminsPost: v) : null),
-        SwitchListTile(
-          secondary: const Icon(Icons.group_add_rounded),
-          title: const Text('فقط مدیران عضو اضافه کنند'),
-          subtitle: const Text('در حالت خاموش، اعضا هم می‌توانند افراد را اضافه کنند.'),
-          value: group!['only_admins_can_add'] == true,
-          onChanged: canEditGroup && !busy ? (v) => updateSettings(adminsAdd: v) : null,
-        ),
-        ListTile(
-          leading: const Icon(Icons.auto_delete_rounded),
-          title: const Text('حذف خودکار پیام‌ها'),
-          subtitle: Text(autoDeleteLabel((group!['auto_delete_seconds'] as num?)?.toInt() ?? 0)),
-          trailing: const Icon(Icons.chevron_left_rounded),
-          enabled: canEditGroup && !busy,
-          onTap: canEditGroup && !busy ? chooseAutoDelete : null,
-        ),
-        SwitchListTile(
-          secondary: const Icon(Icons.emoji_emotions_outlined),
-          title: const Text('واکنش به پیام‌ها'),
-          subtitle: const Text('روشن: اعضا می‌توانند با ایموجی به پیام‌ها واکنش نشان دهند.'),
-          value: group!['allow_reactions'] != false,
-          onChanged: canEditGroup && !busy ? (v) => updateSettings(reactions: v) : null,
-        ),
-      ])),
-      if (canRemoveMembers || canDeleteMessages || owner) ...[
-        const SizedBox(height: 14),
-        const Text('۳. امنیت و ابزارهای مدیریتی', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-        Card(child: ListTile(leading: const Icon(Icons.shield_rounded), title: const Text('محرومیت و حذف پیام'), subtitle: const Text('فهرست محروم‌ها و حذف پیام برای همه'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => GroupModerationPage(conversationId: widget.conversationId, title: widget.title))))),
-      ],
-      if (owner) Card(child: ListTile(leading: const Icon(Icons.dashboard_customize_rounded), title: const Text('مدیریت پیشرفته'), subtitle: const Text('درخواست‌های عضویت، محروم‌ها، محدودیت‌ها، سنجاق پیام و اختیارات مدیران'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => GroupAdvancedAdminPage(conversationId: widget.conversationId, title: widget.title))))),
-      if (owner) Card(child: ListTile(leading: const Icon(Icons.delete_forever_rounded), title: const Text('حذف کامل گروه', style: TextStyle(fontWeight: FontWeight.w900)), subtitle: const Text('این گزینه هیچ ارتباطی با حذف/محروم کردن اعضا ندارد.'), onTap: deleteGroup)),
-      if (busy) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
-    ]));
+    );
   }
 }

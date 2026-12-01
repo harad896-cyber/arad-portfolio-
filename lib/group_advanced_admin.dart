@@ -309,49 +309,7 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
                     }).toList(),
             ),
           ),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: ExpansionTile(
-              leading: const Icon(Icons.push_pin_rounded),
-              title: const Text('سنجاق پیام‌ها', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: Text('${pinned.length} پیام سنجاق‌شده • ${messages.length} پیام اخیر'),
-              children: [
-                if (pinned.isEmpty)
-                  const ListTile(dense: true, title: Text('هنوز پیامی سنجاق نشده است.')),
-                ...pinned.map((p) {
-                  final id = p['message_id'].toString();
-                  final m = messages.firstWhere((x) => x['id'].toString() == id, orElse: () => {});
-                  return ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.push_pin_rounded),
-                    title: Text((m['body'] ?? 'پیام رسانه‌ای').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(nameOf((m['sender_id'] ?? '').toString())),
-                    trailing: IconButton(
-                      tooltip: 'برداشتن سنجاق',
-                      onPressed: busy ? null : () => unpin(id),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  );
-                }),
-                const Divider(height: 1),
-                const ListTile(dense: true, title: Text('پیام‌های اخیر برای سنجاق', style: TextStyle(fontWeight: FontWeight.w700))),
-                ...messages.where((m) => !pinnedIds.contains(m['id'].toString())).take(12).map((m) {
-                  final id = m['id'].toString();
-                  return ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.chat_bubble_outline_rounded),
-                    title: Text((m['body'] ?? 'پیام رسانه‌ای').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(nameOf(m['sender_id'].toString())),
-                    trailing: IconButton(
-                      tooltip: 'سنجاق پیام',
-                      onPressed: busy ? null : () => pin(id),
-                      icon: const Icon(Icons.push_pin_outlined),
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
+
         ],
       ),
     );

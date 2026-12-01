@@ -498,5 +498,125 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
   Future<void> edit()async{if(!canManage||c==null)return;final t=TextEditingController(text:'${c!['title']??widget.title}'),d=TextEditingController(text:'${c!['description']??''}'),u=TextEditingController(text:'${c!['username']??''}');await showDialog(context:context,builder:(q)=>AlertDialog(title:const Text('ویرایش کانال'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:t,decoration:const InputDecoration(labelText:'نام کانال')),TextField(controller:u,decoration:const InputDecoration(labelText:'نام کاربری',prefixText:'@')),TextField(controller:d,maxLines:3,decoration:const InputDecoration(labelText:'توضیحات'))]),actions:[TextButton(onPressed:()=>Navigator.pop(q),child:const Text('لغو')),FilledButton(onPressed:(){Navigator.pop(q);save(title:t.text.trim(),description:d.text.trim(),username:u.text.trim().replaceFirst('@',''));},child:const Text('ذخیره'))]));t.dispose();d.dispose();u.dispose();}
   Future<void> delete()async{if(!owner||busy)return;final ok=await showDialog<bool>(context:context,builder:(q)=>AlertDialog(title:const Text('حذف کامل کانال'),content:const Text('کانال و پیام‌های آن برای همه حذف می‌شود.'),actions:[TextButton(onPressed:()=>Navigator.pop(q,false),child:const Text('لغو')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(q).colorScheme.error,foregroundColor:Theme.of(q).colorScheme.onError),onPressed:()=>Navigator.pop(q,true),child:const Text('حذف دائمی'))]))??false;if(!ok)return;setState(()=>busy=true);try{await db.rpc('delete_channel',params:{'p_conversation_id':widget.conversationId});if(mounted)Navigator.pop(context,true);}catch(e){toast('حذف ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
   @override void initState(){super.initState();load();}
-  @override Widget build(BuildContext context){if(loading)return Scaffold(appBar:AppBar(title:const Text('مدیریت کانال')),body:const AppSkeletonList(count: 6));if(c==null)return Scaffold(appBar:AppBar(title:const Text('مدیریت کانال')),body:Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.cloud_off_rounded,size:48),const SizedBox(height:12),const Text('اطلاعات کانال بارگذاری نشد. اتصال اینترنت یا دسترسی حساب را بررسی کنید.',textAlign:TextAlign.center),if((loadError??'').isNotEmpty)Padding(padding:const EdgeInsets.only(top:8),child:Text(loadError!,maxLines:3,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,style:TextStyle(fontSize:11,color:Theme.of(context).colorScheme.onSurfaceVariant))),const SizedBox(height:16),FilledButton.icon(onPressed:load,icon:const Icon(Icons.refresh_rounded),label:const Text('تلاش دوباره'))]))));final x=c!;return Scaffold(appBar:AppBar(title:const Text('مدیریت کانال')),body:ListView(padding:const EdgeInsets.all(16),children:[const Text('۱. نمای کلی کانال',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900)),const SizedBox(height:8),Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[GestureDetector(onTap:canManage&&!busy?changeAvatar:null,child:Stack(alignment:Alignment.bottomRight,children:[CircleAvatar(radius:42,backgroundImage:(x['avatar_url']??'').toString().isEmpty?null:NetworkImage(x['avatar_url'].toString()),child:(x['avatar_url']??'').toString().isEmpty?const Icon(Icons.campaign_rounded,size:38):null),if(canManage)Container(padding:const EdgeInsets.all(7),decoration:const BoxDecoration(color:Colors.black54,shape:BoxShape.circle),child:const Icon(Icons.camera_alt_rounded,color:Colors.white,size:16))])),if(canManage&&(x['avatar_url']??'').toString().isNotEmpty)TextButton.icon(onPressed:busy?null:removeAvatar,icon:const Icon(Icons.delete_outline_rounded),label:const Text('حذف عکس کانال')),const SizedBox(height:10),Text('${x['title']??widget.title}',textAlign:TextAlign.center,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:21)),const SizedBox(height:4),Text('${x['username']==null||x['username'].toString().isEmpty?'بدون نام کاربری':'@${x['username']}'} · ${x['is_public']==true?'عمومی':'خصوصی'}'),const SizedBox(height:10),Wrap(alignment:WrapAlignment.center,spacing:8,runSpacing:8,children:[OutlinedButton.icon(onPressed:showSubscribers,icon:const Icon(Icons.people_alt_rounded),label:Text(subscribers.length.toString()+' مشترک')),if(canManage)FilledButton.icon(onPressed:busy?null:addSubscribers,icon:const Icon(Icons.person_add_alt_1_rounded),label:const Text('افزودن مشترک'))])]))),const SizedBox(height:14),const Text('۲. هویت و لینک دعوت',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900)),const SizedBox(height:8),Card(child:Column(children:[ListTile(leading:const Icon(Icons.edit),title:const Text('ویرایش پروفایل کانال'),onTap:canManage?edit:null),const Divider(height:1),ListTile(leading:const Icon(Icons.link),title:const Text('لینک کانال'),subtitle:const Text('ساخت، کپی، اشتراک‌گذاری و باطل کردن'),onTap:canManage?()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ConversationInvitePage(conversationId:widget.conversationId,title:widget.title,type:'channel'))):null)])),const SizedBox(height:14),const Text('۳. دسترسی و انتشار',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900)),const SizedBox(height:8),Card(child:Column(children:[SwitchListTile(title:const Text('ارسال پیام فقط برای مدیران'),subtitle:const Text('روشن: فقط مدیران می‌توانند پست منتشر کنند. خاموش: اعضای مجاز هم می‌توانند.'),value:x['only_admins_can_post']??true,onChanged:canManage&&!busy?(v)=>save(adminsPost:v):null),const Divider(height:1),SwitchListTile(title:const Text('تأیید درخواست عضویت'),subtitle:const Text('روشن: درخواست افراد پیش از عضویت باید تأیید شود.'),value:x['join_approval']??false,onChanged:canManage&&!busy?(v)=>save(approval:v):null),const Divider(height:1),SwitchListTile(title:const Text('افزودن مشترک فقط توسط مدیران'),subtitle:const Text('روشن: فقط مدیران می‌توانند افراد را اضافه کنند.'),value:x['only_admins_can_add']??false,onChanged:canManage&&!busy?(v)=>save(adminsAdd:v):null),const Divider(height:1),SwitchListTile(title:const Text('واکنش به پست‌ها'),subtitle:const Text('امکان واکنش با ایموجی را برای مشترکین فعال یا غیرفعال می‌کند.'),value:x['allow_reactions']??true,onChanged:canManage&&!busy?(v)=>save(reactions:v):null),const Divider(height:1),SwitchListTile(title:const Text('قابل جستجو بودن کانال'),subtitle:const Text('روشن: کانال عمومی و قابل پیدا کردن است. خاموش: کانال خصوصی و فقط با دعوت.'),value:x['is_public']??false,onChanged:canManage&&!busy?(v)=>save(public:v):null),const Divider(height:1),ListTile(title:const Text('حذف خودکار پیام‌ها'),subtitle:const Text('پیام‌های جدید پس از مدت انتخاب‌شده خودکار حذف می‌شوند'),trailing:DropdownButton<int>(value:[0,86400,604800,2592000].contains(int.tryParse('${x['auto_delete_seconds']??0}')??0)?(int.tryParse('${x['auto_delete_seconds']??0}')??0):0,items:const [DropdownMenuItem(value:0,child:Text('خاموش')),DropdownMenuItem(value:86400,child:Text('۱ روز')),DropdownMenuItem(value:604800,child:Text('۷ روز')),DropdownMenuItem(value:2592000,child:Text('۳۰ روز'))],onChanged:canManage&&!busy?(v)=>save(autoDeleteSeconds:v??0):null))])),const SizedBox(height:14),const Text('۴. عملیات مالک',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900)),const SizedBox(height:8),Card(child:ListTile(leading:const Icon(Icons.delete_forever),title:const Text('حذف کامل کانال'),subtitle:const Text('فقط مالک کانال'),onTap:owner?delete:null)),if(busy)const Padding(padding:EdgeInsets.all(16),child:Center(child:CircularProgressIndicator()))]));}
+  @override Widget build(BuildContext context) {
+    if (loading) return Scaffold(appBar: AppBar(title: const Text('مدیریت کانال')), body: const AppSkeletonList(count: 4));
+    if (c == null) return Scaffold(
+      appBar: AppBar(title: const Text('مدیریت کانال')),
+      body: Center(child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.cloud_off_rounded, size: 44),
+          const SizedBox(height: 10),
+          const Text('اطلاعات کانال بارگذاری نشد.', textAlign: TextAlign.center),
+          if ((loadError ?? '').isNotEmpty) Text(loadError!, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          FilledButton.icon(onPressed: load, icon: const Icon(Icons.refresh), label: const Text('تلاش دوباره')),
+        ]),
+      )),
+    );
+
+    final x = c!;
+    return Scaffold(
+      appBar: AppBar(title: const Text('مدیریت کانال')),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          Card(
+            child: ListTile(
+              leading: GestureDetector(
+                onTap: canManage && !busy ? changeAvatar : null,
+                child: CircleAvatar(
+                  radius: 26,
+                  backgroundImage: (x['avatar_url'] ?? '').toString().isEmpty
+                      ? null : NetworkImage(x['avatar_url'].toString()),
+                  child: (x['avatar_url'] ?? '').toString().isEmpty
+                      ? const Icon(Icons.campaign_rounded) : null,
+                ),
+              ),
+              title: Text((x['title'] ?? widget.title).toString(),
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text('${subscribers.length} مشترک • ${x['is_public'] == true ? 'عمومی' : 'خصوصی'}'),
+              trailing: IconButton(
+                tooltip: 'ویرایش نام و توضیحات',
+                onPressed: canManage && !busy ? edit : null,
+                icon: const Icon(Icons.edit_outlined),
+              ),
+            ),
+          ),
+          Card(
+            child: ExpansionTile(
+              initiallyExpanded: true,
+              leading: const Icon(Icons.people_alt_outlined),
+              title: const Text('مشترکین و مدیران'),
+              subtitle: const Text('افزودن مشترک، مدیر کردن یا حذف عضو'),
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.people_outline),
+                  title: Text('مشاهده مشترکین • ${subscribers.length}'),
+                  onTap: showSubscribers,
+                ),
+                if (canManage)
+                  ListTile(
+                    leading: const Icon(Icons.person_add_alt_1_rounded),
+                    title: const Text('افزودن مشترک'),
+                    onTap: busy ? null : addSubscribers,
+                  ),
+              ],
+            ),
+          ),
+          Card(
+            child: ExpansionTile(
+              leading: const Icon(Icons.tune_rounded),
+              title: const Text('مشخصات و دسترسی کانال'),
+              subtitle: const Text('ویرایش اطلاعات و عمومی یا خصوصی بودن'),
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('ویرایش نام و توضیحات'),
+                  onTap: canManage && !busy ? edit : null,
+                ),
+                SwitchListTile(
+                  title: const Text('کانال عمومی'),
+                  subtitle: Text(x['is_public'] == true
+                      ? 'همه می‌توانند کانال را پیدا کنند.'
+                      : 'کانال خصوصی است و فقط با دعوت قابل دسترسی است.'),
+                  value: x['is_public'] == true,
+                  onChanged: canManage && !busy ? (v) => save(public: v) : null,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.link_rounded),
+                  title: const Text('لینک دعوت کانال'),
+                  onTap: canManage ? () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => ConversationInvitePage(
+                      conversationId: widget.conversationId,
+                      title: widget.title,
+                      type: 'channel',
+                    ),
+                  )) : null,
+                ),
+                const ListTile(
+                  leading: Icon(Icons.campaign_outlined),
+                  title: Text('ارسال پست فقط برای مالک و مدیران فعال است'),
+                  subtitle: Text('مشترکین فقط می‌توانند پست‌ها را ببینند و واکنش نشان دهند.'),
+                ),
+              ],
+            ),
+          ),
+          if (owner)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.delete_forever_rounded),
+                title: const Text('حذف کامل کانال'),
+                subtitle: const Text('کانال و پیام‌های آن برای همه حذف می‌شود.'),
+                onTap: busy ? null : delete,
+              ),
+            ),
+          if (busy) const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
+      ),
+    );
+  }
 }
