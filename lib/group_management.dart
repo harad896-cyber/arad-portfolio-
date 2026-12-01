@@ -6,6 +6,7 @@ import 'group_advanced_admin.dart';
 import 'channel_management.dart';
 import 'polish_widgets.dart';
 import 'chat_core/conversation_permissions_page.dart';
+import 'conversation_permission_matrix_page.dart';
 
 class GroupProfilePage extends StatefulWidget {
   final String conversationId;
@@ -1102,6 +1103,18 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   onChanged: canEditGroup && !busy
                       ? (v) => updateSettings(adminsAdd: v) : null,
                 ),
+                if (admin)
+                  ListTile(
+                    leading: const Icon(Icons.admin_panel_settings_rounded),
+                    title: const Text('ماتریس دسترسی نقش‌ها'),
+                    subtitle: const Text('تنظیم جداگانه مجوز مدیر، ناظر و عضو'),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => ConversationPermissionMatrixPage(
+                        conversationId: widget.conversationId,
+                        title: widget.title,
+                      ),
+                    )),
+                  ),
                 if (admin)
                   ListTile(
                     leading: const Icon(Icons.security_rounded),
