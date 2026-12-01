@@ -648,3 +648,33 @@ create trigger conversation_members_audit_log
 after insert or delete on public.conversation_members
 for each row execute function private.audit_conversation_membership_change();
 revoke all on function private.audit_conversation_membership_change() from public,anon,authenticated;
+
+
+create or replace function public.search_conversation_member_candidates(p_conversation_id uuid,p_query text)
+returns table(id uuid,display_name text,username text,avatar_url text)
+language plpgsql stable security definer set search_path=''
+as $$
+declare v_query text:=trim(coalesce(p_query,'')); v_phone text;
+begin
+  if length(v_query)<2 then return; end if;
+  if not public.has_conversation_permission(p_conversation_id,'add_members',auth.uid()) then
+    raise exception 'permission_denied' using errcode='42501';
+  end if;
+  v_phone:=regexp_replace(v_query,'[^0-9+]','','g');
+  return query
+    select p.id,p.display_name,p.username,p.avatar_url
+    from public.profiles p
+    left join auth.users u on u.id=p.id
+    where p.id<>auth.uid()
+      and not exists(select 1 from public.conversation_members cm where cm.conversation_id=p_conversation_id and cm.user_id=p.id)
+      and (
+        coalesce(p.username,'') ilike '%'||v_query||'%'
+        or coalesce(p.display_name,'') ilike '%'||v_query||'%'
+        or (length(v_phone)>=6 and regexp_replace(coalesce(u.phone,''),'[^0-9+]','','g')=v_phone)
+      )
+    order by case when coalesce(p.username,'') ilike v_query then 0 else 1 end,
+             coalesce(p.display_name,p.username,'')
+    limit 50;
+end $$;
+revoke all on function public.search_conversation_member_candidates(uuid,text) from public,anon;
+grant execute on function public.search_conversation_member_candidates(uuid,text) to authenticated;
