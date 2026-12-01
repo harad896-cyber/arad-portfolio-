@@ -13227,7 +13227,7 @@ class _ChatPageState extends State<ChatPage> {
       final token = invite['token']?.toString() ?? '';
       final inviteId = invite['id']?.toString() ?? '';
       if (token.isEmpty || inviteId.isEmpty) throw StateError('سرور لینک دعوت معتبر برنگرداند.');
-      final link = 'arad://invite?code=$token';
+      final link = 'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(token)}';
       _lastSecureInviteUrl = link;
       _lastSecureInviteId = inviteId;
       if (!mounted) return;
