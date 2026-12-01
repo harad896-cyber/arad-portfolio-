@@ -569,3 +569,248 @@ do $$ begin
 end $$;
 
 drop trigger if exists trg_conversation_invite_code on public.conversations;
+
+
+-- Keep legacy settings columns synchronized with the normalized settings row.
+create or replace function private.sync_conversation_legacy_settings()
+returns trigger language plpgsql security definer set search_path=public,private
+as $$
+begin
+ if new.type in ('group','channel') then
+  insert into public.conversation_settings(conversation_id,who_can_add_members,who_can_send_messages,allow_reactions,updated_at)
+  values(new.id,case when coalesce(new.only_admins_can_add,false) then 'admins_only'::public.conversation_actor_scope else 'all_members'::public.conversation_actor_scope end,
+   case when new.type='channel' or coalesce(new.only_admins_can_post,false) then 'admins_only'::public.conversation_actor_scope else 'all_members'::public.conversation_actor_scope end,
+   coalesce(new.allow_reactions,true),now())
+  on conflict(conversation_id) do update set
+   who_can_add_members=excluded.who_can_add_members,
+   who_can_send_messages=excluded.who_can_send_messages,
+   allow_reactions=excluded.allow_reactions,updated_at=now();
+ end if;
+ return new;
+end; $$;
+drop trigger if exists trg_conversation_sync_settings on public.conversations;
+create trigger trg_conversation_sync_settings after update of only_admins_can_post,only_admins_can_add,allow_reactions on public.conversations
+for each row execute function private.sync_conversation_legacy_settings();
+
+-- Remove bootstrap rows so computed defaults remain governed by per-chat settings.
+delete from public.conversation_role_permissions where updated_by is null;
+
+create or replace function public.update_group_settings(
+ p_conversation_id uuid,p_title text,p_description text,p_avatar_url text,p_is_public boolean,p_username text,
+ p_join_approval boolean,p_only_admins_can_post boolean,p_only_admins_can_add boolean,p_auto_delete_seconds integer,p_allow_reactions boolean
+) returns void language plpgsql security definer set search_path=public,private
+as $$
+declare uid uuid:=auth.uid(); v_type text; v_role text; current_row public.conversations%rowtype;
+ clean_username text:=nullif(lower(trim(coalesce(p_username,''))),'');
+ v_auto_delete_seconds integer;
+begin
+ if uid is null then raise exception using errcode='42501',message='not_authenticated'; end if;
+ select * into current_row from public.conversations where id=p_conversation_id and type in ('group','channel');
+ if not found then raise exception 'conversation_not_found'; end if;
+ v_type:=current_row.type; v_role:=public.conversation_actor_role(p_conversation_id,uid);
+ if not private.has_conversation_permission(p_conversation_id,'EDIT_GROUP_INFO'::public.conversation_permission_v2,uid) then raise exception using errcode='42501',message='edit_group_not_permitted'; end if;
+ if v_role not in ('owner','admin') and (
+  coalesce(p_is_public,current_row.is_public) is distinct from current_row.is_public
+  or (p_username is not null and clean_username is distinct from lower(coalesce(current_row.username,'')))
+  or coalesce(p_join_approval,current_row.join_approval) is distinct from current_row.join_approval
+  or coalesce(p_only_admins_can_post,current_row.only_admins_can_post) is distinct from current_row.only_admins_can_post
+  or coalesce(p_only_admins_can_add,current_row.only_admins_can_add) is distinct from current_row.only_admins_can_add
+  or coalesce(p_auto_delete_seconds,current_row.auto_delete_seconds) is distinct from current_row.auto_delete_seconds
+  or coalesce(p_allow_reactions,current_row.allow_reactions) is distinct from current_row.allow_reactions
+ ) then raise exception using errcode='42501',message='security_settings_admin_only'; end if;
+ if v_type='channel' and coalesce(p_only_admins_can_post,current_row.only_admins_can_post)=false then raise exception 'channel_posting_admin_only'; end if;
+ if p_auto_delete_seconds is not null and p_auto_delete_seconds not in (0,86400,604800,2592000) then raise exception 'invalid_auto_delete_seconds'; end if;
+ if coalesce(p_is_public,current_row.is_public) and clean_username is null and coalesce(current_row.username,'')='' then raise exception 'public_conversation_requires_username'; end if;
+ if clean_username is not null and clean_username !~ '^[a-z0-9_]{3,32}$' then raise exception 'invalid_conversation_username'; end if;
+ if clean_username is not null and exists(select 1 from public.conversations where lower(username)=clean_username and id<>p_conversation_id) then raise exception 'username_taken'; end if;
+ update public.conversations set title=coalesce(nullif(trim(p_title),''),title),description=coalesce(p_description,description),avatar_url=coalesce(p_avatar_url,avatar_url),
+  is_public=coalesce(p_is_public,is_public),username=case when p_username is null then username else clean_username end,
+  join_approval=coalesce(p_join_approval,join_approval),only_admins_can_post=coalesce(p_only_admins_can_post,only_admins_can_post),
+  only_admins_can_add=coalesce(p_only_admins_can_add,only_admins_can_add),auto_delete_seconds=coalesce(p_auto_delete_seconds,auto_delete_seconds),
+  allow_reactions=coalesce(p_allow_reactions,allow_reactions) where id=p_conversation_id;
+ if p_auto_delete_seconds is not null then
+  select auto_delete_seconds into v_auto_delete_seconds from public.conversations where id=p_conversation_id;
+  if coalesce(v_auto_delete_seconds,0)=0 then delete from public.message_ttl where conversation_id=p_conversation_id;
+  else insert into public.message_ttl(conversation_id,ttl_seconds,enabled_by,updated_at) values(p_conversation_id,v_auto_delete_seconds,uid,now())
+   on conflict(conversation_id) do update set ttl_seconds=excluded.ttl_seconds,enabled_by=excluded.enabled_by,updated_at=now(); end if;
+ end if;
+ insert into public.group_audit_logs(conversation_id,actor_id,action,details) values(p_conversation_id,uid,'settings_updated',jsonb_build_object('title',p_title,'is_public',p_is_public,'username',clean_username,'join_approval',p_join_approval,'only_admins_can_post',p_only_admins_can_post,'only_admins_can_add',p_only_admins_can_add,'auto_delete_seconds',p_auto_delete_seconds,'allow_reactions',p_allow_reactions));
+ insert into public.conversation_security_audit(conversation_id,actor_id,action,details) values(p_conversation_id,uid,'settings_updated',jsonb_build_object('title',p_title,'is_public',p_is_public,'username',clean_username,'join_approval',p_join_approval));
+end; $$;
+
+create or replace function public.set_group_permissions(p_conversation_id uuid,p_allow_reactions boolean,p_allow_member_add boolean)
+returns boolean language plpgsql security definer set search_path=public,private
+as $$
+begin
+ if public.conversation_actor_role(p_conversation_id,auth.uid()) not in ('owner','admin') then raise exception using errcode='42501',message='settings_admin_only'; end if;
+ update public.conversation_settings set allow_reactions=p_allow_reactions,
+  who_can_add_members=case when p_allow_member_add then 'all_members'::public.conversation_actor_scope else 'admins_only'::public.conversation_actor_scope end,
+  updated_by=auth.uid(),updated_at=now() where conversation_id=p_conversation_id;
+ update public.conversations set allow_reactions=p_allow_reactions,only_admins_can_add=not p_allow_member_add where id=p_conversation_id and type='group';
+ insert into public.group_audit_logs(conversation_id,actor_id,action,details) values(p_conversation_id,auth.uid(),'settings_updated',jsonb_build_object('allow_reactions',p_allow_reactions,'allow_member_add',p_allow_member_add));
+ insert into public.conversation_security_audit(conversation_id,actor_id,action,details) values(p_conversation_id,auth.uid(),'settings_updated',jsonb_build_object('allow_reactions',p_allow_reactions,'allow_member_add',p_allow_member_add));
+ return true;
+end; $$;
+
+create or replace function public.set_group_member_role(p_conversation_id uuid,p_user_id uuid,p_role text)
+returns void language plpgsql security definer set search_path=public,private
+as $$
+begin
+ if not private.has_conversation_permission(p_conversation_id,'MANAGE_ADMINS'::public.conversation_permission_v2,auth.uid()) then raise exception using errcode='42501',message='owner_only'; end if;
+ if p_role not in ('member','moderator','admin') then raise exception 'invalid_role'; end if;
+ if exists(select 1 from public.conversations where id=p_conversation_id and created_by=p_user_id) then raise exception 'cannot_change_owner'; end if;
+ update public.conversation_members set role=p_role where conversation_id=p_conversation_id and user_id=p_user_id;
+ if not found then raise exception 'member_not_found'; end if;
+ if p_role='admin' then
+  insert into public.conversation_admins(conversation_id,user_id,role) values(p_conversation_id,p_user_id,'admin') on conflict(conversation_id,user_id) do update set role='admin';
+  insert into public.group_admin_permissions(conversation_id,user_id) values(p_conversation_id,p_user_id) on conflict do nothing;
+ else delete from public.conversation_admins where conversation_id=p_conversation_id and user_id=p_user_id; end if;
+ insert into public.group_audit_logs(conversation_id,actor_id,action,target_user_id,details) values(p_conversation_id,auth.uid(),'role_changed',p_user_id,jsonb_build_object('role',p_role));
+ insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id,details) values(p_conversation_id,auth.uid(),'role_changed',p_user_id,jsonb_build_object('role',p_role));
+end; $$;
+
+create or replace function public.pin_group_message(p_conversation_id uuid,p_message_id uuid)
+returns boolean language plpgsql security definer set search_path=public,private
+as $$
+begin
+ if not private.has_conversation_permission(p_conversation_id,'PIN_MESSAGE'::public.conversation_permission_v2,auth.uid()) then raise exception using errcode='42501',message='pin_messages_not_permitted'; end if;
+ if not exists(select 1 from public.messages where id=p_message_id and conversation_id=p_conversation_id and deleted_at is null) then raise exception 'message_not_found'; end if;
+ insert into public.group_pinned_messages(conversation_id,message_id,pinned_by) values(p_conversation_id,p_message_id,auth.uid()) on conflict do nothing;
+ insert into public.group_audit_logs(conversation_id,actor_id,action,details) values(p_conversation_id,auth.uid(),'message_pinned',jsonb_build_object('message_id',p_message_id));
+ insert into public.conversation_security_audit(conversation_id,actor_id,action,details) values(p_conversation_id,auth.uid(),'message_pinned',jsonb_build_object('message_id',p_message_id));
+ return true;
+end; $$;
+
+create or replace function public.ban_group_member(p_conversation_id uuid,p_user_id uuid,p_reason text default null)
+returns void language plpgsql security definer set search_path=public,private
+as $$
+begin
+ if not private.has_conversation_permission(p_conversation_id,'BAN_MEMBER'::public.conversation_permission_v2,auth.uid()) then raise exception using errcode='42501',message='ban_member_not_permitted'; end if;
+ if exists(select 1 from public.conversations where id=p_conversation_id and created_by=p_user_id) then raise exception 'cannot_ban_owner'; end if;
+ if p_user_id=auth.uid() then raise exception 'cannot_ban_self'; end if;
+ if not exists(select 1 from public.conversation_members where conversation_id=p_conversation_id and user_id=p_user_id) then raise exception 'member_not_found'; end if;
+ insert into public.group_banned_members(conversation_id,user_id,banned_by,reason) values(p_conversation_id,p_user_id,auth.uid(),nullif(trim(coalesce(p_reason,'')),''))
+ on conflict(conversation_id,user_id) do update set banned_by=excluded.banned_by,reason=excluded.reason,created_at=now();
+ delete from public.conversation_members where conversation_id=p_conversation_id and user_id=p_user_id;
+ delete from public.conversation_admins where conversation_id=p_conversation_id and user_id=p_user_id;
+ insert into public.group_audit_logs(conversation_id,actor_id,action,target_user_id) values(p_conversation_id,auth.uid(),'member_banned',p_user_id);
+ insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id,details) values(p_conversation_id,auth.uid(),'member_banned',p_user_id,jsonb_build_object('reason',p_reason));
+end; $$;
+
+create or replace function public.restrict_group_member(p_conversation_id uuid,p_user_id uuid,p_can_send_messages boolean,p_can_send_media boolean,p_can_send_links boolean,p_expires_at timestamptz)
+returns void language plpgsql security definer set search_path=public,private
+as $$
+begin
+ if not private.has_conversation_permission(p_conversation_id,'MUTE_MEMBER'::public.conversation_permission_v2,auth.uid()) then raise exception using errcode='42501',message='mute_member_not_permitted'; end if;
+ if not exists(select 1 from public.conversation_members where conversation_id=p_conversation_id and user_id=p_user_id) then raise exception 'member_not_found'; end if;
+ insert into public.group_member_restrictions(conversation_id,user_id,can_send_messages,can_send_media,can_send_links,expires_at,created_at)
+ values(p_conversation_id,p_user_id,p_can_send_messages,p_can_send_media,p_can_send_links,p_expires_at,now())
+ on conflict(conversation_id,user_id) do update set can_send_messages=excluded.can_send_messages,can_send_media=excluded.can_send_media,can_send_links=excluded.can_send_links,expires_at=excluded.expires_at;
+ insert into public.group_audit_logs(conversation_id,actor_id,action,target_user_id) values(p_conversation_id,auth.uid(),'member_restricted',p_user_id);
+ insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id,details) values(p_conversation_id,auth.uid(),'member_restricted',p_user_id,jsonb_build_object('can_send_messages',p_can_send_messages,'can_send_media',p_can_send_media,'expires_at',p_expires_at));
+end; $$;
+
+create or replace function public.add_group_member(p_conversation_id uuid,p_user_id uuid)
+returns void language plpgsql security definer set search_path=public,private
+as $$
+begin
+ if not private.has_conversation_permission(p_conversation_id,'ADD_MEMBER'::public.conversation_permission_v2,auth.uid()) then raise exception using errcode='42501',message='add_members_not_permitted'; end if;
+ if not exists(select 1 from public.conversations where id=p_conversation_id and type='group') then raise exception 'not_group'; end if;
+ perform private.consume_conversation_rate_limit(p_conversation_id,'add_member',20,3600);
+ if not exists(select 1 from auth.users where id=p_user_id) then raise exception 'user_not_found'; end if;
+ if exists(select 1 from public.group_banned_members where conversation_id=p_conversation_id and user_id=p_user_id) then raise exception 'user_banned'; end if;
+ insert into public.conversation_members(conversation_id,user_id,role) values(p_conversation_id,p_user_id,'member') on conflict do nothing;
+ if found then
+  insert into public.group_audit_logs(conversation_id,actor_id,action,target_user_id) values(p_conversation_id,auth.uid(),'member_added',p_user_id);
+  insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id) values(p_conversation_id,auth.uid(),'group_member_added',p_user_id);
+ end if;
+end; $$;
+
+create or replace function public.remove_group_member(p_conversation_id uuid,p_user_id uuid)
+returns boolean language plpgsql security definer set search_path=public,private
+as $$
+begin
+ if not private.has_conversation_permission(p_conversation_id,'BAN_MEMBER'::public.conversation_permission_v2,auth.uid()) then raise exception using errcode='42501',message='remove_member_not_permitted'; end if;
+ if not exists(select 1 from public.conversations where id=p_conversation_id and type='group') then raise exception 'not_group'; end if;
+ if exists(select 1 from public.conversations where id=p_conversation_id and created_by=p_user_id) then raise exception 'cannot_remove_owner'; end if;
+ delete from public.conversation_members where conversation_id=p_conversation_id and user_id=p_user_id;
+ if found then
+  delete from public.conversation_admins where conversation_id=p_conversation_id and user_id=p_user_id;
+  insert into public.group_audit_logs(conversation_id,actor_id,action,target_user_id) values(p_conversation_id,auth.uid(),'member_removed',p_user_id);
+  insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id) values(p_conversation_id,auth.uid(),'group_member_removed',p_user_id);
+ end if;
+ return found;
+end; $$;
+
+create or replace function public.delete_group_message_for_everyone(p_conversation_id uuid,p_message_id uuid)
+returns void language plpgsql security definer set search_path=public,private
+as $$
+declare v_sender uuid; v_type text;
+begin
+ select m.sender_id,c.type into v_sender,v_type from public.messages m join public.conversations c on c.id=m.conversation_id where m.id=p_message_id and m.conversation_id=p_conversation_id and m.deleted_at is null;
+ if v_sender is null then raise exception 'message_not_found'; end if;
+ if v_type not in ('group','channel') then raise exception 'invalid_conversation_type'; end if;
+ if v_sender<>auth.uid() and not private.has_conversation_permission(p_conversation_id,'DELETE_ANY_MESSAGE'::public.conversation_permission_v2,auth.uid()) then raise exception using errcode='42501',message='delete_any_message_not_permitted'; end if;
+ update public.messages set deleted_at=now(),body=null where id=p_message_id and conversation_id=p_conversation_id;
+ insert into public.group_audit_logs(conversation_id,actor_id,action,target_user_id,details) values(p_conversation_id,auth.uid(),'message_deleted',v_sender,jsonb_build_object('message_id',p_message_id));
+ insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id,details) values(p_conversation_id,auth.uid(),'message_deleted',v_sender,jsonb_build_object('message_id',p_message_id));
+end; $$;
+
+create or replace function public.create_conversation_invite(p_conversation_id uuid,p_max_uses integer default 0,p_expires_at timestamptz default null,p_requires_approval boolean default false)
+returns text language plpgsql security definer set search_path=public,private
+as $$
+declare v jsonb;
+begin v:=public.create_secure_conversation_invite(p_conversation_id,p_expires_at,nullif(p_max_uses,0),p_requires_approval); return v->>'token'; end; $$;
+create or replace function public.revoke_conversation_invite(p_conversation_id uuid)
+returns void language plpgsql security definer set search_path=public,private
+as $$
+declare v_id uuid;
+begin
+ if not private.has_conversation_permission(p_conversation_id,'REVOKE_INVITE_LINK'::public.conversation_permission_v2,auth.uid()) then raise exception using errcode='42501',message='revoke_invite_not_permitted'; end if;
+ for v_id in select id from public.conversation_invite_links where conversation_id=p_conversation_id and revoked_at is null loop perform public.revoke_secure_conversation_invite(v_id); end loop;
+end; $$;
+create or replace function public.join_conversation_by_invite(p_code text)
+returns uuid language plpgsql security definer set search_path=public,private
+as $$
+declare v jsonb;
+begin v:=public.join_conversation_with_invite(p_code); return (v->>'conversation_id')::uuid; end; $$;
+
+create or replace function public.get_home_conversations()
+returns table(conversation_id uuid,type text,title text,avatar_url text,description text,username text,is_public boolean,created_at timestamptz,peer jsonb,last_message jsonb,preview text,unread_count bigint)
+language sql stable security definer set search_path=public
+as $$
+ select c.id,c.type,c.title,c.avatar_url,c.description,c.username,c.is_public,c.created_at,
+  case when c.type='direct' then (select jsonb_build_object('id',p.id,'username',p.username,'display_name',p.display_name,'avatar_url',p.avatar_url,'bio',p.bio,'is_online',p.is_online,'last_seen',p.last_seen,'is_verified',p.is_verified,'created_at',p.created_at,'joined_at',p.joined_at)
+   from public.profiles p where p.id=(select cm2.user_id from public.conversation_members cm2 where cm2.conversation_id=c.id and cm2.user_id<>auth.uid() limit 1)) else null end,
+  case when lm.id is null then null else jsonb_build_object('id',lm.id,'sender_id',lm.sender_id,'body',lm.body,'message_type',lm.message_type,'created_at',lm.created_at,'read_at',lm.read_at) end,
+  (case when exists(select 1 from public.chat_mutes mute where mute.user_id=auth.uid() and mute.conversation_id=c.id and (mute.muted_until is null or mute.muted_until>now())) then '🔕 ' else '' end) ||
+  case when lm.id is null then 'هنوز پیامی ارسال نشده' when nullif(trim(coalesce(lm.body,'')),'') is not null then lm.body when lm.message_type='image' then '📷 تصویر' when lm.message_type='video' then '🎬 ویدیو' when lm.message_type='audio' then '🎙️ پیام صوتی' when lm.message_type='file' then '📎 فایل' else 'پیام' end,
+  (select count(*) from public.messages um where um.conversation_id=c.id and um.sender_id<>auth.uid() and um.read_at is null)
+ from public.conversation_members me join public.conversations c on c.id=me.conversation_id
+ left join lateral (select m.id,m.sender_id,m.body,m.message_type,m.created_at,m.read_at from public.messages m where m.conversation_id=c.id order by m.created_at desc limit 1) lm on true
+ where me.user_id=auth.uid() order by coalesce(lm.created_at,c.created_at) desc;
+$$;
+
+revoke all on function public.conversation_actor_role(uuid,uuid),public.has_conversation_permission(uuid,text,uuid),
+ public.get_conversation_access(uuid),public.get_conversation_permission_matrix(uuid),public.set_conversation_role_permission(uuid,text,text,boolean),
+ public.update_conversation_security_settings(uuid,public.conversation_actor_scope,public.conversation_actor_scope,public.conversation_actor_scope,public.conversation_actor_scope,public.conversation_actor_scope,boolean,public.conversation_actor_scope,boolean,public.conversation_actor_scope),
+ public.get_active_conversation_invite(uuid),public.create_secure_conversation_invite(uuid,timestamptz,integer,boolean),public.revoke_secure_conversation_invite(uuid),public.revoke_all_conversation_invites(uuid),
+ public.join_conversation_with_invite(text),public.review_conversation_join_request(uuid,boolean),public.list_conversation_join_requests(uuid),
+ public.add_group_members(uuid,uuid[]),public.add_channel_subscribers(uuid,uuid[]),public.add_group_member(uuid,uuid),public.remove_group_member(uuid,uuid),
+ public.update_group_settings(uuid,text,text,text,boolean,text,boolean,boolean,boolean,integer,boolean),public.set_group_permissions(uuid,boolean,boolean),
+ public.set_group_member_role(uuid,uuid,text),public.pin_group_message(uuid,uuid),public.ban_group_member(uuid,uuid,text),
+ public.restrict_group_member(uuid,uuid,boolean,boolean,boolean,timestamptz),public.delete_group_message_for_everyone(uuid,uuid),
+ public.create_conversation_invite(uuid,integer,timestamptz,boolean),public.revoke_conversation_invite(uuid),public.join_conversation_by_invite(text),
+ public.get_home_conversations() from public,anon;
+grant execute on function public.conversation_actor_role(uuid,uuid),public.has_conversation_permission(uuid,text,uuid),
+ public.get_conversation_access(uuid),public.get_conversation_permission_matrix(uuid),public.set_conversation_role_permission(uuid,text,text,boolean),
+ public.update_conversation_security_settings(uuid,public.conversation_actor_scope,public.conversation_actor_scope,public.conversation_actor_scope,public.conversation_actor_scope,public.conversation_actor_scope,boolean,public.conversation_actor_scope,boolean,public.conversation_actor_scope),
+ public.get_active_conversation_invite(uuid),public.create_secure_conversation_invite(uuid,timestamptz,integer,boolean),public.revoke_secure_conversation_invite(uuid),public.revoke_all_conversation_invites(uuid),
+ public.join_conversation_with_invite(text),public.review_conversation_join_request(uuid,boolean),public.list_conversation_join_requests(uuid),
+ public.add_group_members(uuid,uuid[]),public.add_channel_subscribers(uuid,uuid[]),public.add_group_member(uuid,uuid),public.remove_group_member(uuid,uuid),
+ public.update_group_settings(uuid,text,text,text,boolean,text,boolean,boolean,boolean,integer,boolean),public.set_group_permissions(uuid,boolean,boolean),
+ public.set_group_member_role(uuid,uuid,text),public.pin_group_message(uuid,uuid),public.ban_group_member(uuid,uuid,text),
+ public.restrict_group_member(uuid,uuid,boolean,boolean,boolean,timestamptz),public.delete_group_message_for_everyone(uuid,uuid),
+ public.create_conversation_invite(uuid,integer,timestamptz,boolean),public.revoke_conversation_invite(uuid),public.join_conversation_by_invite(text),
+ public.get_home_conversations() to authenticated;
+grant execute on function private.has_conversation_permission(uuid,public.conversation_permission_v2,uuid) to authenticated;
