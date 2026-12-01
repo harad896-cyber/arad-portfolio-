@@ -36,7 +36,7 @@ import 'group_management.dart' as group_management;
 import 'group_advanced_admin.dart';
 import 'channel_management.dart';
 import 'invite.dart';
-import 'profile_page.dart';
+import 'profile_page.dart' hide PostgrestException;
 import 'chat_background_page.dart';
 import 'chat_wallpaper_pattern.dart';
 import 'call_session.dart';
