@@ -530,40 +530,52 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   Future<void> load() async {
     if (mounted && group == null) setState(() { loading = true; loadError = null; });
     try {
-      final g = Map<String, dynamic>.from(await db.from('conversations').select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds').eq('id', widget.conversationId).single());
-      final ms = List<Map<String, dynamic>>.from(await db.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id', widget.conversationId).order('joined_at'));
+      final results = await Future.wait<dynamic>([
+        db.from('conversations')
+            .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds')
+            .eq('id', widget.conversationId).single(),
+        db.from('conversation_members')
+            .select('user_id,role,joined_at')
+            .eq('conversation_id', widget.conversationId).order('joined_at'),
+        ConversationSecurityService(db).loadAccess(widget.conversationId),
+      ]);
+      final g = Map<String, dynamic>.from(results[0] as Map);
+      if (g['type']?.toString() != 'group') {
+        throw Exception('این شناسه مربوط به گروه نیست؛ مدیریت کانال مسیر جداگانه دارد.');
+      }
+      final ms = List<Map<String, dynamic>>.from(results[1] as List);
       final ids = ms.map((m) => m['user_id'].toString()).toList();
-      // is_verified is optional on older installations; never let that hide the
-      // entire member-management screen.
       List<Map<String, dynamic>> ps = [];
       if (ids.isNotEmpty) {
         try {
-          ps = List<Map<String, dynamic>>.from(await db.from('profiles').select('id,display_name,username,avatar_url,is_verified').inFilter('id', ids));
+          ps = List<Map<String, dynamic>>.from(await db.from('profiles')
+              .select('id,display_name,username,avatar_url,is_verified').inFilter('id', ids));
         } catch (_) {
-          ps = List<Map<String, dynamic>>.from(await db.from('profiles').select('id,display_name,username,avatar_url').inFilter('id', ids));
+          ps = List<Map<String, dynamic>>.from(await db.from('profiles')
+              .select('id,display_name,username,avatar_url').inFilter('id', ids));
         }
       }
-      final uid = db.auth.currentUser?.id;
-      final isOwner = uid != null && g['created_by']?.toString() == uid;
-      final isAdmin = isOwner || (uid != null && ms.any((m) => m['user_id']?.toString() == uid && ['admin', 'owner'].contains(m['role'])));
-      Map<String,dynamic> permissions = {};
-      if (isAdmin && !isOwner && uid != null) {
-        try {
-          final row = await db.from('group_admin_permissions').select('can_add_members,can_remove_members,can_edit_group,can_delete_messages').eq('conversation_id', widget.conversationId).eq('user_id', uid).maybeSingle();
-          if (row != null) permissions = Map<String,dynamic>.from(row);
-        } catch (_) {}
-      }
+      final access = results[2] as ConversationAccess;
       if (!mounted) return;
       setState(() {
-        group = g; members = ms; profiles = {for (final p in ps) p['id'].toString(): p}; loadError = null;
-        owner = isOwner; admin = isAdmin;
-        canAddMembers = isOwner || (isAdmin && permissions['can_add_members'] != false);
-        canRemoveMembers = isOwner || permissions['can_remove_members'] == true;
-        canDeleteMessages = isOwner || permissions['can_delete_messages'] == true;
-        canEditGroup = isOwner || permissions['can_edit_group'] == true;
+        group = g;
+        members = ms;
+        profiles = {for (final p in ps) p['id'].toString(): p};
+        loadError = null;
+        owner = access.role == 'owner';
+        admin = access.isManager;
+        canAddMembers = access.can('add_members');
+        canRemoveMembers = access.can('remove_members');
+        canDeleteMessages = access.can('delete_messages');
+        canEditGroup = access.can('edit_group_info');
         loading = false;
       });
-    } catch (e) { if (mounted) { setState(() { loading = false; loadError = e.toString(); }); toast('مدیریت گروه بارگذاری نشد؛ برای تلاش دوباره دکمهٔ تازه‌سازی را بزنید.'); } }
+    } catch (e) {
+      if (mounted) {
+        setState(() { loading = false; loadError = e.toString(); });
+        toast('مدیریت گروه بارگذاری نشد؛ اتصال یا دسترسی گروه را بررسی کنید.');
+      }
+    }
   }
 
   Future<void> addMembers() async {
