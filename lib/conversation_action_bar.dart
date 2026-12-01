@@ -8,7 +8,6 @@ class ConversationActionBar extends StatelessWidget {
   final bool isAdmin;
   final VoidCallback onToggleMute;
   final VoidCallback onInvite;
-  final VoidCallback? onAddMembers;
   final VoidCallback? onCopyLink;
   final VoidCallback? onReport;
   final VoidCallback? onLeave;
@@ -28,7 +27,6 @@ class ConversationActionBar extends StatelessWidget {
     required this.isAdmin,
     required this.onToggleMute,
     required this.onInvite,
-    this.onAddMembers,
     this.onCopyLink,
     this.onReport,
     required this.onLeave,
