@@ -190,8 +190,9 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
     final id = member['user_id']?.toString() ?? '';
     if (id.isEmpty) return 'subscriber';
     if (id == c?['created_by']?.toString()) return 'owner';
-    final admin = channelAdmins.where((row) => row['user_id']?.toString() == id).firstOrNull;
-    final role = admin?['role']?.toString() ?? member['role']?.toString();
+    final adminRows = channelAdmins.where((row) => row['user_id']?.toString() == id).toList();
+    final role = (adminRows.isEmpty ? null : adminRows.first['role'])?.toString()
+        ?? member['role']?.toString();
     if (role == 'owner') return 'owner';
     if (role == 'admin') return 'admin';
     if (role == 'moderator') return 'moderator';
