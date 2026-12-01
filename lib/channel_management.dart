@@ -482,9 +482,17 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                   final avatarUrl = (person['avatar_url'] ?? '').toString();
                   return CheckboxListTile(
                     value: selected.contains(id),
-                    onChanged: (value) => setDialog(() {
-                      if (value == true) { selected.add(id); } else { selected.remove(id); }
-                    }),
+                    onChanged: (value) {
+                      if (value == true && selected.length >= 50) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('در هر نوبت حداکثر ۵۰ مشترک انتخاب کنید.')),
+                        );
+                        return;
+                      }
+                      setDialog(() {
+                        if (value == true) { selected.add(id); } else { selected.remove(id); }
+                      });
+                    },
                     secondary: CircleAvatar(
                       backgroundImage: avatarUrl.isEmpty ? null : NetworkImage(avatarUrl),
                       child: avatarUrl.isEmpty ? const Icon(Icons.person_outline_rounded) : null),
