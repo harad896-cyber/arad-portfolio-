@@ -31,6 +31,13 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
         db.from('conversations').select('join_approval').eq('id',widget.conversationId).maybeSingle(),
         db.rpc('get_active_conversation_invite',params:{'p_conversation_id':widget.conversationId}),
         ConversationSecurityService(db).loadAccess(widget.conversationId),
+        () async {
+          try {
+            return await db.rpc('list_conversation_member_restrictions', params: {'p_conversation_id': widget.conversationId});
+          } catch (_) {
+            return <Map<String, dynamic>>[];
+          }
+        }(),
       ]);
       final conversation=results[0] as Map?;
       final invite=results[1] as Map?;
@@ -176,7 +183,8 @@ class ChannelManagementPage extends StatefulWidget{
   @override State<ChannelManagementPage> createState()=>_ChannelManagementPageState();
 }
 class _ChannelManagementPageState extends State<ChannelManagementPage>{
-  final db=Supabase.instance.client; Map<String,dynamic>? c; List<Map<String,dynamic>> subscribers=[]; List<Map<String,dynamic>> channelAdmins=[]; bool loading=true,busy=false,canManage=false,canEditChannel=false,canAddSubscribers=false,canRemoveSubscribers=false; String? loadError;
+  final db=Supabase.instance.client; Map<String,dynamic>? c; List<Map<String,dynamic>> subscribers=[]; List<Map<String,dynamic>> channelAdmins=[]; bool loading=true,busy=false,canManage=false,canEditChannel=false,canAddSubscribers=false,canRemoveSubscribers=false,canMuteSubscribers=false; String? loadError;
+  Map<String, Map<String, dynamic>> memberRestrictions = {};
   bool get owner=>c!=null&&c!['created_by']?.toString().isEmpty==false&&c!['created_by'].toString()==db.auth.currentUser?.id;
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
   Future<void> load() async {
@@ -203,6 +211,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
       final isOwner = access.role == 'owner';
       final loadedMembers = List<Map<String, dynamic>>.from(results[1] as List);
       final loadedAdmins = List<Map<String, dynamic>>.from(results[2] as List);
+      final loadedRestrictions = List<Map<String, dynamic>>.from(results[4] as List);
       if (!mounted) return;
       setState(() {
         c = r;
@@ -212,6 +221,8 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
         canEditChannel = access.can('edit_group_info');
         canAddSubscribers = access.can('add_members');
         canRemoveSubscribers = access.can('ban_members');
+        canMuteSubscribers = access.can('mute_members');
+        memberRestrictions = {for (final item in loadedRestrictions) item['user_id'].toString(): item};
         loadError = null;
         loading = false;
       });
@@ -341,6 +352,22 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
       toast('تغییر نقش مدیر ناموفق بود: $e');
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> setSubscriberMute(String userId, bool muted) async {
+    if (!canMuteSubscribers || busy) return;
+    try {
+      await db.rpc('set_conversation_member_mute', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_user_id': userId,
+        'p_muted': muted,
+        'p_expires_at': muted ? DateTime.now().add(const Duration(hours: 1)).toUtc().toIso8601String() : null,
+      });
+      await load();
+      toast(muted ? 'مشترک برای یک ساعت بی‌صدا شد.' : 'محدودیت ارسال مشترک برداشته شد.');
+    } catch (e) {
+      toast('تغییر وضعیت بی‌صدایی ناموفق بود: $e');
     }
   }
 
@@ -571,6 +598,9 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                                 (a) => a['user_id']?.toString() == id && a['role'] == 'moderator',
                               );
                               final isOwner = id == c?['created_by']?.toString();
+                              final isMuted = memberRestrictions[id]?['muted'] == true;
+                              final canTargetMute = id != c?['created_by']?.toString() &&
+                                  (owner || (!isAdmin && !isModerator));
                               final role = isOwner ? 'مالک کانال' : (isAdmin ? 'مدیر کانال' : (isModerator ? 'ناظر کانال' : 'مشترک'));
                               return ListTile(
                                 leading: CircleAvatar(
@@ -581,7 +611,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                                 subtitle: Text('${(person['username'] ?? '').toString().isEmpty ? '' : '@${person['username']} · '}$role'),
                                 trailing: isOwner
                                     ? const Icon(Icons.lock_rounded)
-                                    : ((canRemoveSubscribers || owner)
+                                    : ((canRemoveSubscribers || owner || (canMuteSubscribers && canTargetMute))
                                         ? PopupMenuButton<String>(
                                             enabled: !busy,
                                             onSelected: (value) {
@@ -622,6 +652,11 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                                                     leading: Icon(Icons.person_rounded),
                                                     title: Text('بازگرداندن به مشترک'),
                                                   ),
+                                                ),
+                                              if (canMuteSubscribers && canTargetMute)
+                                                PopupMenuItem(
+                                                  value: isMuted ? 'unmute' : 'mute',
+                                                  child: Text(isMuted ? 'رفع بی‌صدایی' : 'بی‌صدا کردن برای ۱ ساعت'),
                                                 ),
                                               if (canRemoveSubscribers)
                                                 const PopupMenuItem(
