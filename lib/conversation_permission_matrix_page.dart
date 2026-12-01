@@ -240,7 +240,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
                         (isChannel && role != 'admin' && const {
                           'send_messages','send_media','add_members','remove_members',
                           'create_invite_link','revoke_invite_link','pin_messages',
-                          'delete_messages','edit_group_info','mute_members','ban_members',
+                          'delete_messages','edit_group_info',
                           'approve_join','mention_all',
                         }.contains(entry.key))
                         ? null : (v) => update(role, entry.key, v),
