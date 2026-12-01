@@ -64,6 +64,9 @@ security definer
 set search_path = pg_catalog, public
 as $$
 begin
+  if auth.uid() is not null and auth.uid() <> new.user_id then
+    raise exception 'not_authorized';
+  end if;
   insert into public.privacy_settings (
     user_id, phone_visibility, profile_photo_visibility, last_seen_visibility,
     bio_visibility, links_visibility, groups_visibility, calls_visibility,
