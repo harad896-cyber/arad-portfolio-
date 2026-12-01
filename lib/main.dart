@@ -15559,20 +15559,13 @@ class _ChatPageState extends State<ChatPage> {
                 canCreateInvite: _conversationAccess?.can('create_invite_link') ?? false,
                 isAdmin: _conversationAccess?.isManager ?? false,
                 onToggleMute: _toggleChatNotifications,
-                onInvite: _showSecureInviteDialog,
+                onInvite: _openConversationInvite,
                 onLeave: _conversationAccess?.role == 'owner' ? null : _leaveConversation,
                 onSearch: _openConversationSearch,
                 onInfo: _openChatProfile,
-                onMembers: _chatType == 'group' && (_conversationAccess?.can('add_members') ?? false) ? _openAddMembers : null,
+                onMembers: _showConversationMembers,
                 onShare: _shareConversation,
                 onSendPost: _focusPostComposer,
-                onCopyLink: () async {
-                  final link = _lastSecureInviteUrl;
-                  if (link == null) { await _showSecureInviteDialog(); return; }
-                  await Clipboard.setData(ClipboardData(text: link));
-                  if (mounted) showMsg(context, 'لینک دعوت کپی شد.');
-                },
-                onReport: _reportConversation,
               ),
             if (!recordingVoice && _canPostToConversation)
               SafeArea(
