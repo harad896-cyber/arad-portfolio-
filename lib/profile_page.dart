@@ -32,6 +32,9 @@ class _ProfilePageState extends State<ProfilePage> {
   final name = TextEditingController();
   final username = TextEditingController();
   final bio = TextEditingController();
+  final profileStatus = TextEditingController();
+  final statusEmoji = TextEditingController();
+  final nameEmoji = TextEditingController();
   ImageProvider? avatarImage;
   StreamSubscription<AuthState>? _profileAuthSubscription;
   String? _observedProfileUserId;
@@ -62,6 +65,9 @@ class _ProfilePageState extends State<ProfilePage> {
     name.dispose();
     username.dispose();
     bio.dispose();
+    profileStatus.dispose();
+    statusEmoji.dispose();
+    nameEmoji.dispose();
     super.dispose();
   }
 
@@ -151,6 +157,12 @@ class _ProfilePageState extends State<ProfilePage> {
           name.text = '${profile['display_name'] ?? user.userMetadata?['full_name'] ?? ''}';
           username.text = '${profile['username'] ?? ''}';
           bio.text = '${profile['bio'] ?? ''}';
+      profileStatus.text = '${profile['profile_status'] ?? ''}';
+      statusEmoji.text = '${profile['status_emoji'] ?? ''}';
+      nameEmoji.text = '${profile['name_emoji'] ?? ''}';
+          profileStatus.text = '${profile['profile_status'] ?? ''}';
+          statusEmoji.text = '${profile['status_emoji'] ?? ''}';
+          nameEmoji.text = '${profile['name_emoji'] ?? ''}';
           final cachedUrl = '${profile['avatar_url'] ?? ''}'.trim();
           if (cachedUrl.startsWith('emoji:')) {
             avatarImage = null;
@@ -169,7 +181,7 @@ class _ProfilePageState extends State<ProfilePage> {
       // column must not blank the entire account page.
       try {
         row = await supabase.from('profiles')
-            .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+            .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at,profile_status,status_emoji,name_emoji')
             .eq('id', user.id).maybeSingle()
             .timeout(const Duration(seconds: 6));
       } catch (schemaError) {
@@ -310,6 +322,9 @@ class _ProfilePageState extends State<ProfilePage> {
         'display_name': display,
         'username': cleanUsername,
         'bio': bio.text.trim(),
+        'profile_status': profileStatus.text.trim(),
+        'status_emoji': statusEmoji.text.trim(),
+        'name_emoji': nameEmoji.text.trim(),
         'is_online': true,
         'last_seen': DateTime.now().toIso8601String(),
       };
@@ -618,6 +633,9 @@ class _ProfilePageState extends State<ProfilePage> {
     name.text = '${profile['display_name'] ?? ''}';
     username.text = '${profile['username'] ?? ''}';
     bio.text = '${profile['bio'] ?? ''}';
+    profileStatus.text = '${profile['profile_status'] ?? ''}';
+    statusEmoji.text = '${profile['status_emoji'] ?? ''}';
+    nameEmoji.text = '${profile['name_emoji'] ?? ''}';
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -645,6 +663,24 @@ class _ProfilePageState extends State<ProfilePage> {
                     _profileFieldLabel(sheet, 'نام نمایشی', Icons.badge_outlined),
                     const SizedBox(height: 7),
                     TextField(controller: name, textDirection: TextDirection.rtl, textInputAction: TextInputAction.next, maxLength: 40, decoration: const InputDecoration(hintText: 'نامی که دیگران می‌بینند', counterText: '', prefixIcon: Icon(Icons.person_outline_rounded))),
+                    const SizedBox(height: 10),
+                    _profileFieldLabel(sheet, 'ایموجی کنار نام', Icons.emoji_emotions_outlined),
+                    const SizedBox(height: 7),
+                    TextField(controller: nameEmoji, textDirection: TextDirection.ltr, maxLength: 8, decoration: const InputDecoration(hintText: 'مثلاً ✨', counterText: '', prefixIcon: Icon(Icons.emoji_emotions_outlined))),
+                    const SizedBox(height: 12),
+                    _profileFieldLabel(sheet, 'وضعیت کوتاه', Icons.bubble_chart_outlined),
+                    const SizedBox(height: 7),
+                    Row(children: [
+                      SizedBox(width: 76, child: TextField(controller: statusEmoji, textAlign: TextAlign.center, textDirection: TextDirection.ltr, maxLength: 8, decoration: const InputDecoration(hintText: '🙂', counterText: ''))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: profileStatus, textDirection: TextDirection.rtl, maxLength: 70, decoration: const InputDecoration(hintText: 'مثلاً در حال کار یا پاسخ‌گو نیستم', counterText: ''))),
+                    ]),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 6, children: ['😊','🔥','💚','🎉','🌙','✨','🎧','⚡'].map((emoji) => ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(emoji, style: const TextStyle(fontSize: 17)),
+                      onPressed: () => statusEmoji.text = emoji,
+                    )).toList()),
                     const SizedBox(height: 14),
                     _profileFieldLabel(sheet, 'شناسه کاربری', Icons.alternate_email_rounded),
                     const SizedBox(height: 7),
@@ -866,9 +902,22 @@ class _ProfilePageState extends State<ProfilePage> {
             const SizedBox(height: 12),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               Flexible(child: Text(display, textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900))),
+              if ('${profile['name_emoji'] ?? ''}'.trim().isNotEmpty) ...[
+                const SizedBox(width: 5),
+                Text('${profile['name_emoji']}', style: const TextStyle(fontSize: 17)),
+              ],
               if (verified) ...[const SizedBox(width: 6), Icon(Icons.verified_rounded, color: s.primary, size: 22)],
             ]),
-            if (un.isNotEmpty) ...[
+            if ('${profile['profile_status'] ?? ''}'.trim().isNotEmpty) ...[
+              const SizedBox(height: 7),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                if ('${profile['status_emoji'] ?? ''}'.trim().isNotEmpty)
+                  Text('${profile['status_emoji']}', style: const TextStyle(fontSize: 16)),
+                const SizedBox(width: 5),
+                Flexible(child: Text('${profile['profile_status']}', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: s.onSurfaceVariant, height: 1.4))),
+              ]),
+            ],
+            if (un.isNotEmpty) [
               const SizedBox(height: 4),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
