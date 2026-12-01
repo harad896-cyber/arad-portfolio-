@@ -582,89 +582,68 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     if (!canAddMembers || busy) return;
     final search = TextEditingController();
     final selected = <String>{};
+    var requestId = 0;
     try {
-      // Group invites must come from the user's saved contacts, not an unrestricted
-      // directory of every profile in the database.
-      final uid = db.auth.currentUser?.id;
-      if (uid == null) throw Exception('برای افزودن مخاطب ابتدا وارد حساب شوید.');
-      final contactRows = await db.from('contacts').select('contact_id').eq('user_id', uid);
-      final contactIds = (contactRows as List)
-          .map((row) => row['contact_id']?.toString() ?? '')
-          .where((id) => id.isNotEmpty && id != uid)
-          .toSet()
-          .toList();
-      final existing = members.map((m) => m['user_id'].toString()).toSet();
-      final eligibleIds = contactIds.where((id) => !existing.contains(id)).toList();
-      List<Map<String, dynamic>> contactProfiles = [];
-      if (eligibleIds.isNotEmpty) {
-        try {
-          contactProfiles = List<Map<String, dynamic>>.from(await db
-              .from('profiles')
-              .select('id,display_name,username,avatar_url,is_verified')
-              .inFilter('id', eligibleIds));
-        } catch (_) {
-          contactProfiles = List<Map<String, dynamic>>.from(await db
-              .from('profiles')
-              .select('id,display_name,username,avatar_url')
-              .inFilter('id', eligibleIds));
-        }
-      }
-      contactProfiles.sort((a, b) =>
-          (a['display_name'] ?? a['username'] ?? '').toString().toLowerCase()
-              .compareTo((b['display_name'] ?? b['username'] ?? '').toString().toLowerCase()));
-
       final added = await showModalBottomSheet<List<String>>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
         builder: (sheet) {
-          List<Map<String, dynamic>> results = List<Map<String, dynamic>>.from(contactProfiles);
+          List<Map<String, dynamic>> results = [];
+          bool searching = false;
+          String? error;
           return StatefulBuilder(builder: (sheet, setSheet) {
-            void filterContacts(String q) {
-              final term = q.trim().toLowerCase();
-              setSheet(() {
-                results = contactProfiles.where((user) {
-                  if (term.isEmpty) return true;
-                  final name = (user['display_name'] ?? '').toString().toLowerCase();
-                  final username = (user['username'] ?? '').toString().toLowerCase();
-                  return name.contains(term) || username.contains(term);
-                }).toList();
-              });
+            Future<void> searchUsers(String value) async {
+              final term = value.trim();
+              final request = ++requestId;
+              if (term.length < 2) {
+                setSheet(() { results = []; searching = false; error = null; });
+                return;
+              }
+              setSheet(() { searching = true; error = null; });
+              try {
+                final found = await ConversationSecurityService(db)
+                    .searchAddableUsers(widget.conversationId, term);
+                if (!sheet.mounted || request != requestId) return;
+                setSheet(() { results = found; searching = false; });
+              } catch (e) {
+                if (!sheet.mounted || request != requestId) return;
+                setSheet(() { results = []; searching = false; error = 'جستجو ناموفق بود: $e'; });
+              }
             }
 
             return SafeArea(child: Padding(
               padding: EdgeInsets.only(left: 16, right: 16, bottom: MediaQuery.viewInsetsOf(sheet).bottom + 16),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Text('افزودن از مخاطبین', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+                const Text('افزودن عضو به گروه', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 5),
-                Text('فقط مخاطب‌هایی نمایش داده می‌شوند که قبلاً ذخیره کرده‌اید و هنوز عضو این گروه نیستند.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: Theme.of(sheet).colorScheme.onSurfaceVariant)),
+                Text('جستجو با نام، نام کاربری یا شماره تلفن؛ نتایج فقط از سرور و با بررسی مجوز افزودن عضو دریافت می‌شوند.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: Theme.of(sheet).colorScheme.onSurfaceVariant)),
                 const SizedBox(height: 12),
                 TextField(
                   controller: search,
                   autofocus: true,
-                  onChanged: filterContacts,
-                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'جستجو در مخاطبین'),
+                  onChanged: searchUsers,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search_rounded),
+                    hintText: 'نام، @نام‌کاربری یا شماره تلفن',
+                  ),
                 ),
                 const SizedBox(height: 8),
-                if (contactProfiles.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Text('مخاطبِ واجد شرایطی ندارید. ابتدا کاربر را از بخش «مخاطبین» اضافه کنید.',
-                        textAlign: TextAlign.center),
-                  )
-                else if (results.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(18),
-                    child: Text('در مخاطبین شما نتیجه‌ای پیدا نشد.', textAlign: TextAlign.center),
-                  ),
+                if (searching) const Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator()),
+                if (error != null) Padding(padding: const EdgeInsets.all(10), child: Text(error!, textAlign: TextAlign.center)),
+                if (!searching && error == null && search.text.trim().length < 2)
+                  const Padding(padding: EdgeInsets.all(16), child: Text('برای جستجو حداقل دو نویسه وارد کنید.')),
+                if (!searching && error == null && search.text.trim().length >= 2 && results.isEmpty)
+                  const Padding(padding: EdgeInsets.all(16), child: Text('کاربر واجد شرایطی پیدا نشد.')),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 360),
+                  constraints: const BoxConstraints(maxHeight: 340),
                   child: ListView(shrinkWrap: true, children: results.map((user) {
                     final id = user['id'].toString();
                     final checked = selected.contains(id);
                     final avatar = (user['avatar_url'] ?? '').toString();
+                    final username = (user['username'] ?? '').toString();
                     return CheckboxListTile(
                       value: checked,
                       onChanged: (_) => setSheet(() => checked ? selected.remove(id) : selected.add(id)),
@@ -672,10 +651,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                         backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null,
                         child: avatar.isEmpty ? const Icon(Icons.person) : null,
                       ),
-                      title: Text((user['display_name'] ?? user['username'] ?? 'کاربر').toString()),
-                      subtitle: (user['username'] ?? '').toString().isEmpty
-                          ? null
-                          : Text('@${user['username']}'),
+                      title: Text((user['display_name'] ?? username.isEmpty ? 'کاربر' : username).toString()),
+                      subtitle: username.isEmpty ? null : Text('@$username'),
                     );
                   }).toList()),
                 ),
@@ -683,7 +660,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 FilledButton.icon(
                   onPressed: selected.isEmpty ? null : () => Navigator.pop(sheet, selected.toList()),
                   icon: const Icon(Icons.person_add_alt_1_rounded),
-                  label: Text(selected.isEmpty ? 'انتخاب مخاطب' : 'افزودن ${selected.length} نفر'),
+                  label: Text(selected.isEmpty ? 'انتخاب کاربر' : 'افزودن ${selected.length} نفر'),
                 ),
               ]),
             ));
@@ -692,34 +669,13 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       );
       if (added == null || added.isEmpty) return;
       setState(() => busy = true);
-      final before = members.map((m) => m['user_id'].toString()).toSet();
-      try {
-        await db.rpc('add_group_members', params: {
-          'p_conversation_id': widget.conversationId,
-          'p_user_ids': added,
-        });
-        await load();
-        final after = members.map((m) => m['user_id'].toString()).toSet();
-        final count = after.difference(before).length;
-        if (count <= 0) {
-          toast('عضوی اضافه نشد. دسترسی مدیر و تنظیمات سرور را بررسی کنید.');
-          return;
-        }
-        toast('$count عضو به گروه اضافه شد.');
-      } on PostgrestException catch (e) {
-        final code = e.code ?? '';
-        final message = e.message.toString();
-        if (message.contains('not_group_admin') || code == '42501') {
-          throw Exception('دسترسی مدیر برای افزودن عضو تأیید نشد.');
-        }
-        if (message.contains('not_group')) {
-          throw Exception('این گفتگو گروه نیست.');
-        }
-        if (message.contains('not_authenticated')) {
-          throw Exception('نشست حساب کاربری منقضی شده است؛ دوباره وارد شوید.');
-        }
-        throw Exception('سرور افزودن عضو را رد کرد: ${e.message}');
+      var count = 0;
+      for (final userId in added) {
+        final status = await ConversationSecurityService(db).addMember(widget.conversationId, userId);
+        if (status == 'added') count++;
       }
+      await load();
+      toast(count == 0 ? 'کاربرها از قبل عضو بودند.' : '${count} عضو به گروه اضافه شد.');
     } catch (e) {
       toast('افزودن عضو ناموفق بود: $e');
     } finally {
