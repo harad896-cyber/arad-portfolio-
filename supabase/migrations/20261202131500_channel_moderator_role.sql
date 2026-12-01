@@ -304,3 +304,69 @@ begin
  end if;
  return jsonb_build_object('status',case when v_rows>0 then 'added' else 'already_member' end,'type',v_type);
 end; $$;
+
+
+-- Mute restrictions are enforced by the message insert trigger, not just displayed in the UI.
+create or replace function private.enforce_conversation_message_rate_limit()
+returns trigger language plpgsql security definer set search_path=public,private
+as $$
+declare v_permission public.conversation_permission_v2; v_type text; v_restriction public.group_member_restrictions%rowtype;
+begin
+ if auth.uid() is null or new.sender_id<>auth.uid() then raise exception using errcode='42501',message='not_authenticated'; end if;
+ select type into v_type from public.conversations where id=new.conversation_id;
+ v_permission:=case when lower(coalesce(new.message_type,'text')) in ('text','system') then 'SEND_MESSAGE'::public.conversation_permission_v2 else 'SEND_MEDIA'::public.conversation_permission_v2 end;
+ if v_type in ('group','channel') and not private.has_conversation_permission(new.conversation_id,v_permission,new.sender_id) then raise exception using errcode='42501',message='send_message_not_permitted'; end if;
+ if v_type in ('group','channel') then
+  select * into v_restriction from public.group_member_restrictions r where r.conversation_id=new.conversation_id and r.user_id=new.sender_id and (r.expires_at is null or r.expires_at>now()) limit 1;
+  if found then
+   if v_permission='SEND_MESSAGE' and not v_restriction.can_send_messages then raise exception using errcode='42501',message='member_muted_from_text'; end if;
+   if v_permission='SEND_MEDIA' and not v_restriction.can_send_media then raise exception using errcode='42501',message='member_muted_from_media'; end if;
+   if not v_restriction.can_send_links and coalesce(new.body,'') ~* '(https?://|www[.])' then raise exception using errcode='42501',message='member_link_sharing_restricted'; end if;
+  end if;
+ end if;
+ if v_permission='SEND_MESSAGE' then perform private.consume_conversation_rate_limit(new.conversation_id,'send_message',20,10);
+ else perform private.consume_conversation_rate_limit(new.conversation_id,'send_media',8,60); end if;
+ return new;
+end; $$;
+
+create or replace function public.restrict_group_member(p_conversation_id uuid,p_user_id uuid,p_can_send_messages boolean,p_can_send_media boolean,p_can_send_links boolean,p_expires_at timestamptz)
+returns void language plpgsql security definer set search_path=public,private
+as $$
+declare v_actor_role text; v_target_role text;
+begin
+ if not private.has_conversation_permission(p_conversation_id,'MUTE_MEMBER'::public.conversation_permission_v2,auth.uid()) then raise exception using errcode='42501',message='mute_member_not_permitted'; end if;
+ if p_expires_at is not null and (p_expires_at<=now() or p_expires_at>now()+interval '1 year') then raise exception 'invalid_restriction_expiry'; end if;
+ if not exists(select 1 from public.conversation_members where conversation_id=p_conversation_id and user_id=p_user_id) then raise exception 'member_not_found'; end if;
+ v_actor_role:=public.conversation_actor_role(p_conversation_id,auth.uid());
+ v_target_role:=public.conversation_actor_role(p_conversation_id,p_user_id);
+ if v_target_role in ('owner','admin','moderator') and v_actor_role<>'owner' then raise exception using errcode='42501',message='only_owner_can_restrict_channel_staff'; end if;
+ perform private.consume_conversation_rate_limit(p_conversation_id,'mute_member',20,3600);
+ insert into public.group_member_restrictions(conversation_id,user_id,can_send_messages,can_send_media,can_send_links,expires_at,created_at)
+ values(p_conversation_id,p_user_id,coalesce(p_can_send_messages,true),coalesce(p_can_send_media,true),coalesce(p_can_send_links,true),p_expires_at,now())
+ on conflict(conversation_id,user_id) do update set can_send_messages=excluded.can_send_messages,can_send_media=excluded.can_send_media,can_send_links=excluded.can_send_links,expires_at=excluded.expires_at,created_at=now();
+ insert into public.group_audit_logs(conversation_id,actor_id,action,target_user_id,details)
+ values(p_conversation_id,auth.uid(),'member_restricted',p_user_id,jsonb_build_object('can_send_messages',p_can_send_messages,'can_send_media',p_can_send_media,'can_send_links',p_can_send_links,'expires_at',p_expires_at));
+ insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id,details)
+ values(p_conversation_id,auth.uid(),'member_restricted',p_user_id,jsonb_build_object('can_send_messages',p_can_send_messages,'can_send_media',p_can_send_media,'can_send_links',p_can_send_links,'expires_at',p_expires_at));
+end; $$;
+
+create or replace function public.set_conversation_member_mute(p_conversation_id uuid,p_user_id uuid,p_muted boolean,p_expires_at timestamptz default null)
+returns void language plpgsql security definer set search_path=public,private
+as $$
+begin
+ if p_muted then perform public.restrict_group_member(p_conversation_id,p_user_id,false,false,false,p_expires_at);
+ else perform public.restrict_group_member(p_conversation_id,p_user_id,true,true,true,now()); end if;
+end; $$;
+
+create or replace function public.list_conversation_member_restrictions(p_conversation_id uuid)
+returns table(user_id uuid,muted boolean,can_send_messages boolean,can_send_media boolean,can_send_links boolean,expires_at timestamptz)
+language plpgsql stable security definer set search_path=public,private
+as $$
+begin
+ if not private.has_conversation_permission(p_conversation_id,'MUTE_MEMBER'::public.conversation_permission_v2,auth.uid()) then raise exception using errcode='42501',message='mute_member_not_permitted'; end if;
+ return query select r.user_id,(not r.can_send_messages or not r.can_send_media or not r.can_send_links),r.can_send_messages,r.can_send_media,r.can_send_links,r.expires_at
+ from public.group_member_restrictions r join public.conversation_members m on m.conversation_id=r.conversation_id and m.user_id=r.user_id
+ where r.conversation_id=p_conversation_id and (r.expires_at is null or r.expires_at>now()) order by r.created_at desc;
+end; $$;
+revoke all on function public.set_conversation_member_mute(uuid,uuid,boolean,timestamptz),public.list_conversation_member_restrictions(uuid) from public,anon;
+grant execute on function public.set_conversation_member_mute(uuid,uuid,boolean,timestamptz),public.list_conversation_member_restrictions(uuid) to authenticated;
