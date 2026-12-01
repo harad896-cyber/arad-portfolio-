@@ -201,6 +201,15 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
         db.from('conversation_admins').select('user_id,role')
             .eq('conversation_id', widget.conversationId),
         ConversationSecurityService(db).loadAccess(widget.conversationId),
+        () async {
+          try {
+            return await db.rpc('list_conversation_member_restrictions', params: {
+              'p_conversation_id': widget.conversationId,
+            });
+          } catch (_) {
+            return <Map<String, dynamic>>[];
+          }
+        }(),
       ]);
       final r = Map<String, dynamic>.from(results[0] as Map);
       if (r['type']?.toString() != 'channel') {
