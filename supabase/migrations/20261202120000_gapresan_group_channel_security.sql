@@ -87,7 +87,7 @@ as $$
 declare v_type text; v_role text; v_enabled boolean;
 begin
   if p_permission not in ('send_messages','add_members','remove_members','create_invite_link','revoke_invite_link','pin_messages','delete_messages','edit_group_info','mention_all','mute_members','approve_join') then return false; end if;
-  select c.type into v_type from public.conversations c where c.id=p_conversation_id;
+  select c.type,coalesce(c.join_approval,false) into v_type,v_join_approval from public.conversations c where c.id=p_conversation_id;
   v_role := public.conversation_actor_role(p_conversation_id,p_user_id);
   if v_role is null then return false; end if;
   if v_type='channel' then
@@ -147,7 +147,7 @@ create or replace function public.create_secure_conversation_invite(
   p_conversation_id uuid,p_expires_at timestamptz default null,p_max_uses integer default null,p_requires_approval boolean default false
 ) returns jsonb language plpgsql security definer set search_path=''
 as $$
-declare v_token text; v_id uuid; v_type text;
+declare v_token text; v_id uuid; v_type text; v_join_approval boolean; v_requires_approval boolean;
 begin
   if not public.has_conversation_permission(p_conversation_id,'create_invite_link',auth.uid()) then
     raise exception 'permission_denied' using errcode='42501';
@@ -155,13 +155,14 @@ begin
   if p_max_uses is not null and p_max_uses < 1 then raise exception 'invalid_max_uses'; end if;
   if p_expires_at is not null and p_expires_at <= now() then raise exception 'expiry_must_be_future'; end if;
   select c.type into v_type from public.conversations c where c.id=p_conversation_id;
+  v_requires_approval := coalesce(p_requires_approval,false) or coalesce(v_join_approval,false);
   v_token := encode(extensions.gen_random_bytes(32),'hex');
   insert into public.conversation_invite_links(conversation_id,token_hash,created_by,expires_at,max_uses,requires_approval)
-  values(p_conversation_id,encode(extensions.digest(v_token,'sha256'),'hex'),auth.uid(),p_expires_at,p_max_uses,p_requires_approval)
+  values(p_conversation_id,encode(extensions.digest(v_token,'sha256'),'hex'),auth.uid(),p_expires_at,p_max_uses,v_requires_approval)
   returning id into v_id;
   insert into public.conversation_security_audit(conversation_id,actor_id,action,invite_link_id,details)
-  values(p_conversation_id,auth.uid(),'invite_created',v_id,jsonb_build_object('expires_at',p_expires_at,'max_uses',p_max_uses,'requires_approval',p_requires_approval));
-  return jsonb_build_object('id',v_id,'token',v_token,'type',v_type,'expires_at',p_expires_at,'max_uses',p_max_uses,'requires_approval',p_requires_approval);
+  values(p_conversation_id,auth.uid(),'invite_created',v_id,jsonb_build_object('expires_at',p_expires_at,'max_uses',p_max_uses,'requires_approval',v_requires_approval));
+  return jsonb_build_object('id',v_id,'token',v_token,'type',v_type,'expires_at',p_expires_at,'max_uses',p_max_uses,'requires_approval',v_requires_approval);
 end $$;
 
 create or replace function public.revoke_secure_conversation_invite(p_invite_link_id uuid)
