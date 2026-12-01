@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'conversation_security_service.dart';
 
 class ConversationAddMembersPage extends StatefulWidget {
   final String conversationId;
@@ -23,12 +24,9 @@ class _ConversationAddMembersPageState extends State<ConversationAddMembersPage>
     if (q.length < 2) { setState(() { results = []; error = 'برای جستجو حداقل دو نویسه وارد کنید.'; }); return; }
     setState(() { loading = true; error = null; });
     try {
-      final found = await db.rpc('search_conversation_member_candidates', params: {
-        'p_conversation_id': widget.conversationId,
-        'p_query': q,
-      });
+      final found = await ConversationSecurityService(db).searchAddableUsers(widget.conversationId, q);
       final merged = <String,Map<String,dynamic>>{};
-      for (final row in List<Map<String,dynamic>>.from(found as List)) {
+      for (final row in found) {
         final id = row['id']?.toString() ?? '';
         if (id.isNotEmpty) merged[id] = row;
       }
@@ -43,10 +41,11 @@ class _ConversationAddMembersPageState extends State<ConversationAddMembersPage>
     if (saving || selected.isEmpty) return;
     setState(() => saving = true);
     try {
-      final count = await db.rpc('add_group_members', params: {
-        'p_conversation_id': widget.conversationId,
-        'p_user_ids': selected.toList(),
-      });
+      var count = 0;
+      for (final userId in selected) {
+        final status = await ConversationSecurityService(db).addMember(widget.conversationId, userId);
+        if (status == 'added') count++;
+      }
       if (!mounted) return;
       Navigator.pop(context, count);
     } catch (e) {
