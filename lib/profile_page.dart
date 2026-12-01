@@ -917,7 +917,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 Flexible(child: Text('${profile['profile_status']}', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: s.onSurfaceVariant, height: 1.4))),
               ]),
             ],
-            if (un.isNotEmpty) [
+            if (un.isNotEmpty) ...[
               const SizedBox(height: 4),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
