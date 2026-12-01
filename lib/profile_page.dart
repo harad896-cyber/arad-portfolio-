@@ -141,9 +141,6 @@ class _ProfilePageState extends State<ProfilePage> {
           name.text = '${profile['display_name'] ?? user.userMetadata?['full_name'] ?? ''}';
           username.text = '${profile['username'] ?? ''}';
           bio.text = '${profile['bio'] ?? ''}';
-      profileStatus.text = '${profile['profile_status'] ?? ''}';
-      statusEmoji.text = '${profile['status_emoji'] ?? ''}';
-      nameEmoji.text = '${profile['name_emoji'] ?? ''}';
           profileStatus.text = '${profile['profile_status'] ?? ''}';
           statusEmoji.text = '${profile['status_emoji'] ?? ''}';
           nameEmoji.text = '${profile['name_emoji'] ?? ''}';
@@ -209,6 +206,12 @@ class _ProfilePageState extends State<ProfilePage> {
       name.text = '${profile['display_name'] ?? metadataName}';
       username.text = '${profile['username'] ?? ''}';
       bio.text = '${profile['bio'] ?? ''}';
+      // Keep every editor field in sync with the fresh server profile. Without
+      // this, opening the editor after a network refresh could save blank status
+      // values over the user's existing settings.
+      profileStatus.text = '${profile['profile_status'] ?? ''}';
+      statusEmoji.text = '${profile['status_emoji'] ?? ''}';
+      nameEmoji.text = '${profile['name_emoji'] ?? ''}';
       final url = '${profile['avatar_url'] ?? ''}'.trim();
       if (url.startsWith('emoji:')) {
         avatarImage = null;
@@ -248,6 +251,9 @@ class _ProfilePageState extends State<ProfilePage> {
       name.text = '${profile['display_name'] ?? metadataName}';
       username.text = '${profile['username'] ?? ''}';
       bio.text = '${profile['bio'] ?? ''}';
+      profileStatus.text = '${profile['profile_status'] ?? ''}';
+      statusEmoji.text = '${profile['status_emoji'] ?? ''}';
+      nameEmoji.text = '${profile['name_emoji'] ?? ''}';
       final fallbackAvatar = '${profile['avatar_url'] ?? ''}'.trim();
       if (fallbackAvatar.startsWith('emoji:')) {
         avatarImage = null;
