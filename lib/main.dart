@@ -15134,8 +15134,10 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _shareConversation() async {
-    if (_conversationAccess?.can('create_invite_link') != true) {
-      if (mounted) showMsg(context, 'برای اشتراک‌گذاری لینک دعوت، مجوز ساخت لینک لازم است.');
+    final canCreate = _conversationAccess?.can('create_invite_link') == true;
+    final canRevoke = _conversationAccess?.can('revoke_invite_link') == true;
+    if (!canCreate && !canRevoke) {
+      if (mounted) showMsg(context, 'برای اشتراک‌گذاری لینک خصوصی، مدیر کانال باید لینک دعوت بسازد.');
       return;
     }
     await _openConversationInvite();
