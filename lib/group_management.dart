@@ -188,7 +188,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
                     final profile = profiles[id] ?? {};
                     final avatar = (profile['avatar_url'] ?? '').toString();
                     final isOwner = group?['created_by']?.toString() == id;
-                    final role = isOwner ? 'مالک' : (m['role'] == 'admin' ? 'مدیر' : 'عضو');
+                    final role = isOwner ? 'مالک' : (m['role'] == 'admin' ? 'مدیر' : (m['role'] == 'moderator' ? 'ناظر' : 'عضو'));
                     final joined = DateTime.tryParse('${m['joined_at'] ?? ''}')?.toLocal();
                     final joinedText = joined == null ? '' : 'عضویت: ${joined.year}/${joined.month.toString().padLeft(2, '0')}/${joined.day.toString().padLeft(2, '0')}';
                     final online = profile['is_online'] == true;
@@ -733,17 +733,15 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
 
   Future<void> setRole(String id, String role) async {
     if (!owner || busy || id == group?['created_by']?.toString()) return;
-    final promoting = role == 'admin';
+    final label = role == 'admin' ? 'مدیر' : role == 'moderator' ? 'ناظر' : 'عضو';
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(promoting ? 'تعیین مدیر گروه' : 'لغو مدیریت'),
-        content: Text(promoting
-          ? '${nameOf(id)} را مدیر گروه می‌کنید؟ دسترسی‌های مدیر را بعداً از بخش «مدیریت پیشرفته» تنظیم کنید.'
-          : 'مدیریت ${nameOf(id)} لغو و نقش او به عضو عادی تغییر داده شود؟'),
+        title: Text('تغییر نقش عضو'),
+        content: Text('نقش ${nameOf(id)} به «$label» تغییر کند؟'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('انصراف')),
-          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(promoting ? 'مدیر کردن' : 'لغو مدیریت')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text('ثبت نقش $label')),
         ],
       ),
     ) ?? false;
@@ -752,7 +750,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     try {
       await db.rpc('set_group_member_role', params: {'p_conversation_id': widget.conversationId, 'p_user_id': id, 'p_role': role});
       await load();
-      toast(promoting ? 'نقش مدیر برای کاربر ثبت شد.' : 'مدیریت کاربر لغو شد.');
+      toast('نقش $label برای کاربر ثبت شد.');
     } catch (e) {
       toast('تغییر نقش ناموفق بود: $e');
     } finally {
@@ -1024,6 +1022,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   final id = m['user_id'].toString();
                   final isGroupOwner = group!['created_by']?.toString() == id;
                   final isAdmin = m['role'] == 'admin';
+                  final isModerator = m['role'] == 'moderator';
                   final avatar = avatarOf(id);
                   return ListTile(
                     dense: true,
@@ -1032,20 +1031,23 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                       child: avatar.isEmpty ? const Icon(Icons.person_outline) : null,
                     ),
                     title: Text(nameOf(id)),
-                    subtitle: Text(isGroupOwner ? 'مالک گروه' : (isAdmin ? 'مدیر' : 'عضو')),
+                    subtitle: Text(isGroupOwner ? 'مالک گروه' : (isAdmin ? 'مدیر' : (isModerator ? 'ناظر' : 'عضو'))),
                     trailing: isGroupOwner ? const Icon(Icons.lock_outline) : PopupMenuButton<String>(
                       enabled: !busy && (owner || canRemoveMembers),
                       onSelected: (value) {
-                        if (value == 'promote') setRole(id, 'admin');
-                        if (value == 'demote') setRole(id, 'member');
+                        if (value == 'make_admin') setRole(id, 'admin');
+                        if (value == 'make_moderator') setRole(id, 'moderator');
+                        if (value == 'make_member') setRole(id, 'member');
                         if (value == 'remove') removeMember(id);
                         if (value == 'ban') banMember(id);
                       },
                       itemBuilder: (_) => [
                         if (owner && !isAdmin)
-                          const PopupMenuItem(value: 'promote', child: Text('تعیین به‌عنوان مدیر')),
-                        if (owner && isAdmin)
-                          const PopupMenuItem(value: 'demote', child: Text('برداشتن مدیریت')),
+                          const PopupMenuItem(value: 'make_admin', child: Text('تعیین به‌عنوان مدیر')),
+                        if (owner && !isModerator)
+                          const PopupMenuItem(value: 'make_moderator', child: Text('تعیین به‌عنوان ناظر')),
+                        if (owner && (isAdmin || isModerator))
+                          const PopupMenuItem(value: 'make_member', child: Text('تبدیل به عضو عادی')),
                         if (owner || canRemoveMembers)
                           const PopupMenuItem(value: 'remove', child: Text('حذف از گروه')),
                         if (owner || canRemoveMembers)
