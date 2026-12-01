@@ -5,6 +5,7 @@ import 'group_moderation.dart';
 import 'group_advanced_admin.dart';
 import 'channel_management.dart';
 import 'polish_widgets.dart';
+import 'chat_core/conversation_permissions_page.dart';
 
 class GroupProfilePage extends StatefulWidget {
   final String conversationId;
@@ -1101,6 +1102,19 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   onChanged: canEditGroup && !busy
                       ? (v) => updateSettings(adminsAdd: v) : null,
                 ),
+                if (admin)
+                  ListTile(
+                    leading: const Icon(Icons.security_rounded),
+                    title: const Text('تنظیم دقیق مجوزها'),
+                    subtitle: const Text('افزودن عضو، ارسال، سنجاق و ویرایش اطلاعات'),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => ConversationPermissionsPage(
+                        conversationId: widget.conversationId,
+                        title: widget.title,
+                        type: 'group',
+                      ),
+                    )),
+                  ),
                 ListTile(
                   leading: const Icon(Icons.link_rounded),
                   title: const Text('لینک دعوت گروه'),
