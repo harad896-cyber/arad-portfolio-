@@ -13125,8 +13125,10 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _showSecureInviteDialog() async {
     final access = _conversationAccess;
-    if (access == null || !access.can('create_invite_link')) {
-      if (mounted) showMsg(context, 'مجوز ساخت لینک دعوت را ندارید.');
+    final canCreateInvite = access?.can('create_invite_link') == true;
+    final canRevokeInvite = access?.can('revoke_invite_link') == true;
+    if (!canCreateInvite && !canRevokeInvite) {
+      if (mounted) showMsg(context, 'مجوز مدیریت لینک دعوت را ندارید.');
       return;
     }
     try {
@@ -13171,6 +13173,13 @@ class _ChatPageState extends State<ChatPage> {
           return;
         }
         if (action != 'create') return;
+        if (!canCreateInvite) {
+          if (mounted) showMsg(context, 'مجوز ساخت لینک جدید را ندارید.');
+          return;
+        }
+      } else if (!canCreateInvite) {
+        if (mounted) showMsg(context, 'لینک فعالی برای ابطال وجود ندارد.');
+        return;
       }
     } catch (e) {
       if (mounted) showMsg(context, 'خواندن وضعیت لینک دعوت ناموفق بود: ${_friendlyError(e.toString())}');
@@ -16171,7 +16180,7 @@ class _ChatPageState extends State<ChatPage> {
               ConversationActionBar(
                 type: _chatType,
                 muted: _chatNotificationsMuted,
-                canCreateInvite: _conversationAccess?.can('create_invite_link') ?? false,
+                canCreateInvite: (_conversationAccess?.can('create_invite_link') ?? false) || (_conversationAccess?.can('revoke_invite_link') ?? false),
                 isAdmin: _conversationAccess?.isManager ?? false,
                 onToggleMute: _toggleChatNotifications,
                 onInvite: _openConversationInvite,
