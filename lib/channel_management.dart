@@ -620,7 +620,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                                 subtitle: Text('${(person['username'] ?? '').toString().isEmpty ? '' : '@${person['username']} · '}$role'),
                                 trailing: isOwner
                                     ? const Icon(Icons.lock_rounded)
-                                    : ((canRemoveSubscribers || owner || (canMuteSubscribers && canTargetMute))
+                                    : ((owner || ((canRemoveSubscribers || canMuteSubscribers) && canTargetMute))
                                         ? PopupMenuButton<String>(
                                             enabled: !busy,
                                             onSelected: (value) {
@@ -671,7 +671,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                                                   value: isMuted ? 'unmute' : 'mute',
                                                   child: Text(isMuted ? 'رفع بی‌صدایی' : 'بی‌صدا کردن برای ۱ ساعت'),
                                                 ),
-                                              if (canRemoveSubscribers)
+                                              if (canRemoveSubscribers && canTargetMute)
                                                 const PopupMenuItem(
                                                 value: 'remove',
                                                 child: ListTile(
