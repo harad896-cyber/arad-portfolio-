@@ -3609,13 +3609,19 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
                                             errorBuilder: (context, error, stackTrace) {
                                               final peerId = (peer['id'] ?? '').toString();
                                               if (peerId.isNotEmpty) {
+                                                if (type == 'direct') {
+                                                  return FutureBuilder<String>(
+                                                    future: supabase.storage.from('profile-avatars').createSignedUrl('${peerId}/avatar.jpg', 3600),
+                                                    builder: (context, snapshot) => snapshot.hasData
+                                                        ? Image.network(snapshot.data!, fit: BoxFit.cover,
+                                                            errorBuilder: (_, __, ___) => Icon(icon, color: scheme.primary))
+                                                        : Icon(icon, color: scheme.primary),
+                                                  );
+                                                }
                                                 final fallback = supabase.storage.from('avatars').getPublicUrl('${peerId}/avatar.jpg');
                                                 if (fallback != avatar) {
-                                                  return Image.network(
-                                                    fallback,
-                                                    fit: BoxFit.cover,
-                                                    errorBuilder: (_, __, ___) => Icon(icon, color: scheme.primary),
-                                                  );
+                                                  return Image.network(fallback, fit: BoxFit.cover,
+                                                    errorBuilder: (_, __, ___) => Icon(icon, color: scheme.primary));
                                                 }
                                               }
                                               return Icon(icon, color: scheme.primary);
@@ -4120,17 +4126,30 @@ String _avatarImageUrl(Map<String, dynamic> profile) {
 
 String _avatarFallbackUrl(Map<String, dynamic> profile, String currentUrl) {
   final id = (profile['id'] ?? '').toString().trim();
+  final raw = (profile['avatar_url'] ?? '').toString();
+  if (raw.contains('/profile-avatars/')) return '';
   if (id.isEmpty) return currentUrl;
   // Older profile rows can contain stale/cached URLs. Rebuild the canonical
   // public object URL from the stable user id as a second attempt.
   return supabase.storage.from('avatars').getPublicUrl('$id/avatar.jpg');
 }
 
-void _openAvatarPreview(BuildContext context, Map<String, dynamic> profile) {
+Future<void> _openAvatarPreview(BuildContext context, Map<String, dynamic> profile) async {
   final url = _avatarImageUrl(profile);
-  final fallbackUrl = _avatarFallbackUrl(profile, url);
+  var fallbackUrl = _avatarFallbackUrl(profile, url);
   final isCharacter = url.startsWith('emoji:');
-  final previewUrl = url.isNotEmpty && !isCharacter ? url : fallbackUrl;
+  var previewUrl = url.isNotEmpty && !isCharacter ? url : fallbackUrl;
+  final id = (profile['id'] ?? '').toString().trim();
+  if (!isCharacter && id.isNotEmpty && (url.contains('/profile-avatars/') || url.isEmpty)) {
+    try {
+      previewUrl = await supabase.storage.from('profile-avatars').createSignedUrl('$id/avatar.jpg', 3600);
+      fallbackUrl = previewUrl;
+    } catch (error) {
+      debugPrint('Private profile avatar preview failed: $error');
+      previewUrl = '';
+    }
+  }
+  if (!context.mounted) return;
   showDialog<void>(
     context: context,
     barrierColor: Colors.black87,
@@ -4257,8 +4276,10 @@ Widget _signedAvatarFallback(
 ) {
   final id = (profile['id'] ?? '').toString().trim();
   if (id.isEmpty) return fallback;
+  final raw = (profile['avatar_url'] ?? '').toString();
+  final bucket = raw.contains('/profile-avatars/') ? 'profile-avatars' : 'avatars';
   return FutureBuilder<String>(
-    future: supabase.storage.from('avatars').createSignedUrl('$id/avatar.jpg', 3600),
+    future: supabase.storage.from(bucket).createSignedUrl('$id/avatar.jpg', 3600),
     builder: (context, snapshot) {
       final signedUrl = snapshot.data;
       if (signedUrl == null || signedUrl.isEmpty) return fallback;
@@ -5561,8 +5582,8 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       if (avatarImage != null) {
         final bytes = avatarBytes ?? await avatarImage!.readAsBytes();
         final path = '$uid/avatar.jpg';
-        await supabase.storage.from('avatars').uploadBinary(path, bytes, fileOptions: FileOptions(upsert: true, contentType: 'image/jpeg'));
-        data['avatar_url'] = '${supabase.storage.from('avatars').getPublicUrl(path)}?v=${DateTime.now().millisecondsSinceEpoch}';
+        await supabase.storage.from('profile-avatars').uploadBinary(path, bytes, fileOptions: FileOptions(upsert: true, contentType: 'image/jpeg'));
+        data['avatar_url'] = '${supabase.storage.from('profile-avatars').getPublicUrl(path)}?v=${DateTime.now().millisecondsSinceEpoch}';
       } else if (selectedCharacter != null) {
         data['avatar_url'] = 'emoji:$selectedCharacter';
       }
