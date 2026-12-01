@@ -13829,7 +13829,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _glassMessageBubble(Map<String, dynamic> m) {
-    final mine = m['sender_id'] == supabase.auth.currentUser!.id;
+    final mine = m['sender_id'] == supabase.auth.currentUser?.id;
     final receiptList = readReceipts['${m['id']}'];
     final isRead = (receiptList?.isNotEmpty ?? false) || m['read_at'] != null;
     final isDelivered = _chatType == 'direct' && !isRead && m['delivered_at'] != null;
@@ -13871,6 +13871,13 @@ class _ChatPageState extends State<ChatPage> {
         (previousTimelineItem == null ||
          previousTimelineItem['__kind'] != 'message' ||
          '${previousTimelineItem['sender_id']}' != '${m['sender_id']}');
+    final previousMessageTime = DateTime.tryParse('${previousTimelineItem?['created_at'] ?? ''}');
+    final currentMessageTime = DateTime.tryParse('${m['created_at'] ?? ''}');
+    final groupedWithPrevious = previousTimelineItem != null &&
+        previousTimelineItem['__kind'] == 'message' &&
+        '${previousTimelineItem['sender_id']}' == '${m['sender_id']}' &&
+        previousMessageTime != null && currentMessageTime != null &&
+        currentMessageTime.difference(previousMessageTime).inMinutes.abs() <= 2;
 
     Widget content;
     final ludoInviteMatch = RegExp(r'^\[\[GAPRESAN_LUDO_INVITE\]\]([0-9a-fA-F-]+)\|(\d{6})$').firstMatch(body);
@@ -14012,7 +14019,7 @@ class _ChatPageState extends State<ChatPage> {
                 duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220),
                 curve: Curves.easeOutCubic,
                 constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (isGroup ? .79 : .82)),
-                margin: const EdgeInsets.only(bottom: 8),
+                margin: EdgeInsets.only(bottom: groupedWithPrevious ? 3 : 8),
                 padding: const EdgeInsets.fromLTRB(15, 11, 13, 9),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -14028,7 +14035,7 @@ class _ChatPageState extends State<ChatPage> {
                             Color.lerp(otherBubble, scheme.primary, dark ? .06 : .035)!,
                           ],
                   ),
-                  borderRadius: GapResanChatTheme.bubbleRadius(mine),
+                  borderRadius: GapResanChatTheme.bubbleRadius(mine, grouped: groupedWithPrevious),
                   border: Border.all(
                     color: mine
                         ? Colors.white.withValues(alpha: dark ? .13 : .26)
@@ -14763,7 +14770,7 @@ class _ChatPageState extends State<ChatPage> {
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
-        toolbarHeight: 54,
+        toolbarHeight: 62,
         flexibleSpace: ClipRect(
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
@@ -14867,14 +14874,8 @@ class _ChatPageState extends State<ChatPage> {
               PopupMenuItem(value: 'saved', child: ListTile(dense: true, leading: Icon(Icons.bookmark_border_rounded), title: Text(trUi('پیام‌های ذخیره‌شده')))),
             ],
           ),
-          if ((_chatType == 'group' || _chatType == 'channel') && _canManageConversation)
-            IconButton(
-              onPressed: _openGroupManagement,
-              tooltip: _chatType == 'channel' ? 'مدیریت کانال' : 'مدیریت گروه',
-              icon: Icon(Icons.admin_panel_settings_rounded),
-            ),
         ],
-        titleSpacing: 2,
+        titleSpacing: 6,
         title: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: _openChatProfile,
@@ -14885,7 +14886,7 @@ class _ChatPageState extends State<ChatPage> {
               clipBehavior: Clip.none,
               children: [
                 CircleAvatar(
-                  radius: 17,
+                  radius: 20,
                   backgroundColor: scheme.primaryContainer,
                   foregroundColor: scheme.primary,
                   child: ClipOval(
@@ -14898,8 +14899,8 @@ class _ChatPageState extends State<ChatPage> {
                       }
                       return Image.network(
                         avatar,
-                        width: 32,
-                        height: 32,
+                        width: 38,
+                        height: 38,
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => Icon(_chatType == 'group' ? Icons.groups_rounded : Icons.person_rounded, size: 20, color: scheme.primary),
                       );
@@ -14928,7 +14929,7 @@ class _ChatPageState extends State<ChatPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(_localChatTitle ?? widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, height: 1.1, fontWeight: FontWeight.w800, color: scheme.onSurface)),
+                  Text(_localChatTitle ?? widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15.2, height: 1.15, fontWeight: FontWeight.w800, color: scheme.onSurface)),
                   Text(
                     _isSyncing
                         ? 'در حال اتصال…'
@@ -14938,8 +14939,8 @@ class _ChatPageState extends State<ChatPage> {
                                 ? '$_groupMemberCount عضو • $_groupOnlineCount فعال'
                                 : 'کانال')),
                     style: TextStyle(
-                      fontSize: 10,
-                      height: 1.1,
+                      fontSize: 11,
+                      height: 1.15,
                       color: (_isSyncing || _peerTyping) ? scheme.primary : scheme.onSurfaceVariant,
                       fontWeight: FontWeight.w600,
                     ),
