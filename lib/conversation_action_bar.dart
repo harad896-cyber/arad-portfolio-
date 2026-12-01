@@ -53,7 +53,7 @@ class ConversationActionBar extends StatelessWidget {
       (icon: Icons.search_rounded, label: 'جستجو', action: onSearch, hint: null, selected: false),
       if (isChannel) ...[
         (icon: Icons.info_outline_rounded, label: 'اطلاعات کانال', action: onInfo, hint: null, selected: false),
-        if (canCreateInvite) (icon: Icons.link_rounded, label: 'لینک دعوت', action: onInvite, hint: null, selected: false),
+        if (canCreateInvite || isChannel) (icon: Icons.link_rounded, label: 'لینک دعوت', action: canCreateInvite ? onInvite : null, hint: canCreateInvite ? null : 'فقط نقش‌های دارای مجوز می‌توانند لینک دعوت بسازند.', selected: false),
         (icon: Icons.copy_rounded, label: 'کپی لینک', action: onCopyLink, hint: null, selected: false),
         (icon: Icons.share_rounded, label: 'اشتراک‌گذاری', action: onShare, hint: null, selected: false),
         if (isAdmin)
