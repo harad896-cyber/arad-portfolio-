@@ -82,6 +82,8 @@ declare
 begin
   if new.bucket_id <> 'avatars' then return new; end if;
   v_folder := (storage.foldername(new.name))[1];
+  -- آواتار گروه و کانال مسیر جدا دارد و محدودیت شخصی روی آن اعمال نمی‌شود.
+  if v_folder in ('channels', 'groups') then return new; end if;
   if v_folder is null or v_folder !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
     raise exception 'invalid_avatar_storage_path';
   end if;
@@ -100,8 +102,8 @@ begin
 end $$;
 revoke all on function public.enforce_avatar_upload_rate_limit() from public, anon, authenticated;
 drop trigger if exists avatars_upload_rate_limit_before_insert on storage.objects;
-create trigger avatars_upload_rate_limit_before_insert
-before insert on storage.objects
+create trigger avatars_upload_rate_limit_before_write
+before insert or update on storage.objects
 for each row execute function public.enforce_avatar_upload_rate_limit();
 
 commit;
