@@ -14843,15 +14843,9 @@ class _ChatPageState extends State<ChatPage> {
     final uid = supabase.auth.currentUser?.id;
     if (targetId.isEmpty || uid == null || targetId == uid) return;
     try {
-      final c = await supabase.from('conversations').select('created_by').eq('id', widget.id).single();
-      final isOwner = c['created_by']?.toString() == uid;
-      final mine = await supabase.from('conversation_members').select('role').eq('conversation_id', widget.id).eq('user_id', uid).maybeSingle();
-      final isAdmin = isOwner || ['admin','owner'].contains(mine?['role']);
-      var canModerate = isOwner;
-      if (isAdmin && !isOwner) {
-        final p = await supabase.from('group_admin_permissions').select('can_remove_members').eq('conversation_id', widget.id).eq('user_id', uid).maybeSingle();
-        canModerate = p?['can_remove_members'] == true;
-      }
+      final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
+      final isOwner = access.role == 'owner';
+      final canModerate = access.can('ban_members') || access.can('remove_members');
       final target = await supabase.from('conversation_members').select('role').eq('conversation_id', widget.id).eq('user_id', targetId).maybeSingle();
       if (target == null) {
         if (mounted) showMsg(context, 'این کاربر دیگر عضو گروه نیست.');
