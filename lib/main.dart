@@ -15279,7 +15279,7 @@ class _ChatPageState extends State<ChatPage> {
               if (_chatType == 'group' || _chatType == 'channel') ...[
                 if (_canManageConversation)
                   PopupMenuItem(value: 'manage', child: ListTile(dense: true, leading: Icon(Icons.admin_panel_settings_rounded), title: Text(_chatType == 'channel' ? 'مدیریت کانال' : 'مدیریت گروه'))),
-                if (_conversationAccess?.can('edit_group_info') == true)
+                if (_conversationAccess?.isManager == true)
                   PopupMenuItem(value: 'permissions', child: ListTile(dense: true, leading: Icon(Icons.tune_rounded), title: Text('ماتریس مجوزها'))),
                 if (_canManageConversation)
                   PopupMenuItem(value: 'invite', child: ListTile(dense: true, leading: Icon(Icons.link_rounded), title: Text(_chatType == 'channel' ? 'لینک دعوت کانال' : 'لینک دعوت گروه'))),
