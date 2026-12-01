@@ -5,7 +5,7 @@ create table if not exists public.conversation_role_permissions (
   conversation_id uuid not null references public.conversations(id) on delete cascade,
   role text not null check (role in ('owner','admin','moderator','member','subscriber')),
   permission_key text not null check (permission_key in (
-    'send_messages','add_members','create_invite_link','revoke_invite_link',
+    'send_messages','add_members','remove_members','create_invite_link','revoke_invite_link',
     'pin_messages','delete_messages','edit_group_info','mention_all',
     'mute_members','approve_join'
   )),
@@ -99,12 +99,13 @@ begin
   if found then return coalesce(v_enabled,false); end if;
   if v_role='owner' then return true; end if;
   if v_type='group' then
-    if v_role='admin' then return p_permission <> 'approve_join' or true; end if;
+    if v_role='admin' then return true; end if;
     if v_role='moderator' then return p_permission in ('send_messages','pin_messages','delete_messages','mention_all','mute_members'); end if;
     if v_role='member' then return p_permission in ('send_messages'); end if;
   end if;
+  if v_type='channel' and v_role='admin' then return true; end if;
   return false;
-end $$;
+end $;
 
 create or replace function public.get_conversation_access(p_conversation_id uuid)
 returns jsonb language plpgsql stable security definer set search_path=''
@@ -116,7 +117,7 @@ begin
   if v_role is null then raise exception 'not_conversation_member' using errcode='42501'; end if;
   select coalesce(jsonb_object_agg(k,public.has_conversation_permission(p_conversation_id,k,auth.uid())),'{}'::jsonb)
     into v_permissions
-    from unnest(array['send_messages','add_members','create_invite_link','revoke_invite_link','pin_messages','delete_messages','edit_group_info','mention_all','mute_members','approve_join']) k;
+    from unnest(array['send_messages','add_members','remove_members','create_invite_link','revoke_invite_link','pin_messages','delete_messages','edit_group_info','mention_all','mute_members','approve_join']) k;
   return jsonb_build_object('type',v_type,'role',v_role,'permissions',v_permissions);
 end $$;
 
@@ -276,6 +277,7 @@ begin
           when r='owner' then true
           when c.type='channel' and p='send_messages' then r in ('owner','admin')
           when r='admin' then true
+          when p='remove_members' and r='moderator' then false
           when c.type='group' and r='moderator' then p in ('send_messages','pin_messages','delete_messages','mention_all','mute_members')
           when c.type='group' and r='member' then p='send_messages'
           else false end;
@@ -316,3 +318,102 @@ begin
 end $$;
 revoke all on function public.report_conversation(uuid,text) from public,anon;
 grant execute on function public.report_conversation(uuid,text) to authenticated;
+
+
+-- Group and channel membership mutations are deliberately separate RPCs.
+drop function if exists public.add_group_members(uuid,uuid[]);
+create function public.add_group_members(p_conversation_id uuid,p_user_ids uuid[])
+returns integer language plpgsql security definer set search_path=''
+as $$
+declare v_added integer:=0; v_id uuid;
+begin
+  if not public.has_conversation_permission(p_conversation_id,'add_members',auth.uid()) then
+    raise exception 'permission_denied' using errcode='42501';
+  end if;
+  if not exists(select 1 from public.conversations where id=p_conversation_id and type='group') then raise exception 'not_group'; end if;
+  insert into public.conversation_members(conversation_id,user_id,role)
+  select p_conversation_id,x,'member' from unnest(coalesce(p_user_ids,array[]::uuid[])) x
+  where x<>auth.uid() on conflict(conversation_id,user_id) do nothing;
+  get diagnostics v_added=row_count;
+  foreach v_id in array coalesce(p_user_ids,array[]::uuid[]) loop
+    if exists(select 1 from public.conversation_members where conversation_id=p_conversation_id and user_id=v_id) then
+      insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id)
+      values(p_conversation_id,auth.uid(),'group_member_added',v_id);
+    end if;
+  end loop;
+  return v_added;
+end $$;
+
+create or replace function public.add_channel_subscribers(p_conversation_id uuid,p_user_ids uuid[])
+returns integer language plpgsql security definer set search_path=''
+as $$
+declare v_added integer:=0;
+begin
+  if not public.has_conversation_permission(p_conversation_id,'add_members',auth.uid()) then raise exception 'permission_denied' using errcode='42501'; end if;
+  if not exists(select 1 from public.conversations where id=p_conversation_id and type='channel') then raise exception 'not_channel'; end if;
+  insert into public.conversation_members(conversation_id,user_id,role)
+  select p_conversation_id,x,'subscriber' from unnest(coalesce(p_user_ids,array[]::uuid[])) x
+  where x<>auth.uid() on conflict(conversation_id,user_id) do nothing;
+  get diagnostics v_added=row_count;
+  return v_added;
+end $$;
+
+create or replace function public.remove_group_member(p_conversationId uuid,p_user_id uuid)
+returns boolean language plpgsql security definer set search_path=''
+as $$
+declare v_cid uuid:=p_conversationId;
+begin
+  if not public.has_conversation_permission(v_cid,'remove_members',auth.uid()) then raise exception 'permission_denied' using errcode='42501'; end if;
+  if not exists(select 1 from public.conversations where id=v_cid and type='group') then raise exception 'not_group'; end if;
+  if exists(select 1 from public.conversations where id=v_cid and created_by=p_user_id) then raise exception 'cannot_remove_owner'; end if;
+  delete from public.conversation_members where conversation_id=v_cid and user_id=p_user_id;
+  if found then
+    insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id)
+    values(v_cid,auth.uid(),'group_member_removed',p_user_id);
+  end if;
+  return found;
+end $$;
+
+create or replace function public.get_conversation_permission_matrix(p_conversation_id uuid)
+returns table(role text,permission_key text,enabled boolean)
+language plpgsql stable security definer set search_path=''
+as $$
+declare v_type text;
+begin
+  if not public.has_conversation_permission(p_conversation_id,'edit_group_info',auth.uid()) then raise exception 'permission_denied' using errcode='42501'; end if;
+  select c.type into v_type from public.conversations c where c.id=p_conversation_id;
+  return query select rp.role,rp.permission_key,rp.enabled
+    from public.conversation_role_permissions rp
+    where rp.conversation_id=p_conversation_id
+      and (case when v_type='group' then rp.role in ('admin','moderator','member') else rp.role in ('admin','moderator','subscriber') end)
+    order by case rp.role when 'admin' then 1 when 'moderator' then 2 else 3 end,rp.permission_key;
+end $$;
+
+create or replace function public.seed_conversation_role_permissions()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+declare r text; p text; v boolean;
+begin
+  if new.type not in ('group','channel') then return new; end if;
+  for r in select unnest(case when new.type='group' then array['owner','admin','moderator','member'] else array['owner','admin','moderator','subscriber'] end) loop
+    for p in select unnest(array['send_messages','add_members','remove_members','create_invite_link','revoke_invite_link','pin_messages','delete_messages','edit_group_info','mention_all','mute_members','approve_join']) loop
+      v:=case when r='owner' then true
+        when r='admin' then true
+        when new.type='group' and r='moderator' then p in ('send_messages','pin_messages','delete_messages','mention_all','mute_members')
+        when new.type='group' and r='member' then p='send_messages'
+        else false end;
+      insert into public.conversation_role_permissions(conversation_id,role,permission_key,enabled)
+      values(new.id,r,p,v) on conflict do nothing;
+    end loop;
+  end loop;
+  return new;
+end $$;
+drop trigger if exists conversations_seed_role_permissions on public.conversations;
+create trigger conversations_seed_role_permissions after insert on public.conversations
+for each row execute function public.seed_conversation_role_permissions();
+
+revoke all on function public.add_group_members(uuid,uuid[]),public.add_channel_subscribers(uuid,uuid[]),
+  public.remove_group_member(uuid,uuid),public.get_conversation_permission_matrix(uuid),
+  public.seed_conversation_role_permissions() from public,anon;
+grant execute on function public.add_group_members(uuid,uuid[]),public.add_channel_subscribers(uuid,uuid[]),
+  public.remove_group_member(uuid,uuid),public.get_conversation_permission_matrix(uuid) to authenticated;
