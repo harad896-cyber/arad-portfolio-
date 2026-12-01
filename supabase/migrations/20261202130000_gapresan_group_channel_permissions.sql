@@ -32,7 +32,7 @@ create table if not exists public.conversation_action_limits (
  conversation_id uuid not null references public.conversations(id) on delete cascade,
  action text not null,
  window_started_at timestamptz not null default now(),
- hit_count integer not null default 0,
+ use_count integer not null default 0,
  primary key(actor_id,conversation_id,action)
 );
 create table if not exists public.channel_post_comments (
@@ -73,12 +73,12 @@ declare v_count integer; v_uid uuid:=auth.uid();
 begin
  if v_uid is null then raise exception using errcode='42501',message='not_authenticated'; end if;
  if p_limit<1 or p_window_seconds<1 then raise exception 'invalid_rate_limit'; end if;
- insert into public.conversation_action_limits(actor_id,conversation_id,action,window_started_at,hit_count)
+ insert into public.conversation_action_limits(actor_id,conversation_id,action,window_started_at,use_count)
  values(v_uid,p_conversation_id,p_action,now(),1)
  on conflict(actor_id,conversation_id,action) do update set
   window_started_at=case when conversation_action_limits.window_started_at<=now()-make_interval(secs=>p_window_seconds) then now() else conversation_action_limits.window_started_at end,
-  hit_count=case when conversation_action_limits.window_started_at<=now()-make_interval(secs=>p_window_seconds) then 1 else conversation_action_limits.hit_count+1 end
- returning hit_count into v_count;
+  use_count=case when conversation_action_limits.window_started_at<=now()-make_interval(secs=>p_window_seconds) then 1 else conversation_action_limits.use_count+1 end
+ returning use_count into v_count;
  if v_count>p_limit then raise exception using errcode='42901',message='rate_limit_exceeded'; end if;
 end; $$;
 
