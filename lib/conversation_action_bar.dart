@@ -45,11 +45,11 @@ class ConversationActionBar extends StatelessWidget {
       (icon: Icons.search_rounded, label: 'جستجو', action: onSearch, hint: null, selected: false),
       if (isChannel) ...[
         (icon: Icons.info_outline_rounded, label: 'اطلاعات کانال', action: onInfo, hint: null, selected: false),
-        (icon: Icons.share_rounded, label: 'اشتراک‌گذاری', action: onShare, hint: null, selected: false),
+        (icon: Icons.share_rounded, label: 'اشتراک‌گذاری', action: onShare, hint: onShare == null ? 'مجوز مدیریت لینک دعوت را ندارید.' : null, selected: false),
         if (isAdmin)
           (icon: Icons.edit_note_rounded, label: 'ارسال پست', action: onSendPost, hint: null, selected: false),
       ] else ...[
-        (icon: Icons.people_alt_rounded, label: 'اعضا', action: onMembers, hint: null, selected: false),
+        (icon: Icons.people_alt_rounded, label: 'اعضا', action: onMembers, hint: onMembers == null ? 'اجازه مشاهده فهرست اعضا را ندارید.' : null, selected: false),
         (
           icon: Icons.link_rounded,
           label: 'لینک دعوت',
