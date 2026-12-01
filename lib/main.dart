@@ -15294,14 +15294,14 @@ class _ChatPageState extends State<ChatPage> {
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: [
-                            scheme.surface.withValues(alpha: dark ? .58 : .66),
-                            scheme.primary.withValues(alpha: dark ? .13 : .08),
-                            scheme.surface.withValues(alpha: dark ? .46 : .56),
+                            GapResanChatTheme.composerSurface(scheme, dark),
+                            scheme.primary.withValues(alpha: dark ? .12 : .07),
+                            GapResanChatTheme.composerSurface(scheme, dark).withValues(alpha: dark ? .90 : .96),
                           ],
                         ),
                         borderRadius: BorderRadius.circular(22),
                         border: Border.all(
-                          color: scheme.primary.withValues(alpha: dark ? .24 : .14),
+                          color: GapResanChatTheme.composerBorder(scheme, dark),
                           width: 1.1,
                         ),
                         boxShadow: [
