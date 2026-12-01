@@ -10399,10 +10399,15 @@ class _ChatPageState extends State<ChatPage> {
   bool voiceCancelArmed = false;
   String _chatType = 'direct';
   bool _canManageConversation = false;
+  bool _chatTypeReady = false;
   ConversationAccess? _conversationAccess;
   String? _lastSecureInviteUrl;
   String? _lastSecureInviteId;
-  bool get _canPostToConversation => _conversationAccess?.can('send_messages') ?? (_chatType != 'channel' || _canManageConversation);
+  bool get _canPostToConversation {
+    if (!_chatTypeReady) return false;
+    if (_chatType != 'group' && _chatType != 'channel') return true;
+    return _conversationAccess?.can('send_messages') ?? false;
+  }
   String? _localChatTitle;
   String _groupAvatarUrl = '';
   String _directPeerId = '';
@@ -11235,34 +11240,34 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _loadChatType() async {
     try {
-      final r = await supabase
-          .from('conversations')
-          .select('type')
-          .eq('id', widget.id)
-          .maybeSingle()
+      final r = await supabase.from('conversations')
+          .select('type').eq('id', widget.id).maybeSingle()
           .timeout(const Duration(seconds: 6));
-      if (!mounted) return;
+      if (!mounted || r == null) return;
+      final resolvedType = (r['type'] ?? 'direct').toString();
       setState(() {
-        _chatType = (r?['type'] ?? 'direct').toString();
+        _chatType = resolvedType;
         _canManageConversation = false;
+        _conversationAccess = null;
+        _chatTypeReady = false;
       });
-      // Resolve the role only after the real conversation type is known.
-      try {
-        final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
-        if (mounted) setState(() {
-          _conversationAccess = access;
-          _chatType = access.type;
-          _canManageConversation = access.isManager;
-        });
-      } catch (accessError) {
-        debugPrint('Conversation permission matrix is not available yet: $accessError');
-        final canManage = await _isGroupAdmin();
-        if (mounted) setState(() => _canManageConversation = canManage);
+      if (resolvedType != 'group' && resolvedType != 'channel') {
+        if (mounted) setState(() => _chatTypeReady = true);
+        return;
       }
+      final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
+      if (mounted) setState(() {
+        _conversationAccess = access;
+        _chatType = access.type;
+        _canManageConversation = access.isManager;
+        _chatTypeReady = true;
+      });
     } catch (error) {
       debugPrint('Chat type/management access could not be resolved: $error');
       if (mounted) setState(() {
         _canManageConversation = false;
+        _conversationAccess = null;
+        _chatTypeReady = false;
       });
     }
   }
@@ -14892,14 +14897,91 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _openConversationInvite() async {
-    if (!_canManageConversation || (_chatType != 'group' && _chatType != 'channel')) return;
+    if (_conversationAccess?.can('create_invite_link') != true) {
+      if (mounted) showMsg(context, 'طبق مجوزهای این گفتگو، اجازه ساخت لینک دعوت را ندارید.');
+      return;
+    }
     await Navigator.push(context, MaterialPageRoute(
       builder: (_) => ConversationInvitePage(
-        conversationId: widget.id,
-        title: widget.title,
-        type: _chatType,
+        conversationId: widget.id, title: widget.title, type: _chatType,
       ),
     ));
+  }
+
+  void _openConversationSearch() {
+    showSearch(context: context, delegate: MessageSearchDelegate(widget.id));
+  }
+
+  Future<void> _showConversationMembers() async {
+    if (_conversationAccess?.can('view_members') != true) {
+      if (mounted) showMsg(context, 'اجازه مشاهده فهرست اعضا را ندارید.');
+      return;
+    }
+    try {
+      final rows = await supabase.from('conversation_members')
+          .select('user_id,role,joined_at').eq('conversation_id', widget.id).order('joined_at');
+      final members = List<Map<String,dynamic>>.from(rows as List);
+      final ids = members.map((m) => m['user_id'].toString()).toList();
+      final profiles = ids.isEmpty ? <Map<String,dynamic>>[] :
+        List<Map<String,dynamic>>.from(await supabase.from('profiles')
+          .select('id,display_name,username,avatar_url,is_verified').inFilter('id', ids));
+      final byId = {for (final p in profiles) p['id'].toString(): p};
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context, isScrollControlled: true, showDragHandle: true,
+        builder: (sheet) => SafeArea(child: SizedBox(
+          height: MediaQuery.sizeOf(sheet).height * .76,
+          child: Column(children: [
+            Padding(padding: const EdgeInsets.all(16), child: Row(children: [
+              Expanded(child: Text(_chatType == 'channel' ? 'مشترکین کانال • ${members.length}' : 'اعضای گروه • ${members.length}',
+                style: const TextStyle(fontSize: 18,fontWeight: FontWeight.w900))),
+              if (_chatType == 'group' && _conversationAccess?.can('add_members') == true)
+                FilledButton.tonalIcon(onPressed: () { Navigator.pop(sheet); _openAddMembers(); },
+                  icon: const Icon(Icons.person_add_alt_1_rounded), label: const Text('افزودن')),
+            ])),
+            Expanded(child: ListView.builder(itemCount: members.length,itemBuilder: (_,index) {
+              final member=members[index]; final id=member['user_id'].toString();
+              final profile=byId[id] ?? <String,dynamic>{};
+              final avatar=(profile['avatar_url'] ?? '').toString();
+              final role=member['role']=='admin'?'مدیر':member['role']=='moderator'?'ناظر':(_chatType=='channel'?'مشترک':'عضو');
+              return ListTile(
+                leading: CircleAvatar(backgroundImage: avatar.isEmpty?null:NetworkImage(avatar),
+                  child: avatar.isEmpty?const Icon(Icons.person_outline_rounded):null),
+                title: Text((profile['display_name'] ?? profile['username'] ?? 'کاربر').toString()),
+                subtitle: Text(role),
+                trailing: profile['is_verified']==true?const Icon(Icons.verified_rounded,color:Colors.blue):null,
+              );
+            })),
+          ]),
+        )),
+      );
+    } catch(e) {
+      if(mounted) showMsg(context,'فهرست اعضا بارگذاری نشد: ${_friendlyError(e.toString())}');
+    }
+  }
+
+  Future<void> _shareConversation() async {
+    try {
+      final row=await supabase.from('conversations').select('type,username,is_public,title')
+          .eq('id',widget.id).maybeSingle();
+      final username=(row?['username'] ?? '').toString().trim();
+      final title=(row?['title'] ?? widget.title).toString();
+      final String link;
+      if(row?['is_public']==true && username.isNotEmpty) {
+        link='arad://group/${Uri.encodeComponent(username)}';
+      } else {
+        link='arad://chat/${widget.id}';
+      }
+      await Share.share('$title\nگفتگو در گپ‌رسان\n$link');
+    } catch(e) {
+      if(mounted) showMsg(context,'اشتراک‌گذاری ناموفق بود: ${_friendlyError(e.toString())}');
+    }
+  }
+
+  void _focusPostComposer() {
+    if (!_canPostToConversation) return;
+    _composerFocus.requestFocus();
+    _scrollToLatestForKeyboard();
   }
 
   @override
@@ -15432,23 +15514,21 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
               ),
-            if (!recordingVoice && (_chatType == 'group' || _chatType == 'channel') && _conversationAccess != null)
+            if (!recordingVoice && !_composerFocus.hasFocus &&
+                (_chatType == 'group' || _chatType == 'channel') && _conversationAccess != null)
               ConversationActionBar(
                 type: _chatType,
                 muted: _chatNotificationsMuted,
-                canAddMembers: _chatType == 'group' && (_conversationAccess?.can('add_members') ?? false),
                 canCreateInvite: _conversationAccess?.can('create_invite_link') ?? false,
+                isAdmin: _conversationAccess?.isManager ?? false,
                 onToggleMute: _toggleChatNotifications,
-                onAddMembers: _openAddMembers,
-                onInvite: _showSecureInviteDialog,
-                onCopyLink: () async {
-                  final link = _lastSecureInviteUrl;
-                  if (link == null) { await _showSecureInviteDialog(); return; }
-                  await Clipboard.setData(ClipboardData(text: link));
-                  if (mounted) showMsg(context, 'لینک دعوت کپی شد.');
-                },
-                onLeave: _leaveConversation,
-                onReport: _reportConversation,
+                onInvite: _openConversationInvite,
+                onLeave: _conversationAccess?.role == 'owner' ? null : _leaveConversation,
+                onSearch: _openConversationSearch,
+                onInfo: _openChatProfile,
+                onMembers: _showConversationMembers,
+                onShare: _shareConversation,
+                onSendPost: _focusPostComposer,
               ),
             if (!recordingVoice && _canPostToConversation)
               SafeArea(
