@@ -2,8 +2,7 @@
 begin;
 
 alter table public.user_settings
-  add column if not exists links_visibility text not null default 'everybody',
-  add column if not exists read_receipts_enabled boolean not null default true;
+  add column if not exists links_visibility text not null default 'everybody';
 
 do $$
 begin
@@ -81,7 +80,7 @@ begin
     coalesce(new.groups_visibility, 'everybody'),
     coalesce(new.calls_visibility, 'everybody'),
     coalesce(new.forwards_visibility, 'everybody'),
-    coalesce(new.read_receipts_enabled, true),
+    coalesce(new.read_receipts, true),
     now()
   )
   on conflict (user_id) do update set
@@ -104,7 +103,7 @@ create trigger user_settings_sync_gapresan_privacy
 after insert or update of
   phone_visibility, profile_photo_visibility, last_seen_visibility,
   bio_visibility, links_visibility, groups_visibility, calls_visibility,
-  forwards_visibility, read_receipts_enabled
+  forwards_visibility, read_receipts
 on public.user_settings
 for each row execute function public.sync_gapresan_privacy_settings();
 
@@ -117,7 +116,7 @@ insert into public.privacy_settings (
 select
   user_id, phone_visibility, profile_photo_visibility, last_seen_visibility,
   bio_visibility, links_visibility, groups_visibility, calls_visibility,
-  forwards_visibility, read_receipts_enabled
+  forwards_visibility, read_receipts
 from public.user_settings
 on conflict (user_id) do update set
   phone_visibility = excluded.phone_visibility,
