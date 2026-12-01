@@ -146,7 +146,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
           value:requiresApproval || groupRequiresApproval,onChanged:(busy || groupRequiresApproval)?null:(v)=>setState(()=>requiresApproval=v))),
         if(code==null && canCreateInvite)...[
           if(activeInviteExists)Card(child:ListTile(leading:const Icon(Icons.info_outline_rounded),title:const Text('یک لینک فعال وجود دارد'),
-            subtitle:const Text('به دلیل ذخیره‌نشدن متن خام توکن، لینک قبلی دوباره نمایش داده نمی‌شود. ساخت لینک تازه، لینک قبلی را باطل می‌کند.'))),
+            subtitle:const Text('به دلیل ذخیره‌نشدن متن خام توکن، لینک قبلی دوباره نمایش داده نمی‌شود. لینک‌های قبلی تا زمان ابطال توسط مدیر معتبر می‌مانند.'))),
           Card(child:ListTile(leading:const Icon(Icons.link_rounded),title:Text(activeInviteExists?'ساخت لینک تازه':'هنوز لینک فعالی وجود ندارد'),
             subtitle:const Text('توکن تصادفی ۲۵۶ بیتی ساخته و فقط هش آن در پایگاه داده نگهداری می‌شود.'),
             trailing:FilledButton(onPressed:busy?null:make,child:Text(activeInviteExists?'ساخت تازه':'ساخت لینک')))),
@@ -159,7 +159,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
           Card(child:ListTile(leading:const Icon(Icons.link),title:const Text('لینک دعوت'),subtitle:SelectableText(link),
             trailing:IconButton(onPressed:()=>copy(link),icon:const Icon(Icons.copy)))),
           FilledButton.icon(onPressed:busy?null:share,icon:const Icon(Icons.share),label:const Text('اشتراک‌گذاری لینک')),
-          OutlinedButton.icon(onPressed:busy?null:make,icon:const Icon(Icons.autorenew),label:const Text('ساخت لینک جدید و باطل‌کردن قبلی')),
+          OutlinedButton.icon(onPressed:busy?null:make,icon:const Icon(Icons.autorenew),label:const Text('ساخت لینک جدید')),
         ],
         if((activeInviteExists || code!=null) && canRevokeInvite)TextButton.icon(onPressed:busy?null:revoke,icon:const Icon(Icons.link_off_rounded),label:const Text('باطل‌کردن این لینک')),
         if(activeInviteCount>1 && canRevokeInvite)OutlinedButton.icon(onPressed:busy?null:revokeAll,icon:const Icon(Icons.link_off_rounded),label:Text('ابطال همه لینک‌های فعال ($activeInviteCount)')),
