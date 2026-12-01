@@ -146,3 +146,30 @@ begin
  returning use_count into v_count;
  if v_count>p_limit then raise exception using errcode='PT429',message='rate_limit_exceeded'; end if;
 end; $$;
+
+
+-- A moderator may remove subscribers only when BAN_MEMBER is granted; channel staff
+-- and the owner remain protected from moderator removal.
+create or replace function private.remove_channel_subscriber_impl(p_conversation_id uuid,p_user_id uuid)
+returns boolean language plpgsql security definer set search_path=pg_catalog,public,private
+as $$
+declare v_actor uuid:=auth.uid(); v_creator uuid; v_role text;
+begin
+ if v_actor is null then raise exception using errcode='42501',message='not_authenticated'; end if;
+ select c.created_by into v_creator from public.conversations c where c.id=p_conversation_id and c.type='channel' for update;
+ if not found then raise exception 'not_channel'; end if;
+ if not private.has_conversation_permission(p_conversation_id,'BAN_MEMBER'::public.conversation_permission_v2,v_actor) then
+  raise exception using errcode='42501',message='ban_member_not_permitted';
+ end if;
+ if p_user_id is null or p_user_id=v_creator then raise exception 'cannot_remove_channel_owner'; end if;
+ select ca.role into v_role from public.conversation_admins ca where ca.conversation_id=p_conversation_id and ca.user_id=p_user_id limit 1;
+ if v_role in ('owner','admin','moderator') and v_actor<>v_creator then
+  raise exception using errcode='42501',message='only_owner_can_remove_channel_staff';
+ end if;
+ delete from public.conversation_admins where conversation_id=p_conversation_id and user_id=p_user_id;
+ delete from public.conversation_members where conversation_id=p_conversation_id and user_id=p_user_id;
+ if not found then raise exception 'subscriber_not_found'; end if;
+ insert into public.group_audit_logs(conversation_id,actor_id,action,target_user_id) values(p_conversation_id,v_actor,'channel_subscriber_removed',p_user_id);
+ insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id) values(p_conversation_id,v_actor,'channel_subscriber_removed',p_user_id);
+ return true;
+end; $$;
