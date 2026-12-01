@@ -233,9 +233,7 @@ begin
   if exists(select 1 from public.conversations c where c.id=p_conversation_id and c.created_by=v_uid) then raise exception 'owner_must_transfer_ownership'; end if;
   delete from public.conversation_members where conversation_id=p_conversation_id and user_id=v_uid;
   if not found then raise exception 'not_conversation_member'; end if;
-  insert into public.conversation_security_audit(conversation_id,actor_id,action)
-  values(p_conversation_id,v_uid,'member_left');
-end $$;
+end $;
 
 create or replace function private.enforce_group_channel_message_permission()
 returns trigger language plpgsql security definer set search_path=''
@@ -335,12 +333,6 @@ begin
   select p_conversation_id,x,'member' from unnest(coalesce(p_user_ids,array[]::uuid[])) x
   where x<>auth.uid() on conflict(conversation_id,user_id) do nothing;
   get diagnostics v_added=row_count;
-  foreach v_id in array coalesce(p_user_ids,array[]::uuid[]) loop
-    if exists(select 1 from public.conversation_members where conversation_id=p_conversation_id and user_id=v_id) then
-      insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id)
-      values(p_conversation_id,auth.uid(),'group_member_added',v_id);
-    end if;
-  end loop;
   return v_added;
 end $$;
 
@@ -367,10 +359,6 @@ begin
   if not exists(select 1 from public.conversations where id=v_cid and type='group') then raise exception 'not_group'; end if;
   if exists(select 1 from public.conversations where id=v_cid and created_by=p_user_id) then raise exception 'cannot_remove_owner'; end if;
   delete from public.conversation_members where conversation_id=v_cid and user_id=p_user_id;
-  if found then
-    insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id)
-    values(v_cid,auth.uid(),'group_member_removed',p_user_id);
-  end if;
   return found;
 end $$;
 
@@ -635,3 +623,28 @@ begin
 end $$;
 revoke all on function public.list_conversation_join_requests(uuid) from public,anon;
 grant execute on function public.list_conversation_join_requests(uuid) to authenticated;
+
+
+create or replace function private.audit_conversation_membership_change()
+returns trigger language plpgsql security definer set search_path=''
+as $$
+declare v_cid uuid; v_user uuid; v_type text; v_action text;
+begin
+  if tg_op='INSERT' then v_cid:=new.conversation_id; v_user:=new.user_id;
+  else v_cid:=old.conversation_id; v_user:=old.user_id; end if;
+  select c.type into v_type from public.conversations c where c.id=v_cid;
+  if v_type in ('group','channel') then
+    if tg_op='INSERT' then v_action:='member_added';
+    elsif v_user=auth.uid() then v_action:='member_left';
+    else v_action:='member_removed'; end if;
+    insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id)
+    values(v_cid,auth.uid(),v_action,v_user);
+  end if;
+  if tg_op='DELETE' then return old; else return new; end if;
+end $$;
+
+drop trigger if exists conversation_members_audit_log on public.conversation_members;
+create trigger conversation_members_audit_log
+after insert or delete on public.conversation_members
+for each row execute function private.audit_conversation_membership_change();
+revoke all on function private.audit_conversation_membership_change() from public,anon,authenticated;
