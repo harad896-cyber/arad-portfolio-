@@ -10608,10 +10608,12 @@ class _ChatPageState extends State<ChatPage> {
   }) async {
     final uid = supabase.auth.currentUser?.id;
     if (uid == null) throw StateError('برای ارسال پیام باید وارد حساب شوید.');
-    if (conversationId == null && (!_canPostToConversation || (messageType.toLowerCase() != 'text' && messageType.toLowerCase() != 'system' && !_canSendMedia))) {
+    final targetConversationId = conversationId ?? widget.id;
+    if (targetConversationId == widget.id &&
+        (!_canPostToConversation ||
+         (messageType.toLowerCase() != 'text' && messageType.toLowerCase() != 'system' && !_canSendMedia))) {
       throw StateError('مجوز ارسال این نوع پیام در این گفتگو فعال نیست.');
     }
-    final targetConversationId = conversationId ?? widget.id;
     final clientId = clientMessageId ?? _newClientMessageId();
     final payload = <String, dynamic>{
       'conversation_id': targetConversationId,
@@ -12105,6 +12107,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   bool _isPermanentMessageWriteError(Object error) {
+    if (error is StateError || error is ArgumentError) return true;
     if (error is! PostgrestException) return false;
     return const {'42501', '23503', '23514', '23502', '22023'}
         .contains(error.code);
