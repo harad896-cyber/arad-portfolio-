@@ -4,9 +4,13 @@ class ConversationActionBar extends StatelessWidget {
   final String type;
   final bool muted;
   final bool canCreateInvite;
+  final bool canAddMembers;
   final bool isAdmin;
   final VoidCallback onToggleMute;
   final VoidCallback onInvite;
+  final VoidCallback? onAddMembers;
+  final VoidCallback? onCopyLink;
+  final VoidCallback? onReport;
   final VoidCallback? onLeave;
   final VoidCallback onSearch;
   final VoidCallback onInfo;
@@ -19,9 +23,13 @@ class ConversationActionBar extends StatelessWidget {
     required this.type,
     required this.muted,
     required this.canCreateInvite,
+    required this.canAddMembers,
     required this.isAdmin,
     required this.onToggleMute,
     required this.onInvite,
+    this.onAddMembers,
+    this.onCopyLink,
+    this.onReport,
     required this.onLeave,
     required this.onSearch,
     required this.onInfo,
@@ -45,11 +53,14 @@ class ConversationActionBar extends StatelessWidget {
       (icon: Icons.search_rounded, label: 'جستجو', action: onSearch, hint: null, selected: false),
       if (isChannel) ...[
         (icon: Icons.info_outline_rounded, label: 'اطلاعات کانال', action: onInfo, hint: null, selected: false),
+        if (canCreateInvite) (icon: Icons.link_rounded, label: 'لینک دعوت', action: onInvite, hint: null, selected: false),
+        (icon: Icons.copy_rounded, label: 'کپی لینک', action: onCopyLink, hint: null, selected: false),
         (icon: Icons.share_rounded, label: 'اشتراک‌گذاری', action: onShare, hint: null, selected: false),
         if (isAdmin)
           (icon: Icons.edit_note_rounded, label: 'ارسال پست', action: onSendPost, hint: null, selected: false),
       ] else ...[
         (icon: Icons.people_alt_rounded, label: 'اعضا', action: onMembers, hint: null, selected: false),
+        if (canAddMembers) (icon: Icons.person_add_alt_1_rounded, label: 'افزودن عضو', action: onAddMembers, hint: null, selected: false),
         (
           icon: Icons.link_rounded,
           label: 'لینک دعوت',
@@ -57,8 +68,10 @@ class ConversationActionBar extends StatelessWidget {
           hint: canCreateInvite ? null : 'طبق مجوزهای گروه، اجازه ساخت لینک دعوت ندارید.',
           selected: false,
         ),
+        (icon: Icons.link_rounded, label: 'کپی لینک', action: onCopyLink, hint: null, selected: false),
         (icon: Icons.info_outline_rounded, label: 'اطلاعات گروه', action: onInfo, hint: null, selected: false),
       ],
+      (icon: Icons.flag_outlined, label: 'گزارش', action: onReport, hint: null, selected: false),
       (icon: Icons.logout_rounded, label: 'خروج', action: onLeave,
         hint: onLeave == null ? 'مالک گروه ابتدا باید مالکیت را منتقل کند یا گفتگو را حذف کند.' : null,
         selected: false),
