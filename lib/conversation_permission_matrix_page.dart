@@ -49,6 +49,11 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
     try {
       final service = ConversationSecurityService(db);
       final a = await service.loadAccess(widget.conversationId);
+      if (!a.isManager) {
+        if (!mounted) return;
+        setState(() { access = a; rows = []; requests = []; loading = false; });
+        return;
+      }
       final raw = await db.rpc('get_conversation_permission_matrix', params: {'p_conversation_id': widget.conversationId});
       final list = List<Map<String,dynamic>>.from(raw as List);
       final pending = a.can('approve_join')
@@ -94,6 +99,8 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
       appBar: AppBar(title: Text('مجوزهای ${isChannel ? 'کانال' : 'گروه'}')),
       body: loading ? const Center(child: CircularProgressIndicator()) : error != null
         ? Center(child: Padding(padding: const EdgeInsets.all(20), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('بارگذاری مجوزها ناموفق بود.'), const SizedBox(height: 8), Text(error!, textAlign: TextAlign.center), TextButton(onPressed: load, child: const Text('تلاش دوباره'))])))
+        : access?.isManager != true
+          ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('فقط مالک یا مدیر مجاز به مشاهده و تغییر ماتریس مجوزها است.', textAlign: TextAlign.center)))
         : ListView(
           padding: const EdgeInsets.all(14),
           children: [
