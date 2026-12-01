@@ -228,7 +228,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
                 title: Text(roleLabel(role), style: const TextStyle(fontWeight: FontWeight.w800)),
                 subtitle: Text(role == 'admin' && access?.role != 'owner' ? 'تغییر مجوز مدیر فقط در اختیار مالک است.' : 'تنظیم دسترسی‌های این نقش'),
                 children: [
-                  for (final entry in permissions.entries)
+                  for (final entry in permissions.entries.where((entry) => isChannel || entry.key != 'comment'))
                     SwitchListTile(
                       dense: true,
                       title: Text(entry.value),
