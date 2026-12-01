@@ -781,8 +781,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
             child: ExpansionTile(
               leading: const Icon(Icons.tune_rounded),
               title: const Text('دسترسی کانال'),
-              subtitle: const Text('قوانین انتشار، عضویت و دیده‌شدن کانال'),
-              subtitle: const Text('عمومی یا خصوصی بودن و لینک دعوت'),
+              subtitle: const Text('قوانین انتشار، عضویت، عمومی یا خصوصی بودن و لینک دعوت'),
               children: [
                 ListTile(
                   leading: const Icon(Icons.campaign_outlined),
