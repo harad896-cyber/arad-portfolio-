@@ -17,6 +17,7 @@ class ConversationSecurityService {
     final raw = await client.rpc('get_conversation_access', params: {'p_conversation_id': conversationId});
     final map = Map<String, dynamic>.from(raw as Map);
     final permissions = Map<String, dynamic>.from(map['permissions'] as Map? ?? const {});
+    permissions['comments_enabled'] = map['comments_enabled'] == true;
     return ConversationAccess(
       type: map['type']?.toString() ?? 'group',
       role: map['role']?.toString() ?? 'member',
