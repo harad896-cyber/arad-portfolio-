@@ -10285,6 +10285,50 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
   final text = TextEditingController();
+  Timer? _draftSaveTimer;
+  bool _restoringComposerDraft = false;
+
+  // پیش‌نویس هر گفتگو جداگانه روی همین دستگاه ذخیره می‌شود.
+  String get _composerDraftKey {
+    final uid = supabase.auth.currentUser?.id ?? 'guest';
+    return 'arad_chat_draft_v1_${uid}_${widget.id}';
+  }
+
+  void _scheduleComposerDraftSave() {
+    if (_restoringComposerDraft || _chatDisposed) return;
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = Timer(const Duration(milliseconds: 450), () async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final value = text.text;
+        if (value.trim().isEmpty) {
+          await prefs.remove(_composerDraftKey);
+        } else {
+          await prefs.setString(_composerDraftKey, value);
+        }
+      } catch (error) {
+        debugPrint('Composer draft save failed: $error');
+      }
+    });
+  }
+
+  Future<void> _restoreComposerDraft() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final draft = prefs.getString(_composerDraftKey);
+      if (!mounted || draft == null || draft.isEmpty || text.text.isNotEmpty) return;
+      _restoringComposerDraft = true;
+      text.value = TextEditingValue(
+        text: draft,
+        selection: TextSelection.collapsed(offset: draft.length),
+      );
+      _restoringComposerDraft = false;
+    } catch (error) {
+      _restoringComposerDraft = false;
+      debugPrint('Composer draft restore failed: $error');
+    }
+  }
+
   List<Map<String, dynamic>> messages = [];
   List<Map<String, dynamic>> callSessions = [];
   List<Map<String, dynamic>> timelineItems = [];
@@ -14212,6 +14256,8 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     _openChatConversationCounts.update(widget.id, (count) => count + 1, ifAbsent: () => 1);
     _composerFocus.addListener(_onComposerFocus);
+    text.addListener(_scheduleComposerDraftSave);
+    unawaited(_restoreComposerDraft());
     _messagesScroll.addListener(_onMessagesScroll);
     _loadChatNotificationPreference();
     _connectivitySubscription = Connectivity().onConnectivityChanged.listen((results) {
@@ -14350,6 +14396,8 @@ class _ChatPageState extends State<ChatPage> {
     _messagesScroll.removeListener(_onMessagesScroll);
     _messagesScroll.dispose();
     _composerFocus.dispose();
+    _draftSaveTimer?.cancel();
+    text.removeListener(_scheduleComposerDraftSave);
     text.dispose();
     super.dispose();
   }
