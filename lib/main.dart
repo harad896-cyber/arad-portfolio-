@@ -10410,6 +10410,11 @@ class _ChatPageState extends State<ChatPage> {
     if (_chatType != 'group' && _chatType != 'channel') return true;
     return _conversationAccess?.can('send_messages') ?? false;
   }
+  bool get _canSendMedia {
+    if (!_chatTypeReady) return false;
+    if (_chatType != 'group' && _chatType != 'channel') return true;
+    return _conversationAccess?.can('send_media') ?? false;
+  }
   String? _localChatTitle;
   String _groupAvatarUrl = '';
   String _directPeerId = '';
@@ -10591,8 +10596,8 @@ class _ChatPageState extends State<ChatPage> {
   }) async {
     final uid = supabase.auth.currentUser?.id;
     if (uid == null) throw StateError('برای ارسال پیام باید وارد حساب شوید.');
-    if (conversationId == null && !_canPostToConversation) {
-      throw StateError('در کانال فقط مالک و مدیران می‌توانند پیام منتشر کنند.');
+    if (conversationId == null && (!_canPostToConversation || (messageType.toLowerCase() != 'text' && messageType.toLowerCase() != 'system' && !_canSendMedia))) {
+      throw StateError('مجوز ارسال این نوع پیام در این گفتگو فعال نیست.');
     }
     final targetConversationId = conversationId ?? widget.id;
     final clientId = clientMessageId ?? _newClientMessageId();
@@ -12235,7 +12240,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> sendFile() async {
-    if (!_canPostToConversation) { showMsg(context, 'ارسال در این کانال فقط برای مدیران فعال است.'); return; }
+    if (!_canSendMedia) { showMsg(context, 'مجوز ارسال فایل و رسانه در این گفتگو فعال نیست.'); return; }
     if (sending) return;
     String? uploadedPath;
     String? createdMessageId;
@@ -12291,7 +12296,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _startVoiceRecording() async {
-    if (!_canPostToConversation) { showMsg(context, 'ارسال پیام صوتی در کانال فقط برای مدیران فعال است.'); return; }
+    if (!_canSendMedia) { showMsg(context, 'مجوز ارسال پیام صوتی در این گفتگو فعال نیست.'); return; }
     if (_chatDisposed || !mounted || sending || recordingVoice || _voiceStarting || _voiceFinishing) return;
     _voiceStarting = true;
     try {
@@ -12517,7 +12522,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _showAttachmentPanel() async {
-    if (!_canPostToConversation) { showMsg(context, 'در کانال فقط مالک و مدیران می‌توانند محتوا منتشر کنند.'); return; }
+    if (!_canSendMedia) { showMsg(context, 'مجوز ارسال فایل و رسانه در این گفتگو فعال نیست.'); return; }
     await showModalBottomSheet<void>(
       context: context, backgroundColor: Colors.transparent, isScrollControlled: true, showDragHandle: false,
       builder: (sheetContext) {
@@ -15808,6 +15813,245 @@ class _ChatPageState extends State<ChatPage> {
                               shape: CircleBorder(),
                               padding: const EdgeInsets.all(10),
                             ),
+                            onPressed: _canSendMedia ? _showAttachmentPanel : null,
+                            tooltip: trUi('پیوست‌ها'),
+                            icon: Icon(Icons.attach_file_rounded, color: scheme.primary, size: 27),
+                          ),
+                          // Telegram-style single action at the far right:
+                          // send replaces the microphone as soon as text is entered.
+                          if (text.text.trim().isNotEmpty)
+                            IconButton(
+                              tooltip: trUi('ارسال پیام'),
+                              style: IconButton.styleFrom(
+                                backgroundColor: scheme.primary,
+                                foregroundColor: Colors.white,
+                                shape: CircleBorder(),
+                                minimumSize: Size(48, 48),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.all(11),
+                              ),
+                              onPressed: sending || !_canPostToConversation ? null : sendText,
+                              icon: sending
+                                  ? SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                  : Icon(Icons.send_rounded, size: 24),
+                            )
+                          else
+                            IconButton(
+                              style: IconButton.styleFrom(
+                                backgroundColor: scheme.primary,
+                                foregroundColor: Colors.white,
+                                shape: CircleBorder(),
+                                minimumSize: Size(48, 48),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.all(11),
+                              ),
+                              onPressed: !_canSendMedia || _voiceStarting
+                                  ? null
+                                  : (recordingVoice
+                                      ? (sending || _voiceFinishing || voiceLocked ? null : () => _finishVoiceRecording())
+                                      : toggleVoiceRecording),
+                              tooltip: _voiceStarting
+                                  ? 'در حال آماده‌سازی میکروفون'
+                                  : (recordingVoice
+                                      ? (voiceLocked ? 'ضبط قفل است؛ از دکمه ارسال استفاده کنید' : 'پایان ضبط و ارسال ویس')
+                                      : trUi('ضبط ویس')),
+                              icon: _voiceStarting
+                                  ? SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                  : Icon(recordingVoice ? Icons.send_rounded : Icons.mic_rounded, color: Colors.white, size: 27),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+ top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 2, 6, 4),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(22),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            GapResanChatTheme.composerSurface(scheme, dark),
+                            scheme.primary.withValues(alpha: dark ? .12 : .07),
+                            GapResanChatTheme.composerSurface(scheme, dark).withValues(alpha: dark ? .90 : .96),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: GapResanChatTheme.composerBorder(scheme, dark),
+                          width: 1.1,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: scheme.primary.withValues(alpha: dark ? .12 : .07),
+                            blurRadius: 14,
+                            spreadRadius: -5,
+                            offset: Offset(0, 3),
+                          ),
+                          BoxShadow(
+                            color: Colors.white.withValues(alpha: dark ? .035 : .62),
+                            blurRadius: 2,
+                            offset: Offset(0, -1),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          IconButton(
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              foregroundColor: scheme.onSurfaceVariant,
+                              shape: CircleBorder(),
+                              padding: const EdgeInsets.all(10),
+                            ),
+                            onPressed: _canPostToConversation ? _showChatEmojiPicker : null,
+                            tooltip: trUi('باز کردن پنل ایموجی و استیکرها'),
+                            icon: Icon(Icons.emoji_emotions_rounded, color: scheme.primary),
+                          ),
+                          Expanded(
+                            child: TextField(
+                              controller: text,
+                              focusNode: _composerFocus,
+                              readOnly: !_canPostToConversation,
+                              contextMenuBuilder: (context, editableTextState) {
+                                final selection = text.selection;
+                                final hasSelection = selection.isValid &&
+                                    !selection.isCollapsed &&
+                                    selection.start >= 0 &&
+                                    selection.end <= text.text.length;
+                                if (!hasSelection) {
+                                  return AdaptiveTextSelectionToolbar.buttonItems(
+                                    anchors: editableTextState.contextMenuAnchors,
+                                    buttonItems: editableTextState.contextMenuButtonItems,
+                                  );
+                                }
+                                String transform(String value, String action) {
+                                  var result = value.trim().replaceAll(RegExp(r'\s+'), ' ');
+                                  if (action == 'formal') {
+                                    result = result
+                                        .replaceAll('سلام', 'سلام و احترام')
+                                        .replaceAll('مرسی', 'تشکر')
+                                        .replaceAll('ممنون', 'سپاسگزارم')
+                                        .replaceAll('hey ', 'Hello ')
+                                        .replaceAll('thanks', 'Thank you');
+                                  } else if (action == 'friendly') {
+                                    if (result.isNotEmpty && !RegExp(r'[😊🙂😄❤️🙏👍]$').hasMatch(result)) {
+                                      result = '$result 😊';
+                                    }
+                                  } else if (action == 'short') {
+                                    final parts = result.split(RegExp(r'(?<=[.!?،؛])\s+|،\s+'));
+                                    if (parts.length > 1) result = parts.first.trim();
+                                  } else {
+                                    result = result
+                                        .replaceAll(RegExp(r'\s+([،؛:!?.,])'), r'$1')
+                                        .replaceAll(RegExp(r'([،؛:!?.,])(?=\S)'), r'$1 ')
+                                        .trim();
+                                    if (aradLanguageController.locale.languageCode == 'en' && result.isNotEmpty) {
+                                      result = result[0].toUpperCase() + result.substring(1);
+                                    }
+                                  }
+                                  return result;
+                                }
+                                void applyEdit(String action) {
+                                  final current = text.value;
+                                  final start = current.selection.start;
+                                  final end = current.selection.end;
+                                  if (start < 0 || end <= start || end > current.text.length) return;
+                                  final selected = current.text.substring(start, end);
+                                  final replacement = transform(selected, action);
+                                  text.value = current.copyWith(
+                                    text: current.text.replaceRange(start, end, replacement),
+                                    selection: TextSelection.collapsed(offset: start + replacement.length),
+                                    composing: TextRange.empty,
+                                  );
+                                  _composerFocus.requestFocus();
+                                  if (mounted) setState(() {});
+                                }
+                                final items = <ContextMenuButtonItem>[
+                                  ...editableTextState.contextMenuButtonItems,
+                                  ContextMenuButtonItem(
+                                    label: trUi('بهبود نگارش'),
+                                    onPressed: () {
+                                      editableTextState.hideToolbar();
+                                      applyEdit('improve');
+                                    },
+                                  ),
+                                  ContextMenuButtonItem(
+                                    label: trUi('رسمی‌تر'),
+                                    onPressed: () {
+                                      editableTextState.hideToolbar();
+                                      applyEdit('formal');
+                                    },
+                                  ),
+                                  ContextMenuButtonItem(
+                                    label: trUi('صمیمی‌تر'),
+                                    onPressed: () {
+                                      editableTextState.hideToolbar();
+                                      applyEdit('friendly');
+                                    },
+                                  ),
+                                  ContextMenuButtonItem(
+                                    label: trUi('کوتاه‌تر'),
+                                    onPressed: () {
+                                      editableTextState.hideToolbar();
+                                      applyEdit('short');
+                                    },
+                                  ),
+                                ];
+                                return AdaptiveTextSelectionToolbar.buttonItems(
+                                  anchors: editableTextState.contextMenuAnchors,
+                                  buttonItems: items,
+                                );
+                              },
+                              onChanged: (value) {
+                                _broadcastTyping(value);
+                                _updateMentionSuggestions(value);
+                                // Rebuild the composer immediately so the right-hand
+                                // action switches between microphone and send.
+                                if (mounted) setState(() {});
+                              },
+                              // Send-button taps must not unfocus the composer or dismiss the keyboard.
+                              onTapOutside: (_) {},
+                              minLines: 1,
+                              maxLines: 6,
+                              textInputAction: TextInputAction.newline,
+                              decoration: InputDecoration(
+                                hintText: _canPostToConversation ? trUi('پیام خود را بنویسید…') : 'فقط مالک و مدیران کانال می‌توانند پست منتشر کنند',
+                                filled: true,
+                                fillColor: Colors.transparent,
+                                hintStyle: TextStyle(
+                                  color: scheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(19),
+                                  borderSide: BorderSide.none,
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: 3),
+                          IconButton(
+                            style: IconButton.styleFrom(
+                              backgroundColor: scheme.surface.withValues(alpha: dark ? .20 : .28),
+                              foregroundColor: scheme.primary,
+                              shape: CircleBorder(),
+                              padding: const EdgeInsets.all(10),
+                            ),
                             onPressed: _canPostToConversation ? _showAttachmentPanel : null,
                             tooltip: trUi('پیوست‌ها'),
                             icon: Icon(Icons.attach_file_rounded, color: scheme.primary, size: 27),
@@ -15863,6 +16107,292 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
             ),
+          ],
+            ),
+          ],
+        ),
+        ),
+      ),
+    );
+  }}
+class _ChatVideoAttachment extends StatefulWidget {
+  final String storagePath;
+  const _ChatVideoAttachment({required this.storagePath});
+  @override State<_ChatVideoAttachment> createState() => _ChatVideoAttachmentState();
+}
+
+class _ChatVideoAttachmentState extends State<_ChatVideoAttachment> {
+  VideoPlayerController? _controller;
+  String? _error;
+  @override void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    try {
+      final url = await supabase.storage.from('chat-media').createSignedUrl(widget.storagePath, 3600);
+      final c = VideoPlayerController.networkUrl(Uri.parse(url));
+      await c.initialize();
+      await c.setLooping(false);
+      if (mounted) setState(() => _controller = c);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'پخش ویدئو ناموفق بود');
+    }
+  }
+
+  @override Widget build(BuildContext context) {
+    final c = _controller;
+    if (_error != null) return Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.video_file_rounded), SizedBox(width: 8), Text(_error!)]);
+    if (c == null || !c.value.isInitialized) return SizedBox(width: 250, height: 150, child: Center(child: CircularProgressIndicator()));
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: SizedBox(
+        width: 270,
+        child: AspectRatio(
+          aspectRatio: c.value.aspectRatio,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              VideoPlayer(c),
+              IconButton.filledTonal(
+                onPressed: () async {
+                  if (c.value.isPlaying) { await c.pause(); } else { await c.play(); }
+                  if (mounted) setState(() {});
+                },
+                icon: Icon(c.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+              ),
+              Positioned(
+                left: 8, right: 8, bottom: 4,
+                child: VideoProgressIndicator(c, allowScrubbing: true, padding: const EdgeInsets.symmetric(vertical: 5)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override void dispose() { _controller?.dispose(); super.dispose(); }
+}
+
+class _SearchSectionHeader extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  const _SearchSectionHeader({required this.title, required this.icon});
+  @override Widget build(BuildContext context) => Padding(padding: const EdgeInsets.fromLTRB(8, 14, 8, 6), child: Row(children: [Icon(icon, size: 18), SizedBox(width: 8), Text(title, style: TextStyle(fontWeight: FontWeight.w900))]));
+}
+
+class MessageSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
+  final String conversationId;
+
+  String contentType = 'all';
+  String? senderId;
+  DateTime? fromDate;
+  DateTime? toDate;
+
+  late final Future<List<Map<String,dynamic>>> _sendersFuture = _loadSenders();
+
+  MessageSearchDelegate(this.conversationId);
+
+  Future<List<Map<String,dynamic>>> _loadSenders() async {
+    final members = await supabase.from('conversation_members').select('user_id').eq('conversation_id', conversationId);
+    final ids = (members as List).map((e) => e['user_id'].toString()).toSet().toList();
+    if (ids.isEmpty) return [];
+    final rows = await supabase.from('profiles').select('id,display_name,username,avatar_url').inFilter('id', ids);
+    final result = List<Map<String,dynamic>>.from(rows);
+    result.sort((a,b) => '${a['display_name'] ?? a['username'] ?? ''}'.compareTo('${b['display_name'] ?? b['username'] ?? ''}'));
+    return result;
+  }
+
+  @override
+  List<Widget>? buildActions(BuildContext context) => [
+    if (_hasFilters)
+      IconButton(
+        tooltip: 'حذف فیلترها',
+        onPressed: () {
+          contentType = 'all';
+          senderId = null;
+          fromDate = null;
+          toDate = null;
+          showSuggestions(context);
+        },
+        icon: Icon(Icons.filter_alt_off_rounded),
+      ),
+    IconButton(
+      tooltip: 'فیلتر جستجو',
+      onPressed: () => _openFilters(context),
+      icon: Badge(isLabelVisible: _hasFilters, smallSize: 7, child: Icon(Icons.tune_rounded)),
+    ),
+    if (query.isNotEmpty)
+      IconButton(tooltip: 'پاک کردن متن', onPressed: () => query = '', icon: Icon(Icons.clear)),
+  ];
+
+  bool get _hasFilters => contentType != 'all' || senderId != null || fromDate != null || toDate != null;
+
+  String _typeLabel(String type) {
+    switch (type) {
+      case 'image': return 'تصویر';
+      case 'video': return 'ویدئو';
+      case 'audio': return 'صوت';
+      case 'file': return 'فایل';
+      default: return 'متن';
+    }
+  }
+
+  String _dateValue(DateTime value) =>
+      '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
+
+  Future<List<Map<String,dynamic>>> _search() async {
+    final term = query.trim();
+    dynamic request = supabase.from('messages').select('id,body,message_type,created_at,sender_id').eq('conversation_id', conversationId).isFilter('deleted_at', null);
+    if (term.isNotEmpty) request = request.ilike('body', '%$term%');
+    if (contentType != 'all') request = request.eq('message_type', contentType);
+    if (senderId != null) request = request.eq('sender_id', senderId!);
+    if (fromDate != null) {
+      request = request.gte('created_at', DateTime(fromDate!.year, fromDate!.month, fromDate!.day).toUtc().toIso8601String());
+    }
+    if (toDate != null) {
+      request = request.lt('created_at', DateTime(toDate!.year, toDate!.month, toDate!.day + 1).toUtc().toIso8601String());
+    }
+    final results = List<Map<String,dynamic>>.from(
+      await request.order('created_at', ascending: false).limit(100),
+    );
+    // Search must honor "delete for me" too; otherwise an old message can
+    // reappear when the user finds it through search after removing it.
+    final uid = supabase.auth.currentUser?.id;
+    if (uid != null && results.isNotEmpty) {
+      try {
+        final hiddenRows = await supabase
+            .from('message_user_deletions')
+            .select('message_id')
+            .eq('user_id', uid)
+            .inFilter('message_id', results.map((m) => '${m['id']}').toList())
+            .timeout(Duration(seconds: 5));
+        final hiddenIds = {
+          for (final row in List<Map<String, dynamic>>.from(hiddenRows))
+            '${row['message_id']}'
+        };
+        results.removeWhere((m) => hiddenIds.contains('${m['id']}'));
+      } catch (_) {
+        // Keep search available if deletion metadata is temporarily offline.
+      }
+    }
+    return results;
+  }
+
+  Future<void> _openFilters(BuildContext context) async {
+    var nextType = contentType;
+    var nextSender = senderId;
+    var nextFrom = fromDate;
+    var nextTo = toDate;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final scheme = Theme.of(context).colorScheme;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: Text(trUi('فیلتر پیشرفته جستجو'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900))),
+                        TextButton(
+                          onPressed: () => setSheetState(() {
+                            nextType = 'all';
+                            nextSender = null;
+                            nextFrom = null;
+                            nextTo = null;
+                          }),
+                          child: Text(trUi('پاک کردن')),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 12),
+                    Text(trUi('نوع محتوا'), style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onSurfaceVariant)),
+                    SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ['all', 'همه', Icons.all_inclusive_rounded],
+                        ['text', 'متن', Icons.chat_bubble_outline_rounded],
+                        ['image', 'عکس', Icons.image_outlined],
+                        ['video', 'ویدئو', Icons.videocam_outlined],
+                        ['audio', 'صوت', Icons.mic_none_rounded],
+                        ['file', 'فایل', Icons.attach_file_rounded],
+                      ].map((item) {
+                        final selected = nextType == item[0];
+                        return ChoiceChip(
+                          selected: selected,
+                          avatar: Icon(item[2] as IconData, size: 17),
+                          label: Text(item[1] as String),
+                          onSelected: (_) => setSheetState(() => nextType = item[0] as String),
+                        );
+                      }).toList(),
+                    ),
+                    SizedBox(height: 18),
+                    Text(trUi('فرستنده'), style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onSurfaceVariant)),
+                    SizedBox(height: 8),
+                    FutureBuilder<List<Map<String,dynamic>>>(
+                      future: _sendersFuture,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState == ConnectionState.waiting) return LinearProgressIndicator();
+                        final people = snapshot.data ?? [];
+                        return DropdownButtonFormField<String?>(
+                           value: nextSender,
+                          isExpanded: true,
+                          decoration: InputDecoration(prefixIcon: Icon(Icons.person_search_rounded), hintText: 'همه فرستنده‌ها'),
+                          items: [
+                            DropdownMenuItem<String?>(value: null, child: Text(trUi('همه فرستنده‌ها'))),
+                            ...people.map((p) => DropdownMenuItem<String?>(
+                              value: p['id'].toString(),
+                              child: Text('${p['display_name'] ?? p['username'] ?? 'کاربر'}', overflow: TextOverflow.ellipsis),
+                            )),
+                          ],
+                          onChanged: (v) => setSheetState(() => nextSender = v),
+                          );
+                        },
+                    ),
+                    SizedBox(height: 14),
+                    ListTile(
+                      leading: Icon(Icons.date_range_rounded),
+                      title: Text(nextFrom == null ? 'از تاریخ' : 'از ${nextFrom!.year}/${nextFrom!.month}/${nextFrom!.day}'),
+                      onTap: () async {
+                        final d = await showDatePicker(context: context, firstDate: DateTime(2020), lastDate: DateTime.now().add(Duration(days: 365)), initialDate: nextFrom ?? DateTime.now());
+                        if (d != null) setSheetState(() => nextFrom = d);
+                      },
+                    ),
+                    ListTile(
+                      leading: Icon(Icons.event_rounded),
+                      title: Text(nextTo == null ? 'تا تاریخ' : 'تا ${nextTo!.year}/${nextTo!.month}/${nextTo!.day}'),
+                      onTap: () async {
+                        final d = await showDatePicker(context: context, firstDate: DateTime(2020), lastDate: DateTime.now().add(Duration(days: 365)), initialDate: nextTo ?? DateTime.now());
+                        if (d != null) setSheetState(() => nextTo = d);
+                      },
+                    ),
+                    SizedBox(height: 8),
+                    FilledButton.icon(
+                      onPressed: () {
+                        contentType = nextType;
+                        senderId = nextSender;
+                        fromDate = nextFrom;
+                        toDate = nextTo;
+                        Navigator.pop(sheetContext);
+                        showSuggestions(context);
+                      },
+                      icon: Icon(Icons.check_rounded),
+                      label: Text(trUi('اعمال فیلتر')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
             if (!recordingVoice && !_composerFocus.hasFocus &&
                 (_chatType == 'group' || _chatType == 'channel') && _conversationAccess != null)
               ConversationActionBar(
@@ -15872,10 +16402,8 @@ class _ChatPageState extends State<ChatPage> {
                 canAddMembers: _chatType == 'group' && (_conversationAccess?.can('add_members') ?? false),
                 isAdmin: _conversationAccess?.isManager ?? false,
                 onToggleMute: _toggleChatNotifications,
-                onInvite: _showSecureInviteDialog,
+                onInvite: _openConversationInvite,
                 onAddMembers: _openAddConversationMembers,
-                onCopyLink: _copyConversationLink,
-                onReport: _reportConversation,
                 onLeave: _conversationAccess?.role == 'owner' ? null : _leaveConversation,
                 onSearch: _openConversationSearch,
                 onInfo: _openChatProfile,
