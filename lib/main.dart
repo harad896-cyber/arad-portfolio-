@@ -13238,7 +13238,7 @@ class _ChatPageState extends State<ChatPage> {
         ]),
         actions: [
           TextButton(onPressed: () async { await Clipboard.setData(ClipboardData(text: link)); if (dialogContext.mounted) Navigator.pop(dialogContext); if (mounted) showMsg(context, 'لینک دعوت کپی شد.'); }, child: const Text('کپی لینک')),
-          if (access.can('revoke_invite_link')) TextButton(onPressed: () async {
+          if (access?.can('revoke_invite_link') == true) TextButton(onPressed: () async {
             try { await ConversationSecurityService(supabase).revokeInvite(inviteId); _lastSecureInviteUrl = null; _lastSecureInviteId = null; if (dialogContext.mounted) Navigator.pop(dialogContext); if (mounted) showMsg(context, 'لینک دعوت باطل شد.'); }
             catch (e) { if (mounted) showMsg(context, 'ابطال لینک ناموفق بود: ${_friendlyError(e.toString())}'); }
           }, child: const Text('ابطال لینک')),
