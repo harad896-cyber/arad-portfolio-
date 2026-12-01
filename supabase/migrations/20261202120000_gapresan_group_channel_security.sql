@@ -130,6 +130,7 @@ begin
   end if;
   select c.type into v_type from public.conversations c where c.id=p_conversation_id;
   if p_role='owner' or p_role not in ('admin','moderator','member','subscriber') then raise exception 'invalid_role'; end if;
+  if p_role='admin' and public.conversation_actor_role(p_conversation_id,auth.uid()) <> 'owner' then raise exception 'only_owner_can_change_admin_permissions' using errcode='42501'; end if;
   if v_type='channel' and (p_permission='send_messages' or p_role in ('member','subscriber','moderator')) then
     if p_permission='send_messages' then raise exception 'channel_posting_is_admin_only'; end if;
   end if;
@@ -286,3 +287,32 @@ begin
 end $$;
 
 -- Existing owner/admin resolution is retained; new writes are guarded by the trigger.
+
+
+create table if not exists public.conversation_reports (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.conversations(id) on delete cascade,
+  reporter_id uuid not null references auth.users(id) on delete cascade,
+  reason text not null check (char_length(reason) between 3 and 2000),
+  status text not null default 'open' check (status in ('open','reviewing','resolved','dismissed')),
+  created_at timestamptz not null default now()
+);
+alter table public.conversation_reports enable row level security;
+revoke all on public.conversation_reports from anon, authenticated;
+
+create or replace function public.report_conversation(p_conversation_id uuid,p_reason text)
+returns uuid language plpgsql security definer set search_path=''
+as $$
+declare v_id uuid;
+begin
+  if auth.uid() is null then raise exception 'not_authenticated' using errcode='42501'; end if;
+  if length(trim(coalesce(p_reason,''))) < 3 or length(trim(p_reason)) > 2000 then raise exception 'invalid_report_reason'; end if;
+  if not exists(select 1 from public.conversations c where c.id=p_conversation_id) then raise exception 'conversation_not_found'; end if;
+  insert into public.conversation_reports(conversation_id,reporter_id,reason)
+  values(p_conversation_id,auth.uid(),trim(p_reason)) returning id into v_id;
+  insert into public.conversation_security_audit(conversation_id,actor_id,action,details)
+  values(p_conversation_id,auth.uid(),'conversation_reported',jsonb_build_object('report_id',v_id));
+  return v_id;
+end $$;
+revoke all on function public.report_conversation(uuid,text) from public,anon;
+grant execute on function public.report_conversation(uuid,text) to authenticated;
