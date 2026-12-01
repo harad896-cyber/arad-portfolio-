@@ -8,6 +8,7 @@ import 'polish_widgets.dart';
 import 'conversation_permission_matrix_page.dart';
 import 'conversation_security_service.dart';
 import 'conversation_join_requests_page.dart';
+import 'conversation_join_requests_page.dart';
 
 class GroupProfilePage extends StatefulWidget {
   final String conversationId;
@@ -25,6 +26,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   int onlineCount = 0;
   bool loading = true, admin = false, owner = false, busy = false, canAddMembers = false, canRemoveMembers = false, canEditGroup = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
+  bool get canManageInvite => canCreateInvite || canRevokeInvite;
   String? loadError;
 
   String nameOf(String id) => (profiles[id]?['display_name'] ?? profiles[id]?['username'] ?? 'کاربر').toString();
@@ -499,6 +501,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         if (canAddMembers) ListTile(leading: const Icon(Icons.person_add_alt_1_rounded), title: const Text('افزودن اعضا از مخاطبین'), subtitle: const Text('انتخاب مخاطب و افزودن مستقیم به گروه'), trailing: const Icon(Icons.chevron_left), onTap: addMembersFromContacts),
         if (canManageInvite || canApproveJoin || admin) const Divider(height: 1),
         if (canManageInvite) ListTile(leading: const Icon(Icons.link_rounded), title: const Text('لینک دعوت'), subtitle: const Text('ساخت، کپی، اشتراک‌گذاری و باطل کردن لینک دعوت'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInvitePage(conversationId: widget.conversationId, title: title, type: 'group')))),
+        if (canApproveJoin) ListTile(leading: const Icon(Icons.how_to_reg_rounded), title: const Text('درخواست‌های عضویت'), subtitle: const Text('بررسی و تأیید درخواست‌های ورود به گروه'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationJoinRequestsPage(conversationId: widget.conversationId, title: title, type: 'group')))),
         if (canApproveJoin) ListTile(leading: const Icon(Icons.how_to_reg_rounded), title: const Text('درخواست‌های عضویت'), subtitle: const Text('بررسی و تأیید درخواست‌های ورود به گروه'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationJoinRequestsPage(conversationId: widget.conversationId, title: title, type: 'group')))),
         if (admin) ListTile(leading: const Icon(Icons.admin_panel_settings_rounded), title: const Text('تنظیمات و مدیریت گروه'), subtitle: const Text('اعضا، مدیران، مشخصات و دسترسی‌ها'), trailing: const Icon(Icons.chevron_left), onTap: openManagement),
         const Divider(height: 1),
@@ -1202,7 +1205,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 ListTile(
                   leading: const Icon(Icons.link_rounded),
                   title: const Text('لینک دعوت گروه'),
-                  onTap: admin ? () => Navigator.push(context, MaterialPageRoute(
+                  onTap: (canCreateInvite || canRevokeInvite) ? () => Navigator.push(context, MaterialPageRoute(
                     builder: (_) => ConversationInvitePage(
                       conversationId: widget.conversationId,
                       title: widget.title,
@@ -1210,6 +1213,19 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                     ),
                   )) : null,
                 ),
+                if (canApproveJoin)
+                  ListTile(
+                    leading: const Icon(Icons.how_to_reg_rounded),
+                    title: const Text('درخواست‌های عضویت'),
+                    subtitle: const Text('بررسی و تأیید درخواست‌های ورود به گروه'),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => ConversationJoinRequestsPage(
+                        conversationId: widget.conversationId,
+                        title: widget.title,
+                        type: 'group',
+                      ),
+                    )),
+                  ),
               ],
             ),
           ),
