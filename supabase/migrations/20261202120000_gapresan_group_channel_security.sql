@@ -87,7 +87,7 @@ as $$
 declare v_type text; v_role text; v_enabled boolean;
 begin
   if p_permission not in ('send_messages','add_members','remove_members','create_invite_link','revoke_invite_link','pin_messages','delete_messages','edit_group_info','mention_all','mute_members','approve_join') then return false; end if;
-  select c.type,coalesce(c.join_approval,false) into v_type,v_join_approval from public.conversations c where c.id=p_conversation_id;
+  select c.type into v_type from public.conversations c where c.id=p_conversation_id;
   v_role := public.conversation_actor_role(p_conversation_id,p_user_id);
   if v_role is null then return false; end if;
   if v_type='channel' then
@@ -154,7 +154,7 @@ begin
   end if;
   if p_max_uses is not null and p_max_uses < 1 then raise exception 'invalid_max_uses'; end if;
   if p_expires_at is not null and p_expires_at <= now() then raise exception 'expiry_must_be_future'; end if;
-  select c.type into v_type from public.conversations c where c.id=p_conversation_id;
+  select c.type,coalesce(c.join_approval,false) into v_type,v_join_approval from public.conversations c where c.id=p_conversation_id;
   v_requires_approval := coalesce(p_requires_approval,false) or coalesce(v_join_approval,false);
   v_token := encode(extensions.gen_random_bytes(32),'hex');
   insert into public.conversation_invite_links(conversation_id,token_hash,created_by,expires_at,max_uses,requires_approval)
