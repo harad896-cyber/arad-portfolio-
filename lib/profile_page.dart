@@ -427,6 +427,24 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
+  // تصویر را با حفظ نسبت ابعاد به ۵۱۲ پیکسل و حداکثر ۲۰۰ کیلوبایت تبدیل می‌کند.
+  Uint8List _prepareAvatarBytes(Uint8List source) {
+    final decoded = img.decodeImage(source);
+    if (decoded == null) throw StateError('فرمت تصویر قابل خواندن نیست.');
+    final oriented = img.bakeOrientation(decoded);
+    final resized = img.copyResize(
+      oriented,
+      width: oriented.width >= oriented.height ? 512 : null,
+      height: oriented.height > oriented.width ? 512 : null,
+      interpolation: img.Interpolation.average,
+    );
+    for (var quality = 88; quality >= 32; quality -= 8) {
+      final encoded = Uint8List.fromList(img.encodeJpg(resized, quality: quality));
+      if (encoded.lengthInBytes <= 200 * 1024) return encoded;
+    }
+    throw StateError('حجم عکس پس از فشرده‌سازی هنوز بیشتر از ۲۰۰ کیلوبایت است.');
+  }
+
   Future<void> changeAvatar() async {
     try {
       final userId = supabase.auth.currentUser?.id;
@@ -462,7 +480,8 @@ class _ProfilePageState extends State<ProfilePage> {
         maxHeight: 512,
       );
       if (x == null || !mounted) return;
-      final bytes = await x.readAsBytes();
+      final originalBytes = await x.readAsBytes();
+      final bytes = _prepareAvatarBytes(originalBytes);
       if (!mounted) return;
       final path = '$userId/avatar.jpg';
       await supabase.storage.from('avatars').uploadBinary(
@@ -2727,6 +2746,28 @@ class _AccountSwitcherPageState extends State<AccountSwitcherPage>{
       return;
     }
     if (cleanUsername.isNotEmpty && cleanUsername != (profile['username'] ?? '').toString().trim().toLowerCase()) {
+      try {
+        final duplicate = await supabase.from('profiles')
+            .select('id')
+            .eq('username', cleanUsername)
+            .neq('id', user.id)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 8));
+        if (duplicate != null) {
+          showMsg(context, 'این آیدی قبلاً انتخاب شده است؛ یک آیدی دیگر وارد کنید.');
+          return;
+        }
+      } on PostgrestException catch (e) {
+        debugPrint('Username availability check failed [${e.code}]: ${e.message}');
+        showMsg(context, 'بررسی آزادبودن آیدی انجام نشد؛ دوباره تلاش کنید.');
+        return;
+      } catch (e) {
+        debugPrint('Username availability check failed: $e');
+        showMsg(context, 'ارتباط برای بررسی آیدی برقرار نشد.');
+        return;
+      }
+    }
+
       try {
         final duplicate = await supabase.from('profiles')
             .select('id')
