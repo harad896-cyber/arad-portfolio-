@@ -5743,8 +5743,20 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
     if (host == 'invite') {
       final code = (uri.queryParameters['code'] ?? '').trim();
       if (code.isEmpty) return;
-      final result = await supabase.rpc('join_conversation_by_invite', params: {'p_code': code});
-      final id = result.toString();
+      String id;
+      if (RegExp(r'^[a-f0-9]{64}$', caseSensitive: false).hasMatch(code)) {
+        final secureRaw = await supabase.rpc('join_conversation_with_invite', params: {'p_token': code});
+        final secure = Map<String, dynamic>.from(secureRaw as Map);
+        id = secure['conversation_id']?.toString() ?? '';
+        if (secure['status'] == 'pending_approval') {
+          showMsg(context, 'درخواست عضویت ثبت شد؛ پس از تأیید مدیر می‌توانید وارد شوید.');
+          return;
+        }
+      } else {
+        final legacy = await supabase.rpc('join_conversation_by_invite', params: {'p_code': code});
+        id = legacy.toString();
+      }
+      if (id.isEmpty) throw StateError('شناسه گفتگو از سرور دریافت نشد.');
       final c = Map<String, dynamic>.from(await supabase.from('conversations')
           .select('id,type,title').eq('id', id).single());
       final member = await supabase.from('conversation_members').select('user_id')
