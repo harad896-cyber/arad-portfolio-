@@ -53,22 +53,15 @@ class ConversationActionBar extends StatelessWidget {
       (icon: Icons.search_rounded, label: 'جستجو', action: onSearch, hint: null, selected: false),
       if (isChannel) ...[
         (icon: Icons.info_outline_rounded, label: 'اطلاعات کانال', action: onInfo, hint: null, selected: false),
-        if (canCreateInvite || isChannel) (icon: Icons.link_rounded, label: 'لینک دعوت', action: canCreateInvite ? onInvite : null, hint: canCreateInvite ? null : 'فقط نقش‌های دارای مجوز می‌توانند لینک دعوت بسازند.', selected: false),
-        (icon: Icons.copy_rounded, label: 'کپی لینک', action: onCopyLink, hint: null, selected: false),
-        (icon: Icons.share_rounded, label: 'اشتراک‌گذاری', action: onShare, hint: null, selected: false),
+        if (canCreateInvite) (icon: Icons.link_rounded, label: 'لینک دعوت', action: onInvite, hint: null, selected: false),
+        if (canCreateInvite) (icon: Icons.copy_rounded, label: 'کپی لینک', action: onCopyLink, hint: null, selected: false),
         if (isAdmin)
           (icon: Icons.edit_note_rounded, label: 'ارسال پست', action: onSendPost, hint: null, selected: false),
       ] else ...[
         (icon: Icons.people_alt_rounded, label: 'اعضا', action: onMembers, hint: null, selected: false),
         if (canAddMembers) (icon: Icons.person_add_alt_1_rounded, label: 'افزودن عضو', action: onAddMembers, hint: null, selected: false),
-        (
-          icon: Icons.link_rounded,
-          label: 'لینک دعوت',
-          action: canCreateInvite ? onInvite : null,
-          hint: canCreateInvite ? null : 'طبق مجوزهای گروه، اجازه ساخت لینک دعوت ندارید.',
-          selected: false,
-        ),
-        (icon: Icons.link_rounded, label: 'کپی لینک', action: onCopyLink, hint: null, selected: false),
+        if (canCreateInvite) (icon: Icons.link_rounded, label: 'لینک دعوت', action: onInvite, hint: null, selected: false),
+        if (canCreateInvite) (icon: Icons.copy_rounded, label: 'کپی لینک', action: onCopyLink, hint: null, selected: false),
         (icon: Icons.info_outline_rounded, label: 'اطلاعات گروه', action: onInfo, hint: null, selected: false),
       ],
       (icon: Icons.flag_outlined, label: 'گزارش', action: onReport, hint: null, selected: false),
