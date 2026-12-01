@@ -22,7 +22,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   List<Map<String, dynamic>> auditEvents = [];
   Map<String, Map<String, dynamic>> profiles = {};
   int onlineCount = 0;
-  bool loading = true, admin = false, owner = false, busy = false, canAddMembers = false, canEditGroup = false;
+  bool loading = true, admin = false, owner = false, busy = false, canAddMembers = false, canEditGroup = false, canMuteMembers = false;
+  Map<String, Map<String, dynamic>> memberRestrictions = {};
   String? loadError;
 
   String nameOf(String id) => (profiles[id]?['display_name'] ?? profiles[id]?['username'] ?? 'کاربر').toString();
@@ -80,6 +81,13 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
           }
         }(),
         ConversationSecurityService(db).loadAccess(widget.conversationId),
+        () async {
+          try {
+            return await db.rpc('list_conversation_member_restrictions', params: {'p_conversation_id': widget.conversationId});
+          } catch (_) {
+            return <Map<String, dynamic>>[];
+          }
+        }(),
       ]);
 
       final g = Map<String, dynamic>.from(initialReads[0] as Map);
@@ -89,6 +97,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       final ms = List<Map<String, dynamic>>.from(initialReads[1] as List);
       final events = List<Map<String, dynamic>>.from(initialReads[2] as List);
       final access = initialReads[3] as ConversationAccess;
+      final restrictions = List<Map<String, dynamic>>.from(initialReads[4] as List);
 
       final ids = ms.map((m) => m['user_id'].toString()).toSet();
       for (final event in events) {
@@ -131,6 +140,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         admin = access.isManager;
         canAddMembers = access.can('add_members');
         canEditGroup = access.can('edit_group_info');
+        canMuteMembers = access.can('mute_members');
+        memberRestrictions = {for (final r in restrictions) r['user_id'].toString(): r};
         loading = false;
       });
     } catch (e) {
@@ -683,6 +694,22 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     }
   }
 
+  Future<void> setMemberMute(String id, bool muted) async {
+    if (!canMuteMembers || busy) return;
+    try {
+      await db.rpc('set_conversation_member_mute', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_user_id': id,
+        'p_muted': muted,
+        'p_expires_at': muted ? DateTime.now().add(const Duration(hours: 1)).toUtc().toIso8601String() : null,
+      });
+      await load();
+      toast(muted ? 'عضو برای یک ساعت بی‌صدا شد.' : 'محدودیت ارسال عضو برداشته شد.');
+    } catch (e) {
+      toast('تغییر وضعیت بی‌صدایی ناموفق بود: $e');
+    }
+  }
+
   Future<void> removeMember(String id) async {
     if (!canRemoveMembers || busy || id == group?['created_by']?.toString()) return;
     final ok = await showDialog<bool>(
@@ -1022,6 +1049,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   final isGroupOwner = group!['created_by']?.toString() == id;
                   final isAdmin = m['role'] == 'admin';
                   final isModerator = m['role'] == 'moderator';
+                  final isMuted = memberRestrictions[id]?['muted'] == true;
+                  final canTargetMute = !isGroupOwner && (owner || (!isAdmin && !isModerator));
                   final avatar = avatarOf(id);
                   return ListTile(
                     dense: true,
@@ -1037,6 +1066,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                         if (value == 'make_admin') setRole(id, 'admin');
                         if (value == 'make_moderator') setRole(id, 'moderator');
                         if (value == 'make_member') setRole(id, 'member');
+                        if (value == 'mute') setMemberMute(id, true);
+                        if (value == 'unmute') setMemberMute(id, false);
                         if (value == 'remove') removeMember(id);
                         if (value == 'ban') banMember(id);
                       },
@@ -1047,6 +1078,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                           const PopupMenuItem(value: 'make_moderator', child: Text('تعیین به‌عنوان ناظر')),
                         if (owner && (isAdmin || isModerator))
                           const PopupMenuItem(value: 'make_member', child: Text('تبدیل به عضو عادی')),
+                        if (canMuteMembers && canTargetMute)
+                          PopupMenuItem(value: isMuted ? 'unmute' : 'mute', child: Text(isMuted ? 'رفع بی‌صدایی' : 'بی‌صدا کردن برای ۱ ساعت')),
                         if (owner || canRemoveMembers)
                           const PopupMenuItem(value: 'remove', child: Text('حذف از گروه')),
                         if (owner || canRemoveMembers)
