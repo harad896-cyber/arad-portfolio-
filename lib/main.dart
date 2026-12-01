@@ -15880,22 +15880,7 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
             ),
-            if (!recordingVoice && !_composerFocus.hasFocus &&
-                (_chatType == 'group' || _chatType == 'channel') && _conversationAccess != null)
-              ConversationActionBar(
-                type: _chatType,
-                muted: _chatNotificationsMuted,
-                canCreateInvite: _conversationAccess?.can('create_invite_link') ?? false,
-                isAdmin: _conversationAccess?.isManager ?? false,
-                onToggleMute: _toggleChatNotifications,
-                onInvite: _openConversationInvite,
-                onLeave: _conversationAccess?.role == 'owner' ? null : _leaveConversation,
-                onSearch: _openConversationSearch,
-                onInfo: _openChatProfile,
-                onMembers: _showConversationMembers,
-                onShare: _shareConversation,
-                onSendPost: _focusPostComposer,
-              ),
+            
  top: false,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(6, 2, 6, 4),
@@ -16135,7 +16120,23 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
             ),
-          ],
+          
+            if (!recordingVoice && !_composerFocus.hasFocus &&
+                (_chatType == 'group' || _chatType == 'channel') && _conversationAccess != null)
+              ConversationActionBar(
+                type: _chatType,
+                muted: _chatNotificationsMuted,
+                canCreateInvite: _conversationAccess?.can('create_invite_link') ?? false,
+                isAdmin: _conversationAccess?.isManager ?? false,
+                onToggleMute: _toggleChatNotifications,
+                onInvite: _openConversationInvite,
+                onLeave: _conversationAccess?.role == 'owner' ? null : _leaveConversation,
+                onSearch: _openConversationSearch,
+                onInfo: _openChatProfile,
+                onMembers: _showConversationMembers,
+                onShare: _shareConversation,
+                onSendPost: _focusPostComposer,
+              ),],
             ),
           ],
         ),
