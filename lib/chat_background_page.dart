@@ -295,26 +295,28 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
   }
 }
 
-class _AccentDot extends StatelessWidget {
+class _AccentDot extends StatefulWidget {
   final int value;
   const _AccentDot({required this.value});
+
+  @override
+  State<_AccentDot> createState() => _AccentDotState();
+}
+
+class _AccentDotState extends State<_AccentDot> {
   @override
   Widget build(BuildContext context) {
-    final selected = appTheme.seed == value;
+    final selected = appTheme.seed == widget.value;
     return InkWell(
       customBorder: const CircleBorder(),
       onTap: () async {
-        await appTheme.setSeed(value);
-        if (context.mounted) {
-          // ThemeController notifies the app; this local rebuild refreshes the
-          // selected ring immediately without touching the message timeline.
-          (context as Element).markNeedsBuild();
-        }
+        await appTheme.setSeed(widget.value);
+        if (mounted) setState(() {});
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160), width: 42, height: 42,
         decoration: BoxDecoration(
-          color: Color(value), shape: BoxShape.circle,
+          color: Color(widget.value), shape: BoxShape.circle,
           border: Border.all(color: selected ? Theme.of(context).colorScheme.onSurface : Colors.transparent, width: selected ? 3 : 1),
         ),
         child: selected ? const Icon(Icons.check, color: Colors.white, size: 19) : null,
