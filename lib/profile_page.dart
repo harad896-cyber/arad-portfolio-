@@ -78,52 +78,36 @@ class _ProfilePageState extends State<ProfilePage> {
     final raw = rawValue.trim();
     if (raw.isEmpty || raw.startsWith('emoji:')) return '';
     final uri = Uri.tryParse(raw);
-    String? objectPath;
+    String objectPath = '';
+    var bucket = 'profile-avatars';
 
     if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
       final segments = uri.pathSegments;
-      final publicIndex = segments.indexOf('public');
-      final signIndex = segments.indexOf('sign');
-      if (segments.length >= 4 && publicIndex >= 0 &&
-          publicIndex + 1 < segments.length && segments[publicIndex + 1] == 'avatars') {
-        // Public Storage URLs are already canonical and cacheable. Return them
-        // directly instead of calling listBuckets() on every profile load.
-        return raw;
-      } else if (segments.length >= 4 && signIndex >= 0 &&
-          signIndex + 1 < segments.length && segments[signIndex + 1] == 'avatars') {
-        objectPath = segments.skip(signIndex + 2).join('/');
+      final privateIndex = segments.indexOf('profile-avatars');
+      if (privateIndex >= 0 && privateIndex + 1 < segments.length) {
+        objectPath = segments.skip(privateIndex + 1).join('/');
       } else {
-        // OAuth/provider avatars and other external HTTPS URLs are already usable.
+        // عکس‌های قدیمی و عکس‌های OAuth همچنان از مسیر قبلی قابل نمایش‌اند.
         return raw;
       }
     } else {
-      objectPath = raw.replaceFirst(RegExp(r'^/?avatars/'), '');
+      objectPath = raw
+          .replaceFirst(RegExp(r'^/?profile-avatars/'), '')
+          .split('?')
+          .first
+          .trim();
     }
 
-    objectPath = (objectPath ?? '').split('?').first.trim();
     if (objectPath.isEmpty) objectPath = '$userId/avatar.jpg';
-
     try {
-      final dynamic buckets = await supabase.storage.listBuckets()
-          .timeout(const Duration(seconds: 4));
-      dynamic avatarBucket;
-      for (final dynamic bucket in buckets) {
-        if (bucket.id.toString() == 'avatars') {
-          avatarBucket = bucket;
-          break;
-        }
-      }
-      if (avatarBucket != null && avatarBucket.public == false) {
-        return await supabase.storage.from('profile-avatars')
-            .createSignedUrl(objectPath, 3600)
-            .timeout(const Duration(seconds: 5));
-      }
+      return await supabase.storage
+          .from(bucket)
+          .createSignedUrl(objectPath, 3600)
+          .timeout(const Duration(seconds: 6));
     } catch (error) {
-      // Bucket listing may be restricted. The known project bucket is public,
-      // so continue with its canonical public URL.
-      debugPrint('Could not inspect avatars bucket visibility: $error');
+      debugPrint('Private profile avatar signing failed: $error');
+      return '';
     }
-    return supabase.storage.from('profile-avatars').getPublicUrl(objectPath);
   }
 
   Future<void> loadProfile() async {
