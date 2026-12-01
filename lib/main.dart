@@ -14845,13 +14845,13 @@ class _ChatPageState extends State<ChatPage> {
     try {
       final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
       final isOwner = access.role == 'owner';
-      final canModerate = access.can('ban_members') || access.can('remove_members');
+      var canModerate = access.can('ban_members') || access.can('remove_members');
       final target = await supabase.from('conversation_members').select('role').eq('conversation_id', widget.id).eq('user_id', targetId).maybeSingle();
       if (target == null) {
         if (mounted) showMsg(context, 'این کاربر دیگر عضو گروه نیست.');
         return;
       }
-      if (c['created_by']?.toString() == targetId || target['role'] == 'owner') canModerate = false;
+      if (target['role'] == 'owner' || (!isOwner && ['admin','moderator'].contains(target['role']))) canModerate = false;
       final choice = await showModalBottomSheet<String>(
         context: context, showDragHandle: true,
         builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
