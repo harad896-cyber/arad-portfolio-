@@ -15631,7 +15631,7 @@ class _ChatPageState extends State<ChatPage> {
                 canAddMembers: _chatType == 'group' && (_conversationAccess?.can('add_members') ?? false),
                 isAdmin: _conversationAccess?.isManager ?? false,
                 onToggleMute: _toggleChatNotifications,
-                onInvite: _openConversationInvite,
+                onInvite: _showSecureInviteDialog,
                 onAddMembers: _openAddConversationMembers,
                 onCopyLink: _copyConversationLink,
                 onReport: _reportConversation,
