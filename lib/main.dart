@@ -6001,29 +6001,43 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
-      // 3) Get recent messages in one bounded request, then keep the newest
-      // non-deleted message per conversation. Missing previews are fetched
-      // individually below so older but active conversations still show their
-      // true latest message.
+      // 3) Fetch exactly one newest non-deleted message per conversation.
+      // The RPC avoids the old 1,000-row global cap and per-chat fallback queries.
       final latestByConversation = <String, Map<String, dynamic>>{};
       final unreadByConversation = <String, int>{};
-      // Preview queries are optional: if messages have an RLS/schema/network
-      // issue, still show the conversations instead of failing the whole page.
+      var previewRpcSucceeded = false;
       try {
-        final messageResponse = await supabase
-            .from('messages')
-            .select('id,conversation_id,sender_id,body,message_type,created_at,read_at,deleted_at')
-            .inFilter('conversation_id', visibleIds)
-            .isFilter('deleted_at', null)
-            .order('created_at', ascending: false)
-            .limit(1000)
-            .timeout(const Duration(seconds: 10));
-        for (final row in List<Map<String, dynamic>>.from(messageResponse as List)) {
+        final previewRows = await supabase.rpc(
+          'get_conversation_latest_messages',
+          params: {'p_conversation_ids': visibleIds},
+        ).timeout(const Duration(seconds: 10));
+        for (final row in List<Map<String, dynamic>>.from(previewRows as List)) {
           final id = row['conversation_id']?.toString() ?? '';
-          if (id.isNotEmpty) latestByConversation.putIfAbsent(id, () => row);
+          if (id.isNotEmpty) latestByConversation[id] = row;
         }
-      } catch (messageError) {
-        debugPrint('Latest-message preview query failed; keeping chat list: $messageError');
+        // An empty result is valid: it means these conversations have no
+        // visible, non-deleted messages yet. Do not issue N extra requests.
+        previewRpcSucceeded = true;
+      } catch (previewRpcError) {
+        // Backward compatibility while the additive SQL migration is pending.
+        debugPrint('Latest-message RPC unavailable; using compatible fallback: $previewRpcError');
+        try {
+          final messageResponse = await supabase
+              .from('messages')
+              .select('id,conversation_id,sender_id,body,message_type,created_at,read_at,deleted_at')
+              .inFilter('conversation_id', visibleIds)
+              .isFilter('deleted_at', null)
+              .order('created_at', ascending: false)
+              .order('id', ascending: false)
+              .limit(1000)
+              .timeout(const Duration(seconds: 10));
+          for (final row in List<Map<String, dynamic>>.from(messageResponse as List)) {
+            final id = row['conversation_id']?.toString() ?? '';
+            if (id.isNotEmpty) latestByConversation.putIfAbsent(id, () => row);
+          }
+        } catch (messageError) {
+          debugPrint('Latest-message fallback query failed; keeping chat list: $messageError');
+        }
       }
 
       // The RPC counts messages against message_reads for auth.uid(), so
@@ -6044,29 +6058,32 @@ class _HomePageState extends State<HomePage> {
         debugPrint('Per-account unread counts unavailable: $unreadError');
       }
 
-      // For chats without a preview, try one lightweight request per chat.
-      // Failure to read a preview must not hide that chat from the list.
-      final missingLatestIds = visibleIds.where((id) => !latestByConversation.containsKey(id)).toList();
-      for (var offset = 0; offset < missingLatestIds.length; offset += 8) {
-        final batch = missingLatestIds.skip(offset).take(8);
-        final results = await Future.wait(batch.map((id) async {
-          try {
-            final rows = await supabase.from('messages')
-                .select('id,conversation_id,sender_id,body,message_type,created_at,read_at,deleted_at')
-                .eq('conversation_id', id)
-                .isFilter('deleted_at', null)
-                .order('created_at', ascending: false)
-                .limit(1)
-                .timeout(const Duration(seconds: 4));
-            final list = List<Map<String, dynamic>>.from(rows as List);
-            return list.isEmpty ? null : list.first;
-          } catch (messageError) {
-            debugPrint('Latest message lookup failed for $id: $messageError');
-            return null;
+      // Older deployments retain the previous bounded fallback. Run it only
+      // when the new RPC is not installed, never after a successful empty result.
+      if (!previewRpcSucceeded) {
+        final missingLatestIds = visibleIds.where((id) => !latestByConversation.containsKey(id)).toList();
+        for (var offset = 0; offset < missingLatestIds.length; offset += 8) {
+          final batch = missingLatestIds.skip(offset).take(8);
+          final results = await Future.wait(batch.map((id) async {
+            try {
+              final rows = await supabase.from('messages')
+                  .select('id,conversation_id,sender_id,body,message_type,created_at,read_at,deleted_at')
+                  .eq('conversation_id', id)
+                  .isFilter('deleted_at', null)
+                  .order('created_at', ascending: false)
+                  .order('id', ascending: false)
+                  .limit(1)
+                  .timeout(const Duration(seconds: 4));
+              final list = List<Map<String, dynamic>>.from(rows as List);
+              return list.isEmpty ? null : list.first;
+            } catch (messageError) {
+              debugPrint('Latest message lookup failed for $id: $messageError');
+              return null;
+            }
+          }));
+          for (final row in results) {
+            if (row != null) latestByConversation[row['conversation_id'].toString()] = row;
           }
-        }));
-        for (final row in results) {
-          if (row != null) latestByConversation[row['conversation_id'].toString()] = row;
         }
       }
 
