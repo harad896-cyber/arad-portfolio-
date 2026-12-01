@@ -10390,6 +10390,7 @@ class _ChatPageState extends State<ChatPage> {
   bool voiceCancelArmed = false;
   String _chatType = 'direct';
   bool _canManageConversation = false;
+  bool get _canPostToConversation => _chatType != 'channel' || _canManageConversation;
   String? _localChatTitle;
   String _groupAvatarUrl = '';
   String _directPeerId = '';
@@ -10514,6 +10515,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _deliverOfflineMessage(Map<String, dynamic> item) async {
+    if (!_canPostToConversation) throw StateError('ارسال پیام در این کانال فقط برای مدیران فعال است.');
     final clientId = item['client_message_id']?.toString() ?? '';
     if (clientId.isEmpty) return;
     final payload = <String, dynamic>{
@@ -10570,6 +10572,9 @@ class _ChatPageState extends State<ChatPage> {
   }) async {
     final uid = supabase.auth.currentUser?.id;
     if (uid == null) throw StateError('برای ارسال پیام باید وارد حساب شوید.');
+    if (conversationId == null && !_canPostToConversation) {
+      throw StateError('در کانال فقط مالک و مدیران می‌توانند پیام منتشر کنند.');
+    }
     final targetConversationId = conversationId ?? widget.id;
     final clientId = clientMessageId ?? _newClientMessageId();
     final payload = <String, dynamic>{
@@ -12070,6 +12075,10 @@ class _ChatPageState extends State<ChatPage> {
     final value = text.text.trim();
     final uid = supabase.auth.currentUser?.id;
     if (value.isEmpty || sending || uid == null) return;
+    if (!_canPostToConversation) {
+      showMsg(context, 'در کانال فقط مالک و مدیران می‌توانند پیام منتشر کنند.');
+      return;
+    }
 
     final clientId = _newClientMessageId();
     final replyId = replyMessage?['id'];
@@ -12197,6 +12206,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> sendFile() async {
+    if (!_canPostToConversation) { showMsg(context, 'ارسال در این کانال فقط برای مدیران فعال است.'); return; }
     if (sending) return;
     String? uploadedPath;
     String? createdMessageId;
@@ -12252,6 +12262,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _startVoiceRecording() async {
+    if (!_canPostToConversation) { showMsg(context, 'ارسال پیام صوتی در کانال فقط برای مدیران فعال است.'); return; }
     if (_chatDisposed || !mounted || sending || recordingVoice || _voiceStarting || _voiceFinishing) return;
     _voiceStarting = true;
     try {
@@ -12415,6 +12426,7 @@ class _ChatPageState extends State<ChatPage> {
 
 
   Future<void> sendVideo() async {
+    if (!_canPostToConversation) { showMsg(context, 'ارسال در این کانال فقط برای مدیران فعال است.'); return; }
     if (sending) return;
     try {
       final video = await ImagePicker().pickVideo(source: ImageSource.gallery, maxDuration: Duration(minutes: 10));
@@ -12452,6 +12464,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> sendCameraImage() async {
+    if (!_canPostToConversation) { showMsg(context, 'ارسال در این کانال فقط برای مدیران فعال است.'); return; }
     if (sending) return;
     try {
       final image = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 92, maxWidth: 2200, maxHeight: 2200);
@@ -12475,6 +12488,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _showAttachmentPanel() async {
+    if (!_canPostToConversation) { showMsg(context, 'در کانال فقط مالک و مدیران می‌توانند محتوا منتشر کنند.'); return; }
     await showModalBottomSheet<void>(
       context: context, backgroundColor: Colors.transparent, isScrollControlled: true, showDragHandle: false,
       builder: (sheetContext) {
@@ -12512,6 +12526,7 @@ class _ChatPageState extends State<ChatPage> {
     ]));
   }
   Future<void> sendImage() async {
+    if (!_canPostToConversation) { showMsg(context, 'ارسال در این کانال فقط برای مدیران فعال است.'); return; }
     if (sending) return;
     try {
       final image = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 92, maxWidth: 2200, maxHeight: 2200);
@@ -14532,7 +14547,8 @@ class _ChatPageState extends State<ChatPage> {
           .eq('conversation_id', widget.id)
           .eq('user_id', uid)
           .maybeSingle();
-      return adminRow != null;
+      final adminRole = adminRow?['role']?.toString();
+      return adminRole == 'admin' || adminRole == 'owner';
     } catch (_) {
       return false;
     }
@@ -15328,7 +15344,7 @@ class _ChatPageState extends State<ChatPage> {
                               shape: CircleBorder(),
                               padding: const EdgeInsets.all(10),
                             ),
-                            onPressed: _showChatEmojiPicker,
+                            onPressed: _canPostToConversation ? _showChatEmojiPicker : null,
                             tooltip: trUi('باز کردن پنل ایموجی و استیکرها'),
                             icon: Icon(Icons.emoji_emotions_rounded, color: scheme.primary),
                           ),
@@ -15336,6 +15352,7 @@ class _ChatPageState extends State<ChatPage> {
                             child: TextField(
                               controller: text,
                               focusNode: _composerFocus,
+                              readOnly: !_canPostToConversation,
                               contextMenuBuilder: (context, editableTextState) {
                                 final selection = text.selection;
                                 final hasSelection = selection.isValid &&
@@ -15439,7 +15456,7 @@ class _ChatPageState extends State<ChatPage> {
                               maxLines: 6,
                               textInputAction: TextInputAction.newline,
                               decoration: InputDecoration(
-                                hintText: trUi('پیام خود را بنویسید…'),
+                                hintText: _canPostToConversation ? trUi('پیام خود را بنویسید…') : 'فقط مالک و مدیران کانال می‌توانند پست منتشر کنند',
                                 filled: true,
                                 fillColor: Colors.transparent,
                                 hintStyle: TextStyle(
@@ -15463,7 +15480,7 @@ class _ChatPageState extends State<ChatPage> {
                               shape: CircleBorder(),
                               padding: const EdgeInsets.all(10),
                             ),
-                            onPressed: _showAttachmentPanel,
+                            onPressed: _canPostToConversation ? _showAttachmentPanel : null,
                             tooltip: trUi('پیوست‌ها'),
                             icon: Icon(Icons.attach_file_rounded, color: scheme.primary, size: 27),
                           ),
@@ -15481,7 +15498,7 @@ class _ChatPageState extends State<ChatPage> {
                                 visualDensity: VisualDensity.compact,
                                 padding: const EdgeInsets.all(11),
                               ),
-                              onPressed: sending ? null : sendText,
+                              onPressed: sending || !_canPostToConversation ? null : sendText,
                               icon: sending
                                   ? SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                                   : Icon(Icons.send_rounded, size: 24),
@@ -15497,7 +15514,7 @@ class _ChatPageState extends State<ChatPage> {
                                 visualDensity: VisualDensity.compact,
                                 padding: const EdgeInsets.all(11),
                               ),
-                              onPressed: _voiceStarting
+                              onPressed: !_canPostToConversation || _voiceStarting
                                   ? null
                                   : (recordingVoice
                                       ? (sending || _voiceFinishing || voiceLocked ? null : () => _finishVoiceRecording())
