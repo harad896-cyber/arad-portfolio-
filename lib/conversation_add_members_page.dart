@@ -41,11 +41,11 @@ class _ConversationAddMembersPageState extends State<ConversationAddMembersPage>
     if (saving || selected.isEmpty) return;
     setState(() => saving = true);
     try {
-      var count = 0;
-      for (final userId in selected) {
-        final status = await ConversationSecurityService(db).addMember(widget.conversationId, userId);
-        if (status == 'added') count++;
-      }
+      final rawCount = await db.rpc('add_group_members', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_user_ids': selected.toList(),
+      });
+      final count = (rawCount as num).toInt();
       if (!mounted) return;
       Navigator.pop(context, count);
     } catch (e) {
