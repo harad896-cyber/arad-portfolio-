@@ -175,7 +175,7 @@ class ChannelManagementPage extends StatefulWidget{
   @override State<ChannelManagementPage> createState()=>_ChannelManagementPageState();
 }
 class _ChannelManagementPageState extends State<ChannelManagementPage>{
-  final db=Supabase.instance.client; Map<String,dynamic>? c; List<Map<String,dynamic>> subscribers=[]; List<Map<String,dynamic>> channelAdmins=[]; bool loading=true,busy=false,canManage=false; String? loadError;
+  final db=Supabase.instance.client; Map<String,dynamic>? c; List<Map<String,dynamic>> subscribers=[]; List<Map<String,dynamic>> channelAdmins=[]; bool loading=true,busy=false,canManage=false,canEditChannel=false,canAddSubscribers=false,canRemoveSubscribers=false; String? loadError;
   bool get owner=>c!=null&&c!['created_by']?.toString().isEmpty==false&&c!['created_by'].toString()==db.auth.currentUser?.id;
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
   Future<void> load() async {
@@ -207,7 +207,10 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
         c = r;
         subscribers = loadedMembers;
         channelAdmins = loadedAdmins;
-        canManage = access.can('edit_group_info') || access.can('add_members') || access.can('remove_members') || access.can('manage_admins');
+        canManage = access.isManager;
+        canEditChannel = access.can('edit_group_info');
+        canAddSubscribers = access.can('add_members');
+        canRemoveSubscribers = access.can('ban_members');
         loadError = null;
         loading = false;
       });
@@ -221,7 +224,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
     }
   }
   Future<void> save({String? title,String? description,String? username,bool? public,bool? approval,bool? adminsPost,bool? adminsAdd,bool? reactions,int? autoDeleteSeconds}) async {
-    if (!canManage || c == null || busy) return;
+    if (!canEditChannel || c == null || busy) return;
     final current = c!;
     setState(() => busy = true);
     try {
@@ -268,14 +271,14 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
       if (mounted) setState(() => busy = false);
     }
   }
-  Future<void> changeAvatar()async{if(!canManage||busy||c==null)return;final source=await showModalBottomSheet<ImageSource>(context:context,builder:(s)=>SafeArea(child:Wrap(children:[ListTile(leading:const Icon(Icons.photo_library_rounded),title:const Text('انتخاب از گالری'),onTap:()=>Navigator.pop(s,ImageSource.gallery)),ListTile(leading:const Icon(Icons.camera_alt_rounded),title:const Text('دوربین'),onTap:()=>Navigator.pop(s,ImageSource.camera))])));if(source==null)return;final file=await ImagePicker().pickImage(source:source,imageQuality:85,maxWidth:1200);if(file==null)return;setState(()=>busy=true);try{final bytes=await file.readAsBytes();final path='channels/${widget.conversationId}/avatar-${DateTime.now().millisecondsSinceEpoch}.jpg';await db.storage.from('avatars').uploadBinary(path,bytes,fileOptions:const FileOptions(upsert:true,contentType:'image/jpeg'));final url=db.storage.from('avatars').getPublicUrl(path);final x=c!;await db.rpc('update_group_settings',params:{'p_conversation_id':widget.conversationId,'p_title':x['title'],'p_description':x['description'],'p_avatar_url':url,'p_is_public':x['is_public']??false,'p_username':x['username'],'p_join_approval':x['join_approval']??false,'p_only_admins_can_post':x['only_admins_can_post']??true,'p_only_admins_can_add':x['only_admins_can_add']??false,'p_auto_delete_seconds':x['auto_delete_seconds']??0,'p_allow_reactions':x['allow_reactions']??true});
+  Future<void> changeAvatar()async{if(!canEditChannel||busy||c==null)return;final source=await showModalBottomSheet<ImageSource>(context:context,builder:(s)=>SafeArea(child:Wrap(children:[ListTile(leading:const Icon(Icons.photo_library_rounded),title:const Text('انتخاب از گالری'),onTap:()=>Navigator.pop(s,ImageSource.gallery)),ListTile(leading:const Icon(Icons.camera_alt_rounded),title:const Text('دوربین'),onTap:()=>Navigator.pop(s,ImageSource.camera))])));if(source==null)return;final file=await ImagePicker().pickImage(source:source,imageQuality:85,maxWidth:1200);if(file==null)return;setState(()=>busy=true);try{final bytes=await file.readAsBytes();final path='channels/${widget.conversationId}/avatar-${DateTime.now().millisecondsSinceEpoch}.jpg';await db.storage.from('avatars').uploadBinary(path,bytes,fileOptions:const FileOptions(upsert:true,contentType:'image/jpeg'));final url=db.storage.from('avatars').getPublicUrl(path);final x=c!;await db.rpc('update_group_settings',params:{'p_conversation_id':widget.conversationId,'p_title':x['title'],'p_description':x['description'],'p_avatar_url':url,'p_is_public':x['is_public']??false,'p_username':x['username'],'p_join_approval':x['join_approval']??false,'p_only_admins_can_post':x['only_admins_can_post']??true,'p_only_admins_can_add':x['only_admins_can_add']??false,'p_auto_delete_seconds':x['auto_delete_seconds']??0,'p_allow_reactions':x['allow_reactions']??true});
       final persistedAvatar=await db.from('conversations').select('avatar_url').eq('id',widget.conversationId).single();
       if(persistedAvatar['avatar_url']?.toString()!=url)throw StateError('عکس کانال از سرور تأیید نشد.');
       if(mounted)setState(()=>c={...x,...persistedAvatar});
       await load();toast('عکس کانال تغییر کرد و از سرور تأیید شد.');}catch(e){toast('تغییر عکس کانال ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
 
   Future<void> removeAvatar() async {
-    if (!canManage || busy || c == null) return;
+    if (!canEditChannel || busy || c == null) return;
     final oldUrl = (c!['avatar_url'] ?? '').toString().trim();
     if (oldUrl.isEmpty) return;
     final confirmed = await showDialog<bool>(
@@ -341,7 +344,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
   }
 
   Future<void> removeSubscriber(String userId) async {
-    if (!canManage || busy || userId == c?['created_by']?.toString()) return;
+    if (!canRemoveSubscribers || busy || userId == c?['created_by']?.toString()) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -374,7 +377,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
   }
 
   Future<void> addSubscribers() async {
-    if (!canManage || busy) return;
+    if (!canAddSubscribers || busy) return;
     final actor = db.auth.currentUser?.id;
     if (actor == null) { toast('برای افزودن مشترک باید وارد حساب شوید.'); return; }
     final existing = subscribers.map((m) => (m['user_id'] ?? '').toString()).toSet();
@@ -577,7 +580,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                                 subtitle: Text('${(person['username'] ?? '').toString().isEmpty ? '' : '@${person['username']} · '}$role'),
                                 trailing: isOwner
                                     ? const Icon(Icons.lock_rounded)
-                                    : (canManage
+                                    : ((canRemoveSubscribers || owner)
                                         ? PopupMenuButton<String>(
                                             enabled: !busy,
                                             onSelected: (value) {
@@ -619,7 +622,8 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                                                     title: Text('بازگرداندن به مشترک'),
                                                   ),
                                                 ),
-                                              const PopupMenuItem(
+                                              if (canRemoveSubscribers)
+                                                const PopupMenuItem(
                                                 value: 'remove',
                                                 child: ListTile(
                                                   contentPadding: EdgeInsets.zero,
@@ -644,7 +648,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
     search.dispose();
   }
 
-  Future<void> edit()async{if(!canManage||c==null)return;final t=TextEditingController(text:'${c!['title']??widget.title}'),d=TextEditingController(text:'${c!['description']??''}'),u=TextEditingController(text:'${c!['username']??''}');await showDialog(context:context,builder:(q)=>AlertDialog(title:const Text('ویرایش کانال'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:t,decoration:const InputDecoration(labelText:'نام کانال')),TextField(controller:u,decoration:const InputDecoration(labelText:'نام کاربری',prefixText:'@')),TextField(controller:d,maxLines:3,decoration:const InputDecoration(labelText:'توضیحات'))]),actions:[TextButton(onPressed:()=>Navigator.pop(q),child:const Text('لغو')),FilledButton(onPressed:(){Navigator.pop(q);save(title:t.text.trim(),description:d.text.trim(),username:u.text.trim().replaceFirst('@',''));},child:const Text('ذخیره'))]));t.dispose();d.dispose();u.dispose();}
+  Future<void> edit()async{if(!canEditChannel||c==null)return;final t=TextEditingController(text:'${c!['title']??widget.title}'),d=TextEditingController(text:'${c!['description']??''}'),u=TextEditingController(text:'${c!['username']??''}');await showDialog(context:context,builder:(q)=>AlertDialog(title:const Text('ویرایش کانال'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:t,decoration:const InputDecoration(labelText:'نام کانال')),TextField(controller:u,decoration:const InputDecoration(labelText:'نام کاربری',prefixText:'@')),TextField(controller:d,maxLines:3,decoration:const InputDecoration(labelText:'توضیحات'))]),actions:[TextButton(onPressed:()=>Navigator.pop(q),child:const Text('لغو')),FilledButton(onPressed:(){Navigator.pop(q);save(title:t.text.trim(),description:d.text.trim(),username:u.text.trim().replaceFirst('@',''));},child:const Text('ذخیره'))]));t.dispose();d.dispose();u.dispose();}
   Future<void> delete()async{if(!owner||busy)return;final ok=await showDialog<bool>(context:context,builder:(q)=>AlertDialog(title:const Text('حذف کامل کانال'),content:const Text('کانال و پیام‌های آن برای همه حذف می‌شود.'),actions:[TextButton(onPressed:()=>Navigator.pop(q,false),child:const Text('لغو')),FilledButton(style:FilledButton.styleFrom(backgroundColor:Theme.of(q).colorScheme.error,foregroundColor:Theme.of(q).colorScheme.onError),onPressed:()=>Navigator.pop(q,true),child:const Text('حذف دائمی'))]))??false;if(!ok)return;setState(()=>busy=true);try{await db.rpc('delete_channel',params:{'p_conversation_id':widget.conversationId});if(mounted)Navigator.pop(context,true);}catch(e){toast('حذف ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
   @override void initState(){super.initState();load();}
   @override Widget build(BuildContext context) {
@@ -673,7 +677,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
           Card(
             child: ListTile(
               leading: GestureDetector(
-                onTap: canManage && !busy ? changeAvatar : null,
+                onTap: canEditChannel && !busy ? changeAvatar : null,
                 child: CircleAvatar(
                   radius: 26,
                   backgroundImage: (x['avatar_url'] ?? '').toString().isEmpty
@@ -687,7 +691,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
               subtitle: Text('${subscribers.length} مشترک • ${x['is_public'] == true ? 'عمومی' : 'خصوصی'}'),
               trailing: IconButton(
                 tooltip: 'ویرایش نام و توضیحات',
-                onPressed: canManage && !busy ? edit : null,
+                onPressed: canEditChannel && !busy ? edit : null,
                 icon: const Icon(Icons.edit_outlined),
               ),
             ),
@@ -704,7 +708,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                   title: Text('مشاهده مشترکین • ${subscribers.length}'),
                   onTap: showSubscribers,
                 ),
-                if (canManage)
+                if (canAddSubscribers)
                   ListTile(
                     leading: const Icon(Icons.person_add_alt_1_rounded),
                     title: const Text('افزودن مشترک'),
@@ -725,7 +729,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                       ? 'همه می‌توانند کانال را پیدا کنند.'
                       : 'کانال خصوصی است و فقط با دعوت قابل دسترسی است.'),
                   value: x['is_public'] == true,
-                  onChanged: canManage && !busy ? (v) => save(public: v) : null,
+                  onChanged: canEditChannel && !busy ? (v) => save(public: v) : null,
                 ),
                 if (canManage)
                   ListTile(
