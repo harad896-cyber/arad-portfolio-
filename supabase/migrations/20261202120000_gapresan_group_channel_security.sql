@@ -201,7 +201,7 @@ begin
     return jsonb_build_object('status','pending_approval','conversation_id',v_link.conversation_id);
   end if;
   insert into public.conversation_members(conversation_id,user_id,role)
-  values(v_link.conversation_id,v_uid,case when v_type='channel' then 'subscriber' else 'member' end)
+  values(v_link.conversation_id,v_uid,'member')
   on conflict(conversation_id,user_id) do nothing;
   return jsonb_build_object('status','joined','conversation_id',v_link.conversation_id);
 end $$;
@@ -218,7 +218,7 @@ begin
   if p_approve then
     select c.type into v_type from public.conversations c where c.id=v_request.conversation_id;
     insert into public.conversation_members(conversation_id,user_id,role)
-    values(v_request.conversation_id,v_request.user_id,case when v_type='channel' then 'subscriber' else 'member' end)
+    values(v_request.conversation_id,v_request.user_id,'member')
     on conflict(conversation_id,user_id) do nothing;
   end if;
   insert into public.conversation_security_audit(conversation_id,actor_id,action,target_user_id,details)
@@ -353,7 +353,7 @@ begin
   if not public.has_conversation_permission(p_conversation_id,'add_members',auth.uid()) then raise exception 'permission_denied' using errcode='42501'; end if;
   if not exists(select 1 from public.conversations where id=p_conversation_id and type='channel') then raise exception 'not_channel'; end if;
   insert into public.conversation_members(conversation_id,user_id,role)
-  select p_conversation_id,x,'subscriber' from unnest(coalesce(p_user_ids,array[]::uuid[])) x
+  select p_conversation_id,x,'member' from unnest(coalesce(p_user_ids,array[]::uuid[])) x
   where x<>auth.uid() on conflict(conversation_id,user_id) do nothing;
   get diagnostics v_added=row_count;
   return v_added;
