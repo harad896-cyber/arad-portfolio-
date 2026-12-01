@@ -466,6 +466,14 @@ class _ProfilePageState extends State<ProfilePage> {
       if (source == null || !mounted) return;
       final picked = await ImagePicker().pickImage(source: source);
       if (picked == null || !mounted) return;
+      final extension = picked.path.split('.').last.toLowerCase();
+      final allowedExtensions = {'jpg', 'jpeg', 'png', 'webp'};
+      final allowedMimeTypes = {'image/jpeg', 'image/png', 'image/webp'};
+      if (!allowedExtensions.contains(extension) ||
+          (picked.mimeType != null && !allowedMimeTypes.contains(picked.mimeType))) {
+        showMsg(context, 'فقط عکس‌های JPG، PNG و WebP پذیرفته می‌شوند.');
+        return;
+      }
       final original = await picked.readAsBytes();
       final compressed = ProfileImageProcessor.compressToJpeg(original);
       if (!mounted) return;
