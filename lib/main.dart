@@ -6001,62 +6001,54 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
-      // 3) Fetch exactly one newest non-deleted message per conversation.
-      // The RPC avoids the old 1,000-row global cap and per-chat fallback queries.
+      // 3) Load the latest preview and unread counters concurrently.
+      // Both requests are independent once the visible conversation IDs are known;
+      // running them together removes one full network round-trip from chat-list load.
       final latestByConversation = <String, Map<String, dynamic>>{};
       final unreadByConversation = <String, int>{};
       var previewRpcSucceeded = false;
-      try {
-        final previewRows = await supabase.rpc(
-          'get_conversation_latest_messages',
-          params: {'p_conversation_ids': visibleIds},
-        ).timeout(const Duration(seconds: 10));
-        for (final row in List<Map<String, dynamic>>.from(previewRows as List)) {
-          final id = row['conversation_id']?.toString() ?? '';
-          if (id.isNotEmpty) latestByConversation[id] = row;
-        }
-        // An empty result is valid: it means these conversations have no
-        // visible, non-deleted messages yet. Do not issue N extra requests.
-        previewRpcSucceeded = true;
-      } catch (previewRpcError) {
-        // Backward compatibility while the additive SQL migration is pending.
-        debugPrint('Latest-message RPC unavailable; using compatible fallback: $previewRpcError');
+
+      final previewFuture = () async {
         try {
-          final messageResponse = await supabase
-              .from('messages')
-              .select('id,conversation_id,sender_id,body,message_type,created_at,read_at,deleted_at')
-              .inFilter('conversation_id', visibleIds)
-              .isFilter('deleted_at', null)
-              .order('created_at', ascending: false)
-              .order('id', ascending: false)
-              .limit(1000)
-              .timeout(const Duration(seconds: 10));
-          for (final row in List<Map<String, dynamic>>.from(messageResponse as List)) {
-            final id = row['conversation_id']?.toString() ?? '';
-            if (id.isNotEmpty) latestByConversation.putIfAbsent(id, () => row);
-          }
-        } catch (messageError) {
-          debugPrint('Latest-message fallback query failed; keeping chat list: $messageError');
+          final response = await supabase.rpc(
+            'get_conversation_latest_messages',
+            params: {'p_conversation_ids': visibleIds},
+          ).timeout(const Duration(seconds: 10));
+          previewRpcSucceeded = true;
+          return List<Map<String, dynamic>>.from(response as List);
+        } catch (previewRpcError) {
+          debugPrint('Latest-message RPC unavailable; using compatible fallback: $previewRpcError');
+          return <Map<String, dynamic>>[];
+        }
+      }();
+
+      final unreadFuture = () async {
+        try {
+          final response = await supabase.rpc('get_unread_counts')
+              .timeout(const Duration(seconds: 8));
+          return List<Map<String, dynamic>>.from(response as List);
+        } catch (unreadError) {
+          debugPrint('Per-account unread counts unavailable: $unreadError');
+          return <Map<String, dynamic>>[];
+        }
+      }();
+
+      final rpcResults = await Future.wait<dynamic>([previewFuture, unreadFuture]);
+      for (final row in rpcResults[0] as List<Map<String, dynamic>>) {
+        final id = row['conversation_id']?.toString() ?? '';
+        if (id.isNotEmpty) latestByConversation[id] = row;
+      }
+      for (final row in rpcResults[1] as List<Map<String, dynamic>>) {
+        final conversationId = row['conversation_id']?.toString() ?? '';
+        final count = int.tryParse(row['unread_count']?.toString() ?? '0') ?? 0;
+        if (conversationId.isNotEmpty && count > 0) {
+          unreadByConversation[conversationId] = count;
         }
       }
 
-      // The RPC counts messages against message_reads for auth.uid(), so
-      // unread badges remain private to the signed-in account and require one
-      // bounded request rather than fetching every message receipt.
-      try {
-        final unreadRows = await supabase.rpc('get_unread_counts')
-            .timeout(const Duration(seconds: 8));
-        for (final row in List<Map<String, dynamic>>.from(unreadRows as List)) {
-          final conversationId = row['conversation_id']?.toString() ?? '';
-          final count = int.tryParse(row['unread_count']?.toString() ?? '0') ?? 0;
-          if (conversationId.isNotEmpty && count > 0) {
-            unreadByConversation[conversationId] = count;
-          }
-        }
-      } catch (unreadError) {
-        // Keep the chat list visible if the unread-count RPC is unavailable.
-        debugPrint('Per-account unread counts unavailable: $unreadError');
-      }
+      // An empty preview result is valid and must not trigger per-chat queries.
+      // Only use the bounded legacy fallback when the new RPC itself failed.
+      // This preserves the current empty-chat behavior without an N+1 request storm.
 
       // Older deployments retain the previous bounded fallback. Run it only
       // when the new RPC is not installed, never after a successful empty result.
