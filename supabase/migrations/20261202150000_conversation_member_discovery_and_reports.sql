@@ -23,7 +23,7 @@ create or replace function public.search_conversation_addable_users(
 ) returns table(id uuid, username text, display_name text, avatar_url text)
 language plpgsql stable security definer set search_path=''
 as $$
-declare v_q text:=btrim(coalesce(p_query,''));
+declare v_q text:=regexp_replace(btrim(coalesce(p_query,'')),'^@','');
 begin
   if auth.uid() is null then raise exception using errcode='42501',message='not_authenticated'; end if;
   if char_length(v_q)<2 or char_length(v_q)>80 then raise exception 'search_query_invalid'; end if;
