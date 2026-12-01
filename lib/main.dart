@@ -14023,10 +14023,14 @@ class _ChatPageState extends State<ChatPage> {
                     _replyPreview(m),
                     content,
                     SizedBox(height: 3),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('${_dateLabel(m['created_at'])}  ${_time(m['created_at'])}', style: TextStyle(fontSize: 10,  color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant)),
+                    GestureDetector(
+                      onTap: mine && m['__queued'] == true
+                          ? () => _retryQueuedMessage(m['client_message_id']?.toString() ?? '')
+                          : null,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('${_dateLabel(m['created_at'])}  ${_time(m['created_at'])}', style: TextStyle(fontSize: 10,  color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant)),
                         if (m['edited_at'] != null) ...[
                           SizedBox(width: 4),
                           Text(trUi('ویرایش‌شده'), style: TextStyle(fontSize: 9, color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant, fontStyle: FontStyle.italic)),
@@ -14049,7 +14053,7 @@ class _ChatPageState extends State<ChatPage> {
                           SizedBox(width: 2),
                           Text(
                             m['__pending'] == true
-                                ? (m['__queued'] == true ? trUi('در صف ارسال') : trUi('در حال ارسال'))
+                                ? (m['__queued'] == true ? trUi('در صف ارسال • برای تلاش دوباره لمس کنید') : trUi('در حال ارسال'))
                                 : isRead
                                     ? (_chatType == 'group' && receiptList != null
                                         ? '${trUi('دیده‌شده')} ${receiptList.length}'
@@ -14066,7 +14070,8 @@ class _ChatPageState extends State<ChatPage> {
                             ),
                           ),
                         ],
-                      ],
+                        ],
+                      ),
                     ),
                     _reactionRow(m),
                   ],
