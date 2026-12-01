@@ -123,13 +123,6 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
     }
   }
 
-  String scopeLabel(String value) => switch (value) {
-    'all_members' => 'همه اعضا',
-    'admins_only' => 'فقط مدیران',
-    'owner_only' => 'فقط مالک',
-    _ => value,
-  };
-
   Future<void> reviewRequest(String id, bool approve) async {
     try {
       await db.rpc('review_conversation_join_request', params: {'p_request_id': id, 'p_approve': approve});
