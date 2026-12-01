@@ -4,6 +4,7 @@ class ConversationActionBar extends StatelessWidget {
   final String type;
   final bool muted;
   final bool canCreateInvite;
+  final bool canRevokeInvite;
   final bool canAddMembers;
   final bool isAdmin;
   final VoidCallback onToggleMute;
@@ -23,6 +24,7 @@ class ConversationActionBar extends StatelessWidget {
     required this.type,
     required this.muted,
     required this.canCreateInvite,
+    required this.canRevokeInvite,
     required this.canAddMembers,
     required this.isAdmin,
     required this.onToggleMute,
@@ -53,14 +55,14 @@ class ConversationActionBar extends StatelessWidget {
       (icon: Icons.search_rounded, label: 'جستجو', action: onSearch, hint: null, selected: false),
       if (isChannel) ...[
         (icon: Icons.info_outline_rounded, label: 'اطلاعات کانال', action: onInfo, hint: null, selected: false),
-        if (canCreateInvite) (icon: Icons.link_rounded, label: 'لینک دعوت', action: onInvite, hint: null, selected: false),
+        if (canCreateInvite || canRevokeInvite) (icon: Icons.link_rounded, label: 'مدیریت لینک دعوت', action: onInvite, hint: null, selected: false),
         if (canCreateInvite) (icon: Icons.copy_rounded, label: 'کپی لینک', action: onCopyLink, hint: null, selected: false),
         if (isAdmin)
           (icon: Icons.edit_note_rounded, label: 'ارسال پست', action: onSendPost, hint: null, selected: false),
       ] else ...[
         (icon: Icons.people_alt_rounded, label: 'اعضا', action: onMembers, hint: null, selected: false),
         if (canAddMembers) (icon: Icons.person_add_alt_1_rounded, label: 'افزودن عضو', action: onAddMembers, hint: null, selected: false),
-        if (canCreateInvite) (icon: Icons.link_rounded, label: 'لینک دعوت', action: onInvite, hint: null, selected: false),
+        if (canCreateInvite || canRevokeInvite) (icon: Icons.link_rounded, label: 'مدیریت لینک دعوت', action: onInvite, hint: null, selected: false),
         if (canCreateInvite) (icon: Icons.copy_rounded, label: 'کپی لینک', action: onCopyLink, hint: null, selected: false),
         (icon: Icons.info_outline_rounded, label: 'اطلاعات گروه', action: onInfo, hint: null, selected: false),
       ],
