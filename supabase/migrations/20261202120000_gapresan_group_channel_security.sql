@@ -532,7 +532,9 @@ as $$
 declare v_cid uuid; v_target uuid;
 begin
   if tg_op='INSERT' then v_cid:=new.conversation_id; v_target:=new.user_id;
-    if v_target<>auth.uid() and not public.has_conversation_permission(v_cid,'add_members',auth.uid()) then
+    if v_target<>auth.uid()
+       and not public.has_conversation_permission(v_cid,'add_members',auth.uid())
+       and not public.has_conversation_permission(v_cid,'approve_join',auth.uid()) then
       raise exception 'add_member_permission_denied' using errcode='42501';
     end if;
     return new;
@@ -616,3 +618,20 @@ begin
   end if;
   return new;
 end $$;
+
+
+create or replace function public.list_conversation_join_requests(p_conversation_id uuid)
+returns table(id uuid,user_id uuid,created_at timestamptz)
+language plpgsql stable security definer set search_path=''
+as $$
+begin
+  if not public.has_conversation_permission(p_conversation_id,'approve_join',auth.uid()) then
+    raise exception 'permission_denied' using errcode='42501';
+  end if;
+  return query select r.id,r.user_id,r.created_at
+    from public.conversation_join_requests r
+    where r.conversation_id=p_conversation_id and r.status='pending'
+    order by r.created_at asc;
+end $$;
+revoke all on function public.list_conversation_join_requests(uuid) from public,anon;
+grant execute on function public.list_conversation_join_requests(uuid) to authenticated;
