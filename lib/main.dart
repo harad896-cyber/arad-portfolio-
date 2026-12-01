@@ -13099,27 +13099,24 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _copyGroupLink() async {
+    if (_conversationAccess?.can('create_invite_link') != true) {
+      if (mounted) showMsg(context, 'برای ساخت لینک دعوت، مجوز مدیر لازم است.');
+      return;
+    }
     try {
-      final c = Map<String, dynamic>.from(await supabase.from('conversations')
-          .select('type,username,is_public').eq('id', widget.id).single());
-      if (c['type'] == 'direct') return;
-      final username = (c['username'] ?? '').toString().trim();
-      if (c['is_public'] == true && username.isNotEmpty) {
-        final link = 'arad://group/${Uri.encodeComponent(username)}';
-        await Clipboard.setData(ClipboardData(text: link));
-        if (mounted) showMsg(context, 'لینک عمومی گروه کپی شد. با زدن روی آن در آراد، صفحه گروه باز می‌شود.');
-        return;
-      }
+      final conversation = Map<String, dynamic>.from(await supabase.from('conversations')
+          .select('type').eq('id', widget.id).single());
+      if (conversation['type'] == 'direct') return;
       if (!mounted) return;
       await Navigator.push(context, MaterialPageRoute(
         builder: (_) => ConversationInvitePage(
           conversationId: widget.id,
           title: widget.title,
-          type: c['type']?.toString() ?? 'group',
+          type: conversation['type']?.toString() ?? 'group',
         ),
       ));
     } catch (e) {
-      if (mounted) showMsg(context, 'ساخت لینک گروه ناموفق بود: ${_friendlyError(e.toString())}');
+      if (mounted) showMsg(context, 'ساخت لینک دعوت ناموفق بود: ${_friendlyError(e.toString())}');
     }
   }
 
@@ -15122,23 +15119,11 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _shareConversation() async {
-    try {
-      final row=await supabase.from('conversations').select('username,is_public,title')
-          .eq('id',widget.id).maybeSingle();
-      final username=(row?['username'] ?? '').toString().trim();
-      final title=(row?['title'] ?? widget.title).toString();
-      if(row?['is_public']==true && username.isNotEmpty) {
-        await Share.share('$title\nگروه یا کانال عمومی در گپ‌رسان\narad://group/${Uri.encodeComponent(username)}');
-        return;
-      }
-      if (_conversationAccess?.can('create_invite_link') == true) {
-        await _openConversationInvite();
-      } else if (mounted) {
-        showMsg(context,'برای اشتراک‌گذاری این گفتگوی خصوصی، مدیر باید مجوز ساخت لینک دعوت را فعال کند.');
-      }
-    } catch(e) {
-      if(mounted) showMsg(context,'اشتراک‌گذاری ناموفق بود: ${_friendlyError(e.toString())}');
+    if (_conversationAccess?.can('create_invite_link') != true) {
+      if (mounted) showMsg(context, 'برای اشتراک‌گذاری لینک دعوت، مجوز ساخت لینک لازم است.');
+      return;
     }
+    await _openConversationInvite();
   }
 
   void _focusPostComposer() {
