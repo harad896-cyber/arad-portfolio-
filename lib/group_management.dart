@@ -7,6 +7,7 @@ import 'channel_management.dart';
 import 'polish_widgets.dart';
 import 'conversation_permission_matrix_page.dart';
 import 'conversation_security_service.dart';
+import 'conversation_join_requests_page.dart';
 
 class GroupProfilePage extends StatefulWidget {
   final String conversationId;
@@ -22,7 +23,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   List<Map<String, dynamic>> auditEvents = [];
   Map<String, Map<String, dynamic>> profiles = {};
   int onlineCount = 0;
-  bool loading = true, admin = false, owner = false, busy = false, canAddMembers = false, canRemoveMembers = false, canEditGroup = false, canMuteMembers = false;
+  bool loading = true, admin = false, owner = false, busy = false, canAddMembers = false, canRemoveMembers = false, canEditGroup = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   String? loadError;
 
@@ -144,6 +145,9 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         canRemoveMembers = access.can('remove_members');
         canEditGroup = access.can('edit_group_info');
         canMuteMembers = access.can('mute_members');
+        canApproveJoin = access.can('approve_join');
+        canCreateInvite = access.can('create_invite_link');
+        canRevokeInvite = access.can('revoke_invite_link');
         memberRestrictions = {for (final r in restrictions) r['user_id'].toString(): r};
         loading = false;
       });
@@ -493,8 +497,9 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       Card(child: Column(children: [
         ListTile(leading: const Icon(Icons.people_alt_rounded), title: const Text('اعضای گروه'), subtitle: Text('${members.length} عضو • ${onlineCount} فعال'), trailing: const Icon(Icons.chevron_left), onTap: showMembers),
         if (canAddMembers) ListTile(leading: const Icon(Icons.person_add_alt_1_rounded), title: const Text('افزودن اعضا از مخاطبین'), subtitle: const Text('انتخاب مخاطب و افزودن مستقیم به گروه'), trailing: const Icon(Icons.chevron_left), onTap: addMembersFromContacts),
-        if (admin) const Divider(height: 1),
-        if (admin) ListTile(leading: const Icon(Icons.link_rounded), title: const Text('لینک گروه'), subtitle: const Text('ساخت، کپی، اشتراک‌گذاری و باطل کردن لینک دعوت'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInvitePage(conversationId: widget.conversationId, title: title, type: 'group')))),
+        if (canManageInvite || canApproveJoin || admin) const Divider(height: 1),
+        if (canManageInvite) ListTile(leading: const Icon(Icons.link_rounded), title: const Text('لینک دعوت'), subtitle: const Text('ساخت، کپی، اشتراک‌گذاری و باطل کردن لینک دعوت'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInvitePage(conversationId: widget.conversationId, title: title, type: 'group')))),
+        if (canApproveJoin) ListTile(leading: const Icon(Icons.how_to_reg_rounded), title: const Text('درخواست‌های عضویت'), subtitle: const Text('بررسی و تأیید درخواست‌های ورود به گروه'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationJoinRequestsPage(conversationId: widget.conversationId, title: title, type: 'group')))),
         if (admin) ListTile(leading: const Icon(Icons.admin_panel_settings_rounded), title: const Text('تنظیمات و مدیریت گروه'), subtitle: const Text('اعضا، مدیران، مشخصات و دسترسی‌ها'), trailing: const Icon(Icons.chevron_left), onTap: openManagement),
         const Divider(height: 1),
         ListTile(leading: Icon(owner ? Icons.delete_forever_rounded : Icons.logout_rounded), title: Text(owner ? 'حذف کامل گروه' : 'خروج از گروه', style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(owner ? 'برای همه حذف می‌شود' : 'فقط شما خارج می‌شوید'), onTap: owner ? deleteGroup : leaveGroup),
@@ -532,7 +537,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   Map<String, dynamic>? group;
   List<Map<String, dynamic>> members = [];
   Map<String, Map<String, dynamic>> profiles = {};
-  bool loading = true, busy = false, admin = false, owner = false, canEditGroup = false, canRemoveMembers = false, canAddMembers = false, canDeleteMessages = false, canMuteMembers = false;
+  bool loading = true, busy = false, admin = false, owner = false, canEditGroup = false, canRemoveMembers = false, canAddMembers = false, canDeleteMessages = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   String memberQuery = '';
   String? loadError;
@@ -594,6 +599,9 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         canDeleteMessages = access.can('delete_messages');
         canEditGroup = access.can('edit_group_info');
         canMuteMembers = access.can('mute_members');
+        canApproveJoin = access.can('approve_join');
+        canCreateInvite = access.can('create_invite_link');
+        canRevokeInvite = access.can('revoke_invite_link');
         memberRestrictions = {
           for (final restriction in restrictions)
             restriction['user_id'].toString(): restriction,
@@ -1033,7 +1041,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         ]),
       )),
     );
-    if (!admin && !canAddMembers && !canRemoveMembers && !canEditGroup && !canMuteMembers) return Scaffold(
+    if (!admin && !canAddMembers && !canRemoveMembers && !canEditGroup && !canMuteMembers && !canApproveJoin) return Scaffold(
       appBar: AppBar(title: const Text('مدیریت گروه')),
       body: const Center(child: Text('برای مدیریت اعضا یا تنظیمات گروه مجوز لازم دارید.')),
     );
