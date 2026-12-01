@@ -276,12 +276,13 @@ class _ProfilePageState extends State<ProfilePage> {
     if (user == null) return;
     final display = name.text.trim();
     final cleanUsername = username.text.trim().replaceFirst('@', '').toLowerCase();
+    final currentUsername = (profile['username'] ?? '').toString().trim().toLowerCase();
     if (display.isEmpty) { showMsg(context, 'نام نمایشی را وارد کنید.'); return; }
-    if (cleanUsername.isNotEmpty && !RegExp(r'^[a-z0-9_]{5,32}$').hasMatch(cleanUsername)) {
+    if (cleanUsername.isNotEmpty && cleanUsername != currentUsername && !RegExp(r'^[a-z0-9_]{5,32}$').hasMatch(cleanUsername)) {
       showMsg(context, 'آیدی باید ۵ تا ۳۲ کاراکتر و فقط شامل حروف انگلیسی، عدد و زیرخط باشد.');
       return;
     }
-    if (cleanUsername.isNotEmpty && cleanUsername != (profile['username'] ?? '').toString().trim().toLowerCase()) {
+    if (cleanUsername.isNotEmpty && cleanUsername != currentUsername) {
       try {
         final duplicate = await supabase.from('profiles')
             .select('id')
