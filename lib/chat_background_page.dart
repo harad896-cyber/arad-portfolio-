@@ -81,6 +81,66 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     await appTheme.setBackgroundEffects(false);
   }
 
+  Future<void> _previewPreset(_WallpaperPreset preset) async {
+    final apply = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => Dialog.fullscreen(
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(preset.title),
+            leading: IconButton(
+              tooltip: 'بازگشت',
+              onPressed: () => Navigator.pop(dialogContext, false),
+              icon: const Icon(Icons.arrow_back_rounded),
+            ),
+          ),
+          body: Column(
+            children: [
+              Expanded(
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 4,
+                  child: SizedBox.expand(
+                    child: Image.network(
+                      preset.url,
+                      fit: BoxFit.contain,
+                      filterQuality: FilterQuality.high,
+                      errorBuilder: (_, __, ___) => const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text('تصویر بارگذاری نشد. اتصال اینترنت را بررسی و دوباره تلاش کن.', textAlign: TextAlign.center),
+                        ),
+                      ),
+                      loadingBuilder: (context, child, progress) => progress == null
+                          ? child
+                          : const Center(child: CircularProgressIndicator()),
+                    ),
+                  ),
+                ),
+              ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.pop(dialogContext, true),
+                      icon: const Icon(Icons.wallpaper_rounded),
+                      label: const Text('اعمال این پس‌زمینه'),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (apply == true && mounted) await _select(preset);
+  }
+
   Future<void> _select(_WallpaperPreset preset) async {
     if (loadingId != null) return;
     setState(() => loadingId = preset.id);
@@ -220,9 +280,9 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
             return Material(
               color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(18), clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: loadingId == null ? () => _select(p) : null,
+                onTap: loadingId == null ? () => _previewPreset(p) : null,
                 child: Stack(fit: StackFit.expand, children: [
-                  Image.network(p.url, fit: BoxFit.cover,
+                  Image.network(p.url, fit: BoxFit.cover, filterQuality: FilterQuality.high, gaplessPlayback: true,
                     errorBuilder: (_, __, ___) => Container(
                       color: scheme.surfaceContainerHighest,
                       child: const Center(child: Icon(Icons.broken_image_outlined, size: 30)),
