@@ -129,8 +129,9 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                   child: SizedBox.expand(
                     child: Image.network(
                       preset.url,
+                      cacheWidth: 1200,
+                      filterQuality: FilterQuality.medium,
                       fit: BoxFit.contain,
-                      filterQuality: FilterQuality.high,
                       errorBuilder: (_, __, ___) => const Center(
                         child: Padding(
                           padding: EdgeInsets.all(24),
@@ -311,7 +312,10 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
               child: InkWell(
                 onTap: loadingId == null ? () => _previewPreset(p) : null,
                 child: Stack(fit: StackFit.expand, children: [
-                  Image.network(p.url, fit: BoxFit.cover, filterQuality: FilterQuality.high, gaplessPlayback: true,
+                  // Thumbnails only need a small decoded bitmap. The full
+                  // image is fetched only when the user opens a preview.
+                  Image.network(p.url, cacheWidth: 480, cacheHeight: 420,
+                    fit: BoxFit.cover, filterQuality: FilterQuality.low, gaplessPlayback: true,
                     errorBuilder: (_, __, ___) => Container(
                       color: scheme.surfaceContainerHighest,
                       child: const Center(child: Icon(Icons.broken_image_outlined, size: 30)),
