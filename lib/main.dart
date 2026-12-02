@@ -5835,11 +5835,36 @@ Widget buildGapresanRichLinks(
               queryParameters: {'code': inviteCode}));
             return;
           }
-          final segments = uri.pathSegments;
-          final groupIndex = segments.indexWhere((v) => v == 'group' || v == 'channel');
+          final segments = uri.pathSegments
+              .where((segment) => segment.trim().isNotEmpty)
+              .toList();
+          final host = uri.host.toLowerCase();
+
+          // Resolve GapResan group/channel URLs inside the app rather than
+          // sending users to a browser. Accept both /group/<handle> and
+          // /channel/<handle> regardless of the public-link domain.
+          final groupIndex = segments.indexWhere(
+            (v) => v.toLowerCase() == 'group' || v.toLowerCase() == 'channel',
+          );
           if (groupIndex >= 0 && groupIndex + 1 < segments.length) {
-            await openAradLink(context, Uri(scheme: 'arad', host: 'group',
-              pathSegments: [segments[groupIndex + 1]]));
+            await onUsername(segments[groupIndex + 1].replaceFirst(RegExp(r'^@'), ''));
+            return;
+          }
+
+          // Telegram-style public handles are also understood as GapResan
+          // handles when a user shares t.me/<name> or telegram.me/<name>.
+          if ((host == 't.me' || host == 'www.t.me' ||
+                  host == 'telegram.me' || host == 'www.telegram.me') &&
+              segments.isNotEmpty &&
+              !segments.first.startsWith('+') &&
+              segments.first.toLowerCase() != 'joinchat') {
+            await onUsername(segments.first.replaceFirst(RegExp(r'^@'), ''));
+            return;
+          }
+
+          // Also support links written as /@username on a profile or bio.
+          if (segments.isNotEmpty && segments.first.startsWith('@')) {
+            await onUsername(segments.first.substring(1));
             return;
           }
           await launchUrl(uri, mode: LaunchMode.externalApplication);
