@@ -965,7 +965,14 @@ class _ProfilePageState extends State<ProfilePage> {
                             builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(userRow))));
                           return;
                         }
-                        if (context.mounted) showMsg(context, 'این آیدی پیدا نشد.');
+                        final groupRow = await supabase.from('conversations')
+                          .select('id,type,title,username').eq('username', value.toLowerCase()).maybeSingle();
+                        if (groupRow != null && context.mounted && groupRow['type'] != 'direct') {
+                          await openAradLink(context, Uri(scheme: 'arad', host: 'group',
+                            pathSegments: [value.toLowerCase()]));
+                          return;
+                        }
+                        if (context.mounted) showMsg(context, 'این آیدی کاربر، گروه یا کانال پیدا نشد.');
                       },
                       textColor: s.onSurface,
                       style: const TextStyle(height: 1.65, fontSize: 14),
