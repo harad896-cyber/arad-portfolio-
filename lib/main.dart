@@ -15256,15 +15256,21 @@ class _ChatPageState extends State<ChatPage> {
       final row = await supabase.from('profiles')
           .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
           .eq('username', value).maybeSingle();
-      if (row == null || !mounted) {
-        if (mounted) showMsg(context, 'این نام کاربری پیدا نشد.');
+      if (row != null && mounted) {
+        await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(row)),
+        ));
         return;
       }
-      await Navigator.push(context, MaterialPageRoute(
-        builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(row)),
-      ));
+      final conversation = await supabase.from('conversations')
+          .select('id,type,title,username').eq('username', value).maybeSingle();
+      if (conversation != null && mounted && conversation['type'] != 'direct') {
+        await openAradLink(context, Uri(scheme: 'arad', host: 'group', pathSegments: [value]));
+        return;
+      }
+      if (mounted) showMsg(context, 'این آیدی کاربر، گروه یا کانال پیدا نشد.');
     } catch (e) {
-      if (mounted) showMsg(context, 'باز کردن حساب ناموفق بود: ${_friendlyError(e.toString())}');
+      if (mounted) showMsg(context, 'باز کردن لینک ناموفق بود: ${_friendlyError(e.toString())}');
     }
   }
 
