@@ -11595,7 +11595,6 @@ class _ChatPageState extends State<ChatPage> {
       final callRowsFuture = supabase.from('call_sessions')
           .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at,deleted_at')
           .eq('conversation_id', widget.id)
-          .isFilter('deleted_at', null)
           .order('created_at', ascending: true)
           .limit(80)
           .timeout(Duration(seconds: 4))
@@ -13231,18 +13230,8 @@ class _ChatPageState extends State<ChatPage> {
         .eq('id', id)
         .select('id').maybeSingle();
       if (updated == null) throw StateError('سابقه تماس حذف نشد.');
-      await supabase.from('messages').insert({
-        'conversation_id': call['conversation_id'],
-        'sender_id': uid,
-        'body': 'سابقه تماس حذف شد',
-        'message_type': 'system',
-      });
-      if (mounted) {
-        setState(() {
-          callSessions.removeWhere((row) => row['id']?.toString() == id);
-          timelineItems.removeWhere((row) => row['__kind'] == 'call' && row['id']?.toString() == id);
-        });
-      }
+      // Keep a shared tombstone in the chat timeline so both participants
+      // see that the call record was removed, without retaining its details.
       await load();
     } catch (e) {
       if (mounted) showMsg(context, 'حذف سابقه تماس ناموفق بود: ${_friendlyError(e.toString())}');
@@ -14251,6 +14240,28 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _callHistoryTile(Map<String, dynamic> c) {
+    if (c['deleted_at'] != null) {
+      return Center(
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: .72),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .55)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.delete_outline_rounded, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              const SizedBox(width: 7),
+              Text('سابقه تماس حذف شد',
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12, fontStyle: FontStyle.italic)),
+            ],
+          ),
+        ),
+      );
+    }
     final uid = supabase.auth.currentUser?.id;
     final incoming = c['callee_id']?.toString() == uid;
     final video = c['call_type']?.toString() == 'video';
