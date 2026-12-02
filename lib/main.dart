@@ -10495,12 +10495,20 @@ class _ChatPageState extends State<ChatPage> {
   bool get _canPostToConversation {
     if (!_chatTypeReady) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
-    return _conversationAccess?.can('send_messages') ?? false;
+    final access = _conversationAccess;
+    if (access == null || !access.can('send_messages')) return false;
+    // A channel is a broadcast feed: subscribers and moderators never get
+    // the composer, even if an old role-matrix row accidentally grants SEND.
+    if (_chatType == 'channel') return access.role == 'owner' || access.role == 'admin';
+    return true;
   }
   bool get _canSendMedia {
     if (!_chatTypeReady) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
-    return _conversationAccess?.can('send_media') ?? false;
+    final access = _conversationAccess;
+    if (access == null || !access.can('send_media')) return false;
+    if (_chatType == 'channel') return access.role == 'owner' || access.role == 'admin';
+    return true;
   }
   String? _localChatTitle;
   String _groupAvatarUrl = '';
