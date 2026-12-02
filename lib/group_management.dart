@@ -1091,7 +1091,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           const SizedBox(height: 8),
           Card(
             child: ExpansionTile(
-              initiallyExpanded: true,
+              initiallyExpanded: false,
               leading: const Icon(Icons.people_alt_outlined),
               title: const Text('اعضا و مدیران'),
               subtitle: const Text('افزودن عضو و تعیین یا برداشتن مدیر'),
@@ -1164,6 +1164,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           ),
           Card(
             child: ExpansionTile(
+              initiallyExpanded: true,
               leading: const Icon(Icons.tune_rounded),
               title: const Text('تنظیمات اصلی گروه'),
               subtitle: const Text('حریم گروه و اجازه ارسال پیام'),
@@ -1185,6 +1186,38 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   value: group!['only_admins_can_post'] == true,
                   onChanged: canEditGroup && !busy
                       ? (value) => updateSettings(adminsPost: value) : null,
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text('تأیید مدیر برای ورود اعضای جدید'),
+                  subtitle: const Text('درخواست عضویت پیش از ورود باید تأیید شود.'),
+                  value: group!['join_approval'] == true,
+                  onChanged: canEditGroup && !busy
+                      ? (value) => updateSettings(approval: value) : null,
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text('فقط مدیران عضو اضافه کنند'),
+                  subtitle: const Text('افزودن مستقیم عضو برای اعضای عادی بسته می‌شود.'),
+                  value: group!['only_admins_can_add'] == true,
+                  onChanged: canEditGroup && !busy
+                      ? (value) => updateSettings(adminsAdd: value) : null,
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text('فعال‌بودن واکنش‌ها'),
+                  subtitle: const Text('اعضا بتوانند به پیام‌ها واکنش نشان دهند.'),
+                  value: group!['allow_reactions'] != false,
+                  onChanged: canEditGroup && !busy
+                      ? (value) => updateSettings(reactions: value) : null,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.timer_outlined),
+                  title: const Text('حذف خودکار پیام‌ها'),
+                  subtitle: Text(autoDeleteLabel((group!['auto_delete_seconds'] as num?)?.toInt() ?? 0)),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: canEditGroup && !busy ? chooseAutoDelete : null,
                 ),
                 if (canManageInvite) const Divider(height: 1),
                 if (canManageInvite)
