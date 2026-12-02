@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -214,7 +213,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
 
   Widget _preview() {
     final provider = hasImage
-        ? FileImage(File(appTheme.backgroundImagePath!)) : null;
+        ? MemoryImage(appTheme.backgroundImageBytes!) : null;
     return ClipRRect(
       borderRadius: BorderRadius.circular(23),
       child: Container(
