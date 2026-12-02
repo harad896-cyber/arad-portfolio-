@@ -28,7 +28,7 @@ begin
     end if;
 
     v_role := public.conversation_actor_role(new.conversation_id, v_actor);
-    if v_role not in ('owner', 'admin') then
+    if coalesce(v_role, '') not in ('owner', 'admin') then
       raise exception using errcode = '42501', message = 'channel_admins_only';
     end if;
   end if;
@@ -80,7 +80,7 @@ begin
   end if;
 
   v_role := public.conversation_actor_role(old.id, auth.uid());
-  if v_role not in ('owner', 'admin') then
+  if coalesce(v_role, '') not in ('owner', 'admin') then
     raise exception using errcode = '42501', message = 'group_admins_only';
   end if;
 
