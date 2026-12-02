@@ -11592,8 +11592,9 @@ class _ChatPageState extends State<ChatPage> {
       // Call history is independent of messages/profiles; start it immediately
       // so it overlaps the rest of the chat hydration instead of adding latency.
       final callRowsFuture = supabase.from('call_sessions')
-          .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at')
+          .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at,deleted_at')
           .eq('conversation_id', widget.id)
+          .isFilter('deleted_at', null)
           .order('created_at', ascending: true)
           .limit(80)
           .timeout(Duration(seconds: 4))
@@ -13140,7 +13141,7 @@ class _ChatPageState extends State<ChatPage> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(trUi('حذف برای همه')),
-        content: Text(trUi('این پیام برای همه اعضای گفتگو حذف می‌شود.')),
+        content: Text('محتوا برای همه پاک می‌شود و فقط پیام «این پیام حذف شد» باقی می‌ماند.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(trUi('انصراف'))),
           FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(trUi('حذف'))),
@@ -13149,34 +13150,107 @@ class _ChatPageState extends State<ChatPage> {
     );
     if (ok != true) return;
     final messageId = '${message['id']}';
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
     final previousTimeline = List<Map<String, dynamic>>.from(timelineItems);
     final previousMessages = List<Map<String, dynamic>>.from(messages);
-    // Remove it from this screen immediately instead of waiting for a full chat reload.
+    final notice = <String, dynamic>{
+      ...message,
+      'body': 'این پیام حذف شد',
+      'message_type': 'system',
+      'edited_at': null,
+      'deleted_at': null,
+      '__kind': 'message',
+    };
     if (mounted) setState(() {
-      timelineItems.removeWhere((item) => item['__kind'] == 'message' && '${item['id']}' == messageId);
-      messages.removeWhere((item) => '${item['id']}' == messageId);
+      messages = messages.map((row) => '${row['id']}' == messageId ? {...row, ...notice} : row).toList();
+      timelineItems = timelineItems.map((row) =>
+        row['__kind'] == 'message' && '${row['id']}' == messageId ? notice : row).toList();
     });
     try {
-      await _setLocalMessageHidden(messageId, true);
       final updated = await supabase.from('messages').update({
-        'deleted_at': DateTime.now().toUtc().toIso8601String(),
-        'body': null,
-      }).eq('id', message['id']).eq('sender_id', supabase.auth.currentUser!.id)
+        'body': 'این پیام حذف شد',
+        'message_type': 'system',
+        'edited_at': null,
+        'deleted_at': null,
+        'reply_to': null,
+      }).eq('id', message['id']).eq('sender_id', uid)
+        .isFilter('deleted_at', null)
         .select('id').maybeSingle();
       if (updated == null) {
-        throw StateError('پیام در سرور حذف نشد؛ دسترسی حذف برای این پیام تأیید نشد.');
+        throw StateError('پیام در سرور حذف نشد؛ اجازه حذف برای همه تأیید نشد.');
       }
+
+      // Remove media/reaction metadata so the deleted payload cannot be opened
+      // from shared-media views or restored from a stale attachment lookup.
+      try {
+        final rows = List<Map<String, dynamic>>.from(
+          await supabase.from('message_attachments').select('storage_path')
+            .eq('message_id', message['id']));
+        final paths = rows.map((row) => row['storage_path']?.toString() ?? '')
+          .where((path) => path.isNotEmpty).toList();
+        if (paths.isNotEmpty) {
+          try { await supabase.storage.from('chat-media').remove(paths); } catch (_) {}
+        }
+        await supabase.from('message_attachments').delete().eq('message_id', message['id']);
+      } catch (_) {}
+      try { await supabase.from('message_reactions').delete().eq('message_id', message['id']); } catch (_) {}
+      try { await supabase.from('message_read_receipts').delete().eq('message_id', message['id']); } catch (_) {}
+      reactions.remove(messageId);
+      attachments.remove(messageId);
+      readReceipts.remove(messageId);
       await _saveCachedChat(messages);
-      // Realtime propagates the deletion to other members; avoid blocking this
-      // screen on a redundant full history reload.
+      // The row remains as a synchronized tombstone for every member, not as
+      // the original text/media. Realtime UPDATE refreshes other devices.
     } catch (e) {
-      await _setLocalMessageHidden(messageId, false);
       if (mounted) setState(() {
         timelineItems = previousTimeline;
         messages = previousMessages;
       });
       await _saveCachedChat(previousMessages);
       if (mounted) showMsg(context, 'حذف برای همه ناموفق بود: ${_friendlyError(e.toString())}');
+    }
+  }
+
+  Future<void> _deleteCallHistoryForEveryone(Map<String, dynamic> call) async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || (call['caller_id']?.toString() != uid && call['callee_id']?.toString() != uid)) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف سابقه تماس برای هر دو طرف'),
+        content: const Text('رد تماس از تاریخچه هر دو طرف برداشته می‌شود و یک اطلاع کوتاه در گفتگو نمایش داده می‌شود.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final id = call['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    try {
+      final stamp = DateTime.now().toUtc().toIso8601String();
+      final updated = await supabase.from('call_sessions')
+        .update({'deleted_at': stamp, 'deleted_by': uid})
+        .eq('id', id)
+        .select('id').maybeSingle();
+      if (updated == null) throw StateError('سابقه تماس حذف نشد.');
+      await supabase.from('messages').insert({
+        'conversation_id': call['conversation_id'],
+        'sender_id': uid,
+        'body': 'سابقه تماس حذف شد',
+        'message_type': 'system',
+      });
+      if (mounted) {
+        setState(() {
+          callSessions.removeWhere((row) => row['id']?.toString() == id);
+          timelineItems.removeWhere((row) => row['__kind'] == 'call' && row['id']?.toString() == id);
+        });
+      }
+      await load();
+    } catch (e) {
+      if (mounted) showMsg(context, 'حذف سابقه تماس ناموفق بود: ${_friendlyError(e.toString())}');
     }
   }
 
@@ -14198,31 +14272,34 @@ class _ChatPageState extends State<ChatPage> {
                     ? 'تماس ${video ? 'تصویری' : 'صوتی'} دریافتی'
                     : 'تماس ${video ? 'تصویری' : 'صوتی'} خروجی';
     final duration = _callDuration(c);
-    return Align(
-      alignment: Alignment.center,
-      child: Container(
-        margin: const EdgeInsets.only(top: 5, bottom: 9),
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: .10),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: color.withValues(alpha: .18)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(missed ? Icons.phone_missed_rounded : (incoming ? Icons.call_received_rounded : Icons.call_made_rounded), size: 19, color: color),
-            SizedBox(width: 7),
-            Icon(video ? Icons.videocam_rounded : Icons.call_rounded, size: 18, color: color),
-            SizedBox(width: 7),
-            Text(title, style: TextStyle(fontWeight: FontWeight.w800, color: color)),
-            if (duration.isNotEmpty) ...[
+    return GestureDetector(
+      onLongPress: () => _deleteCallHistoryForEveryone(c),
+      child: Align(
+        alignment: Alignment.center,
+        child: Container(
+          margin: const EdgeInsets.only(top: 5, bottom: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: .10),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: color.withValues(alpha: .18)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(missed ? Icons.phone_missed_rounded : (incoming ? Icons.call_received_rounded : Icons.call_made_rounded), size: 19, color: color),
               SizedBox(width: 7),
-              Text(trUi('• $duration'), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              Icon(video ? Icons.videocam_rounded : Icons.call_rounded, size: 18, color: color),
+              SizedBox(width: 7),
+              Text(title, style: TextStyle(fontWeight: FontWeight.w800, color: color)),
+              if (duration.isNotEmpty) ...[
+                SizedBox(width: 7),
+                Text(trUi('• $duration'), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ],
+              SizedBox(width: 7),
+              Text(_time(c['created_at'] ?? c['started_at']), style: TextStyle(fontSize: 10.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ],
-            SizedBox(width: 7),
-            Text(_time(c['created_at'] ?? c['started_at']), style: TextStyle(fontSize: 10.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ],
+          ),
         ),
       ),
     );
@@ -14282,7 +14359,23 @@ class _ChatPageState extends State<ChatPage> {
     Widget content;
     final ludoInviteMatch = RegExp(r'^\[\[GAPRESAN_LUDO_INVITE\]\]([0-9a-fA-F-]+)\|(\d{6})$').firstMatch(body);
     final stickerMatch = RegExp(r'^\[\[ARAD_STICKER\]\](.*?)\|(.*)$').firstMatch(body);
-    if (ludoInviteMatch != null) {
+    final isDeletionNotice = m['message_type'] == 'system' &&
+        (body == 'این پیام حذف شد' || body == 'سابقه تماس حذف شد');
+    if (isDeletionNotice) {
+      content = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.delete_outline_rounded, size: 16, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 6),
+          Text(body, style: TextStyle(
+            color: scheme.onSurfaceVariant,
+            fontStyle: FontStyle.italic,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          )),
+        ],
+      );
+    } else if (ludoInviteMatch != null) {
       final token = ludoInviteMatch.group(1)!;
       final code = ludoInviteMatch.group(2)!;
       content = InkWell(
@@ -14397,11 +14490,11 @@ class _ChatPageState extends State<ChatPage> {
           // A normal tap must not open an action sheet; that made ordinary
           // reading and scrolling feel like every message was a button.
           // Long-press is the deliberate action gesture, double-tap reacts.
-          onLongPress: () {
+          onLongPress: isDeletionNotice ? null : () {
             if (_composerFocus.hasFocus) _composerFocus.unfocus();
             showMessageActions(m);
           },
-          onDoubleTap: _canReactInConversation ? () => reactTo(m, '❤️') : null,
+          onDoubleTap: !isDeletionNotice && _canReactInConversation ? () => reactTo(m, '❤️') : null,
           child: Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
