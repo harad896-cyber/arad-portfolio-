@@ -26,6 +26,34 @@ class GapResanChatTheme {
   static Color composerBorder(ColorScheme scheme, bool dark) =>
       scheme.primary.withValues(alpha: dark ? .30 : .20);
 
+  /// Cat wallpapers are complete chat skins: each wallpaper selects matching
+  /// outgoing/incoming bubbles instead of applying one generic pink palette.
+  static int _catTone(String style) {
+    if (style.contains('cat-orange')) return 0xFFE58D43;
+    if (style.contains('cat-kitten')) return 0xFFE99C7C;
+    if (style.contains('cat-sleepy')) return 0xFF9BA7E8;
+    if (style.contains('cat-playful')) return 0xFFE8B65F;
+    if (style.contains('cat-curious')) return 0xFF78B8D7;
+    return 0xFFD98EAF;
+  }
+
+  static Color catOutgoingBubble(String style, bool dark) {
+    final tone = Color(_catTone(style));
+    return dark ? Color.lerp(tone, const Color(0xFF241622), .28)! : tone;
+  }
+
+  static Color catIncomingBubble(String style, bool dark) {
+    final tone = Color(_catTone(style));
+    return dark
+        ? Color.lerp(tone, const Color(0xFF17131B), .78)!
+        : Color.lerp(tone, Colors.white, .88)!;
+  }
+
+  static String catPaw(String style) =>
+      style.contains('cat-orange') ? '🐾' :
+      style.contains('cat-sleepy') ? '🐈' :
+      style.contains('cat-playful') ? '🐾' : '🐱';
+
   static BorderRadius bubbleRadius(bool mine, {bool grouped = false}) =>
       BorderRadius.only(
         topLeft: Radius.circular(!mine && grouped ? 9 : 21),
@@ -58,7 +86,8 @@ class GapResanChatTheme {
 
 /// A tiny animated companion shown when one of the cat chat skins is active.
 class ChatCatCompanion extends StatefulWidget {
-  const ChatCatCompanion({super.key});
+  final String style;
+  const ChatCatCompanion({super.key, this.style = 'photo_cat-white'});
 
   @override
   State<ChatCatCompanion> createState() => _ChatCatCompanionState();
@@ -100,7 +129,13 @@ class _ChatCatCompanionState extends State<ChatCatCompanion>
             BoxShadow(color: Color(0x22C85E91), blurRadius: 8, offset: Offset(0, 2)),
           ],
         ),
-        child: const Text('🐱', style: TextStyle(fontSize: 17)),
+        child: Text(
+          widget.style.contains('cat-orange') ? '🐈' :
+          widget.style.contains('cat-sleepy') ? '😺' :
+          widget.style.contains('cat-playful') ? '🐈‍⬛' :
+          widget.style.contains('cat-curious') ? '🐱' : '🐾',
+          style: const TextStyle(fontSize: 17),
+        ),
       ),
     );
   }
