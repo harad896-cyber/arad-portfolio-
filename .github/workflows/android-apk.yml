@@ -3,6 +3,7 @@ name: Build Gapresan Android APK
 on:
   push:
     branches:
+      - feature/gapresan-call-delete-cat-skins
       - feature/gapresan-dice-prototype
     paths:
       - 'lib/**'
