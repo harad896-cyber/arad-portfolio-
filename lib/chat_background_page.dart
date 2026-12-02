@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -22,7 +22,7 @@ class ChatBackgroundPage extends StatefulWidget {
 
 class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
   static const int _maxBytes = 700 * 1024;
-  static const categories = ['همه', 'کهکشان', 'موسیقی', 'کاراکتر', 'طبیعت', 'شهر و هنر'];
+  static const categories = ['همه', 'کهکشان', 'موسیقی', 'انیمه', 'گربه‌ها', 'کاراکتر', 'طبیعت', 'شهر و هنر'];
   static const presets = <_WallpaperPreset>[
     _WallpaperPreset('nebula', 'سحابی آبی', 'کهکشان', 'فضای عمیق و ستاره‌ها', 'https://images.unsplash.com/photo-1462331940025-496dfbfc7564?fit=crop&w=960&q=72&fm=jpg', 0xFF69B8FF),
     _WallpaperPreset('milky-way', 'راه شیری', 'کهکشان', 'آسمان پرستاره واقعی', 'https://images.unsplash.com/photo-1534796636912-3b95b3ab5986?fit=crop&w=960&q=72&fm=jpg', 0xFF9D8BFF),
@@ -30,7 +30,13 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     _WallpaperPreset('studio', 'استودیو موسیقی', 'موسیقی', 'سازها و نور صحنه', 'https://images.unsplash.com/photo-1511379938547-c1f69419868d?fit=crop&w=960&q=72&fm=jpg', 0xFFFF9B75),
     _WallpaperPreset('headphones', 'هدفون و صدا', 'موسیقی', 'فضای شنیدن موسیقی', 'https://images.unsplash.com/photo-1505774903704-9b6b7b6d2b7c?fit=crop&w=960&q=72&fm=jpg', 0xFF78BFFF),
     _WallpaperPreset('vinyl', 'صفحه موسیقی', 'موسیقی', 'حس نوستالژیک و گرم', 'https://images.unsplash.com/photo-1461360228754-6e81c478b882?fit=crop&w=960&q=72&fm=jpg', 0xFFFFC078),
-    _WallpaperPreset('anime', 'کاراکتر هنری', 'کاراکتر', 'تصویرسازی و هنر دیجیتال', 'https://images.unsplash.com/photo-1578632767115-351597cf2477?fit=crop&w=960&q=72&fm=jpg', 0xFFFF83B8),
+    _WallpaperPreset('anime', 'انیمه هنری', 'انیمه', 'تصویرسازی ژاپنی با رنگ‌های زنده', 'https://images.unsplash.com/photo-1578632767115-351597cf2477?fit=crop&w=960&q=78&fm=jpg', 0xFFFF83B8),
+    _WallpaperPreset('anime-night', 'انیمه شبانه', 'انیمه', 'فضای شب و نورهای سینمایی', 'https://images.unsplash.com/photo-1614583225154-5fcdda07019e?fit=crop&w=960&q=78&fm=jpg', 0xFF9D8BFF),
+    _WallpaperPreset('anime-pastel', 'انیمه پاستلی', 'انیمه', 'رنگ‌های ملایم و فانتزی', 'https://images.unsplash.com/photo-1601850494422-3c3f9c4a4b9b?fit=crop&w=960&q=78&fm=jpg', 0xFFFFA8C8),
+    _WallpaperPreset('cat-white', 'گربه سفید', 'گربه‌ها', 'گربه بامزه با پس‌زمینه روشن', 'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?fit=crop&w=960&q=78&fm=jpg', 0xFFFFC5D8),
+    _WallpaperPreset('cat-kitten', 'بچه گربه', 'گربه‌ها', 'چهره نزدیک و دوست‌داشتنی', 'https://images.unsplash.com/photo-1573865526739-10659fec78a5?fit=crop&w=960&q=78&fm=jpg', 0xFFFFB8A0),
+    _WallpaperPreset('cat-sleepy', 'گربه خواب‌آلود', 'گربه‌ها', 'قالب آرام و نرم برای گفتگو', 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?fit=crop&w=960&q=78&fm=jpg', 0xFFB8C9FF),
+    _WallpaperPreset('cat-playful', 'گربه بازیگوش', 'گربه‌ها', 'گربه پرانرژی و بانمک', 'https://images.unsplash.com/photo-1495360010541-f48722b34f7d?fit=crop&w=960&q=78&fm=jpg', 0xFFFFD18B),
     _WallpaperPreset('portrait', 'پرتره سینمایی', 'کاراکتر', 'حال‌وهوای فیلم و شخصیت', 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?fit=crop&w=960&q=72&fm=jpg', 0xFFDAA5FF),
     _WallpaperPreset('aurora', 'شفق قطبی', 'طبیعت', 'نورهای رنگی در آسمان', 'https://images.unsplash.com/photo-1531366936337-7c912a4589a7?fit=crop&w=960&q=72&fm=jpg', 0xFF65E3C0),
     _WallpaperPreset('mountain', 'کوهستان', 'طبیعت', 'منظره واقعی و آرام', 'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?fit=crop&w=960&q=72&fm=jpg', 0xFF8DC9A8),
@@ -51,7 +57,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
   String? loadingId;
   bool picking = false;
 
-  bool get hasImage => (appTheme.backgroundImageBase64 ?? '').isNotEmpty;
+  bool get hasImage => (appTheme.backgroundImagePath ?? '').isNotEmpty;
   List<_WallpaperPreset> get visiblePresets => category == 'همه'
       ? presets : presets.where((p) => p.category == category).toList();
 
@@ -74,7 +80,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
 
   Future<void> _applyPhoto(Uint8List source, {String style = 'photo_gallery', int? accent}) async {
     final bytes = await _compress(source);
-    await appTheme.setBackgroundImage(base64Encode(bytes));
+    await appTheme.setBackgroundImageBytes(bytes);
     await appTheme.setBackgroundSeed(0xFF101722);
     if (accent != null) await appTheme.setSeed(accent);
     await appTheme.setBackgroundStyle(style);
@@ -208,7 +214,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
 
   Widget _preview() {
     final provider = hasImage
-        ? MemoryImage(base64Decode(appTheme.backgroundImageBase64!)) : null;
+        ? FileImage(File(appTheme.backgroundImagePath!)) : null;
     return ClipRRect(
       borderRadius: BorderRadius.circular(23),
       child: Container(
