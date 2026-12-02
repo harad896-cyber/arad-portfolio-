@@ -6720,7 +6720,9 @@ class _HomePageState extends State<HomePage> {
     String title = 'تماس ورودی';
     try {
       final c = await supabase.from('conversations').select('type,title').eq('id', row['conversation_id']).maybeSingle();
-      if (c != null && (c['title'] ?? '').toString().trim().isNotEmpty) {
+      // Never ring a group/channel for this one-to-one WebRTC flow.
+      if (c == null || c['type'] != 'direct') return;
+      if ((c['title'] ?? '').toString().trim().isNotEmpty) {
         title = c['title'].toString();
       } else {
         final callerId = row['caller_id']?.toString();
