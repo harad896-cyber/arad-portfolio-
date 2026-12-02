@@ -5847,7 +5847,6 @@ Widget buildGapresanRichLinks(
           final host = uri.host.toLowerCase();
           final segments = uri.pathSegments
               .where((segment) => segment.trim().isNotEmpty)
-              .map(Uri.decodeComponent)
               .toList();
 
           // App-native user links open the matching profile; group and channel
