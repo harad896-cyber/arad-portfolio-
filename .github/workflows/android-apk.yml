@@ -46,6 +46,25 @@ jobs:
             flutter create --platforms=android --org com.gapresan --project-name arad_messenger .
           fi
 
+      - name: Install Android NDK (retry transient SDK download failures)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          NDK_VERSION="28.2.13676358"
+          for attempt in 1 2 3; do
+            rm -rf "$SDK_ROOT/ndk/$NDK_VERSION" "$SDK_ROOT/.temp"/*
+            if yes | "$SDKMANAGER" --licenses >/dev/null && "$SDKMANAGER" --install "ndk;$NDK_VERSION"; then
+              test -x "$SDK_ROOT/ndk/$NDK_VERSION/ndk-build"
+              exit 0
+            fi
+            echo "NDK installation attempt $attempt failed; retrying..."
+            sleep $((attempt * 10))
+          done
+          echo "Unable to install Android NDK $NDK_VERSION after 3 attempts."
+          exit 1
+
       - name: Resolve dependencies
         run: flutter pub get
 
