@@ -1545,7 +1545,7 @@ class AppThemeController extends ChangeNotifier {
       if (legacyImage != null && legacyImage.isNotEmpty) {
         try {
           final directory = await getApplicationSupportDirectory();
-          final file = File('${directory.path}/gapresan-wallpaper-${key.hashCode}.jpg');
+          final file = File('${directory.path}/gapresan-wallpaper-${key}.jpg');
           await file.writeAsBytes(base64Decode(legacyImage), flush: true);
           nextImagePath = file.path;
           await p.setString('chat_background_image_path_$key', nextImagePath);
@@ -1587,10 +1587,14 @@ class AppThemeController extends ChangeNotifier {
     if (bytes.isEmpty) throw StateError('تصویر خالی است.');
     final key = _scope;
     final directory = await getApplicationSupportDirectory();
-    final file = File('${directory.path}/gapresan-wallpaper-${key.hashCode}.jpg');
+    final oldPath = backgroundImagePath;
+    final file = File('${directory.path}/gapresan-wallpaper-${key}-${DateTime.now().microsecondsSinceEpoch}.jpg');
     await file.writeAsBytes(bytes, flush: true);
     final p = await SharedPreferences.getInstance();
     await p.setString('chat_background_image_path_$key', file.path);
+    if (oldPath != null && oldPath != file.path) {
+      try { final oldFile = File(oldPath); if (await oldFile.exists()) await oldFile.delete(); } catch (_) {}
+    }
     await p.remove('chat_background_image_$key');
     backgroundImageBase64 = null;
     backgroundImagePath = file.path;
