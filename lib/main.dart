@@ -15551,7 +15551,7 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                       if (appTheme.backgroundStyle.startsWith('photo_cat')) ...[
                         const SizedBox(width: 5),
-                        const Text('🐱', style: TextStyle(fontSize: 15)),
+                        const ChatCatCompanion(),
                       ],
                     ],
                   ),
