@@ -7982,49 +7982,27 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                 ),
               ),
               SizedBox(height: 14),
-              Tooltip(
-                message: trUi('برای کپی نام لمس کنید'),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () async {
-                    final value = displayName.trim();
-                    if (value.isEmpty) return;
-                    try {
-                      await Clipboard.setData(ClipboardData(text: value));
-                      if (context.mounted) showMsg(context, 'نام کاربر کپی شد: $value');
-                    } catch (_) {
-                      if (context.mounted) showMsg(context, 'کپی نام ناموفق بود.');
-                    }
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
-                      Flexible(child: Text(displayName, textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900))),
-                      SizedBox(width: 6),
-                      Icon(Icons.copy_rounded, size: 15, color: s.onSurfaceVariant),
-                      if (verified) ...[SizedBox(width: 7), AnimatedVerifiedBadge(size: 19)],
-                    ]),
-                  ),
-                ),
-              ),
+              Text(displayName, textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+              if (verified) ...[SizedBox(height: 5), AnimatedVerifiedBadge(size: 19)],
               if (username.isNotEmpty) Padding(
                 padding: const EdgeInsets.only(top: 5),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () async {
-                    final value = '@$username';
-                    try {
-                      await Clipboard.setData(ClipboardData(text: value));
-                      if (context.mounted) showMsg(context, 'نام کاربری کپی شد: $value');
-                    } catch (_) {
-                      if (context.mounted) showMsg(context, 'کپی نام کاربری ناموفق بود.');
-                    }
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    child: Text(trUi('@$username'), style: TextStyle(color: s.primary, fontSize: 14, fontWeight: FontWeight.w800)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('@$username', textDirection: TextDirection.ltr,
+                    style: TextStyle(color: s.primary, fontSize: 14, fontWeight: FontWeight.w800)),
+                  const SizedBox(width: 7),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                    padding: EdgeInsets.zero,
+                    tooltip: 'کپی آیدی کاربر',
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: '@$username'));
+                      if (context.mounted) showMsg(context, 'آیدی کاربر کپی شد.');
+                    },
+                    icon: Icon(Icons.copy_rounded, size: 15, color: s.onSurfaceVariant),
                   ),
-                ),
+                ]),
               ),
               SizedBox(height: 4),
               Text(isSelf ? 'پروفایل شما' : (isFriend ? 'دوست شما' : (isContact ? 'در فهرست مخاطبین شما' : 'پروفایل کاربر')), style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
@@ -8062,7 +8040,29 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
           Card(child: Column(children: [
             if (bio.isNotEmpty) ListTile(
               leading: Icon(Icons.format_quote_rounded, color: s.primary),
-              title: Text(bio, textAlign: TextAlign.start, style: TextStyle(height: 1.5)),
+              title: buildGapresanRichLinks(
+                context, bio,
+                onUsername: (value) async {
+                  final userRow = await supabase.from('profiles')
+                    .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+                    .eq('username', value.toLowerCase()).maybeSingle();
+                  if (userRow != null && context.mounted) {
+                    await Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(userRow))));
+                    return;
+                  }
+                  final groupRow = await supabase.from('conversations')
+                    .select('id,type,title,username').eq('username', value.toLowerCase()).maybeSingle();
+                  if (groupRow != null && context.mounted && groupRow['type'] != 'direct') {
+                    await openAradLink(context, Uri(scheme: 'arad', host: 'group',
+                      pathSegments: [value.toLowerCase()]));
+                  } else if (context.mounted) {
+                    showMsg(context, 'این آیدی پیدا نشد.');
+                  }
+                },
+                textColor: s.onSurface,
+                style: const TextStyle(height: 1.5),
+              ),
               subtitle: Text(trUi('بیوگرافی')),
             ) else ListTile(leading: Icon(Icons.format_quote_rounded), title: Text(trUi('بیوگرافی ثبت نشده است'))),
             if (username.isNotEmpty) Divider(height: 1),
