@@ -13154,8 +13154,6 @@ class _ChatPageState extends State<ChatPage> {
     );
     if (ok != true) return;
     final messageId = '${message['id']}';
-    final uid = supabase.auth.currentUser?.id;
-    if (uid == null) return;
     final previousTimeline = List<Map<String, dynamic>>.from(timelineItems);
     final previousMessages = List<Map<String, dynamic>>.from(messages);
     final notice = <String, dynamic>{
