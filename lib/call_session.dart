@@ -115,6 +115,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
       _startCallStatusMonitor();
       await _createPeerConnection();
       if (_ending || !mounted) return;
+      if (_acceptRequested && _pendingOfferSdp != null && !_acceptedIncoming) {
+        unawaited(_acceptIncoming());
+      }
       if (mounted) {
         setState(() {
           _starting = false;
