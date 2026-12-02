@@ -1164,24 +1164,18 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           Card(
             child: ExpansionTile(
               leading: const Icon(Icons.tune_rounded),
-              title: const Text('اختیارات گروه'),
-              subtitle: const Text('عمومی یا خصوصی بودن و شیوه عضویت'),
+              title: const Text('تنظیمات اصلی گروه'),
+              subtitle: const Text('حریم گروه و اجازه ارسال پیام'),
               children: [
                 SwitchListTile(
                   title: const Text('گروه عمومی'),
                   subtitle: Text(group!['is_public'] == true
-                      ? 'همه می‌توانند گروه را پیدا کنند.'
-                      : 'گروه خصوصی است و فقط با دعوت قابل دسترسی است.'),
+                      ? 'گروه برای همه قابل پیدا کردن است.'
+                      : 'ورود فقط با لینک دعوت امکان‌پذیر است.'),
                   value: group!['is_public'] == true,
                   onChanged: canEditGroup && !busy ? changePublicVisibility : null,
                 ),
-                SwitchListTile(
-                  title: const Text('تأیید عضویت توسط مدیر'),
-                  subtitle: const Text('درخواست ورود قبل از عضویت بررسی می‌شود.'),
-                  value: group!['join_approval'] == true,
-                  onChanged: canEditGroup && !busy
-                      ? (v) => updateSettings(approval: v) : null,
-                ),
+                const Divider(height: 1),
                 SwitchListTile(
                   title: const Text('فقط مدیران پیام بفرستند'),
                   subtitle: Text(group!['only_admins_can_post'] == true
@@ -1189,44 +1183,17 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                       : 'همه اعضای گروه می‌توانند پیام بفرستند.'),
                   value: group!['only_admins_can_post'] == true,
                   onChanged: canEditGroup && !busy
-                      ? (v) => updateSettings(adminsPost: v) : null,
+                      ? (value) => updateSettings(adminsPost: value) : null,
                 ),
-                SwitchListTile(
-                  title: const Text('فقط مدیران عضو اضافه کنند'),
-                  value: group!['only_admins_can_add'] == true,
-                  onChanged: canEditGroup && !busy
-                      ? (v) => updateSettings(adminsAdd: v) : null,
-                ),
-                if (admin)
+                if (canManageInvite) const Divider(height: 1),
+                if (canManageInvite)
                   ListTile(
-                    leading: const Icon(Icons.admin_panel_settings_rounded),
-                    title: const Text('ماتریس دسترسی نقش‌ها'),
-                    subtitle: const Text('تنظیم جداگانه مجوز مدیر، ناظر و عضو'),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(
-                      builder: (_) => ConversationPermissionMatrixPage(
-                        conversationId: widget.conversationId,
-                        title: widget.title,
-                      ),
-                    )),
-                  ),
-                ListTile(
-                  leading: const Icon(Icons.link_rounded),
-                  title: const Text('لینک دعوت گروه'),
-                  onTap: (canCreateInvite || canRevokeInvite) ? () => Navigator.push(context, MaterialPageRoute(
-                    builder: (_) => ConversationInvitePage(
-                      conversationId: widget.conversationId,
-                      title: widget.title,
-                      type: 'group',
-                    ),
-                  )) : null,
-                ),
-                if (canApproveJoin)
-                  ListTile(
-                    leading: const Icon(Icons.how_to_reg_rounded),
-                    title: const Text('درخواست‌های عضویت'),
-                    subtitle: const Text('بررسی و تأیید درخواست‌های ورود به گروه'),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(
-                      builder: (_) => ConversationJoinRequestsPage(
+                    leading: const Icon(Icons.link_rounded),
+                    title: const Text('لینک دعوت گروه'),
+                    subtitle: const Text('ساخت، کپی یا باطل‌کردن لینک ورود'),
+                    trailing: const Icon(Icons.chevron_left_rounded),
+                    onTap: busy ? null : () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => ConversationInvitePage(
                         conversationId: widget.conversationId,
                         title: widget.title,
                         type: 'group',
