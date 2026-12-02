@@ -10496,6 +10496,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _canManageConversation = false;
   bool _canModerateConversation = false;
   bool _chatTypeReady = false;
+  bool _groupOnlyAdminsCanPost = false;
   ConversationAccess? _conversationAccess;
   String? _lastSecureInviteUrl;
   String? _lastSecureInviteId;
@@ -10508,6 +10509,7 @@ class _ChatPageState extends State<ChatPage> {
     // A channel is a broadcast feed: subscribers and moderators never get
     // the composer, even if an old role-matrix row accidentally grants SEND.
     if (_chatType == 'channel') return access.role == 'owner' || access.role == 'admin';
+    if (_groupOnlyAdminsCanPost) return access.role == 'owner' || access.role == 'admin';
     return true;
   }
   bool get _canSendMedia {
@@ -10516,6 +10518,7 @@ class _ChatPageState extends State<ChatPage> {
     final access = _conversationAccess;
     if (access == null || !access.can('send_media')) return false;
     if (_chatType == 'channel') return access.role == 'owner' || access.role == 'admin';
+    if (_groupOnlyAdminsCanPost) return access.role == 'owner' || access.role == 'admin';
     return true;
   }
   String? _localChatTitle;
@@ -11363,19 +11366,20 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _loadChatType() async {
     try {
       final r = await supabase.from('conversations')
-          .select('type').eq('id', widget.id).maybeSingle()
+          .select('type,only_admins_can_post').eq('id', widget.id).maybeSingle()
           .timeout(const Duration(seconds: 6));
       if (!mounted || r == null) return;
       final resolvedType = (r['type'] ?? 'direct').toString();
       setState(() {
         _chatType = resolvedType;
+        _groupOnlyAdminsCanPost = resolvedType == 'group' && r['only_admins_can_post'] == true;
         _canManageConversation = false;
         _canModerateConversation = false;
         _conversationAccess = null;
         _chatTypeReady = false;
       });
       if (resolvedType != 'group' && resolvedType != 'channel') {
-        if (mounted) setState(() => _chatTypeReady = true);
+        if (mounted) setState(() { _groupOnlyAdminsCanPost = false; _chatTypeReady = true; });
         return;
       }
       final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
@@ -11392,6 +11396,7 @@ class _ChatPageState extends State<ChatPage> {
         _canManageConversation = false;
         _canModerateConversation = false;
         _conversationAccess = null;
+        _groupOnlyAdminsCanPost = false;
         _chatTypeReady = false;
       });
     }
