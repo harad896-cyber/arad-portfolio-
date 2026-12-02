@@ -10538,23 +10538,32 @@ class _ChatPageState extends State<ChatPage> {
   Timer? _typingStopTimer;
   Timer? _typingExpiryTimer;
   String? _chatBackgroundImageData;
+  Uint8List? _chatBackgroundImageBytes;
   ImageProvider? _chatBackgroundImage;
 
   ImageProvider? _resolvedChatBackgroundImage() {
     final path = appTheme.backgroundImagePath;
-    if (path == null || path.isEmpty) {
+    final bytes = appTheme.backgroundImageBytes;
+    if (path == null || path.isEmpty || bytes == null || bytes.isEmpty) {
       _chatBackgroundImageData = null;
+      _chatBackgroundImageBytes = null;
       _chatBackgroundImage = null;
       return null;
     }
-    if (path != _chatBackgroundImageData) {
+
+    // The local wallpaper file can finish loading after the chat route has
+    // already built. Cache by both path AND byte-buffer identity, otherwise a
+    // null provider cached for the same path hides the image until navigation.
+    if (path != _chatBackgroundImageData ||
+        !identical(bytes, _chatBackgroundImageBytes)) {
       try {
         _chatBackgroundImageData = path;
-        final bytes = appTheme.backgroundImageBytes;
-        _chatBackgroundImage = bytes == null ? null : MemoryImage(bytes);
+        _chatBackgroundImageBytes = bytes;
+        _chatBackgroundImage = MemoryImage(bytes);
       } catch (error) {
         debugPrint('Chat wallpaper load failed: $error');
         _chatBackgroundImageData = path;
+        _chatBackgroundImageBytes = bytes;
         _chatBackgroundImage = null;
       }
     }
