@@ -5788,7 +5788,11 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
   final scheme = uri.scheme.toLowerCase();
   if (scheme == 'http' || scheme == 'https') {
     final host = uri.host.toLowerCase();
-    if (host == 'arad-messenger.app' || host == 'www.arad-messenger.app') {
+    final inviteCode = uri.queryParameters['code'];
+    if ((uri.path.contains('conversation-invite') || uri.path.contains('invite-redirect')) &&
+        inviteCode != null && inviteCode.trim().isNotEmpty) {
+      uri = Uri(scheme: 'arad', host: 'invite', queryParameters: {'code': inviteCode});
+    } else if (host == 'arad-messenger.app' || host == 'www.arad-messenger.app') {
       final parts = uri.pathSegments;
       if (parts.isNotEmpty) {
         final kind = parts.first.toLowerCase();
@@ -5906,7 +5910,7 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
       ));
       return;
     }
-    if (host == 'group') {
+    if (host == 'group' || host == 'channel') {
       if (uri.pathSegments.isEmpty) return;
       final key = Uri.decodeComponent(uri.pathSegments.first).trim();
       Map<String, dynamic>? c = await supabase.from('conversations')
@@ -15220,7 +15224,9 @@ class _ChatPageState extends State<ChatPage> {
           _openUsernameProfile(value.substring(1));
           return;
         }
-        final uri = Uri.tryParse(value);
+        final normalized = value.startsWith('www.') || (!value.contains('://') && value.contains('.'))
+            ? 'https://$value' : value;
+        final uri = Uri.tryParse(normalized);
         if (uri != null) openAradLink(context, uri);
       },
     );
