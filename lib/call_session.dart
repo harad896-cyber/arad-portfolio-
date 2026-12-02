@@ -92,6 +92,16 @@ class _CallSessionPageState extends State<CallSessionPage> {
     }
   }
 
+  Future<void> _ensureDirectConversation() async {
+    final row = await supabase.from('conversations')
+        .select('type')
+        .eq('id', widget.conversationId)
+        .maybeSingle();
+    if (row?['type'] != 'direct') {
+      throw Exception('تماس صوتی و تصویری فعلاً فقط در گفتگوی خصوصی دونفره فعال است.');
+    }
+  }
+
   Future<void> _initRenderers() async {
     await _localRenderer?.initialize();
     await _remoteRenderer?.initialize();
@@ -102,6 +112,8 @@ class _CallSessionPageState extends State<CallSessionPage> {
       if (_ending || !mounted) return;
       final uid = supabase.auth.currentUser?.id;
       if (uid == null) throw Exception('برای تماس باید وارد حساب شوید.');
+      await _ensureDirectConversation();
+      if (_ending || !mounted) return;
       _callId = widget.existingCallId;
       _ringingSince = DateTime.now();
       if (_callId == null) throw Exception('شناسه تماس نامعتبر است.');
@@ -192,6 +204,8 @@ class _CallSessionPageState extends State<CallSessionPage> {
       if (_ending || !mounted) return;
       final uid = supabase.auth.currentUser?.id;
       if (uid == null) throw Exception('برای تماس باید وارد حساب شوید.');
+      await _ensureDirectConversation();
+      if (_ending || !mounted) return;
       _peerUserId = await _findPeerUserId();
       if (_ending || !mounted) return;
       if (_peerUserId == null) throw Exception('طرف مقابل این گفت‌وگو پیدا نشد.');
