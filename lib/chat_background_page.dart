@@ -31,7 +31,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     _WallpaperPreset('vinyl', 'صفحه موسیقی', 'موسیقی', 'حس نوستالژیک و گرم', 'https://images.unsplash.com/photo-1461360228754-6e81c478b882?fit=crop&w=960&q=72&fm=jpg', 0xFFFFC078),
     _WallpaperPreset('anime', 'انیمه هنری', 'انیمه', 'تصویرسازی ژاپنی با رنگ‌های زنده', 'https://images.unsplash.com/photo-1578632767115-351597cf2477?fit=crop&w=960&q=78&fm=jpg', 0xFFFF83B8),
     _WallpaperPreset('anime-night', 'انیمه شبانه', 'انیمه', 'فضای شب و نورهای سینمایی', 'https://images.unsplash.com/photo-1614583225154-5fcdda07019e?fit=crop&w=960&q=78&fm=jpg', 0xFF9D8BFF),
-    _WallpaperPreset('anime-pastel', 'انیمه پاستلی', 'انیمه', 'رنگ‌های ملایم و فانتزی', 'https://images.unsplash.com/photo-1601850494422-3c3f9c4a4b9b?fit=crop&w=960&q=78&fm=jpg', 0xFFFFA8C8),
+    _WallpaperPreset('anime-pastel', 'انیمه پاستلی', 'انیمه', 'رنگ‌های ملایم و فانتزی', 'https://images.wallpaperscraft.com/image/single/girl_smile_paint_1041638_2560x1440.jpg', 0xFFFFA8C8),
     _WallpaperPreset('cat-white', 'گربه سفید', 'گربه‌ها', 'گربه بامزه با پس‌زمینه روشن', 'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?fit=crop&w=960&q=78&fm=jpg', 0xFFFFC5D8),
     _WallpaperPreset('cat-kitten', 'بچه گربه', 'گربه‌ها', 'چهره نزدیک و دوست‌داشتنی', 'https://images.unsplash.com/photo-1573865526739-10659fec78a5?fit=crop&w=960&q=78&fm=jpg', 0xFFFFB8A0),
     _WallpaperPreset('cat-sleepy', 'گربه خواب‌آلود', 'گربه‌ها', 'قالب آرام و نرم برای گفتگو', 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?fit=crop&w=960&q=78&fm=jpg', 0xFFB8C9FF),
