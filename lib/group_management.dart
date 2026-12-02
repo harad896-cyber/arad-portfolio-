@@ -144,7 +144,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         admin = access.isManager;
         canAddMembers = access.can('add_members');
         canRemoveMembers = access.can('remove_members');
-        canEditGroup = access.can('edit_group_info');
+        canEditGroup = access.isManager;
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
         canCreateInvite = access.can('create_invite_link');
@@ -598,7 +598,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         canAddMembers = access.can('add_members');
         canRemoveMembers = access.can('remove_members');
         canDeleteMessages = access.can('delete_messages');
-        canEditGroup = access.can('edit_group_info');
+        canEditGroup = access.isManager;
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
         canCreateInvite = access.can('create_invite_link');
@@ -1042,7 +1042,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         ]),
       )),
     );
-    if (!admin && !canAddMembers && !canRemoveMembers && !canEditGroup && !canMuteMembers && !canApproveJoin) return Scaffold(
+    if (!admin) return Scaffold(
       appBar: AppBar(title: const Text('مدیریت گروه')),
       body: const Center(child: Text('برای مدیریت اعضا یا تنظیمات گروه مجوز لازم دارید.')),
     );
