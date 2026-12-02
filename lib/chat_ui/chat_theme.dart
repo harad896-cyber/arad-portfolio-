@@ -143,7 +143,7 @@ class _ChatCatCompanionState extends State<ChatCatCompanion>
           widget.style.contains('cat-orange') ? '🐈' :
           widget.style.contains('cat-sleepy') ? '😺' :
           widget.style.contains('cat-playful') ? '🐈‍⬛' :
-          widget.style.contains('cat-curious') ? '🐱' : '🐾',
+          widget.style.contains('cat-curious') ? '🐱' : '🐱',
           style: const TextStyle(fontSize: 17),
         ),
       ),
