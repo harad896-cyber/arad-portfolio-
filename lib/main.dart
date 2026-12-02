@@ -3381,8 +3381,9 @@ class _CallHistoryPageState extends State<CallHistoryPage> {
       final uid = supabase.auth.currentUser?.id;
       if (uid == null) return;
       final rows = await supabase.from('call_sessions')
-          .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at')
+          .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at,deleted_at')
           .or('caller_id.eq.$uid,callee_id.eq.$uid')
+          .isFilter('deleted_at', null)
           .order('created_at', ascending: false).limit(100);
       if (!mounted) return;
       setState(() { calls = List<Map<String, dynamic>>.from(rows); loading = false; });
@@ -14319,8 +14320,13 @@ class _ChatPageState extends State<ChatPage> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     // Use the active app accent in both light and dark modes so selecting a
     // palette changes real message bubbles, not just the settings preview.
-    final myBubble = GapResanChatTheme.outgoingBubble(scheme, dark);
-    final otherBubble = GapResanChatTheme.incomingBubble(scheme, dark);
+    final catThemeActive = appTheme.backgroundStyle.startsWith('photo_cat');
+    final myBubble = catThemeActive
+        ? const Color(0xFFCE719B).withValues(alpha: .97)
+        : GapResanChatTheme.outgoingBubble(scheme, dark);
+    final otherBubble = catThemeActive
+        ? (dark ? const Color(0xFF493342) : const Color(0xFFFFF0F5))
+        : GapResanChatTheme.incomingBubble(scheme, dark);
     final textColor = mine
         ? Colors.white
         : scheme.onSurface;
@@ -15542,7 +15548,19 @@ class _ChatPageState extends State<ChatPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(_localChatTitle ?? widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15.2, height: 1.15, fontWeight: FontWeight.w800, color: scheme.onSurface)),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(_localChatTitle ?? widget.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 15.2, height: 1.15, fontWeight: FontWeight.w800, color: scheme.onSurface)),
+                      ),
+                      if (appTheme.backgroundStyle.startsWith('photo_cat')) ...[
+                        const SizedBox(width: 5),
+                        const Text('🐱', style: TextStyle(fontSize: 15)),
+                      ],
+                    ],
+                  ),
                   Text(
                     _isSyncing
                         ? 'در حال اتصال…'
