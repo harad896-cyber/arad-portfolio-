@@ -1164,7 +1164,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           ),
           Card(
             child: ExpansionTile(
-              initiallyExpanded: true,
+              initiallyExpanded: false,
               leading: const Icon(Icons.tune_rounded),
               title: const Text('تنظیمات اصلی گروه'),
               subtitle: const Text('حریم گروه و اجازه ارسال پیام'),
