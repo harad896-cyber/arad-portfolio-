@@ -5793,24 +5793,33 @@ Widget buildGapresanRichLinks(
   Color? textColor,
   TextStyle? style,
 }) {
-  final pattern = RegExp(r'(?<![@A-Za-z0-9_])(?:https?://|www\.|arad://|mailto:)[^\s]+|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?:/[^\s]*)?|@[A-Za-z0-9_]{2,32}', caseSensitive: false);
+  // One renderer is shared by chat messages and profile bios. Keep the
+  // recognition rules broad enough for public handles and app invite links.
+  final pattern = RegExp(
+    r'(?<![@A-Za-z0-9_])(?:https?://|www\.|arad://|gapresan://|tg://|mailto:|tel:)[^\s<>]+'
+    r'|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::\d{2,5})?(?:/[^\s<>]*)?(?:\?[^\s<>]*)?(?:#[^\s<>]*)?'
+    r'|@[A-Za-z0-9_]{2,32}',
+    caseSensitive: false,
+  );
   final matches = pattern.allMatches(body).toList();
   if (matches.isEmpty) {
     return Text(body, textDirection: TextDirection.rtl,
       style: (style ?? const TextStyle()).copyWith(color: textColor));
   }
-  const punctuation = '.,!?،؛)]}>';
+  const punctuation = ".,!?،؛)]}>»\"'";
   final spans = <InlineSpan>[];
   var cursor = 0;
   for (final match in matches) {
-    if (match.start > cursor) spans.add(TextSpan(text: body.substring(cursor, match.start)));
+    if (match.start > cursor) {
+      spans.add(TextSpan(text: body.substring(cursor, match.start)));
+    }
     final original = match.group(0)!;
     final isUsername = original.startsWith('@');
     var shown = original;
-    if (!isUsername) {
-      while (shown.isNotEmpty && punctuation.contains(shown[shown.length - 1])) {
-        shown = shown.substring(0, shown.length - 1);
-      }
+    // Do not absorb sentence punctuation into the clickable target. This is
+    // important for @handles as well as URLs (for example: "سلام @ali،").
+    while (shown.isNotEmpty && punctuation.contains(shown[shown.length - 1])) {
+      shown = shown.substring(0, shown.length - 1);
     }
     if (shown.isEmpty) {
       spans.add(TextSpan(text: original));
@@ -5826,38 +5835,85 @@ Widget buildGapresanRichLinks(
             await onUsername(shown.substring(1));
             return;
           }
-          final normalizedLink = shown.startsWith('www.') ? 'https://$shown' : shown;
+          final normalizedLink = shown.startsWith('www.')
+              ? 'https://$shown'
+              : (RegExp(r'^[A-Za-z0-9-]+\.[A-Za-z]{2,}')
+                      .hasMatch(shown)
+                  ? 'https://$shown'
+                  : shown);
           final uri = Uri.tryParse(normalizedLink);
           if (uri == null) return;
-          if (uri.scheme.toLowerCase() == 'arad') {
+          final scheme = uri.scheme.toLowerCase();
+          final host = uri.host.toLowerCase();
+          final segments = uri.pathSegments
+              .where((segment) => segment.trim().isNotEmpty)
+              .map(Uri.decodeComponent)
+              .toList();
+
+          // App-native user links open the matching profile; group and channel
+          // links share the same in-app conversation resolver.
+          if (scheme == 'arad' || scheme == 'gapresan') {
+            if (host == 'user' || host == 'profile') {
+              final handle = segments.isNotEmpty
+                  ? segments.first
+                  : (uri.queryParameters['username'] ?? '');
+              if (handle.trim().isNotEmpty) {
+                await onUsername(handle.replaceFirst(RegExp(r'^@'), ''));
+              }
+              return;
+            }
+            if (host == 'group' || host == 'channel') {
+              if (segments.isNotEmpty) {
+                await openAradLink(context, Uri(
+                  scheme: 'arad',
+                  host: 'group',
+                  pathSegments: [segments.first],
+                ));
+              }
+              return;
+            }
             await openAradLink(context, uri);
             return;
           }
+
           final inviteCode = uri.queryParameters['code'];
-          if ((uri.path.contains('invite-redirect') || uri.path.contains('conversation-invite')) &&
+          if ((uri.path.contains('invite-redirect') ||
+                  uri.path.contains('conversation-invite')) &&
               inviteCode != null && inviteCode.isNotEmpty) {
-            await openAradLink(context, Uri(scheme: 'arad', host: 'invite',
-              queryParameters: {'code': inviteCode}));
-            return;
-          }
-          final segments = uri.pathSegments
-              .where((segment) => segment.trim().isNotEmpty)
-              .toList();
-          final host = uri.host.toLowerCase();
-
-          // Resolve GapResan group/channel URLs inside the app rather than
-          // sending users to a browser. Accept both /group/<handle> and
-          // /channel/<handle> regardless of the public-link domain.
-          final groupIndex = segments.indexWhere(
-            (v) => v.toLowerCase() == 'group' || v.toLowerCase() == 'channel',
-          );
-          if (groupIndex >= 0 && groupIndex + 1 < segments.length) {
-            await onUsername(segments[groupIndex + 1].replaceFirst(RegExp(r'^@'), ''));
+            await openAradLink(context, Uri(
+              scheme: 'arad',
+              host: 'invite',
+              queryParameters: {'code': inviteCode},
+            ));
             return;
           }
 
-          // Telegram-style public handles are also understood as GapResan
-          // handles when a user shares t.me/<name> or telegram.me/<name>.
+          // Recognize explicit /group, /channel, /user and /profile routes on
+          // any public-link domain, not only GapResan's own domain.
+          final routeIndex = segments.indexWhere((value) {
+            final route = value.toLowerCase();
+            return route == 'group' || route == 'channel';
+          });
+          if (routeIndex >= 0 && routeIndex + 1 < segments.length) {
+            await openAradLink(context, Uri(
+              scheme: 'arad',
+              host: 'group',
+              pathSegments: [segments[routeIndex + 1]],
+            ));
+            return;
+          }
+          final profileIndex = segments.indexWhere((value) {
+            final route = value.toLowerCase();
+            return route == 'user' || route == 'profile';
+          });
+          if (profileIndex >= 0 && profileIndex + 1 < segments.length) {
+            await onUsername(
+              segments[profileIndex + 1].replaceFirst(RegExp(r'^@'), ''),
+            );
+            return;
+          }
+
+          // Telegram-style public handles: t.me/name and telegram.me/name.
           if ((host == 't.me' || host == 'www.t.me' ||
                   host == 'telegram.me' || host == 'www.telegram.me') &&
               segments.isNotEmpty &&
@@ -5889,7 +5945,9 @@ Widget buildGapresanRichLinks(
       cursor = match.end;
     }
   }
-  if (cursor < body.length) spans.add(TextSpan(text: body.substring(cursor)));
+  if (cursor < body.length) {
+    spans.add(TextSpan(text: body.substring(cursor)));
+  }
   return Text.rich(TextSpan(children: spans), textDirection: TextDirection.rtl,
     style: (style ?? const TextStyle()).copyWith(color: textColor));
 }
