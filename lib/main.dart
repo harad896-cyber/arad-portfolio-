@@ -1571,6 +1571,7 @@ class AppThemeController extends ChangeNotifier {
         seed != nextSeed ||
         backgroundSeed != nextBackgroundSeed ||
         backgroundImagePath != nextImagePath ||
+        !identical(backgroundImageBytes, nextImageBytes) ||
         backgroundEffects != nextEffects ||
         backgroundStyle != nextStyle;
     dark = nextDark;
