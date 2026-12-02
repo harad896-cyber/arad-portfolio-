@@ -10443,6 +10443,10 @@ class ChatPage extends StatefulWidget {
 }
 
 class _ChatPageState extends State<ChatPage> {
+  // Keep signed media URLs stable across rebuilds. Creating a new signed URL
+  // inside every FutureBuilder build caused repeated storage requests and
+  // made photos appear to reload while scrolling the chat.
+  final Map<String, ({Future<String?> future, DateTime expiresAt})> _attachmentUrlCache = {};
   List<Map<String, dynamic>> get _displayTimelineItems {
     final output = <Map<String, dynamic>>[];
     DateTime? previousDay;
@@ -11224,13 +11228,30 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<String?> _attachmentUrl(String path) async {
-    if (path.isEmpty) return null;
-    try {
-      return await supabase.storage.from('chat-media').createSignedUrl(path, 3600);
-    } catch (_) {
-      return null;
-    }
+  Future<String?> _attachmentUrl(String path) {
+    if (path.isEmpty) return Future<String?>.value(null);
+    final now = DateTime.now();
+    final cached = _attachmentUrlCache[path];
+    if (cached != null && cached.expiresAt.isAfter(now)) return cached.future;
+
+    late final Future<String?> future;
+    future = () async {
+      try {
+        return await supabase.storage.from('chat-media')
+            .createSignedUrl(path, 3600)
+            .timeout(const Duration(seconds: 12));
+      } catch (error) {
+        debugPrint('Chat attachment URL failed: $error');
+        _attachmentUrlCache.remove(path);
+        return null;
+      }
+    }();
+    // Refresh before the signed URL's one-hour expiry.
+    _attachmentUrlCache[path] = (
+      future: future,
+      expiresAt: now.add(const Duration(minutes: 50)),
+    );
+    return future;
   }
 
   Future<void> _playAttachment(String messageId) async {
@@ -11262,7 +11283,15 @@ class _ChatPageState extends State<ChatPage> {
         insetPadding: const EdgeInsets.all(12),
         child: GestureDetector(
           onTap: () => Navigator.pop(dialogContext),
-          child: InteractiveViewer(minScale: .8, maxScale: 4, child: ClipRRect(borderRadius: BorderRadius.circular(18), child: Image.network(url, fit: BoxFit.contain))),
+          child: InteractiveViewer(minScale: .8, maxScale: 4, child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: Image.network(url, cacheWidth: 1400, filterQuality: FilterQuality.medium,
+              fit: BoxFit.contain, gaplessPlayback: true,
+              errorBuilder: (_, __, ___) => const Center(
+                child: Icon(Icons.broken_image_rounded, size: 64, color: Colors.white70),
+              ),
+            ),
+          )),
         ),
       ),
     );
@@ -14306,7 +14335,11 @@ class _ChatPageState extends State<ChatPage> {
               url,
               width: 220,
               height: 180,
+              cacheWidth: 440,
+              cacheHeight: 360,
+              filterQuality: FilterQuality.low,
               fit: BoxFit.cover,
+              gaplessPlayback: true,
               errorBuilder: (_, __, ___) => SizedBox(width: 220, height: 120, child: Center(child: Icon(Icons.broken_image_rounded, size: 42))),
             ),
           ),
