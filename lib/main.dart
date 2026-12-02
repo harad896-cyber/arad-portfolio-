@@ -10552,8 +10552,8 @@ class _ChatPageState extends State<ChatPage> {
         final bytes = appTheme.backgroundImageBytes;
         _chatBackgroundImage = bytes == null ? null : MemoryImage(bytes);
       } catch (error) {
-        debugPrint('Chat wallpaper decode failed: $error');
-        _chatBackgroundImageData = encoded;
+        debugPrint('Chat wallpaper load failed: $error');
+        _chatBackgroundImageData = path;
         _chatBackgroundImage = null;
       }
     }
