@@ -87,6 +87,22 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
 
   bool valueOf(String role, String key) => rows.any((r) => r['role'] == role && r['permission_key'] == key && r['enabled'] == true);
 
+  bool _channelRoleLocked(String role, String key, bool isChannel) {
+    if (!isChannel) return false;
+    const adminOnly = {
+      'send_messages','send_media','add_members','remove_members',
+      'create_invite_link','revoke_invite_link','pin_messages',
+      'delete_messages','edit_group_info','approve_join','mention_all',
+    };
+    if (role != 'admin' && adminOnly.contains(key)) return true;
+    if (role == 'subscriber' && const {'ban_members','mute_members'}.contains(key)) return true;
+    if (key == 'delete_messages' && role != 'admin') return true;
+    return false;
+  }
+
+  bool _effectiveValueOf(String role, String key, bool isChannel) =>
+      _channelRoleLocked(role, key, isChannel) ? false : valueOf(role, key);
+
   Future<void> update(String role, String key, bool value) async {
     if (saving) return;
     setState(() => saving = true);
@@ -232,19 +248,14 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
                     SwitchListTile(
                       dense: true,
                       title: Text(entry.value),
-                      value: valueOf(role, entry.key),
+                      subtitle: _channelRoleLocked(role, entry.key, isChannel)
+                          ? const Text('در کانال این دسترسی فقط برای نقش‌های مجاز فعال است.')
+                          : null,
+                      value: _effectiveValueOf(role, entry.key, isChannel),
                       onChanged: saving ||
                         (role == 'admin' && access?.role != 'owner') ||
-                        (entry.key == 'delete_messages' && role != 'admin') ||
                         (entry.key == 'approve_join' && role != 'admin') ||
-                        (isChannel && role != 'admin' && const {
-                          'send_messages','send_media','add_members','remove_members',
-                          'create_invite_link','revoke_invite_link','pin_messages',
-                          'delete_messages','edit_group_info','approve_join','mention_all',
-                        }.contains(entry.key)) ||
-                        (isChannel && role == 'subscriber' && const {
-                          'ban_members','mute_members',
-                        }.contains(entry.key))
+                        _channelRoleLocked(role, entry.key, isChannel)
                         ? null : (v) => update(role, entry.key, v),
                     ),
                 ],
