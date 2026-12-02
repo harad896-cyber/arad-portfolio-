@@ -17,7 +17,7 @@ declare
   v_actor uuid := auth.uid();
 begin
   -- Trusted backend jobs may create system messages without an end-user JWT.
-  if auth.role() = 'service_role' then
+  if current_setting('request.jwt.claim.role', true) = 'service_role' then
     return new;
   end if;
 
