@@ -1,21 +1,14 @@
 -- GapResan: one-to-one call history only, shared call removal, and
 -- cleanup of saved copies when a message is deleted for everyone.
+--
+-- Existing group/channel call rows are hidden from the client API but are not
+-- hard-deleted here. A separate explicit cleanup can remove historical rows
+-- after the owner confirms that irreversible deletion.
 
--- Calls currently negotiate one peer at a time. Prevent new group/channel
--- call rows and remove legacy rows that were incorrectly written there.
-delete from public.call_signals
-where session_id in (
-  select cs.id
-  from public.call_sessions cs
-  join public.conversations c on c.id = cs.conversation_id
-  where c.type <> 'direct'
-);
-
-delete from public.call_sessions cs
-using public.conversations c
-where c.id = cs.conversation_id
-  and c.type <> 'direct';
-
+-- PostgreSQL policies are permissive by default (OR). Drop the legacy
+-- friendship policy as well as the broad member policy, otherwise the older
+-- policy would still permit group/channel call inserts.
+drop policy if exists direct_calls_require_friendship on public.call_sessions;
 drop policy if exists call_sessions_insert_member on public.call_sessions;
 create policy call_sessions_insert_member
 on public.call_sessions
@@ -36,8 +29,22 @@ with check (
   )
 );
 
--- Do not grant clients direct write access to shared-deletion columns.
-create or replace function public.delete_call_history_for_everyone(p_call_id uuid)
+-- Hide any legacy group/channel call records from the Data API as well.
+drop policy if exists call_sessions_select_member on public.call_sessions;
+create policy call_sessions_select_member
+on public.call_sessions
+for select to authenticated
+using (
+  (caller_id = (select auth.uid()) or callee_id = (select auth.uid()))
+  and exists (
+    select 1 from public.conversations c
+    where c.id = call_sessions.conversation_id and c.type = 'direct'
+  )
+);
+
+-- Keep privileged implementation functions in the non-exposed private schema.
+-- Public RPCs are invoker wrappers and cannot be called by anon.
+create or replace function private.delete_call_history_for_everyone(p_call_id uuid)
 returns boolean
 language plpgsql
 security definer
@@ -60,7 +67,7 @@ begin
   for update;
 
   if not found then
-    return true;
+    raise exception 'call history not found' using errcode = 'P0002';
   end if;
 
   if v_uid <> v_caller_id and v_uid <> v_callee_id then
@@ -77,19 +84,32 @@ begin
 
   update public.call_sessions
   set deleted_at = coalesce(deleted_at, now()),
-      deleted_by = coalesce(deleted_by, v_uid)
+      deleted_by = coalesce(deleted_by, v_uid),
+      offer_sdp = null,
+      answer_sdp = null
   where id = p_call_id;
 
+  delete from public.call_signals where session_id = p_call_id;
   return true;
 end;
+$$;
+
+revoke all on function private.delete_call_history_for_everyone(uuid) from public, anon;
+grant execute on function private.delete_call_history_for_everyone(uuid) to authenticated;
+
+create or replace function public.delete_call_history_for_everyone(p_call_id uuid)
+returns boolean
+language sql
+security invoker
+set search_path = ''
+as $$
+  select private.delete_call_history_for_everyone(p_call_id);
 $$;
 
 revoke all on function public.delete_call_history_for_everyone(uuid) from public, anon;
 grant execute on function public.delete_call_history_for_everyone(uuid) to authenticated;
 
--- The shared tombstone stays in messages so every participant sees
--- "این پیام حذف شد", but no saved-message copy may retain the deleted content.
-create or replace function public.delete_message_for_everyone(p_message_id uuid)
+create or replace function private.delete_message_for_everyone(p_message_id uuid)
 returns boolean
 language plpgsql
 security definer
@@ -142,16 +162,28 @@ begin
       reply_to = null
   where id = p_message_id;
 
+  -- Remove saved copies for every member; the shared tombstone remains in chat.
   delete from public.saved_messages
   where source_message_id = p_message_id;
 
   delete from public.message_attachments where message_id = p_message_id;
   delete from public.message_reactions where message_id = p_message_id;
   delete from public.message_read_receipts where message_id = p_message_id;
-
   return true;
 end;
 $$;
 
-revoke all on function public.delete_message_for_everyone(uuid) from public;
+revoke all on function private.delete_message_for_everyone(uuid) from public, anon;
+grant execute on function private.delete_message_for_everyone(uuid) to authenticated;
+
+create or replace function public.delete_message_for_everyone(p_message_id uuid)
+returns boolean
+language sql
+security invoker
+set search_path = ''
+as $$
+  select private.delete_message_for_everyone(p_message_id);
+$$;
+
+revoke all on function public.delete_message_for_everyone(uuid) from public, anon;
 grant execute on function public.delete_message_for_everyone(uuid) to authenticated;
