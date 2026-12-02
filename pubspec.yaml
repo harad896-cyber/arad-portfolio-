@@ -33,6 +33,7 @@ dependencies:
   local_auth: ^2.3.0
   path_provider: ^2.1.5
   image: ^4.5.4
+  url_launcher: ^6.3.2
 
 dev_dependencies:
   flutter_test:
