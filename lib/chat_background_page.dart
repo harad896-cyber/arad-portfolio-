@@ -97,7 +97,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     // Verify that the bytes were written to durable local storage, not merely
     // kept in the current screen's memory.
     final persisted = await loadWallpaperBytes(appTheme.backgroundImagePath);
-    if (persisted == null || persisted.isEmpty || img.decodeImage(persisted) == null) {
+    if (persisted == null || persisted.isEmpty || img.decodeImage(Uint8List.fromList(persisted)) == null) {
       throw StateError('تصویر روی حافظه گوشی ذخیره نشد؛ دوباره تلاش کن.');
     }
 
