@@ -809,6 +809,29 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                   value: x['is_public'] == true,
                   onChanged: canEditChannel && !busy ? (v) => save(public: v) : null,
                 ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.emoji_emotions_outlined),
+                  title: const Text('واکنش به پست‌ها'),
+                  subtitle: const Text('اعضا بتوانند به پست‌های کانال واکنش ایموجی بدهند.'),
+                  value: x['allow_reactions'] != false,
+                  onChanged: canEditChannel && !busy ? (v) => save(reactions: v) : null,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.timer_outlined),
+                  title: const Text('حذف خودکار پست‌ها'),
+                  subtitle: const Text('مدت نگهداری پست‌های کانال را مشخص کن.'),
+                  trailing: DropdownButton<int>(
+                    value: [0, 86400, 604800, 2592000].contains((x['auto_delete_seconds'] as num?)?.toInt())
+                        ? (x['auto_delete_seconds'] as num?)?.toInt() ?? 0 : 0,
+                    items: const [
+                      DropdownMenuItem(value: 0, child: Text('خاموش')),
+                      DropdownMenuItem(value: 86400, child: Text('۱ روز')),
+                      DropdownMenuItem(value: 604800, child: Text('۱ هفته')),
+                      DropdownMenuItem(value: 2592000, child: Text('۱ ماه')),
+                    ],
+                    onChanged: canEditChannel && !busy ? (v) { if (v != null) save(autoDeleteSeconds: v); } : null,
+                  ),
+                ),
                 if (canManage)
                   ListTile(
                     leading: const Icon(Icons.admin_panel_settings_rounded),
