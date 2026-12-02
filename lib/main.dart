@@ -3300,7 +3300,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
             trailing: const Icon(Icons.chevron_left_rounded),
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatBackgroundPage())),
           )),
-                    Text(trUi('قالب‌های آمادهٔ پس‌زمینه'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+                    Text(trUi('رنگ‌های پس‌زمینه گفتگو'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
           SizedBox(height: 10),
           GridView.builder(
             shrinkWrap: true,
@@ -3313,7 +3313,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
               return InkWell(
                 borderRadius: BorderRadius.circular(16),
                 onTap: () async {
-                  await appTheme.setBackgroundImage(null);
+                  // Changing the palette must not erase a downloaded wallpaper.
                   await appTheme.setSeed(p.accent);
                   await appTheme.setBackgroundSeed(p.color);
                   if (mounted) setState(() {});
