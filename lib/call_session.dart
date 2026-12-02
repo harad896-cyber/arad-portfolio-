@@ -37,6 +37,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
   Timer? _statusPollTimer;
   bool _cleanedUp = false;
   DateTime? _connectedAt;
+  DateTime? _ringingSince;
   Duration _duration = Duration.zero;
 
   bool _starting = true;
@@ -101,6 +102,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
       final uid = supabase.auth.currentUser?.id;
       if (uid == null) throw Exception('برای تماس باید وارد حساب شوید.');
       _callId = widget.existingCallId;
+      _ringingSince = DateTime.now();
       if (_callId == null) throw Exception('شناسه تماس نامعتبر است.');
       final row = await supabase.from('call_sessions').select('caller_id,callee_id,status,call_type,offer_sdp').eq('id', _callId!).single();
       if (_ending || !mounted) return;
@@ -200,6 +202,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
       // If the user hangs up while the insert is in flight, still retain the
       // session id and close the server-side ringing state instead of orphaning it.
       _callId = row['id'].toString();
+      _ringingSince = DateTime.now();
       if (_ending || !mounted) {
         unawaited(_finishStatus('cancelled'));
         return;
@@ -251,6 +254,24 @@ class _CallSessionPageState extends State<CallSessionPage> {
       final row = await supabase.from('call_sessions').select('status').eq('id', id).maybeSingle();
       final status = row?['status']?.toString();
       if (status == null) return;
+      if (status == 'ringing') {
+        final since = _ringingSince ?? DateTime.now();
+        if (DateTime.now().difference(since) >= const Duration(seconds: 45)) {
+          final endedAt = DateTime.now().toUtc().toIso8601String();
+          try {
+            await supabase.from('call_sessions').update({
+              'status': 'missed',
+              'ended_at': endedAt,
+            }).eq('id', id).eq('status', 'ringing');
+          } catch (_) {}
+          if (_ending) return;
+          _ending = true;
+          if (mounted) setState(() => _status = 'تماس بی‌پاسخ ماند');
+          await _cleanup();
+          if (mounted) Navigator.of(context).pop();
+          return;
+        }
+      }
       if (status == 'ended' || status == 'cancelled' || status == 'missed' || status == 'rejected' || status == 'failed') {
         if (_ending) return;
         _ending = true;
@@ -922,20 +943,70 @@ class _CallSessionPageState extends State<CallSessionPage> {
                 children: [
                   if (!widget.video)
                   Container(
-                    width: 164,
-                    height: 164,
+                    width: 184,
+                    height: 184,
+                    padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: scheme.primary.withValues(alpha: .12),
-                      border: Border.all(color: scheme.primary.withValues(alpha: .25)),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          scheme.primary.withValues(alpha: .24),
+                          scheme.tertiary.withValues(alpha: .10),
+                        ],
+                      ),
+                      border: Border.all(
+                        color: scheme.primary.withValues(alpha: _connected ? .62 : .28),
+                        width: _connected ? 2.4 : 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: scheme.primary.withValues(alpha: _connected ? .22 : .10),
+                          blurRadius: _connected ? 30 : 18,
+                          spreadRadius: _connected ? 3 : 0,
+                        ),
+                      ],
                     ),
-                    child: Icon(Icons.person_rounded, size: 86, color: scheme.primary),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: scheme.surface.withValues(alpha: .78),
+                      ),
+                      child: Icon(Icons.person_rounded, size: 86, color: scheme.primary),
+                    ),
                   ),
                   if (!widget.video) const SizedBox(height: 22),
                   if (widget.video && !_connected && _status.contains('در انتظار')) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('در حال برقراری تماس تصویری…')),
                   Text(widget.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 8),
-                  Text(_connected ? _formatDuration(_duration) : _status, style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
+                  Container(
+                    margin: const EdgeInsets.only(top: 2),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: scheme.surface.withValues(alpha: .72),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: scheme.outlineVariant.withValues(alpha: .55)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: _connected ? const Color(0xFF20B978) : (_starting ? Colors.orange : scheme.error),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _connected ? 'متصل • ${_formatDuration(_duration)}' : _status,
+                          style: TextStyle(color: scheme.onSurface, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ),
 
                 ],
               ),
