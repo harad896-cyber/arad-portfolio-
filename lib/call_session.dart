@@ -48,6 +48,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
   RTCVideoRenderer? _localRenderer;
   RTCVideoRenderer? _remoteRenderer;
   bool _acceptedIncoming = false;
+  bool _acceptRequested = false;
   bool _cameraEnabled = true;
   bool _frontCamera = true;
   bool _echoCancellation = true;
@@ -135,6 +136,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
   }
 
   Future<void> _acceptIncoming() async {
+    _acceptRequested = true;
     final sdp = _pendingOfferSdp;
     final peer = _peer;
     if (sdp == null || peer == null) {
@@ -143,6 +145,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
     }
     try {
       _acceptedIncoming = true;
+      _acceptRequested = false;
       await peer.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
       _remoteDescriptionSet = true;
       await _flushRemoteCandidates();
@@ -502,7 +505,11 @@ class _CallSessionPageState extends State<CallSessionPage> {
     try {
       if (type == 'offer' && widget.incoming) {
         _pendingOfferSdp = payload['sdp']?.toString();
-        if (mounted && !_acceptedIncoming) setState(() => _status = 'تماس ورودی — آماده پاسخ');
+        if (_acceptRequested && !_acceptedIncoming) {
+          unawaited(_acceptIncoming());
+        } else if (mounted && !_acceptedIncoming) {
+          setState(() => _status = 'تماس ورودی — آماده پاسخ');
+        }
       } else if (type == 'answer') {
         final sdp = payload['sdp']?.toString();
         if (sdp == null) return;
