@@ -13222,14 +13222,12 @@ class _ChatPageState extends State<ChatPage> {
     final id = call['id']?.toString() ?? '';
     if (id.isEmpty) return;
     try {
-      final stamp = DateTime.now().toUtc().toIso8601String();
-      final updated = await supabase.from('call_sessions')
-        .update({'deleted_at': stamp, 'deleted_by': uid})
-        .eq('id', id)
-        .select('id').maybeSingle();
-      if (updated == null) throw StateError('سابقه تماس حذف نشد.');
-      // Keep a shared tombstone in the chat timeline so both participants
-      // see that the call record was removed, without retaining its details.
+      final result = await supabase.rpc('delete_call_history_for_everyone', params: {
+        'p_call_id': id,
+      });
+      if (result != true) throw StateError('سرور حذف سابقه تماس را تأیید نکرد.');
+      // The call row remains only as a shared deletion notice in this chat;
+      // the separate call-history screen filters deleted rows out.
       await load();
     } catch (e) {
       if (mounted) showMsg(context, 'حذف سابقه تماس ناموفق بود: ${_friendlyError(e.toString())}');
