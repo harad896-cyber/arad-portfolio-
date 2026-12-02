@@ -122,11 +122,21 @@ class _ChatCatCompanionState extends State<ChatCatCompanion>
         height: 28,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: const Color(0xFFFFE2EE),
+          color: Color.lerp(
+            Color(GapResanChatTheme._catTone(widget.style)),
+            Colors.white,
+            .68,
+          ),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFE9A9C3).withValues(alpha: .8)),
-          boxShadow: const [
-            BoxShadow(color: Color(0x22C85E91), blurRadius: 8, offset: Offset(0, 2)),
+          border: Border.all(
+            color: Color(GapResanChatTheme._catTone(widget.style)).withValues(alpha: .65),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Color(GapResanChatTheme._catTone(widget.style)).withValues(alpha: .18),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
           ],
         ),
         child: Text(
