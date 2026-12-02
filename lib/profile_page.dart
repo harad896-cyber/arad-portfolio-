@@ -958,7 +958,9 @@ class _ProfilePageState extends State<ProfilePage> {
                     if (value.startsWith('@')) {
                       openAradLink(context, Uri(scheme: 'arad', host: 'user', pathSegments: [value.substring(1)]));
                     } else {
-                      final uri = Uri.tryParse(value);
+                      final normalized = value.startsWith('www.') || (!value.contains('://') && value.contains('.'))
+                          ? 'https://$value' : value;
+                      final uri = Uri.tryParse(normalized);
                       if (uri != null) openAradLink(context, uri);
                     }
                   },
