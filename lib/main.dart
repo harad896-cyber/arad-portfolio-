@@ -7035,9 +7035,11 @@ class _HomePageState extends State<HomePage> {
           onNotification: (notification) {
             if (notification.metrics.axis == Axis.vertical) {
               bool? visible;
+              // Keep the main navigation and chat-list chrome available.
+              // Hiding it on a downward swipe made users think the page bars
+              // had disappeared, especially on smaller Android screens.
               if (notification is UserScrollNotification) {
-                if (notification.direction == ScrollDirection.reverse) visible = false;
-                if (notification.direction == ScrollDirection.forward) visible = true;
+                visible = true;
               } else if (notification is ScrollUpdateNotification &&
                   notification.metrics.pixels <= 8) {
                 visible = true;
