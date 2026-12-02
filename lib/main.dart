@@ -1544,6 +1544,12 @@ class AppThemeController extends ChangeNotifier {
     var nextImagePath = p.getString('chat_background_image_path_$key');
     final legacyImage = p.getString('chat_background_image_$key');
     var nextImageBytes = nextImagePath == null ? null : await loadWallpaperBytes(nextImagePath);
+    if (nextImagePath != null && nextImageBytes == null) {
+      // Remove stale file references so a deleted/corrupt wallpaper does not
+      // keep a broken image state across every app launch.
+      await p.remove('chat_background_image_path_$key');
+      nextImagePath = null;
+    }
     if (nextImageBytes == null && legacyImage != null && legacyImage.isNotEmpty) {
       try {
         nextImageBytes = Uint8List.fromList(base64Decode(legacyImage));
