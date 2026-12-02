@@ -5828,7 +5828,6 @@ Widget buildGapresanRichLinks(
             await openAradLink(context, uri);
             return;
           }
-          if (uri.scheme.toLowerCase() == 'arad') { await openAradLink(context, uri); return; }
           final inviteCode = uri.queryParameters['code'];
           if ((uri.path.contains('invite-redirect') || uri.path.contains('conversation-invite')) &&
               inviteCode != null && inviteCode.isNotEmpty) {
@@ -8017,6 +8016,32 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                   ),
                 ]),
               ),
+              if (bio.trim().isNotEmpty) Padding(
+                padding: const EdgeInsets.only(top: 5, left: 18, right: 18),
+                child: buildGapresanRichLinks(
+                  context, bio,
+                  onUsername: (value) async {
+                    final userRow = await supabase.from('profiles')
+                      .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+                      .eq('username', value.toLowerCase()).maybeSingle();
+                    if (userRow != null && context.mounted) {
+                      await Navigator.push(context, MaterialPageRoute(
+                        builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(userRow))));
+                      return;
+                    }
+                    final groupRow = await supabase.from('conversations')
+                      .select('id,type,title,username').eq('username', value.toLowerCase()).maybeSingle();
+                    if (groupRow != null && context.mounted && groupRow['type'] != 'direct') {
+                      await openAradLink(context, Uri(scheme: 'arad', host: 'group',
+                        pathSegments: [value.toLowerCase()]));
+                    } else if (context.mounted) {
+                      showMsg(context, 'این آیدی پیدا نشد.');
+                    }
+                  },
+                  textColor: s.onSurfaceVariant,
+                  style: const TextStyle(fontSize: 13, height: 1.45),
+                ),
+              ),
               SizedBox(height: 4),
               Text(isSelf ? 'پروفایل شما' : (isFriend ? 'دوست شما' : (isContact ? 'در فهرست مخاطبین شما' : 'پروفایل کاربر')), style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
             ]),
@@ -8050,36 +8075,6 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
             )),
           ],
           SizedBox(height: 18),
-          Card(child: Column(children: [
-            if (bio.isNotEmpty) ListTile(
-              leading: Icon(Icons.format_quote_rounded, color: s.primary),
-              title: buildGapresanRichLinks(
-                context, bio,
-                onUsername: (value) async {
-                  final userRow = await supabase.from('profiles')
-                    .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
-                    .eq('username', value.toLowerCase()).maybeSingle();
-                  if (userRow != null && context.mounted) {
-                    await Navigator.push(context, MaterialPageRoute(
-                      builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(userRow))));
-                    return;
-                  }
-                  final groupRow = await supabase.from('conversations')
-                    .select('id,type,title,username').eq('username', value.toLowerCase()).maybeSingle();
-                  if (groupRow != null && context.mounted && groupRow['type'] != 'direct') {
-                    await openAradLink(context, Uri(scheme: 'arad', host: 'group',
-                      pathSegments: [value.toLowerCase()]));
-                  } else if (context.mounted) {
-                    showMsg(context, 'این آیدی پیدا نشد.');
-                  }
-                },
-                textColor: s.onSurface,
-                style: const TextStyle(height: 1.5),
-              ),
-              subtitle: Text(trUi('بیوگرافی')),
-            ) else ListTile(leading: Icon(Icons.format_quote_rounded), title: Text(trUi('بیوگرافی ثبت نشده است'))),
-          ])),
-          SizedBox(height: 12),
           FutureBuilder<List<Map<String, dynamic>>>(
             future: _loadMutualGroups(profile['id']?.toString() ?? ''),
             builder: (context, snap) {
