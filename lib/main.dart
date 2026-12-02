@@ -12,6 +12,8 @@ import 'chat_core/chat_message_ordering.dart';
 import 'chat_core/phone_number_validation.dart';
 
 import 'package:app_links/app_links.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'chat_ui/rich_link_text.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -5783,6 +5785,34 @@ String _homeTime(dynamic value) {
   return dt.day.toString().padLeft(2, '0') + '/' + dt.month.toString().padLeft(2, '0');
 }
 Future<void> openAradLink(BuildContext context, Uri uri) async {
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme == 'http' || scheme == 'https') {
+    final host = uri.host.toLowerCase();
+    if (host == 'arad-messenger.app' || host == 'www.arad-messenger.app') {
+      final parts = uri.pathSegments;
+      if (parts.isNotEmpty) {
+        final kind = parts.first.toLowerCase();
+        if (kind == 'u' && parts.length >= 2) {
+          uri = Uri(scheme: 'arad', host: 'user', pathSegments: parts.skip(1).toList());
+        } else if ((kind == 'g' || kind == 'group') && parts.length >= 2) {
+          uri = Uri(scheme: 'arad', host: 'group', pathSegments: parts.skip(1).toList());
+        } else if ((kind == 'c' || kind == 'channel') && parts.length >= 2) {
+          uri = Uri(scheme: 'arad', host: 'channel', pathSegments: parts.skip(1).toList());
+        } else if (kind == 'invite' && (uri.queryParameters['code'] ?? '').isNotEmpty) {
+          uri = Uri(scheme: 'arad', host: 'invite', queryParameters: {'code': uri.queryParameters['code']});
+        } else {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+          return;
+        }
+      } else {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+        return;
+      }
+    } else {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      return;
+    }
+  }
   if (uri.scheme.toLowerCase() != 'arad') return;
   final host = uri.host.toLowerCase();
   final uid = supabase.auth.currentUser?.id;
@@ -5859,6 +5889,23 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
       ));
       return;
     }
+    if (host == 'user') {
+      if (uri.pathSegments.isEmpty) return;
+      final username = Uri.decodeComponent(uri.pathSegments.first).replaceFirst(RegExp(r'^@'), '').trim().toLowerCase();
+      if (username.isEmpty) return;
+      final row = await supabase.from('profiles')
+          .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+          .eq('username', username).maybeSingle();
+      if (row == null) {
+        showMsg(context, 'این نام کاربری پیدا نشد.');
+        return;
+      }
+      if (!context.mounted) return;
+      await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
+        builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(row)),
+      ));
+      return;
+    }
     if (host == 'group') {
       if (uri.pathSegments.isEmpty) return;
       final key = Uri.decodeComponent(uri.pathSegments.first).trim();
@@ -5866,8 +5913,8 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
           .select('id,type,title,username,is_public').eq('username', key).maybeSingle();
       c ??= await supabase.from('conversations').select('id,type,title,username,is_public')
           .eq('id', key).maybeSingle();
-      if (c == null || c['type'] == 'direct') {
-        showMsg(context, 'لینک گروه معتبر نیست یا گروه در دسترس نیست.');
+      if (c == null || c['type'] != (host == 'channel' ? 'channel' : 'group')) {
+        showMsg(context, host == 'channel' ? 'لینک کانال معتبر نیست یا کانال در دسترس نیست.' : 'لینک گروه معتبر نیست یا گروه در دسترس نیست.');
         return;
       }
       final id = c['id'].toString();
@@ -14480,9 +14527,9 @@ class _ChatPageState extends State<ChatPage> {
           inviteCode != null && inviteCode.trim().isNotEmpty;
       content = InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: isConversationInvite
-            ? () => openAradLink(context, Uri(scheme: 'arad', host: 'invite', queryParameters: {'code': inviteCode}))
-            : null,
+        onTap: () => openAradLink(context, isConversationInvite
+            ? Uri(scheme: 'arad', host: 'invite', queryParameters: {'code': inviteCode})
+            : parsedUrl ?? Uri.parse(url)),
         child: Container(
           width: 235,
           padding: const EdgeInsets.all(10),
@@ -14495,7 +14542,7 @@ class _ChatPageState extends State<ChatPage> {
             children: [
               Icon(Icons.link_rounded, size: 28),
               SizedBox(height: 4),
-              Text(url, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: textColor)),
+              Text(url, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF1687E8))),
               Text(isConversationInvite ? trUi('باز کردن دعوت و پیوستن به گروه') : (parsedUrl?.host ?? trUi('لینک')),
                   style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : scheme.primary)),
             ],
@@ -15167,46 +15214,20 @@ class _ChatPageState extends State<ChatPage> {
   // Render @usernames as real profile links, not plain message text.
   // WidgetSpan keeps each username inline and gives it its own tap target.
   Widget _buildMessageText(String body, Color textColor, bool mine) {
-    final matches = RegExp(r'(?<![A-Za-z0-9._%+-])@([A-Za-z0-9_]{2,32})')
-        .allMatches(body).toList();
-    if (matches.isEmpty) {
-      return Text(body, textDirection: TextDirection.rtl,
-          style: TextStyle(fontSize: 14.8, height: 1.48, letterSpacing: .05, color: textColor));
-    }
-    final spans = <InlineSpan>[];
-    var cursor = 0;
-    for (final match in matches) {
-      if (match.start > cursor) spans.add(TextSpan(text: body.substring(cursor, match.start)));
-      final username = match.group(1)!;
-      spans.add(WidgetSpan(
-        alignment: PlaceholderAlignment.middle,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(7),
-          onTap: () => _openUsernameProfile(username),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-            decoration: BoxDecoration(
-              color: (mine ? Colors.white : Theme.of(context).colorScheme.primary)
-                  .withValues(alpha: mine ? .17 : .12),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: (mine ? Colors.white : Theme.of(context).colorScheme.primary)
-                    .withValues(alpha: .30),
-              ),
-            ),
-            child: Text('@$username',
-              style: TextStyle(fontSize: 14.4, height: 1.35,
-                fontWeight: FontWeight.w900,
-                color: mine ? Colors.white : Theme.of(context).colorScheme.primary)),
-          ),
-        ),
-      ));
-      cursor = match.end;
-    }
-    if (cursor < body.length) spans.add(TextSpan(text: body.substring(cursor)));
-    return Text.rich(TextSpan(children: spans),
+    return GapresanLinkText(
+      text: body,
       textDirection: TextDirection.rtl,
-      style: TextStyle(fontSize: 14.8, height: 1.48, letterSpacing: .05, color: textColor));
+      style: TextStyle(fontSize: 14.8, height: 1.48, letterSpacing: .05, color: textColor),
+      linkColor: const Color(0xFF1687E8),
+      onOpen: (value) {
+        if (value.startsWith('@')) {
+          _openUsernameProfile(value.substring(1));
+          return;
+        }
+        final uri = Uri.tryParse(value);
+        if (uri != null) openAradLink(context, uri);
+      },
+    );
   }
 
   Future<void> _openUsernameProfile(String username) async {
