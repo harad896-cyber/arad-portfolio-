@@ -3380,9 +3380,20 @@ class _CallHistoryPageState extends State<CallHistoryPage> {
     try {
       final uid = supabase.auth.currentUser?.id;
       if (uid == null) return;
+      // Calls in GapResan are one-to-one only; group/channel activity is not
+      // part of the personal call-history list.
+      final directRows = await supabase.from('conversations')
+          .select('id').eq('type', 'direct');
+      final directIds = (directRows as List)
+          .map((row) => row['id'].toString()).toList();
+      if (directIds.isEmpty) {
+        if (mounted) setState(() { calls = []; loading = false; });
+        return;
+      }
       final rows = await supabase.from('call_sessions')
           .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at,deleted_at')
           .or('caller_id.eq.$uid,callee_id.eq.$uid')
+          .inFilter('conversation_id', directIds)
           .isFilter('deleted_at', null)
           .order('created_at', ascending: false).limit(100);
       if (!mounted) return;
@@ -11592,14 +11603,17 @@ class _ChatPageState extends State<ChatPage> {
       final loaded = loadedById.values.toList();
       // Call history is independent of messages/profiles; start it immediately
       // so it overlaps the rest of the chat hydration instead of adding latency.
-      final callRowsFuture = supabase.from('call_sessions')
-          .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at,deleted_at')
-          .eq('conversation_id', widget.id)
-          .order('created_at', ascending: true)
-          .limit(80)
-          .timeout(Duration(seconds: 4))
-          .then<List<Map<String, dynamic>>>((value) => List<Map<String, dynamic>>.from(value as List))
-          .catchError((_) => <Map<String, dynamic>>[]);
+      final Future<List<Map<String, dynamic>>> callRowsFuture =
+          _chatType == 'direct'
+              ? supabase.from('call_sessions')
+                  .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at,deleted_at')
+                  .eq('conversation_id', widget.id)
+                  .order('created_at', ascending: true)
+                  .limit(80)
+                  .timeout(const Duration(seconds: 4))
+                  .then<List<Map<String, dynamic>>>((value) => List<Map<String, dynamic>>.from(value as List))
+                  .catchError((_) => <Map<String, dynamic>>[])
+              : Future<List<Map<String, dynamic>>>.value(<Map<String, dynamic>>[]);
       if (widget.targetMessageId != null &&
           !loaded.any((m) => '${m['id']}' == widget.targetMessageId) &&
           !_locallyHiddenMessageIds.contains(widget.targetMessageId)) {
@@ -13222,14 +13236,13 @@ class _ChatPageState extends State<ChatPage> {
     final id = call['id']?.toString() ?? '';
     if (id.isEmpty) return;
     try {
-      final stamp = DateTime.now().toUtc().toIso8601String();
-      final updated = await supabase.from('call_sessions')
-        .update({'deleted_at': stamp, 'deleted_by': uid})
-        .eq('id', id)
-        .select('id').maybeSingle();
-      if (updated == null) throw StateError('سابقه تماس حذف نشد.');
-      // Keep a shared tombstone in the chat timeline so both participants
-      // see that the call record was removed, without retaining its details.
+      // The server verifies that the current user is a participant and marks
+      // the shared call event as deleted for both sides.
+      final removed = await supabase.rpc(
+        'delete_call_history_for_everyone',
+        params: {'p_call_id': id},
+      );
+      if (removed != true) throw StateError('سرور حذف سابقه تماس را تأیید نکرد.');
       await load();
     } catch (e) {
       if (mounted) showMsg(context, 'حذف سابقه تماس ناموفق بود: ${_friendlyError(e.toString())}');
@@ -14325,10 +14338,10 @@ class _ChatPageState extends State<ChatPage> {
     // palette changes real message bubbles, not just the settings preview.
     final catThemeActive = appTheme.backgroundStyle.startsWith('photo_cat');
     final myBubble = catThemeActive
-        ? const Color(0xFFCE719B).withValues(alpha: .97)
+        ? GapResanChatTheme.catOutgoingBubble(appTheme.backgroundStyle, dark)
         : GapResanChatTheme.outgoingBubble(scheme, dark);
     final otherBubble = catThemeActive
-        ? (dark ? const Color(0xFF493342) : const Color(0xFFFFF0F5))
+        ? GapResanChatTheme.catIncomingBubble(appTheme.backgroundStyle, dark)
         : GapResanChatTheme.incomingBubble(scheme, dark);
     final textColor = mine
         ? Colors.white
@@ -14546,7 +14559,23 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                   boxShadow: GapResanChatTheme.bubbleShadows(mine: mine, dark: dark, bubble: myBubble),
                 ),
-                child: Column(
+                child: Stack(
+                  children: [
+                    if (catThemeActive)
+                      PositionedDirectional(
+                        end: 7,
+                        bottom: 4,
+                        child: IgnorePointer(
+                          child: Opacity(
+                            opacity: dark ? .12 : .10,
+                            child: Text(
+                              GapResanChatTheme.catPaw(appTheme.backgroundStyle),
+                              style: const TextStyle(fontSize: 24),
+                            ),
+                          ),
+                        ),
+                      ),
+                    Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (showGroupSender)
@@ -14647,6 +14676,8 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                     ),
                     _reactionRow(m),
+                  ],
+                    ),
                   ],
                 ),
               ),
@@ -15560,7 +15591,7 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                       if (appTheme.backgroundStyle.startsWith('photo_cat')) ...[
                         const SizedBox(width: 5),
-                        const ChatCatCompanion(),
+                        ChatCatCompanion(style: appTheme.backgroundStyle),
                       ],
                     ],
                   ),
