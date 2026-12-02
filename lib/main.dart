@@ -13081,6 +13081,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _chooseDeleteScope(Map<String, dynamic> message) async {
     final mine = message['sender_id'] == supabase.auth.currentUser?.id;
+    final canDeleteForEveryone = mine || (_chatType != 'direct' && _conversationAccess?.can('delete_messages') == true);
     final scope = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -13093,7 +13094,7 @@ class _ChatPageState extends State<ChatPage> {
             subtitle: Text(trUi('فقط از فهرست پیام‌های شما حذف می‌شود.')),
             onTap: () => Navigator.pop(ctx, 'me'),
           ),
-          if (mine)
+          if (canDeleteForEveryone)
             ListTile(
               leading: Icon(Icons.delete_forever_rounded, color: Theme.of(ctx).colorScheme.error),
               title: Text(trUi('حذف برای همه')),
@@ -13137,7 +13138,10 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> deleteForEveryone(Map<String, dynamic> message) async {
-    if (message['sender_id'] != supabase.auth.currentUser?.id) return;
+    final uid = supabase.auth.currentUser?.id;
+    final mine = message['sender_id'] == uid;
+    final canDeleteAny = _chatType != 'direct' && _conversationAccess?.can('delete_messages') == true;
+    if (uid == null || (!mine && !canDeleteAny)) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -13169,34 +13173,24 @@ class _ChatPageState extends State<ChatPage> {
         row['__kind'] == 'message' && '${row['id']}' == messageId ? notice : row).toList();
     });
     try {
-      final updated = await supabase.from('messages').update({
-        'body': 'این پیام حذف شد',
-        'message_type': 'system',
-        'edited_at': null,
-        'deleted_at': null,
-        'reply_to': null,
-      }).eq('id', message['id']).eq('sender_id', uid)
-        .isFilter('deleted_at', null)
-        .select('id').maybeSingle();
-      if (updated == null) {
-        throw StateError('پیام در سرور حذف نشد؛ اجازه حذف برای همه تأیید نشد.');
+      // Capture storage paths before the server-side RPC removes attachment
+      // metadata. The RPC validates sender/admin permissions and writes one
+      // shared tombstone visible to every member of this conversation.
+      final attachmentRows = List<Map<String, dynamic>>.from(
+        await supabase.from('message_attachments').select('storage_path')
+          .eq('message_id', message['id']));
+      final storagePaths = attachmentRows
+        .map((row) => row['storage_path']?.toString() ?? '')
+        .where((path) => path.isNotEmpty).toList();
+      final result = await supabase.rpc('delete_message_for_everyone', params: {
+        'p_message_id': message['id'],
+      });
+      if (result != true) {
+        throw StateError('سرور حذف پیام را تأیید نکرد.');
       }
-
-      // Remove media/reaction metadata so the deleted payload cannot be opened
-      // from shared-media views or restored from a stale attachment lookup.
-      try {
-        final rows = List<Map<String, dynamic>>.from(
-          await supabase.from('message_attachments').select('storage_path')
-            .eq('message_id', message['id']));
-        final paths = rows.map((row) => row['storage_path']?.toString() ?? '')
-          .where((path) => path.isNotEmpty).toList();
-        if (paths.isNotEmpty) {
-          try { await supabase.storage.from('chat-media').remove(paths); } catch (_) {}
-        }
-        await supabase.from('message_attachments').delete().eq('message_id', message['id']);
-      } catch (_) {}
-      try { await supabase.from('message_reactions').delete().eq('message_id', message['id']); } catch (_) {}
-      try { await supabase.from('message_read_receipts').delete().eq('message_id', message['id']); } catch (_) {}
+      if (storagePaths.isNotEmpty) {
+        try { await supabase.storage.from('chat-media').remove(storagePaths); } catch (_) {}
+      }
       reactions.remove(messageId);
       attachments.remove(messageId);
       readReceipts.remove(messageId);
