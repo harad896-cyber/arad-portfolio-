@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'main.dart';
 import 'owner_admin_page.dart';
 import 'chat_background_page.dart';
@@ -949,12 +950,26 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                 ]),
                 const SizedBox(height: 3),
-                Text(
-                  b.isEmpty ? 'چند کلمه درباره خودت بنویس تا دیگران بهتر بشناسنت.' : b,
-                  textAlign: TextAlign.start,
-                  textDirection: TextDirection.rtl,
-                  style: TextStyle(color: b.isEmpty ? s.onSurfaceVariant : s.onSurface, height: 1.65, fontSize: 14),
-                ),
+                b.isEmpty
+                  ? Text('چند کلمه درباره خودت بنویس تا دیگران بهتر بشناسنت.',
+                      textAlign: TextAlign.start,
+                      style: TextStyle(color: s.onSurfaceVariant, height: 1.65, fontSize: 14))
+                  : buildGapresanRichLinks(
+                      context, b,
+                      onUsername: (value) async {
+                        final userRow = await supabase.from('profiles')
+                          .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+                          .eq('username', value.toLowerCase()).maybeSingle();
+                        if (userRow != null && context.mounted) {
+                          await Navigator.push(context, MaterialPageRoute(
+                            builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(userRow))));
+                          return;
+                        }
+                        if (context.mounted) showMsg(context, 'این آیدی پیدا نشد.');
+                      },
+                      textColor: s.onSurface,
+                      style: const TextStyle(height: 1.65, fontSize: 14),
+                    ),
                 if (b.isEmpty) ...[
                   const SizedBox(height: 10),
                   Align(
