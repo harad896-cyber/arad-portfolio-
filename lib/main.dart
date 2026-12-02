@@ -3113,7 +3113,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
   @override Widget build(BuildContext context) {
     final dark = appTheme.dark;
     final scheme = Theme.of(context).colorScheme;
-    final hasImage = appTheme.backgroundImagePath != null && appTheme.backgroundImagePath!.isNotEmpty;
+    final hasImage = appTheme.backgroundImageBytes != null && appTheme.backgroundImageBytes!.isNotEmpty;
     return Scaffold(
       appBar: AppBar(title: Text(trUi('قالب و پس‌زمینهٔ چت'))),
       body: ListView(
@@ -15495,7 +15495,7 @@ class _ChatPageState extends State<ChatPage> {
               enabled: appTheme.backgroundEffects && !reduceMotion,
               primary: scheme.primary,
             ),
-            if (appTheme.backgroundEffects && !reduceMotion && appTheme.backgroundImagePath == null)
+            if (appTheme.backgroundEffects && !reduceMotion && appTheme.backgroundImageBytes == null)
               RepaintBoundary(
                 child: ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: scheme.primary),
               ),
