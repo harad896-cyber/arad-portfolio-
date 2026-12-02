@@ -56,7 +56,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
   String? loadingId;
   bool picking = false;
 
-  bool get hasImage => (appTheme.backgroundImagePath ?? '').isNotEmpty;
+  bool get hasImage => appTheme.backgroundImageBytes != null && appTheme.backgroundImageBytes!.isNotEmpty;
   List<_WallpaperPreset> get visiblePresets => category == 'همه'
       ? presets : presets.where((p) => p.category == category).toList();
 
