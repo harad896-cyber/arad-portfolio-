@@ -539,6 +539,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   List<Map<String, dynamic>> members = [];
   Map<String, Map<String, dynamic>> profiles = {};
   bool loading = true, busy = false, admin = false, owner = false, canEditGroup = false, canRemoveMembers = false, canAddMembers = false, canDeleteMessages = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
+  bool get canManageInvite => canCreateInvite || canRevokeInvite;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   String memberQuery = '';
   String? loadError;
