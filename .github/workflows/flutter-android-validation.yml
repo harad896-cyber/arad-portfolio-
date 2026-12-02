@@ -2,7 +2,7 @@ name: Flutter Android and Web validation
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/gapresan-dice-prototype]
   push:
     branches: [feature/gapresan-call-delete-cat-skins, feature/gapresan-dice-prototype, feature/gapresan-fun-zone, feature/gapresan-fun-zone-polish, feature/gapresan-mafia-engine]
 
