@@ -5781,7 +5781,7 @@ Widget buildGapresanRichLinks(
   Color? textColor,
   TextStyle? style,
 }) {
-  final pattern = RegExp(r'https?://[^\s]+|@[A-Za-z0-9_]{2,32}', caseSensitive: false);
+  final pattern = RegExp(r'(?:https?://|www\.|arad://)[^\s]+|@[A-Za-z0-9_]{2,32}', caseSensitive: false);
   final matches = pattern.allMatches(body).toList();
   if (matches.isEmpty) {
     return Text(body, textDirection: TextDirection.rtl,
@@ -5814,8 +5814,13 @@ Widget buildGapresanRichLinks(
             await onUsername(shown.substring(1));
             return;
           }
-          final uri = Uri.tryParse(shown);
+          final normalizedLink = shown.startsWith('www.') ? 'https://$shown' : shown;
+          final uri = Uri.tryParse(normalizedLink);
           if (uri == null) return;
+          if (uri.scheme.toLowerCase() == 'arad') {
+            await openAradLink(context, uri);
+            return;
+          }
           final inviteCode = uri.queryParameters['code'];
           if ((uri.path.contains('invite-redirect') || uri.path.contains('conversation-invite')) &&
               inviteCode != null && inviteCode.isNotEmpty) {
@@ -8065,8 +8070,6 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
               ),
               subtitle: Text(trUi('بیوگرافی')),
             ) else ListTile(leading: Icon(Icons.format_quote_rounded), title: Text(trUi('بیوگرافی ثبت نشده است'))),
-            if (username.isNotEmpty) Divider(height: 1),
-            if (username.isNotEmpty) ListTile(leading: Icon(Icons.alternate_email_rounded), title: Text(trUi('@$username')), subtitle: Text(trUi('نام کاربری'))),
           ])),
           SizedBox(height: 12),
           FutureBuilder<List<Map<String, dynamic>>>(
@@ -15210,49 +15213,37 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  // Render @usernames as real profile links, not plain message text.
-  // WidgetSpan keeps each username inline and gives it its own tap target.
+  // Reuse the same rich-link renderer used by profile bios so links and
+  // @handles behave consistently in messages, including group/channel handles.
   Widget _buildMessageText(String body, Color textColor, bool mine) {
-    final matches = RegExp(r'(?<![A-Za-z0-9._%+-])@([A-Za-z0-9_]{2,32})')
-        .allMatches(body).toList();
-    if (matches.isEmpty) {
-      return Text(body, textDirection: TextDirection.rtl,
-          style: TextStyle(fontSize: 14.8, height: 1.48, letterSpacing: .05, color: textColor));
-    }
-    final spans = <InlineSpan>[];
-    var cursor = 0;
-    for (final match in matches) {
-      if (match.start > cursor) spans.add(TextSpan(text: body.substring(cursor, match.start)));
-      final username = match.group(1)!;
-      spans.add(WidgetSpan(
-        alignment: PlaceholderAlignment.middle,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(7),
-          onTap: () => _openUsernameProfile(username),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-            decoration: BoxDecoration(
-              color: (mine ? Colors.white : Theme.of(context).colorScheme.primary)
-                  .withValues(alpha: mine ? .17 : .12),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: (mine ? Colors.white : Theme.of(context).colorScheme.primary)
-                    .withValues(alpha: .30),
-              ),
-            ),
-            child: Text('@$username',
-              style: TextStyle(fontSize: 14.4, height: 1.35,
-                fontWeight: FontWeight.w900,
-                color: mine ? Colors.white : Theme.of(context).colorScheme.primary)),
-          ),
-        ),
-      ));
-      cursor = match.end;
-    }
-    if (cursor < body.length) spans.add(TextSpan(text: body.substring(cursor)));
-    return Text.rich(TextSpan(children: spans),
-      textDirection: TextDirection.rtl,
-      style: TextStyle(fontSize: 14.8, height: 1.48, letterSpacing: .05, color: textColor));
+    return buildGapresanRichLinks(
+      context,
+      body,
+      textColor: textColor,
+      linkColor: const Color(0xFF2196F3),
+      style: TextStyle(fontSize: 14.8, height: 1.48, letterSpacing: .05,
+        color: textColor),
+      onUsername: (username) async {
+        final value = username.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
+        if (value.isEmpty) return;
+        final userRow = await supabase.from('profiles')
+            .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+            .eq('username', value).maybeSingle();
+        if (userRow != null && context.mounted) {
+          await Navigator.push(context, MaterialPageRoute(
+            builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(userRow))));
+          return;
+        }
+        final conversation = await supabase.from('conversations')
+            .select('id,type,title,username').eq('username', value).maybeSingle();
+        if (conversation != null && conversation['type'] != 'direct' && context.mounted) {
+          await openAradLink(context, Uri(scheme: 'arad', host: 'group',
+            pathSegments: [value]));
+          return;
+        }
+        if (context.mounted) showMsg(context, 'این آیدی پیدا نشد.');
+      },
+    );
   }
 
   Future<void> _openUsernameProfile(String username) async {
