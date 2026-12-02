@@ -14405,7 +14405,7 @@ class _ChatPageState extends State<ChatPage> {
         }
       }
     }
-    final internalLinkMatch = RegExp(r'arad://(?:invite\?code=[^\s]+|group/[^\s]+|chat/[^\s]+)').firstMatch(body);
+    final internalLinkMatch = RegExp(r'arad://(?:invite\?code=[^\s]+|(?:group|channel|user)/[^\s]+|chat/[^\s]+)').firstMatch(body);
     final urlMatch = RegExp(r'https?://\S+').firstMatch(body);
     final isGroup = _chatType != 'direct';
     // Show group sender details only at the beginning of a consecutive message run.
