@@ -18,7 +18,7 @@ class GapresanLinkText extends StatelessWidget {
   });
 
   static final RegExp _token = RegExp(
-    r'(?:https?://[^\s<>()\[\]{}]+|www\.[^\s<>()\[\]{}]+|arad://[^\s<>()\[\]{}]+|(?<![A-Za-z0-9_])@[A-Za-z0-9_]{3,32})',
+    r'(?:https?://[^\s<>()\[\]{}]+|www\.[^\s<>()\[\]{}]+|arad://[^\s<>()\[\]{}]+|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?:/[^\s<>()\[\]{}]*)?|(?<![A-Za-z0-9_])@[A-Za-z0-9_]{3,32})',
     caseSensitive: false,
   );
 
