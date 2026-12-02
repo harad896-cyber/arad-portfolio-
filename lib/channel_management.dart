@@ -732,13 +732,13 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
               backgroundImage: (x['avatar_url'] ?? '').toString().isEmpty ? null : NetworkImage(x['avatar_url'].toString()),
               child: (x['avatar_url'] ?? '').toString().isEmpty ? const Icon(Icons.campaign_rounded) : null)),
           title: Text((x['title'] ?? widget.title).toString(), style: const TextStyle(fontWeight: FontWeight.w900)),
-          subtitle: Text('\$_subscriberCount مشترک • \$_adminCount مدیر • \${x['is_public'] == true ? 'عمومی' : 'خصوصی'}'),
+          subtitle: Text('$_subscriberCount مشترک • $_adminCount مدیر • ${x['is_public'] == true ? 'عمومی' : 'خصوصی'}'),
           trailing: IconButton(tooltip: 'ویرایش مشخصات', onPressed: canEditChannel && !busy ? edit : null,
             icon: const Icon(Icons.edit_outlined)))),
         const SizedBox(height: 8),
         Card(child: Column(children: [
           ListTile(leading: const Icon(Icons.people_alt_rounded), title: const Text('مشترکین و مدیران'),
-            subtitle: Text('\${subscribers.length} عضو • \$_adminCount مدیر'),
+            subtitle: Text('${subscribers.length} عضو • $_adminCount مدیر'),
             trailing: const Icon(Icons.chevron_left_rounded), onTap: showSubscribers),
           if (canAddSubscribers) ListTile(leading: const Icon(Icons.person_add_alt_1_rounded),
             title: const Text('افزودن مشترک'), onTap: busy ? null : addSubscribers),
@@ -769,4 +769,5 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
         if (busy) const Padding(padding: EdgeInsets.all(18), child: Center(child: CircularProgressIndicator())),
       ]),
     );
-  }}
+  }
+}
