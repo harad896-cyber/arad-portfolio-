@@ -4,6 +4,7 @@ import 'ludo_lobby.dart';
 
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:io';
 import 'dart:ui';
 
 import 'chat_core/chat_core_feature_flags.dart';
@@ -1503,7 +1504,8 @@ class AppThemeController extends ChangeNotifier {
   bool dark = true;
   int seed = 0xFF00C2A8;
   int backgroundSeed = 0xFF071A2D;
-  String? backgroundImageBase64;
+  String? backgroundImageBase64; // legacy SharedPreferences value; migrated to a file on load.
+  String? backgroundImagePath;
   bool backgroundEffects = true;
   String backgroundStyle = 'aurora';
   static const int _themeRevision = 6;
@@ -1537,7 +1539,25 @@ class AppThemeController extends ChangeNotifier {
       await p.setInt('chat_background_seed_$key', nextBackgroundSeed);
       await p.setInt('theme_revision_$key', _themeRevision);
     }
-    final nextImage = p.getString('chat_background_image_$key');
+    var nextImagePath = p.getString('chat_background_image_path_$key');
+    final legacyImage = p.getString('chat_background_image_$key');
+    if (nextImagePath == null || !await File(nextImagePath).exists()) {
+      if (legacyImage != null && legacyImage.isNotEmpty) {
+        try {
+          final directory = await getApplicationSupportDirectory();
+          final file = File('${directory.path}/gapresan-wallpaper-${key.hashCode}.jpg');
+          await file.writeAsBytes(base64Decode(legacyImage), flush: true);
+          nextImagePath = file.path;
+          await p.setString('chat_background_image_path_$key', nextImagePath);
+          await p.remove('chat_background_image_$key');
+        } catch (error) {
+          debugPrint('Legacy wallpaper migration failed: $error');
+          nextImagePath = null;
+        }
+      } else {
+        nextImagePath = null;
+      }
+    }
     final nextEffects = p.getBool('chat_background_effects_$key') ?? true;
     final nextStyle = p.getString('chat_background_style_$key') ?? 'aurora';
 
@@ -1545,13 +1565,14 @@ class AppThemeController extends ChangeNotifier {
     final changed = dark != nextDark ||
         seed != nextSeed ||
         backgroundSeed != nextBackgroundSeed ||
-        backgroundImageBase64 != nextImage ||
+        backgroundImagePath != nextImagePath ||
         backgroundEffects != nextEffects ||
         backgroundStyle != nextStyle;
     dark = nextDark;
     seed = nextSeed;
     backgroundSeed = nextBackgroundSeed;
-    backgroundImageBase64 = nextImage;
+    backgroundImageBase64 = null;
+    backgroundImagePath = nextImagePath;
     backgroundEffects = nextEffects;
     backgroundStyle = nextStyle;
     if (changed) notifyListeners();
@@ -1562,14 +1583,34 @@ class AppThemeController extends ChangeNotifier {
     await p.setBool('dark_mode_$_scope', value);
     notifyListeners();
   }
+  Future<void> setBackgroundImageBytes(List<int> bytes) async {
+    if (bytes.isEmpty) throw StateError('تصویر خالی است.');
+    final key = _scope;
+    final directory = await getApplicationSupportDirectory();
+    final file = File('${directory.path}/gapresan-wallpaper-${key.hashCode}.jpg');
+    await file.writeAsBytes(bytes, flush: true);
+    final p = await SharedPreferences.getInstance();
+    await p.setString('chat_background_image_path_$key', file.path);
+    await p.remove('chat_background_image_$key');
+    backgroundImageBase64 = null;
+    backgroundImagePath = file.path;
+    notifyListeners();
+  }
   Future<void> setBackgroundImage(String? encoded) async {
-    backgroundImageBase64 = encoded;
+    final key = _scope;
     final p = await SharedPreferences.getInstance();
     if (encoded == null || encoded.isEmpty) {
-      await p.remove('chat_background_image_$_scope');
+      final oldPath = backgroundImagePath ?? p.getString('chat_background_image_path_$key');
+      if (oldPath != null) {
+        try { final oldFile = File(oldPath); if (await oldFile.exists()) await oldFile.delete(); } catch (_) {}
+      }
+      await p.remove('chat_background_image_path_$key');
+      await p.remove('chat_background_image_$key');
       backgroundImageBase64 = null;
+      backgroundImagePath = null;
     } else {
-      await p.setString('chat_background_image_$_scope', encoded);
+      await setBackgroundImageBytes(base64Decode(encoded));
+      return;
     }
     notifyListeners();
   }
@@ -3072,7 +3113,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
   @override Widget build(BuildContext context) {
     final dark = appTheme.dark;
     final scheme = Theme.of(context).colorScheme;
-    final hasImage = appTheme.backgroundImageBase64 != null && appTheme.backgroundImageBase64!.isNotEmpty;
+    final hasImage = appTheme.backgroundImagePath != null && appTheme.backgroundImagePath!.isNotEmpty;
     return Scaffold(
       appBar: AppBar(title: Text(trUi('قالب و پس‌زمینهٔ چت'))),
       body: ListView(
@@ -3085,7 +3126,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
               decoration: BoxDecoration(
                 color: hasImage ? Color(appTheme.backgroundSeed) : null,
                 image: hasImage ? DecorationImage(
-                  image: MemoryImage(base64Decode(appTheme.backgroundImageBase64!)),
+                  image: FileImage(File(appTheme.backgroundImagePath!)),
                   fit: BoxFit.cover,
                 ) : null,
                 gradient: hasImage ? null : LinearGradient(
@@ -10491,16 +10532,16 @@ class _ChatPageState extends State<ChatPage> {
   ImageProvider? _chatBackgroundImage;
 
   ImageProvider? _resolvedChatBackgroundImage() {
-    final encoded = appTheme.backgroundImageBase64;
-    if (encoded == null || encoded.isEmpty) {
+    final path = appTheme.backgroundImagePath;
+    if (path == null || path.isEmpty) {
       _chatBackgroundImageData = null;
       _chatBackgroundImage = null;
       return null;
     }
-    if (encoded != _chatBackgroundImageData) {
+    if (path != _chatBackgroundImageData) {
       try {
-        _chatBackgroundImageData = encoded;
-        _chatBackgroundImage = MemoryImage(base64Decode(encoded));
+        _chatBackgroundImageData = path;
+        _chatBackgroundImage = FileImage(File(path));
       } catch (error) {
         debugPrint('Chat wallpaper decode failed: $error');
         _chatBackgroundImageData = encoded;
@@ -15445,7 +15486,7 @@ class _ChatPageState extends State<ChatPage> {
               enabled: appTheme.backgroundEffects && !reduceMotion,
               primary: scheme.primary,
             ),
-            if (appTheme.backgroundEffects && !reduceMotion && appTheme.backgroundImageBase64 == null)
+            if (appTheme.backgroundEffects && !reduceMotion && appTheme.backgroundImagePath == null)
               RepaintBoundary(
                 child: ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: scheme.primary),
               ),
