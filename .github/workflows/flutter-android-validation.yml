@@ -29,6 +29,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Configure Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -145,10 +147,23 @@ jobs:
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
       # Build one universal APK. The same test key is reused on every CI run.
-      - name: Build universal release APK
-        # Give every test release a strictly increasing Android versionCode so
-        # phones do not reject it as an attempted downgrade.
-        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=GAPRESAN_CHAT_SEQUENCE_V1=true
+      - name: Build universal release APK with repository retry
+        # Maven Central occasionally rate-limits GitHub runners. Retry with
+        # backoff instead of returning a broken or partial APK to the user.
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if flutter build apk --release --build-number=${{ github.run_number }} --dart-define=GAPRESAN_CHAT_SEQUENCE_V1=true; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Gradle dependency download failed; retrying in $((attempt * 30)) seconds."
+              sleep $((attempt * 30))
+            fi
+          done
+          echo "Android APK build failed after three attempts."
+          exit 1
       - name: Verify APK archive, package ID, and signing certificate
         shell: bash
         run: |
