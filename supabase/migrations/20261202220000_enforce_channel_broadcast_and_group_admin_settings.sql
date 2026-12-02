@@ -13,10 +13,6 @@ declare
   v_role text;
   v_actor uuid := auth.uid();
 begin
-  if coalesce(auth.role(), '') = 'service_role' then
-    return new;
-  end if;
-
   select c.type
     into v_type
     from public.conversations c
@@ -59,10 +55,6 @@ declare
   v_role text;
 begin
   if old.type <> 'group' then
-    return new;
-  end if;
-
-  if coalesce(auth.role(), '') = 'service_role' then
     return new;
   end if;
 
