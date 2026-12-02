@@ -1062,14 +1062,14 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             backgroundImage: (g['avatar_url'] ?? '').toString().isEmpty ? null : NetworkImage(g['avatar_url'].toString()),
             child: (g['avatar_url'] ?? '').toString().isEmpty ? const Icon(Icons.groups_rounded) : null),
           title: Text((g['title'] ?? widget.title).toString(), style: const TextStyle(fontWeight: FontWeight.w900)),
-          subtitle: Text('\${members.length} عضو • \${members.where((m) => m['role'] == 'admin').length} مدیر'),
+          subtitle: Text('${members.length} عضو • ${members.where((m) => m['role'] == 'admin').length} مدیر'),
           trailing: IconButton(tooltip: 'ویرایش نام و توضیحات', onPressed: canEditGroup && !busy ? editInfo : null,
             icon: const Icon(Icons.edit_outlined)),
         )),
         const SizedBox(height: 8),
         Card(child: Column(children: [
           ListTile(leading: const Icon(Icons.people_alt_rounded), title: const Text('اعضا و مدیران'),
-            subtitle: Text('\${members.length} عضو در گروه'),
+            subtitle: Text('${members.length} عضو در گروه'),
             trailing: canAddMembers
               ? IconButton(tooltip: 'افزودن عضو', onPressed: busy ? null : addMembers, icon: const Icon(Icons.person_add_alt_1_rounded))
               : const Icon(Icons.chevron_left_rounded)),
@@ -1150,4 +1150,5 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         if (busy) const Padding(padding: EdgeInsets.all(18), child: Center(child: CircularProgressIndicator())),
       ]),
     );
-  }}
+  }
+}
