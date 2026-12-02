@@ -6,6 +6,7 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 
 import 'main.dart';
+import 'wallpaper_storage.dart';
 
 class _WallpaperPreset {
   final String id, title, category, subtitle, url;
@@ -32,11 +33,19 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     _WallpaperPreset('anime', 'انیمه هنری', 'انیمه', 'تصویرسازی ژاپنی با رنگ‌های زنده', 'https://images.wallpaperscraft.com/image/single/girl_smile_paint_1041638_2560x1440.jpg', 0xFFFF83B8),
     _WallpaperPreset('anime-night', 'انیمه شبانه', 'انیمه', 'فضای شب و نورهای سینمایی', 'https://images.unsplash.com/photo-1614583225154-5fcdda07019e?fit=crop&w=960&q=78&fm=jpg', 0xFF9D8BFF),
     _WallpaperPreset('anime-forest', 'انیمه جنگلی', 'انیمه', 'کاراکتر انیمه در فضای سبز و مه‌آلود', 'https://c4.wallpaperflare.com/wallpaper/407/840/955/anime-digital-art-illustration-artwork-fan-art-hd-wallpaper-preview.jpg', 0xFF8FCB91),
+    _WallpaperPreset('anime-portrait', 'شخصیت انیمه‌ای', 'انیمه', 'تصویرسازی شخصیت با رنگ‌های زنده', 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=960&q=78', 0xFFFF91C8),
+    _WallpaperPreset('anime-dream', 'دنیای خیال', 'انیمه', 'فضای فانتزی و رویایی', 'https://images.unsplash.com/photo-1618336753974-aae8e04506aa?auto=format&fit=crop&w=960&q=78', 0xFF9B9BFF),
+    _WallpaperPreset('anime-color', 'رنگ‌های انیمه', 'انیمه', 'هنر دیجیتال با رنگ‌های درخشان', 'https://images.unsplash.com/photo-1601850494422-3cf14624b0b3?auto=format&fit=crop&w=960&q=78', 0xFFFFB36B),
     _WallpaperPreset('cat-white', 'گربه سفید', 'گربه‌ها', 'گربه بامزه با پس‌زمینه روشن', 'https://images.unsplash.com/photo-1746527735042-3dfc8ecf84c2?auto=format&fit=crop&fm=jpg&q=60&w=960', 0xFFFFC5D8),
     _WallpaperPreset('cat-kitten', 'بچه گربه', 'گربه‌ها', 'چهره نزدیک و دوست‌داشتنی', 'https://cdn.wallpapersafari.com/18/75/lq9G41.jpg', 0xFFFFB8A0),
     _WallpaperPreset('cat-sleepy', 'گربه خواب‌آلود', 'گربه‌ها', 'قالب آرام و نرم برای گفتگو', 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?fit=crop&w=960&q=78&fm=jpg', 0xFFB8C9FF),
     _WallpaperPreset('cat-playful', 'گربه بازیگوش', 'گربه‌ها', 'گربه پرانرژی و بانمک', 'https://images.unsplash.com/photo-1495360010541-f48722b34f7d?fit=crop&w=960&q=78&fm=jpg', 0xFFFFD18B),
+    _WallpaperPreset('cat-orange', 'گربه نارنجی', 'گربه‌ها', 'چهره گرم و بانمک گربه', 'https://images.unsplash.com/photo-1573865526739-10659fec78a5?fit=crop&w=960&q=78&fm=jpg', 0xFFFFB46F),
+    _WallpaperPreset('cat-curious', 'گربه کنجکاو', 'گربه‌ها', 'نگاه بامزه و بازیگوش', 'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?fit=crop&w=960&q=78&fm=jpg', 0xFFB8C9FF),
     _WallpaperPreset('portrait', 'پرتره سینمایی', 'کاراکتر', 'حال‌وهوای فیلم و شخصیت', 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?fit=crop&w=960&q=72&fm=jpg', 0xFFDAA5FF),
+    _WallpaperPreset('character-hero', 'قهرمان داستان', 'کاراکتر', 'پرتره سینمایی با حال‌وهوای داستانی', 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?fit=crop&w=960&q=78&fm=jpg', 0xFF8DBBFF),
+    _WallpaperPreset('character-dream', 'شخصیت رویایی', 'کاراکتر', 'پرتره هنری با نور نرم', 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?fit=crop&w=960&q=78&fm=jpg', 0xFFFFA6C8),
+    _WallpaperPreset('character-urban', 'شخصیت شهری', 'کاراکتر', 'پرتره مدرن با رنگ‌های سرد', 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?fit=crop&w=960&q=78&fm=jpg', 0xFF8FC9C0),
     _WallpaperPreset('aurora', 'شفق قطبی', 'طبیعت', 'نورهای رنگی در آسمان', 'https://images.unsplash.com/photo-1531366936337-7c912a4589a7?fit=crop&w=960&q=72&fm=jpg', 0xFF65E3C0),
     _WallpaperPreset('mountain', 'کوهستان', 'طبیعت', 'منظره واقعی و آرام', 'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?fit=crop&w=960&q=72&fm=jpg', 0xFF8DC9A8),
     _WallpaperPreset('ocean', 'اقیانوس', 'طبیعت', 'آب عمیق و موج دریا', 'https://images.unsplash.com/photo-1500375592092-40eb2168fd21?fit=crop&w=960&q=72&fm=jpg', 0xFF59C7E8),
@@ -79,11 +88,21 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
 
   Future<void> _applyPhoto(Uint8List source, {String style = 'photo_gallery', int? accent}) async {
     final bytes = await _compress(source);
+    // Turn off decorative overlays before applying the real photo: the photo
+    // must remain clear and must never depend on an optional visual filter.
+    await appTheme.setBackgroundEffects(false);
     await appTheme.setBackgroundImageBytes(bytes);
+
+    // Verify that the bytes were written to durable local storage, not merely
+    // kept in the current screen's memory.
+    final persisted = await loadWallpaperBytes(appTheme.backgroundImagePath);
+    if (persisted == null || persisted.isEmpty || img.decodeImage(persisted) == null) {
+      throw StateError('تصویر روی حافظه گوشی ذخیره نشد؛ دوباره تلاش کن.');
+    }
+
     await appTheme.setBackgroundSeed(0xFF101722);
     if (accent != null) await appTheme.setSeed(accent);
     await appTheme.setBackgroundStyle(style);
-    await appTheme.setBackgroundEffects(false);
   }
 
   Future<void> _previewPreset(_WallpaperPreset preset) async {
@@ -152,7 +171,11 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     try {
       final data = await NetworkAssetBundle(Uri.parse(preset.url)).load(preset.url)
           .timeout(const Duration(seconds: 25));
-      await _applyPhoto(data.buffer.asUint8List(), style: 'photo_${preset.id}', accent: preset.accent);
+      final downloaded = data.buffer.asUint8List();
+      if (img.decodeImage(downloaded) == null) {
+        throw StateError('فایل دریافت‌شده تصویر معتبر نیست.');
+      }
+      await _applyPhoto(downloaded, style: 'photo_${preset.id}', accent: preset.accent);
       if (!mounted) return;
       HapticFeedback.selectionClick();
       ScaffoldMessenger.of(context).showSnackBar(
