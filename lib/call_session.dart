@@ -111,9 +111,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
       if (_peerUserId == null || _peerUserId == uid) throw Exception('تماس‌کننده نامعتبر است.');
       await _setupChannel();
       if (_ending || !mounted) return;
+      _startCallStatusMonitor();
       await _createPeerConnection();
       if (_ending || !mounted) return;
-      _startCallStatusMonitor();
       if (mounted) {
         setState(() {
           _starting = false;
@@ -125,6 +125,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
         unawaited(_cleanup());
         return;
       }
+      if (_callId != null) unawaited(_finishStatus('failed'));
       if (mounted) {
         setState(() { _starting = false; _status = 'تماس برقرار نشد'; });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
@@ -210,9 +211,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
 
       await _setupChannel();
       if (_ending || !mounted) return;
+      _startCallStatusMonitor();
       await _createPeerConnection();
       if (_ending || !mounted) return;
-      _startCallStatusMonitor();
       await _createAndSendOffer();
       if (_ending || !mounted) return;
 
@@ -227,6 +228,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
         unawaited(_cleanup());
         return;
       }
+      if (_callId != null) unawaited(_finishStatus('failed'));
       if (mounted) {
         setState(() {
           _starting = false;
