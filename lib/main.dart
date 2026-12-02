@@ -5781,7 +5781,7 @@ Widget buildGapresanRichLinks(
   Color? textColor,
   TextStyle? style,
 }) {
-  final pattern = RegExp(r'(?:https?://|www\.|arad://)[^\s]+|@[A-Za-z0-9_]{2,32}', caseSensitive: false);
+  final pattern = RegExp(r'(?<![@A-Za-z0-9_])(?:https?://|www\.|arad://|mailto:)[^\s]+|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?:/[^\s]*)?|@[A-Za-z0-9_]{2,32}', caseSensitive: false);
   final matches = pattern.allMatches(body).toList();
   if (matches.isEmpty) {
     return Text(body, textDirection: TextDirection.rtl,
