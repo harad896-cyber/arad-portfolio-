@@ -3293,7 +3293,14 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
             title: Text(trUi('تاریک')), secondary: Icon(Icons.dark_mode_rounded),
           )),
           SizedBox(height: 18),
-          Text(trUi('قالب‌های آمادهٔ پس‌زمینه'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+          Card(child: ListTile(
+            leading: Icon(Icons.image_search_rounded, color: scheme.primary),
+            title: Text(trUi('تصاویر واقعی چت')),
+            subtitle: Text(trUi('کهکشان، انیمه، گربه و موسیقی؛ ذخیره برای استفاده آفلاین')),
+            trailing: const Icon(Icons.chevron_left_rounded),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatBackgroundPage())),
+          )),
+                    Text(trUi('قالب‌های آمادهٔ پس‌زمینه'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
           SizedBox(height: 10),
           GridView.builder(
             shrinkWrap: true,
@@ -5821,6 +5828,7 @@ Widget buildGapresanRichLinks(
             await openAradLink(context, uri);
             return;
           }
+          if (uri.scheme.toLowerCase() == 'arad') { await openAradLink(context, uri); return; }
           final inviteCode = uri.queryParameters['code'];
           if ((uri.path.contains('invite-redirect') || uri.path.contains('conversation-invite')) &&
               inviteCode != null && inviteCode.isNotEmpty) {
