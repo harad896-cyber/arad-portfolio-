@@ -5785,6 +5785,14 @@ String _homeTime(dynamic value) {
   return dt.day.toString().padLeft(2, '0') + '/' + dt.month.toString().padLeft(2, '0');
 }
 Future<void> openAradLink(BuildContext context, Uri uri) async {
+  Future<void> launchExternal(Uri target) async {
+    try {
+      final opened = await launchUrl(target, mode: LaunchMode.externalApplication);
+      if (!opened && context.mounted) showMsg(context, 'باز کردن لینک در مرورگر انجام نشد.');
+    } catch (error) {
+      if (context.mounted) showMsg(context, 'باز کردن لینک ناموفق بود: ${_friendlyError(error.toString())}');
+    }
+  }
   final scheme = uri.scheme.toLowerCase();
   if (scheme == 'http' || scheme == 'https') {
     final host = uri.host.toLowerCase();
@@ -5805,15 +5813,15 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
         } else if (kind == 'invite' && (uri.queryParameters['code'] ?? '').isNotEmpty) {
           uri = Uri(scheme: 'arad', host: 'invite', queryParameters: {'code': uri.queryParameters['code']});
         } else {
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
+          await launchExternal(uri);
           return;
         }
       } else {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
+        await launchExternal(uri);
         return;
       }
     } else {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      await launchExternal(uri);
       return;
     }
   }
@@ -5932,7 +5940,7 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
       if (member == null) {
         showMsg(context, c['is_public'] == true
             ? 'درخواست عضویت ثبت شد؛ اگر تأیید مدیر لازم باشد باید منتظر بمانید.'
-            : 'این گروه خصوصی است؛ از مدیر گروه لینک دعوت خصوصی بگیرید.');
+            : (host == 'channel' ? 'این کانال خصوصی است؛ از مدیر کانال لینک دعوت بگیرید.' : 'این گروه خصوصی است؛ از مدیر گروه لینک دعوت خصوصی بگیرید.'));
         return;
       }
       await openChat(id, (c['title'] ?? c['username'] ?? 'گروه').toString());
