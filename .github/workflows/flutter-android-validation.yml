@@ -63,6 +63,32 @@ jobs:
           if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
             flutter create --platforms=android --org com.gapresan .
           fi
+      # Flutter's generated Kotlin settings must resolve Android/Kotlin plugins
+      # from Google's and Maven Central's repositories, not Plugin Portal alone.
+      - name: Ensure Android Gradle plugin repositories
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/settings.gradle.kts")
+          if not path.exists():
+              raise SystemExit("Generated Android settings.gradle.kts is missing")
+          source = path.read_text()
+          match = re.search(r"(pluginManagement\\s*\\{[\\s\\S]*?repositories\\s*\\{)([\\s\\S]*?)(\\n\\s*\\})", source)
+          if not match:
+              raise SystemExit("Could not locate pluginManagement.repositories in Android settings")
+          body = match.group(2)
+          required = ("google()", "mavenCentral()", "gradlePluginPortal()")
+          additions = [repo for repo in required if not re.search(r"(?m)^\\s*" + re.escape(repo) + r"\\s*$", body)]
+          if additions:
+              body = body.rstrip() + "\\n        " + "\\n        ".join(additions) + "\\n      "
+              source = source[:match.start(2)] + body + source[match.end(2):]
+              path.write_text(source)
+          print("Android plugin repositories:", ", ".join(required))
+          PY
+
       - name: Register GapResan deep links in Android manifest
         run: |
           python3 - <<'PY'
