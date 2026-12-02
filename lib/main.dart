@@ -5917,7 +5917,7 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
           .select('id,type,title,username,is_public').eq('username', key).maybeSingle();
       c ??= await supabase.from('conversations').select('id,type,title,username,is_public')
           .eq('id', key).maybeSingle();
-      if (c == null || c['type'] != (host == 'channel' ? 'channel' : 'group')) {
+      if (c == null || c['type'] != host) {
         showMsg(context, host == 'channel' ? 'لینک کانال معتبر نیست یا کانال در دسترس نیست.' : 'لینک گروه معتبر نیست یا گروه در دسترس نیست.');
         return;
       }
@@ -8001,7 +8001,8 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                     if (value.startsWith('@')) {
                       openAradLink(context, Uri(scheme: 'arad', host: 'user', pathSegments: [value.substring(1)]));
                     } else {
-                      final uri = Uri.tryParse(value);
+                      final normalized = value.startsWith('www.') ? 'https://$value' : value;
+                      final uri = Uri.tryParse(normalized);
                       if (uri != null) openAradLink(context, uri);
                     }
                   },
