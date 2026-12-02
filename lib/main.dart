@@ -4311,10 +4311,15 @@ Widget avatar(Map<String, dynamic> profile, {double size = 44}) {
         url,
         width: size,
         height: size,
+        // Decode tiny avatars at their display size instead of allocating a
+        // full-resolution bitmap for every row in the conversation list.
+        cacheWidth: (size * 2).round(),
+        cacheHeight: (size * 2).round(),
+        filterQuality: FilterQuality.low,
         fit: BoxFit.cover,
         gaplessPlayback: true,
-        loadingBuilder: (context, child, progress) =>
-            progress == null ? child : fallback,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+            frame != null || wasSynchronouslyLoaded ? child : fallback,
         errorBuilder: (context, error, stackTrace) {
           if (fallbackUrl.isNotEmpty && fallbackUrl != url) {
             return Image.network(
@@ -7143,6 +7148,9 @@ class _HomePageState extends State<HomePage> {
                                                   )
                                                 : Image.network(
                                                     avatarUrl,
+                                                    cacheWidth: 128,
+                                                    cacheHeight: 128,
+                                                    filterQuality: FilterQuality.low,
                                                     fit: BoxFit.cover,
                                                     gaplessPlayback: true,
                                                     errorBuilder: (context, error, stackTrace) => Container(
@@ -15627,7 +15635,11 @@ class _ChatPageState extends State<ChatPage> {
                         avatar,
                         width: 38,
                         height: 38,
+                        cacheWidth: 96,
+                        cacheHeight: 96,
+                        filterQuality: FilterQuality.low,
                         fit: BoxFit.cover,
+                        gaplessPlayback: true,
                         errorBuilder: (_, __, ___) => Icon(_chatType == 'group' ? Icons.groups_rounded : Icons.person_rounded, size: 20, color: scheme.primary),
                       );
                     })(),
