@@ -15,6 +15,7 @@ import 'main.dart';
 import 'owner_admin_page.dart';
 import 'chat_background_page.dart';
 import 'polish_widgets.dart';
+import 'chat_ui/rich_link_text.dart';
 
 const _profileSecureAccounts = FlutterSecureStorage();
 
@@ -949,11 +950,18 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                 ]),
                 const SizedBox(height: 3),
-                Text(
-                  b.isEmpty ? 'چند کلمه درباره خودت بنویس تا دیگران بهتر بشناسنت.' : b,
-                  textAlign: TextAlign.start,
+                GapresanLinkText(
+                  text: b.isEmpty ? 'چند کلمه درباره خودت بنویس تا دیگران بهتر بشناسنت.' : b,
                   textDirection: TextDirection.rtl,
                   style: TextStyle(color: b.isEmpty ? s.onSurfaceVariant : s.onSurface, height: 1.65, fontSize: 14),
+                  onOpen: (value) {
+                    if (value.startsWith('@')) {
+                      openAradLink(context, Uri(scheme: 'arad', host: 'user', pathSegments: [value.substring(1)]));
+                    } else {
+                      final uri = Uri.tryParse(value);
+                      if (uri != null) openAradLink(context, uri);
+                    }
+                  },
                 ),
                 if (b.isEmpty) ...[
                   const SizedBox(height: 10),
