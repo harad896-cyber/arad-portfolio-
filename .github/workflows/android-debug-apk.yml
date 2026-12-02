@@ -1,0 +1,192 @@
+name: GapResan Verified Android Installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/gapresan-dice-prototype]
+    paths:
+      - 'lib/**'
+      - 'test/**'
+      - 'assets/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'analysis_options.yaml'
+      - 'supabase/**'
+      - 'supabase_migrations/**'
+      - '.github/workflows/**'
+      - '.github/keys/**'
+      - '.github/scripts/android-smoke-test.sh'
+      - '.github/workflows/android-debug-apk.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gapresan-verified-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze-test-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test server/mafia/mafia-engine.test.mjs server/games/*.test.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter --version
+
+      # This repository currently generates its Android host on CI. Keep the
+      # same TEST signing certificate across builds so Android can update an
+      # installed GapResan test build instead of rejecting it as a signature mismatch.
+      # This key is intentionally test-only; never use it for Play Store releases.
+      - name: Generate Android platform files when missing
+        run: |
+          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
+            flutter create --platforms=android --org com.gapresan .
+          fi
+      - name: Register GapResan deep links in Android manifest
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          android = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", android)
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          activity = next(
+              (node for node in root.iter("activity")
+               if node.get(f"{{{android}}}name", "").endswith("MainActivity")),
+              None,
+          )
+          if activity is None:
+              raise SystemExit("Flutter MainActivity not found in Android manifest")
+
+          intent_filter = next(
+              (node for node in activity.findall("intent-filter")
+               if any(a.get(f"{{{android}}}name") == "android.intent.action.VIEW"
+                      for a in node.findall("action"))),
+              None,
+          )
+          if intent_filter is None:
+              intent_filter = ET.SubElement(activity, "intent-filter")
+              ET.SubElement(intent_filter, "action", {f"{{{android}}}name": "android.intent.action.VIEW"})
+              ET.SubElement(intent_filter, "category", {f"{{{android}}}name": "android.intent.category.DEFAULT"})
+              ET.SubElement(intent_filter, "category", {f"{{{android}}}name": "android.intent.category.BROWSABLE"})
+
+          existing = {
+              node.get(f"{{{android}}}host")
+              for node in intent_filter.findall("data")
+              if node.get(f"{{{android}}}scheme") == "arad"
+          }
+          for host in ("invite", "group", "chat", "story", "ludo", "auth-callback"):
+              if host not in existing:
+                  ET.SubElement(intent_filter, "data", {
+                      f"{{{android}}}scheme": "arad",
+                      f"{{{android}}}host": host,
+                  })
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          print("Registered arad:// deep links: invite, group, chat, story, ludo")
+          PY
+      - name: Install persistent GapResan test signing key
+        run: |
+          mkdir -p "$HOME/.android"
+          base64 --decode .github/keys/gapresan-test-debug.keystore.b64 > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
+      - run: flutter pub get
+      - run: dart format lib/main.dart lib/fun_zone.dart lib/fun_game_engine.dart lib/fun_game_room_chat.dart lib/fun_game_voice_call.dart lib/chess_game.dart lib/chess_engine/chess.dart lib/chess_room_chat.dart lib/fun_zone_theme.dart lib/fun_game_leaderboard.dart lib/gap_coin_wallet.dart lib/ludo_game.dart lib/ludo_engine.dart lib/ludo_lobby.dart lib/ludo_customization.dart lib/ludo_character_editor.dart lib/ludo_xp_service.dart test/ludo_character_editor_test.dart test/ludo_xp_service_test.dart test/widget_test.dart test/ludo_engine_test.dart test/ludo_customization_test.dart test/chess_rules_test.dart test/fun_zone_theme_test.dart test/ludo_rules_test.dart
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+      # Build one universal APK. The same test key is reused on every CI run.
+      - name: Build universal release APK
+        # Give every test release a strictly increasing Android versionCode so
+        # phones do not reject it as an attempted downgrade.
+        run: flutter build apk --release --build-number=${{ github.run_number }}
+      - name: Verify APK archive, package ID, and signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$APK"
+          BUILD_TOOLS="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          # Re-sign the release output explicitly; Gradle's default debug config
+          # may use a different keystore on the runner.
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$HOME/.android/debug.keystore" \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out "$APK.signed" "$APK"
+          mv "$APK.signed" "$APK"
+          unzip -t "$APK"
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | tee /tmp/gapresan-apk-badging.txt
+          APP_ID="$(sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" /tmp/gapresan-apk-badging.txt | head -n1)"
+          test -n "$APP_ID"
+          echo "Verified application ID: $APP_ID"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
+          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+          cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
+          (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
+          file "$APK"
+
+      # Publish one direct-install APK, not a ZIP containing a second copy of the APK.
+      # This keeps the download small and avoids extraction failures on phones.
+      - name: Upload direct-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-apk
+          path: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
+      - name: Install APK and launch on Android emulator
+        id: android_smoke
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 300
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
+
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
+      - name: Publish direct-install APK to GitHub Releases
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Android Test ${{ github.run_number }}
+          body: |
+            Project 2 / GapResan test build.
+            Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
+            Download GapResan.apk and install it directly; no ZIP extraction is required.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
+            This is a test build, not a production Play Store release.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+

@@ -5,6 +5,9 @@ import 'group_moderation.dart';
 import 'group_advanced_admin.dart';
 import 'channel_management.dart';
 import 'polish_widgets.dart';
+import 'conversation_permission_matrix_page.dart';
+import 'conversation_security_service.dart';
+import 'conversation_join_requests_page.dart';
 
 class GroupProfilePage extends StatefulWidget {
   final String conversationId;
@@ -20,7 +23,9 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   List<Map<String, dynamic>> auditEvents = [];
   Map<String, Map<String, dynamic>> profiles = {};
   int onlineCount = 0;
-  bool loading = true, admin = false, owner = false, busy = false, canAddMembers = false, canEditGroup = false;
+  bool loading = true, admin = false, owner = false, busy = false, canAddMembers = false, canRemoveMembers = false, canEditGroup = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
+  Map<String, Map<String, dynamic>> memberRestrictions = {};
+  bool get canManageInvite => canCreateInvite || canRevokeInvite;
   String? loadError;
 
   String nameOf(String id) => (profiles[id]?['display_name'] ?? profiles[id]?['username'] ?? 'کاربر').toString();
@@ -37,6 +42,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       'joined_after_approval': 'درخواست عضویت تأیید شد',
       'member_removed': 'عضو از گروه حذف شد',
       'member_banned': 'عضو محروم شد',
+      'member_restricted': 'محدودیت ارسال عضو فعال شد',
+      'member_unmuted': 'محدودیت ارسال عضو برداشته شد',
       'member_unbanned': 'محرومیت عضو برداشته شد',
       'admin_promoted': 'عضو مدیر شد',
       'admin_demoted': 'دسترسی مدیریت برداشته شد',
@@ -50,49 +57,99 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   }
 
   Future<void> load() async {
-    if (mounted && group == null) setState(() { loading = true; loadError = null; });
+    if (mounted && group == null) {
+      setState(() { loading = true; loadError = null; });
+    }
     try {
-      final g = Map<String, dynamic>.from(await db.from('conversations').select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds').eq('id', widget.conversationId).single());
-      final ms = List<Map<String, dynamic>>.from(await db.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id', widget.conversationId).order('joined_at'));
-      List<Map<String, dynamic>> events = [];
-      try { events = List<Map<String, dynamic>>.from(await db.from('group_audit_logs').select('id,actor_id,action,target_user_id,details,created_at').eq('conversation_id', widget.conversationId).order('created_at', ascending: false).limit(100)); } catch (_) {}
+      // The server is the authority for role resolution and permissions.
+      // Never infer add/edit rights from legacy UI flags or a partial member row.
+      final initialReads = await Future.wait<dynamic>([
+        db.from('conversations')
+            .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds')
+            .eq('id', widget.conversationId)
+            .single(),
+        db.from('conversation_members')
+            .select('user_id,role,joined_at')
+            .eq('conversation_id', widget.conversationId)
+            .order('joined_at'),
+        () async {
+          try {
+            return await db.from('group_audit_logs')
+                .select('id,actor_id,action,target_user_id,details,created_at')
+                .eq('conversation_id', widget.conversationId)
+                .order('created_at', ascending: false)
+                .limit(100);
+          } catch (auditError) {
+            debugPrint('Group audit history unavailable: $auditError');
+            return <Map<String, dynamic>>[];
+          }
+        }(),
+        ConversationSecurityService(db).loadAccess(widget.conversationId),
+        () async {
+          try {
+            return await db.rpc('list_conversation_member_restrictions', params: {'p_conversation_id': widget.conversationId});
+          } catch (_) {
+            return <Map<String, dynamic>>[];
+          }
+        }(),
+      ]);
+
+      final g = Map<String, dynamic>.from(initialReads[0] as Map);
+      if (g['type']?.toString() != 'group') {
+        throw Exception('این شناسه مربوط به گروه نیست؛ برای کانال از مدیریت کانال استفاده کنید.');
+      }
+      final ms = List<Map<String, dynamic>>.from(initialReads[1] as List);
+      final events = List<Map<String, dynamic>>.from(initialReads[2] as List);
+      final access = initialReads[3] as ConversationAccess;
+      final restrictions = List<Map<String, dynamic>>.from(initialReads[4] as List);
+
       final ids = ms.map((m) => m['user_id'].toString()).toSet();
-      for (final event in events) { if (event['actor_id'] != null) ids.add(event['actor_id'].toString()); if (event['target_user_id'] != null) ids.add(event['target_user_id'].toString()); }
+      for (final event in events) {
+        if (event['actor_id'] != null) ids.add(event['actor_id'].toString());
+        if (event['target_user_id'] != null) ids.add(event['target_user_id'].toString());
+      }
       final idList = ids.toList();
       List<Map<String, dynamic>> ps = [];
       if (idList.isNotEmpty) {
-        // Optional presence/verification columns may not exist in older Supabase schemas.
-        // Keep the group page usable even if those optional profile fields are unavailable.
         try {
-          ps = List<Map<String, dynamic>>.from(await db.from('profiles').select('id,display_name,username,avatar_url,is_verified,is_online,last_seen').inFilter('id', idList));
+          ps = List<Map<String, dynamic>>.from(
+            await db.from('profiles')
+                .select('id,display_name,username,avatar_url,is_verified,is_online,last_seen')
+                .inFilter('id', idList),
+          );
         } catch (_) {
           try {
-            ps = List<Map<String, dynamic>>.from(await db.from('profiles').select('id,display_name,username,avatar_url').inFilter('id', idList));
+            ps = List<Map<String, dynamic>>.from(
+              await db.from('profiles')
+                  .select('id,display_name,username,avatar_url')
+                  .inFilter('id', idList),
+            );
           } catch (_) {
             ps = [];
           }
         }
       }
-      final uid = db.auth.currentUser?.id;
-      final isOwner = uid != null && g['created_by']?.toString() == uid;
-      final isAdmin = isOwner || (uid != null && ms.any((m) => m['user_id']?.toString() == uid && ['admin', 'owner'].contains(m['role'])));
-      Map<String,dynamic> permissions = {};
-      if (isAdmin && !isOwner && uid != null) {
-        try {
-          final row = await db.from('group_admin_permissions').select('can_add_members,can_edit_group').eq('conversation_id', widget.conversationId).eq('user_id', uid).maybeSingle();
-          if (row != null) permissions = Map<String,dynamic>.from(row);
-        } catch (_) {}
-      }
+
       if (!mounted) return;
       setState(() {
-        group = g; members = ms; auditEvents = events; loadError = null;
+        group = g;
+        members = ms;
+        auditEvents = events;
+        loadError = null;
         final memberIds = ms.map((m) => m['user_id'].toString()).toSet();
-        onlineCount = ps.where((p) => memberIds.contains(p['id'].toString()) && p['is_online'] == true).length;
+        onlineCount = ps.where((p) =>
+            memberIds.contains(p['id'].toString()) && p['is_online'] == true).length;
         profiles = {for (final p in ps) p['id'].toString(): p};
-        owner = isOwner;
-        admin = isAdmin;
-        canAddMembers = isOwner || (isAdmin && permissions['can_add_members'] != false) || g['only_admins_can_add'] != true;
-        canEditGroup = isOwner || permissions['can_edit_group'] == true;
+        owner = access.role == 'owner';
+        admin = access.isManager;
+        canAddMembers = access.can('add_members');
+        canRemoveMembers = access.can('remove_members');
+        canEditGroup = access.isManager;
+        canMuteMembers = access.can('mute_members');
+        canApproveJoin = access.can('approve_join');
+        canCreateInvite = access.can('create_invite_link');
+        canRevokeInvite = access.can('revoke_invite_link');
+        memberRestrictions = {for (final r in restrictions) r['user_id'].toString(): r};
         loading = false;
       });
     } catch (e) {
@@ -149,7 +206,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
                     final profile = profiles[id] ?? {};
                     final avatar = (profile['avatar_url'] ?? '').toString();
                     final isOwner = group?['created_by']?.toString() == id;
-                    final role = isOwner ? 'مالک' : (m['role'] == 'admin' ? 'مدیر' : 'عضو');
+                    final role = isOwner ? 'مالک' : (m['role'] == 'admin' ? 'مدیر' : (m['role'] == 'moderator' ? 'ناظر' : 'عضو'));
                     final joined = DateTime.tryParse('${m['joined_at'] ?? ''}')?.toLocal();
                     final joinedText = joined == null ? '' : 'عضویت: ${joined.year}/${joined.month.toString().padLeft(2, '0')}/${joined.day.toString().padLeft(2, '0')}';
                     final online = profile['is_online'] == true;
@@ -242,9 +299,65 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         'p_auto_delete_seconds': group?['auto_delete_seconds'] ?? 0,
         'p_allow_reactions': group?['allow_reactions'] ?? true,
       });
+      final persistedAvatar = await db.from('conversations')
+          .select('avatar_url')
+          .eq('id', widget.conversationId)
+          .single();
+      if (persistedAvatar['avatar_url']?.toString() != url) {
+        throw StateError('عکس گروه از سرور تأیید نشد.');
+      }
+      if (mounted) setState(() => group = {...group!, ...persistedAvatar});
       await load();
     } catch (e) { toast('تغییر عکس گروه ناموفق بود: $e'); }
     finally { if (mounted) setState(() => busy = false); }
+  }
+
+  Future<void> removeGroupAvatar() async {
+    if (!canEditGroup || busy || group == null) return;
+    final oldUrl = (group!['avatar_url'] ?? '').toString().trim();
+    if (oldUrl.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('حذف عکس گروه'),
+        content: const Text('عکس فعلی گروه حذف شود؟ تصویر پیش‌فرض گروه نمایش داده خواهد شد.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('انصراف')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(dialog).colorScheme.error),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('حذف عکس'),
+          ),
+        ],
+      ),
+    ) ?? false;
+    if (!confirmed || !mounted) return;
+    setState(() => busy = true);
+    try {
+      await db.rpc('clear_conversation_avatar', params: {
+        'p_conversation_id': widget.conversationId,
+      });
+      final persistedAvatar = await db.from('conversations')
+          .select('avatar_url')
+          .eq('id', widget.conversationId)
+          .single();
+      if (persistedAvatar['avatar_url'] != null) {
+        throw StateError('حذف عکس گروه از سرور تأیید نشد.');
+      }
+      if (mounted) setState(() => group = {...group!, ...persistedAvatar});
+      final segments = Uri.tryParse(oldUrl)?.pathSegments ?? const <String>[];
+      final bucketIndex = segments.indexOf('avatars');
+      if (bucketIndex >= 0 && bucketIndex + 1 < segments.length) {
+        final objectPath = segments.skip(bucketIndex + 1).join('/');
+        try { await db.storage.from('avatars').remove([objectPath]); } catch (_) {}
+      }
+      await load();
+      toast('عکس گروه حذف شد.');
+    } catch (e) {
+      toast('حذف عکس گروه ناموفق بود: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> addMembersFromContacts() async {
@@ -374,6 +487,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     return Scaffold(appBar: AppBar(title: const Text('پروفایل گروه')), body: ListView(padding: const EdgeInsets.all(16), children: [
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
         GestureDetector(onTap: canEditGroup ? changeGroupAvatar : null, child: Stack(alignment: Alignment.bottomRight, children: [CircleAvatar(radius: 48, backgroundImage: image.isNotEmpty ? NetworkImage(image) : null, child: image.isEmpty ? const Icon(Icons.groups_rounded, size: 44) : null), if (canEditGroup) Container(padding: const EdgeInsets.all(7), decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle), child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 17))])),
+        if (canEditGroup && image.isNotEmpty) TextButton.icon(onPressed: busy ? null : removeGroupAvatar, icon: const Icon(Icons.delete_outline_rounded), label: const Text('حذف عکس گروه')),
         const SizedBox(height: 10), Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
         if ((g['username'] ?? '').toString().trim().isNotEmpty) Text('@${g['username']}', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700)),
         const SizedBox(height: 8), Text(desc.isEmpty ? 'بدون توضیحات' : desc, textAlign: TextAlign.center),
@@ -384,24 +498,10 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       Card(child: Column(children: [
         ListTile(leading: const Icon(Icons.people_alt_rounded), title: const Text('اعضای گروه'), subtitle: Text('${members.length} عضو • ${onlineCount} فعال'), trailing: const Icon(Icons.chevron_left), onTap: showMembers),
         if (canAddMembers) ListTile(leading: const Icon(Icons.person_add_alt_1_rounded), title: const Text('افزودن اعضا از مخاطبین'), subtitle: const Text('انتخاب مخاطب و افزودن مستقیم به گروه'), trailing: const Icon(Icons.chevron_left), onTap: addMembersFromContacts),
-        if (admin) const Divider(height: 1),
-        if (admin) ListTile(leading: const Icon(Icons.link_rounded), title: const Text('لینک گروه'), subtitle: const Text('ساخت، کپی، اشتراک‌گذاری و باطل کردن لینک دعوت'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInvitePage(conversationId: widget.conversationId, title: title, type: 'group')))),
-        if (admin) ListTile(leading: const Icon(Icons.admin_panel_settings_rounded), title: const Text('مدیریت گروه'), subtitle: const Text('حذف عضو، محرومیت، نقش‌ها و تنظیمات'), trailing: const Icon(Icons.chevron_left), onTap: openManagement),
-        if (owner) ListTile(
-          leading: const Icon(Icons.dashboard_customize_rounded),
-          title: const Text('مدیریت پیشرفته'),
-          subtitle: const Text('درخواست عضویت، محدودیت‌ها، محروم‌ها و پیام‌های سنجاق‌شده'),
-          trailing: const Icon(Icons.chevron_left),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => GroupAdvancedAdminPage(
-                conversationId: widget.conversationId,
-                title: title,
-              ),
-            ),
-          ),
-        ),
+        if (canManageInvite || canApproveJoin || admin) const Divider(height: 1),
+        if (canManageInvite) ListTile(leading: const Icon(Icons.link_rounded), title: const Text('لینک دعوت'), subtitle: const Text('ساخت، کپی، اشتراک‌گذاری و باطل کردن لینک دعوت'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInvitePage(conversationId: widget.conversationId, title: title, type: 'group')))),
+        if (canApproveJoin) ListTile(leading: const Icon(Icons.how_to_reg_rounded), title: const Text('درخواست‌های عضویت'), subtitle: const Text('بررسی و تأیید درخواست‌های ورود به گروه'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationJoinRequestsPage(conversationId: widget.conversationId, title: title, type: 'group')))),
+        if (admin) ListTile(leading: const Icon(Icons.admin_panel_settings_rounded), title: const Text('تنظیمات و مدیریت گروه'), subtitle: const Text('اعضا، مدیران، مشخصات و دسترسی‌ها'), trailing: const Icon(Icons.chevron_left), onTap: openManagement),
         const Divider(height: 1),
         ListTile(leading: Icon(owner ? Icons.delete_forever_rounded : Icons.logout_rounded), title: Text(owner ? 'حذف کامل گروه' : 'خروج از گروه', style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(owner ? 'برای همه حذف می‌شود' : 'فقط شما خارج می‌شوید'), onTap: owner ? deleteGroup : leaveGroup),
       ])),
@@ -438,7 +538,9 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   Map<String, dynamic>? group;
   List<Map<String, dynamic>> members = [];
   Map<String, Map<String, dynamic>> profiles = {};
-  bool loading = true, busy = false, admin = false, owner = false, canEditGroup = false, canRemoveMembers = false, canAddMembers = false, canDeleteMessages = false;
+  bool loading = true, busy = false, admin = false, owner = false, canEditGroup = false, canRemoveMembers = false, canAddMembers = false, canDeleteMessages = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
+  bool get canManageInvite => canCreateInvite || canRevokeInvite;
+  Map<String, Map<String, dynamic>> memberRestrictions = {};
   String memberQuery = '';
   String? loadError;
 
@@ -449,129 +551,139 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   Future<void> load() async {
     if (mounted && group == null) setState(() { loading = true; loadError = null; });
     try {
-      final g = Map<String, dynamic>.from(await db.from('conversations').select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds').eq('id', widget.conversationId).single());
-      final ms = List<Map<String, dynamic>>.from(await db.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id', widget.conversationId).order('joined_at'));
+      final results = await Future.wait<dynamic>([
+        db.from('conversations')
+            .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds')
+            .eq('id', widget.conversationId).single(),
+        db.from('conversation_members')
+            .select('user_id,role,joined_at')
+            .eq('conversation_id', widget.conversationId).order('joined_at'),
+        ConversationSecurityService(db).loadAccess(widget.conversationId),
+        () async {
+          try {
+            return await db.rpc('list_conversation_member_restrictions', params: {
+              'p_conversation_id': widget.conversationId,
+            });
+          } catch (error) {
+            debugPrint('Group member restrictions unavailable: $error');
+            return <Map<String, dynamic>>[];
+          }
+        }(),
+      ]);
+      final g = Map<String, dynamic>.from(results[0] as Map);
+      if (g['type']?.toString() != 'group') {
+        throw Exception('این شناسه مربوط به گروه نیست؛ مدیریت کانال مسیر جداگانه دارد.');
+      }
+      final ms = List<Map<String, dynamic>>.from(results[1] as List);
+      final restrictions = List<Map<String, dynamic>>.from(results[3] as List);
       final ids = ms.map((m) => m['user_id'].toString()).toList();
-      // is_verified is optional on older installations; never let that hide the
-      // entire member-management screen.
       List<Map<String, dynamic>> ps = [];
       if (ids.isNotEmpty) {
         try {
-          ps = List<Map<String, dynamic>>.from(await db.from('profiles').select('id,display_name,username,avatar_url,is_verified').inFilter('id', ids));
+          ps = List<Map<String, dynamic>>.from(await db.from('profiles')
+              .select('id,display_name,username,avatar_url,is_verified').inFilter('id', ids));
         } catch (_) {
-          ps = List<Map<String, dynamic>>.from(await db.from('profiles').select('id,display_name,username,avatar_url').inFilter('id', ids));
+          ps = List<Map<String, dynamic>>.from(await db.from('profiles')
+              .select('id,display_name,username,avatar_url').inFilter('id', ids));
         }
       }
-      final uid = db.auth.currentUser?.id;
-      final isOwner = uid != null && g['created_by']?.toString() == uid;
-      final isAdmin = isOwner || (uid != null && ms.any((m) => m['user_id']?.toString() == uid && ['admin', 'owner'].contains(m['role'])));
-      Map<String,dynamic> permissions = {};
-      if (isAdmin && !isOwner && uid != null) {
-        try {
-          final row = await db.from('group_admin_permissions').select('can_add_members,can_remove_members,can_edit_group,can_delete_messages').eq('conversation_id', widget.conversationId).eq('user_id', uid).maybeSingle();
-          if (row != null) permissions = Map<String,dynamic>.from(row);
-        } catch (_) {}
-      }
+      final access = results[2] as ConversationAccess;
       if (!mounted) return;
       setState(() {
-        group = g; members = ms; profiles = {for (final p in ps) p['id'].toString(): p}; loadError = null;
-        owner = isOwner; admin = isAdmin;
-        canAddMembers = isOwner || (isAdmin && permissions['can_add_members'] != false);
-        canRemoveMembers = isOwner || permissions['can_remove_members'] == true;
-        canDeleteMessages = isOwner || permissions['can_delete_messages'] == true;
-        canEditGroup = isOwner || permissions['can_edit_group'] == true;
+        group = g;
+        members = ms;
+        profiles = {for (final p in ps) p['id'].toString(): p};
+        loadError = null;
+        owner = access.role == 'owner';
+        admin = access.isManager;
+        canAddMembers = access.can('add_members');
+        canRemoveMembers = access.can('remove_members');
+        canDeleteMessages = access.can('delete_messages');
+        canEditGroup = access.isManager;
+        canMuteMembers = access.can('mute_members');
+        canApproveJoin = access.can('approve_join');
+        canCreateInvite = access.can('create_invite_link');
+        canRevokeInvite = access.can('revoke_invite_link');
+        memberRestrictions = {
+          for (final restriction in restrictions)
+            restriction['user_id'].toString(): restriction,
+        };
         loading = false;
       });
-    } catch (e) { if (mounted) { setState(() { loading = false; loadError = e.toString(); }); toast('مدیریت گروه بارگذاری نشد؛ برای تلاش دوباره دکمهٔ تازه‌سازی را بزنید.'); } }
+    } catch (e) {
+      if (mounted) {
+        setState(() { loading = false; loadError = e.toString(); });
+        toast('مدیریت گروه بارگذاری نشد؛ اتصال یا دسترسی گروه را بررسی کنید.');
+      }
+    }
   }
 
   Future<void> addMembers() async {
     if (!canAddMembers || busy) return;
     final search = TextEditingController();
     final selected = <String>{};
+    var requestId = 0;
     try {
-      // Group invites must come from the user's saved contacts, not an unrestricted
-      // directory of every profile in the database.
-      final uid = db.auth.currentUser?.id;
-      if (uid == null) throw Exception('برای افزودن مخاطب ابتدا وارد حساب شوید.');
-      final contactRows = await db.from('contacts').select('contact_id').eq('user_id', uid);
-      final contactIds = (contactRows as List)
-          .map((row) => row['contact_id']?.toString() ?? '')
-          .where((id) => id.isNotEmpty && id != uid)
-          .toSet()
-          .toList();
-      final existing = members.map((m) => m['user_id'].toString()).toSet();
-      final eligibleIds = contactIds.where((id) => !existing.contains(id)).toList();
-      List<Map<String, dynamic>> contactProfiles = [];
-      if (eligibleIds.isNotEmpty) {
-        try {
-          contactProfiles = List<Map<String, dynamic>>.from(await db
-              .from('profiles')
-              .select('id,display_name,username,avatar_url,is_verified')
-              .inFilter('id', eligibleIds));
-        } catch (_) {
-          contactProfiles = List<Map<String, dynamic>>.from(await db
-              .from('profiles')
-              .select('id,display_name,username,avatar_url')
-              .inFilter('id', eligibleIds));
-        }
-      }
-      contactProfiles.sort((a, b) =>
-          (a['display_name'] ?? a['username'] ?? '').toString().toLowerCase()
-              .compareTo((b['display_name'] ?? b['username'] ?? '').toString().toLowerCase()));
-
       final added = await showModalBottomSheet<List<String>>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
         builder: (sheet) {
-          List<Map<String, dynamic>> results = List<Map<String, dynamic>>.from(contactProfiles);
+          List<Map<String, dynamic>> results = [];
+          bool searching = false;
+          String? error;
           return StatefulBuilder(builder: (sheet, setSheet) {
-            void filterContacts(String q) {
-              final term = q.trim().toLowerCase();
-              setSheet(() {
-                results = contactProfiles.where((user) {
-                  if (term.isEmpty) return true;
-                  final name = (user['display_name'] ?? '').toString().toLowerCase();
-                  final username = (user['username'] ?? '').toString().toLowerCase();
-                  return name.contains(term) || username.contains(term);
-                }).toList();
-              });
+            Future<void> searchUsers(String value) async {
+              final term = value.trim();
+              final request = ++requestId;
+              if (term.length < 2) {
+                setSheet(() { results = []; searching = false; error = null; });
+                return;
+              }
+              setSheet(() { searching = true; error = null; });
+              try {
+                final found = await ConversationSecurityService(db)
+                    .searchAddableUsers(widget.conversationId, term);
+                if (!sheet.mounted || request != requestId) return;
+                setSheet(() { results = found; searching = false; });
+              } catch (e) {
+                if (!sheet.mounted || request != requestId) return;
+                setSheet(() { results = []; searching = false; error = 'جستجو ناموفق بود: $e'; });
+              }
             }
 
             return SafeArea(child: Padding(
               padding: EdgeInsets.only(left: 16, right: 16, bottom: MediaQuery.viewInsetsOf(sheet).bottom + 16),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Text('افزودن از مخاطبین', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+                const Text('افزودن عضو به گروه', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 5),
-                Text('فقط مخاطب‌هایی نمایش داده می‌شوند که قبلاً ذخیره کرده‌اید و هنوز عضو این گروه نیستند.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: Theme.of(sheet).colorScheme.onSurfaceVariant)),
+                Text('جستجو با نام، نام کاربری یا شماره تلفن؛ نتایج فقط از سرور و با بررسی مجوز افزودن عضو دریافت می‌شوند.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: Theme.of(sheet).colorScheme.onSurfaceVariant)),
                 const SizedBox(height: 12),
                 TextField(
                   controller: search,
                   autofocus: true,
-                  onChanged: filterContacts,
-                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'جستجو در مخاطبین'),
+                  onChanged: searchUsers,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search_rounded),
+                    hintText: 'نام، @نام‌کاربری یا شماره تلفن',
+                  ),
                 ),
                 const SizedBox(height: 8),
-                if (contactProfiles.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Text('مخاطبِ واجد شرایطی ندارید. ابتدا کاربر را از بخش «مخاطبین» اضافه کنید.',
-                        textAlign: TextAlign.center),
-                  )
-                else if (results.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(18),
-                    child: Text('در مخاطبین شما نتیجه‌ای پیدا نشد.', textAlign: TextAlign.center),
-                  ),
+                if (searching) const Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator()),
+                if (error != null) Padding(padding: const EdgeInsets.all(10), child: Text(error!, textAlign: TextAlign.center)),
+                if (!searching && error == null && search.text.trim().length < 2)
+                  const Padding(padding: EdgeInsets.all(16), child: Text('برای جستجو حداقل دو نویسه وارد کنید.')),
+                if (!searching && error == null && search.text.trim().length >= 2 && results.isEmpty)
+                  const Padding(padding: EdgeInsets.all(16), child: Text('کاربر واجد شرایطی پیدا نشد.')),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 360),
+                  constraints: const BoxConstraints(maxHeight: 340),
                   child: ListView(shrinkWrap: true, children: results.map((user) {
                     final id = user['id'].toString();
                     final checked = selected.contains(id);
                     final avatar = (user['avatar_url'] ?? '').toString();
+                    final username = (user['username'] ?? '').toString();
                     return CheckboxListTile(
                       value: checked,
                       onChanged: (_) => setSheet(() => checked ? selected.remove(id) : selected.add(id)),
@@ -579,10 +691,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                         backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null,
                         child: avatar.isEmpty ? const Icon(Icons.person) : null,
                       ),
-                      title: Text((user['display_name'] ?? user['username'] ?? 'کاربر').toString()),
-                      subtitle: (user['username'] ?? '').toString().isEmpty
-                          ? null
-                          : Text('@${user['username']}'),
+                      title: Text(((user['display_name'] ?? '').toString().trim().isNotEmpty ? user['display_name'].toString() : (username.isEmpty ? 'کاربر' : username))),
+                      subtitle: username.isEmpty ? null : Text('@$username'),
                     );
                   }).toList()),
                 ),
@@ -590,7 +700,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 FilledButton.icon(
                   onPressed: selected.isEmpty ? null : () => Navigator.pop(sheet, selected.toList()),
                   icon: const Icon(Icons.person_add_alt_1_rounded),
-                  label: Text(selected.isEmpty ? 'انتخاب مخاطب' : 'افزودن ${selected.length} نفر'),
+                  label: Text(selected.isEmpty ? 'انتخاب کاربر' : 'افزودن ${selected.length} نفر'),
                 ),
               ]),
             ));
@@ -599,39 +709,34 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       );
       if (added == null || added.isEmpty) return;
       setState(() => busy = true);
-      final before = members.map((m) => m['user_id'].toString()).toSet();
-      try {
-        await db.rpc('add_group_members', params: {
-          'p_conversation_id': widget.conversationId,
-          'p_user_ids': added,
-        });
-        await load();
-        final after = members.map((m) => m['user_id'].toString()).toSet();
-        final count = after.difference(before).length;
-        if (count <= 0) {
-          toast('عضوی اضافه نشد. دسترسی مدیر و تنظیمات سرور را بررسی کنید.');
-          return;
-        }
-        toast('$count عضو به گروه اضافه شد.');
-      } on PostgrestException catch (e) {
-        final code = e.code ?? '';
-        final message = e.message.toString();
-        if (message.contains('not_group_admin') || code == '42501') {
-          throw Exception('دسترسی مدیر برای افزودن عضو تأیید نشد.');
-        }
-        if (message.contains('not_group')) {
-          throw Exception('این گفتگو گروه نیست.');
-        }
-        if (message.contains('not_authenticated')) {
-          throw Exception('نشست حساب کاربری منقضی شده است؛ دوباره وارد شوید.');
-        }
-        throw Exception('سرور افزودن عضو را رد کرد: ${e.message}');
-      }
+      final rawCount = await db.rpc('add_group_members', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_user_ids': added,
+      });
+      final count = (rawCount as num).toInt();
+      await load();
+      toast(count == 0 ? 'کاربرها از قبل عضو بودند.' : '${count} عضو به گروه اضافه شد.');
     } catch (e) {
       toast('افزودن عضو ناموفق بود: $e');
     } finally {
       search.dispose();
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> setMemberMute(String id, bool muted) async {
+    if (!canMuteMembers || busy) return;
+    try {
+      await db.rpc('set_conversation_member_mute', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_user_id': id,
+        'p_muted': muted,
+        'p_expires_at': muted ? DateTime.now().add(const Duration(hours: 1)).toUtc().toIso8601String() : null,
+      });
+      await load();
+      toast(muted ? 'عضو برای یک ساعت بی‌صدا شد.' : 'محدودیت ارسال عضو برداشته شد.');
+    } catch (e) {
+      toast('تغییر وضعیت بی‌صدایی ناموفق بود: $e');
     }
   }
 
@@ -684,17 +789,15 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
 
   Future<void> setRole(String id, String role) async {
     if (!owner || busy || id == group?['created_by']?.toString()) return;
-    final promoting = role == 'admin';
+    final label = role == 'admin' ? 'مدیر' : role == 'moderator' ? 'ناظر' : 'عضو';
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(promoting ? 'تعیین مدیر گروه' : 'لغو مدیریت'),
-        content: Text(promoting
-          ? '${nameOf(id)} را مدیر گروه می‌کنید؟ دسترسی‌های مدیر را بعداً از بخش «مدیریت پیشرفته» تنظیم کنید.'
-          : 'مدیریت ${nameOf(id)} لغو و نقش او به عضو عادی تغییر داده شود؟'),
+        title: Text('تغییر نقش عضو'),
+        content: Text('نقش ${nameOf(id)} به «$label» تغییر کند؟'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('انصراف')),
-          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(promoting ? 'مدیر کردن' : 'لغو مدیریت')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text('ثبت نقش $label')),
         ],
       ),
     ) ?? false;
@@ -703,7 +806,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     try {
       await db.rpc('set_group_member_role', params: {'p_conversation_id': widget.conversationId, 'p_user_id': id, 'p_role': role});
       await load();
-      toast(promoting ? 'نقش مدیر برای کاربر ثبت شد.' : 'مدیریت کاربر لغو شد.');
+      toast('نقش $label برای کاربر ثبت شد.');
     } catch (e) {
       toast('تغییر نقش ناموفق بود: $e');
     } finally {
@@ -825,7 +928,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     final g = group!;
     setState(() => busy = true);
     try {
-      await db.rpc('update_group_settings', params: {
+      final params = <String, dynamic>{
         'p_conversation_id': widget.conversationId,
         'p_title': title ?? g['title'],
         'p_description': description ?? g['description'],
@@ -837,11 +940,77 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         'p_only_admins_can_add': adminsAdd ?? g['only_admins_can_add'] ?? false,
         'p_auto_delete_seconds': autoDeleteSeconds ?? g['auto_delete_seconds'] ?? 0,
         'p_allow_reactions': reactions ?? g['allow_reactions'] ?? true,
-      });
+      };
+      await db.rpc('update_group_settings', params: params);
+      final persisted = Map<String, dynamic>.from(await db
+          .from('conversations')
+          .select('title,description,avatar_url,is_public,username,join_approval,only_admins_can_post,only_admins_can_add,auto_delete_seconds,allow_reactions')
+          .eq('id', widget.conversationId)
+          .single());
+      String? normalized(dynamic value) {
+        final text = value?.toString().trim() ?? '';
+        return text.isEmpty ? null : text;
+      }
+      final verified = persisted['title'] == params['p_title'] &&
+          persisted['description'] == params['p_description'] &&
+          persisted['avatar_url'] == params['p_avatar_url'] &&
+          persisted['is_public'] == params['p_is_public'] &&
+          normalized(persisted['username']) == normalized(params['p_username']) &&
+          persisted['join_approval'] == params['p_join_approval'] &&
+          persisted['only_admins_can_post'] == params['p_only_admins_can_post'] &&
+          persisted['only_admins_can_add'] == params['p_only_admins_can_add'] &&
+          (persisted['auto_delete_seconds'] as num?)?.toInt() == (params['p_auto_delete_seconds'] as num?)?.toInt() &&
+          persisted['allow_reactions'] == params['p_allow_reactions'];
+      if (!verified) throw StateError('تنظیمات تازه گروه از سرور تأیید نشد.');
+      if (mounted) setState(() => group = {...g, ...persisted});
       await load();
-      toast('تنظیمات گروه ذخیره شد.');
-    } catch (e) { toast('تنظیمات ذخیره نشد: $e'); }
-    finally { if (mounted) setState(() => busy = false); }
+      toast('تنظیمات گروه ذخیره و از سرور تأیید شد.');
+    } catch (e) {
+      toast('تنظیمات ذخیره نشد: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> leaveGroup() async {
+    if (owner) {
+      toast('مالک نمی‌تواند خارج شود؛ برای مالک فقط حذف کامل گروه فعال است.');
+      return;
+    }
+    if (busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('خروج از گروه'),
+        content: const Text('فقط حساب شما از گروه خارج می‌شود.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialog).colorScheme.error,
+              foregroundColor: Theme.of(dialog).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('خروج'),
+          ),
+        ],
+      ),
+    ) ?? false;
+    if (!confirmed || !mounted) return;
+    setState(() => busy = true);
+    try {
+      await db.rpc('leave_group', params: {
+        'p_conversation_id': widget.conversationId,
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      toast('خروج ناموفق بود: $error');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> deleteGroup() async {
@@ -859,146 +1028,205 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   @override void initState() { super.initState(); load(); }
 
   @override Widget build(BuildContext context) {
-    if (loading) return Scaffold(appBar: AppBar(title: const Text('مدیریت گروه')), body: const AppSkeletonList(count: 6));
+    if (loading) return Scaffold(appBar: AppBar(title: const Text('مدیریت گروه')), body: const AppSkeletonList(count: 4));
     if (group == null) return Scaffold(
       appBar: AppBar(title: const Text('مدیریت گروه')),
       body: Center(child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.cloud_off_rounded, size: 46),
+          const Icon(Icons.cloud_off_rounded, size: 44),
+          const SizedBox(height: 10),
+          const Text('اطلاعات گروه بارگذاری نشد.', textAlign: TextAlign.center),
+          if ((loadError ?? '').isNotEmpty) Text(loadError!, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
           const SizedBox(height: 12),
-          const Text('اطلاعات مدیریت گروه بارگذاری نشد.', textAlign: TextAlign.center),
-          if ((loadError ?? '').isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(loadError!, maxLines: 3, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ],
-          const SizedBox(height: 16),
-          FilledButton.icon(onPressed: load, icon: const Icon(Icons.refresh_rounded), label: const Text('تلاش دوباره')),
+          FilledButton.icon(onPressed: load, icon: const Icon(Icons.refresh), label: const Text('تلاش دوباره')),
         ]),
       )),
     );
     if (!admin) return Scaffold(
       appBar: AppBar(title: const Text('مدیریت گروه')),
-      body: Center(child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.lock_outline_rounded, size: 48, color: Theme.of(context).colorScheme.onSurfaceVariant),
-          const SizedBox(height: 12),
-          const Text('این بخش فقط برای مدیران گروه قابل دسترسی است.', textAlign: TextAlign.center),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(onPressed: load, icon: const Icon(Icons.refresh_rounded), label: const Text('بررسی دوباره')),
-        ]),
-      )),
+      body: const Center(child: Text('برای مدیریت اعضا یا تنظیمات گروه مجوز لازم دارید.')),
     );
-    return Scaffold(appBar: AppBar(title: const Text('مدیریت گروه'), actions: [if (canEditGroup) IconButton(tooltip: 'تغییر عکس گروه', onPressed: busy ? null : changeGroupAvatar, icon: const Icon(Icons.add_a_photo_rounded)), if (canEditGroup) IconButton(tooltip: 'ویرایش نام و توضیحات', onPressed: busy ? null : editInfo, icon: const Icon(Icons.edit_rounded))]), body: ListView(padding: const EdgeInsets.all(12), children: [
-      Card(child: ListTile(leading: CircleAvatar(backgroundImage: (group!['avatar_url'] ?? '').toString().isNotEmpty ? NetworkImage(group!['avatar_url'].toString()) : null, child: (group!['avatar_url'] ?? '').toString().isEmpty ? const Icon(Icons.groups) : null), title: Text((group!['title'] ?? widget.title).toString(), style: const TextStyle(fontWeight: FontWeight.w900)), subtitle: Text(owner ? 'مالک گروه' : 'مدیر گروه'))),
-      const SizedBox(height: 8),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('مدیریت اعضا', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-                const SizedBox(height: 4),
-                Text('${members.length} عضو • ${members.where((m) => (m['role'] ?? 'member').toString() == 'admin').length} مدیر',
-                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-              ])),
-              CircleAvatar(backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                child: Icon(Icons.groups_rounded, color: Theme.of(context).colorScheme.onPrimaryContainer)),
-            ]),
-            const SizedBox(height: 12),
-            TextField(
-              onChanged: (value) => setState(() => memberQuery = value.trim().toLowerCase()),
-              decoration: InputDecoration(
-                hintText: 'جستجوی نام یا نام کاربری عضو',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: memberQuery.isEmpty ? null : IconButton(
-                  tooltip: 'پاک کردن جستجو',
-                  onPressed: () => setState(() => memberQuery = ''),
-                  icon: const Icon(Icons.close_rounded)),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                filled: true,
+
+    final theme = Theme.of(context);
+    final visibleMembers = members.where((m) {
+      if (memberQuery.isEmpty) return true;
+      final id = m['user_id'].toString();
+      return nameOf(id).toLowerCase().contains(memberQuery) ||
+          (profiles[id]?['username'] ?? '').toString().toLowerCase().contains(memberQuery);
+    }).toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('مدیریت گروه'),
+        actions: [
+          if (canEditGroup) IconButton(
+            tooltip: 'ویرایش عکس گروه',
+            onPressed: busy ? null : changeGroupAvatar,
+            icon: const Icon(Icons.camera_alt_outlined),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundImage: (group!['avatar_url'] ?? '').toString().isEmpty
+                    ? null : NetworkImage(group!['avatar_url'].toString()),
+                child: (group!['avatar_url'] ?? '').toString().isEmpty
+                    ? const Icon(Icons.groups_rounded) : null,
+              ),
+              title: Text((group!['title'] ?? widget.title).toString(),
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text('${members.length} عضو • ${members.where((m) => m['role'] == 'admin').length} مدیر'),
+              trailing: IconButton(
+                tooltip: 'ویرایش نام و بیو',
+                onPressed: canEditGroup && !busy ? editInfo : null,
+                icon: const Icon(Icons.edit_outlined),
               ),
             ),
-            const SizedBox(height: 8),
-            Text('«حذف از گروه» فقط اخراج است؛ «محروم کردن» از عضویت دوباره جلوگیری می‌کند.',
-              style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ]),
-        ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: ExpansionTile(
+              initiallyExpanded: true,
+              leading: const Icon(Icons.people_alt_outlined),
+              title: const Text('اعضا و مدیران'),
+              subtitle: const Text('افزودن عضو و تعیین یا برداشتن مدیر'),
+              children: [
+                if (canAddMembers)
+                  ListTile(
+                    leading: const Icon(Icons.person_add_alt_1_rounded),
+                    title: const Text('افزودن عضو'),
+                    onTap: busy ? null : addMembers,
+                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  child: TextField(
+                    onChanged: (v) => setState(() => memberQuery = v.trim().toLowerCase()),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search_rounded),
+                      hintText: 'جستجوی اعضا',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                if (visibleMembers.isEmpty)
+                  const ListTile(title: Text('عضوی پیدا نشد.')),
+                ...visibleMembers.map((m) {
+                  final id = m['user_id'].toString();
+                  final isGroupOwner = group!['created_by']?.toString() == id;
+                  final isAdmin = m['role'] == 'admin';
+                  final isModerator = m['role'] == 'moderator';
+                  final isMuted = memberRestrictions[id]?['muted'] == true;
+                  final canTargetMute = !isGroupOwner && (owner || (!isAdmin && !isModerator));
+                  final avatar = avatarOf(id);
+                  return ListTile(
+                    dense: true,
+                    leading: CircleAvatar(
+                      backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
+                      child: avatar.isEmpty ? const Icon(Icons.person_outline) : null,
+                    ),
+                    title: Text(nameOf(id)),
+                    subtitle: Text(isGroupOwner ? 'مالک گروه' : (isAdmin ? 'مدیر' : (isModerator ? 'ناظر' : 'عضو'))),
+                    trailing: isGroupOwner ? const Icon(Icons.lock_outline) : PopupMenuButton<String>(
+                      enabled: !busy && (owner || ((canRemoveMembers || canMuteMembers) && canTargetMute)),
+                      onSelected: (value) {
+                        if (value == 'make_admin') setRole(id, 'admin');
+                        if (value == 'make_moderator') setRole(id, 'moderator');
+                        if (value == 'make_member') setRole(id, 'member');
+                        if (value == 'mute') setMemberMute(id, true);
+                        if (value == 'unmute') setMemberMute(id, false);
+                        if (value == 'remove') removeMember(id);
+                        if (value == 'ban') banMember(id);
+                      },
+                      itemBuilder: (_) => [
+                        if (owner && !isAdmin)
+                          const PopupMenuItem(value: 'make_admin', child: Text('تعیین به‌عنوان مدیر')),
+                        if (owner && !isModerator)
+                          const PopupMenuItem(value: 'make_moderator', child: Text('تعیین به‌عنوان ناظر')),
+                        if (owner && (isAdmin || isModerator))
+                          const PopupMenuItem(value: 'make_member', child: Text('تبدیل به عضو عادی')),
+                        if (canMuteMembers && canTargetMute)
+                          PopupMenuItem(value: isMuted ? 'unmute' : 'mute', child: Text(isMuted ? 'رفع بی‌صدایی' : 'بی‌صدا کردن برای ۱ ساعت')),
+                        if ((owner || canRemoveMembers) && canTargetMute)
+                          const PopupMenuItem(value: 'remove', child: Text('حذف از گروه')),
+                        if ((owner || canRemoveMembers) && canTargetMute)
+                          const PopupMenuItem(value: 'ban', child: Text('محروم کردن')),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+          Card(
+            child: ExpansionTile(
+              leading: const Icon(Icons.tune_rounded),
+              title: const Text('تنظیمات اصلی گروه'),
+              subtitle: const Text('حریم گروه و اجازه ارسال پیام'),
+              children: [
+                SwitchListTile(
+                  title: const Text('گروه عمومی'),
+                  subtitle: Text(group!['is_public'] == true
+                      ? 'گروه برای همه قابل پیدا کردن است.'
+                      : 'ورود فقط با لینک دعوت امکان‌پذیر است.'),
+                  value: group!['is_public'] == true,
+                  onChanged: canEditGroup && !busy ? changePublicVisibility : null,
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text('فقط مدیران پیام بفرستند'),
+                  subtitle: Text(group!['only_admins_can_post'] == true
+                      ? 'اعضای عادی فقط پیام‌ها را می‌بینند.'
+                      : 'همه اعضای گروه می‌توانند پیام بفرستند.'),
+                  value: group!['only_admins_can_post'] == true,
+                  onChanged: canEditGroup && !busy
+                      ? (value) => updateSettings(adminsPost: value) : null,
+                ),
+                if (canManageInvite) const Divider(height: 1),
+                if (canManageInvite)
+                  ListTile(
+                    leading: const Icon(Icons.link_rounded),
+                    title: const Text('لینک دعوت گروه'),
+                    subtitle: const Text('ساخت، کپی یا باطل‌کردن لینک ورود'),
+                    trailing: const Icon(Icons.chevron_left_rounded),
+                    onTap: busy ? null : () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => ConversationInvitePage(
+                        conversationId: widget.conversationId,
+                        title: widget.title,
+                        type: 'group',
+                      ),
+                    )),
+                  ),
+              ],
+            ),
+          ),
+          if (owner)
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.delete_forever_rounded, color: theme.colorScheme.error),
+                title: const Text('حذف کامل گروه'),
+                subtitle: const Text('این کار گروه و محتوای آن را برای همه حذف می‌کند.'),
+                onTap: busy ? null : deleteGroup,
+              ),
+            )
+          else
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.logout_rounded),
+                title: const Text('خروج از گروه'),
+                onTap: busy ? null : leaveGroup,
+              ),
+            ),
+          if (busy) const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
       ),
-      const SizedBox(height: 8),
-      if (members.where((m) {
-        if (memberQuery.isEmpty) return true;
-        final id = m['user_id'].toString();
-        final name = nameOf(id).toLowerCase();
-        final username = (profiles[id]?['username'] ?? '').toString().toLowerCase();
-        final role = (m['role'] ?? 'member').toString().toLowerCase();
-        final roleLabel = role == 'owner' || group!['created_by']?.toString() == id
-            ? 'مالک owner'
-            : role == 'admin' ? 'مدیر admin' : 'عضو member';
-        return name.contains(memberQuery) || username.contains(memberQuery) ||
-          role.contains(memberQuery) || roleLabel.contains(memberQuery);
-      }).isEmpty)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
-          child: Column(children: [
-            Icon(Icons.person_search_rounded, size: 38, color: Theme.of(context).colorScheme.onSurfaceVariant),
-            const SizedBox(height: 8),
-            Text(memberQuery.isEmpty ? 'هنوز عضوی در گروه نیست.' : 'عضوی با این نام، آیدی یا نقش پیدا نشد.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ]),
-        ),
-      ...members.where((m) {
-        if (memberQuery.isEmpty) return true;
-        final id = m['user_id'].toString();
-        final name = nameOf(id).toLowerCase();
-        final username = (profiles[id]?['username'] ?? '').toString().toLowerCase();
-        final role = (m['role'] ?? 'member').toString().toLowerCase();
-        final roleLabel = role == 'owner' || group!['created_by']?.toString() == id
-            ? 'مالک owner'
-            : role == 'admin' ? 'مدیر admin' : 'عضو member';
-        return name.contains(memberQuery) || username.contains(memberQuery) ||
-          role.contains(memberQuery) || roleLabel.contains(memberQuery);
-      }).map((m) {
-        final id = m['user_id'].toString(); final isGroupOwner = group!['created_by']?.toString() == id; final role = (m['role'] ?? 'member').toString(); final a = avatarOf(id);
-        return Card(margin: const EdgeInsets.symmetric(vertical: 4), child: ListTile(leading: CircleAvatar(backgroundImage: a.isNotEmpty ? NetworkImage(a) : null, child: a.isEmpty ? const Icon(Icons.person) : null), title: Text(nameOf(id)), subtitle: Text(isGroupOwner ? '👑 مالک' : role), trailing: isGroupOwner ? const Icon(Icons.lock_rounded) : ((canRemoveMembers || owner) ? PopupMenuButton<String>(onSelected: (v) { if (v == 'remove') removeMember(id); else if (v == 'ban') banMember(id); else if (v == 'admin') setRole(id, 'admin'); else if (v == 'member') setRole(id, 'member'); }, itemBuilder: (_) => <PopupMenuEntry<String>>[const PopupMenuItem(value: 'remove', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.person_remove_rounded), title: Text('حذف از گروه'))), const PopupMenuItem(value: 'ban', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.block_rounded), title: Text('محروم کردن'))), if (owner) const PopupMenuItem(value: 'admin', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.admin_panel_settings_rounded), title: Text('مدیر کردن'))), if (owner) const PopupMenuItem(value: 'member', child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.person_rounded), title: Text('برداشتن مدیریت')))]) : null)));
-      }),
-      const SizedBox(height: 14),
-      Card(child: Column(children: [
-        const ListTile(title: Text('تنظیمات گروه', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
-        SwitchListTile(title: const Text('گروه عمومی'), subtitle: Text((group!['username'] ?? '').toString().isEmpty ? 'برای فعال‌سازی، نام کاربری یکتا تعیین کنید.' : '@${group!['username']}'), value: group!['is_public'] == true, onChanged: canEditGroup ? changePublicVisibility : null),
-        SwitchListTile(title: const Text('تأیید درخواست عضویت'), value: group!['join_approval'] == true, onChanged: canEditGroup ? (v) => updateSettings(approval: v) : null),
-        SwitchListTile(title: const Text('فقط مدیران پیام بفرستند'), value: group!['only_admins_can_post'] == true, onChanged: canEditGroup ? (v) => updateSettings(adminsPost: v) : null),
-        SwitchListTile(
-          secondary: const Icon(Icons.group_add_rounded),
-          title: const Text('فقط مدیران عضو اضافه کنند'),
-          subtitle: const Text('در حالت خاموش، اعضا هم می‌توانند افراد را اضافه کنند.'),
-          value: group!['only_admins_can_add'] == true,
-          onChanged: canEditGroup ? (v) => updateSettings(adminsAdd: v) : null,
-        ),
-        ListTile(
-          leading: const Icon(Icons.auto_delete_rounded),
-          title: const Text('حذف خودکار پیام‌ها'),
-          subtitle: Text(autoDeleteLabel((group!['auto_delete_seconds'] as num?)?.toInt() ?? 0)),
-          trailing: const Icon(Icons.chevron_left_rounded),
-          enabled: canEditGroup && !busy,
-          onTap: canEditGroup && !busy ? chooseAutoDelete : null,
-        ),
-        SwitchListTile(
-          secondary: const Icon(Icons.emoji_emotions_outlined),
-          title: const Text('واکنش به پیام‌ها'),
-          subtitle: const Text('فعال یا غیرفعال کردن واکنش‌های ایموجی در گروه.'),
-          value: group!['allow_reactions'] != false,
-          onChanged: canEditGroup ? (v) => updateSettings(reactions: v) : null,
-        ),
-      ])),
-      if (canRemoveMembers || canDeleteMessages || owner) Card(child: ListTile(leading: const Icon(Icons.shield_rounded), title: const Text('محرومیت و حذف پیام'), subtitle: const Text('فهرست محروم‌ها و حذف پیام برای همه'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => GroupModerationPage(conversationId: widget.conversationId, title: widget.title))))),
-      if (owner) Card(child: ListTile(leading: const Icon(Icons.dashboard_customize_rounded), title: const Text('مدیریت پیشرفته'), subtitle: const Text('درخواست‌های عضویت، محروم‌ها، محدودیت‌ها، سنجاق پیام و اختیارات مدیران'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => GroupAdvancedAdminPage(conversationId: widget.conversationId, title: widget.title))))),
-      if (owner) Card(child: ListTile(leading: const Icon(Icons.delete_forever_rounded), title: const Text('حذف کامل گروه', style: TextStyle(fontWeight: FontWeight.w900)), subtitle: const Text('این گزینه هیچ ارتباطی با حذف/محروم کردن اعضا ندارد.'), onTap: deleteGroup)),
-      if (busy) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
-    ]));
+    );
   }
 }
