@@ -65,10 +65,36 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
   String category = 'همه';
   String? loadingId;
   bool picking = false;
+  int _visiblePresetCount = 12;
 
   bool get hasImage => appTheme.backgroundImageBytes != null && appTheme.backgroundImageBytes!.isNotEmpty;
-  List<_WallpaperPreset> get visiblePresets => category == 'همه'
-      ? presets : presets.where((p) => p.category == category).toList();
+  List<_WallpaperPreset> get _categoryPresets => category == 'همه'
+      ? presets
+      : presets.where((p) => p.category == category).toList();
+  List<_WallpaperPreset> get visiblePresets =>
+      _categoryPresets.take(_visiblePresetCount).toList();
+
+  Future<Uint8List> _downloadPreset(_WallpaperPreset preset) async {
+    Object? lastError;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final data = await NetworkAssetBundle(Uri.parse(preset.url))
+            .load(preset.url)
+            .timeout(const Duration(seconds: 45));
+        final bytes = data.buffer.asUint8List();
+        if (bytes.isEmpty || img.decodeImage(bytes) == null) {
+          throw StateError('فایل دریافت‌شده تصویر معتبر نیست.');
+        }
+        return bytes;
+      } catch (error) {
+        lastError = error;
+        if (attempt < 2) {
+          await Future<void>.delayed(Duration(milliseconds: 500 * (attempt + 1)));
+        }
+      }
+    }
+    throw StateError('دریافت تصویر ناموفق بود: $lastError');
+  }
 
   Future<Uint8List> _compress(Uint8List source) async {
     final decoded = img.decodeImage(source);
@@ -171,12 +197,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     if (loadingId != null) return;
     setState(() => loadingId = preset.id);
     try {
-      final data = await NetworkAssetBundle(Uri.parse(preset.url)).load(preset.url)
-          .timeout(const Duration(seconds: 25));
-      final downloaded = data.buffer.asUint8List();
-      if (img.decodeImage(downloaded) == null) {
-        throw StateError('فایل دریافت‌شده تصویر معتبر نیست.');
-      }
+      final downloaded = await _downloadPreset(preset);
       await _applyPhoto(downloaded, style: 'photo_${preset.id}', accent: preset.accent);
       if (!mounted) return;
       HapticFeedback.selectionClick();
@@ -185,7 +206,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
       );
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('دریافت تصویر انجام نشد؛ اتصال اینترنت را بررسی کن.')),
+        SnackBar(content: Text('تصویر ذخیره نشد. اینترنت را بررسی کن و دوباره بزن.')),
       );
     } finally {
       if (mounted) setState(() => loadingId = null);
@@ -294,7 +315,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
           style: TextStyle(color: scheme.onSurfaceVariant, height: 1.5)),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: categories.map((item) => ChoiceChip(
-          label: Text(item), selected: category == item, onSelected: (_) => setState(() => category = item),
+          label: Text(item), selected: category == item, onSelected: (_) => setState(() { category = item; _visiblePresetCount = 12; }),
         )).toList()),
         const SizedBox(height: 14),
         GridView.builder(
@@ -314,7 +335,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                 child: Stack(fit: StackFit.expand, children: [
                   // Thumbnails only need a small decoded bitmap. The full
                   // image is fetched only when the user opens a preview.
-                  Image.network(p.url, cacheWidth: 480, cacheHeight: 420,
+                  Image.network(p.url, cacheWidth: 320, cacheHeight: 280,
                     fit: BoxFit.cover, filterQuality: FilterQuality.low, gaplessPlayback: true,
                     errorBuilder: (_, __, ___) => Container(
                       color: scheme.surfaceContainerHighest,
@@ -346,6 +367,16 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
             );
           },
         ),
+        if (_categoryPresets.length > visiblePresets.length) ...[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: loadingId == null
+                ? () => setState(() => _visiblePresetCount += 12)
+                : null,
+            icon: const Icon(Icons.expand_more_rounded),
+            label: Text('نمایش تصاویر بیشتر (${_categoryPresets.length - visiblePresets.length} تصویر باقی‌مانده)'),
+          ),
+        ],
         const SizedBox(height: 18),
         FilledButton.icon(
           onPressed: picking || loadingId != null ? null : _pickGallery,
