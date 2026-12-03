@@ -6,12 +6,15 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 
 import 'main.dart';
+import 'chat_wallpaper_pattern.dart';
 import 'wallpaper_storage.dart';
 
 class _WallpaperPreset {
   final String id, title, category, subtitle, url;
   final int accent;
-  const _WallpaperPreset(this.id, this.title, this.category, this.subtitle, this.url, this.accent);
+  final bool localMotion;
+  const _WallpaperPreset(this.id, this.title, this.category, this.subtitle, this.url, this.accent,
+      {this.localMotion = false});
 }
 
 class ChatBackgroundPage extends StatefulWidget {
@@ -24,6 +27,11 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
   static const int _maxBytes = 1536 * 1024;
   static const categories = ['همه', 'کهکشان', 'موسیقی', 'انیمه', 'گربه‌ها', 'کاراکتر', 'طبیعت', 'شهر و هنر'];
   static const presets = <_WallpaperPreset>[
+    _WallpaperPreset('galaxy', 'کهکشان زنده', 'کهکشان', 'ستاره‌ها و مدارهای متحرک • بدون دانلود', '', 0xFF8F8BFF, localMotion: true),
+    _WallpaperPreset('aurora', 'شفق قطبی زنده', 'طبیعت', 'نورهای نرم و روان • بدون دانلود', '', 0xFF65E3C0, localMotion: true),
+    _WallpaperPreset('ocean', 'اقیانوس زنده', 'طبیعت', 'موج‌های آرام و متحرک • بدون دانلود', '', 0xFF59C7E8, localMotion: true),
+    _WallpaperPreset('music', 'موج موسیقی', 'موسیقی', 'موج صوتی متحرک • بدون دانلود', '', 0xFFFF9B75, localMotion: true),
+    _WallpaperPreset('neon', 'شهر نئونی', 'شهر و هنر', 'نورهای نئونی متحرک • بدون دانلود', '', 0xFFB36BFF, localMotion: true),
     _WallpaperPreset('nebula', 'سحابی آبی', 'کهکشان', 'فضای عمیق و ستاره‌ها', 'https://images.unsplash.com/photo-1462331940025-496dfbfc7564?fit=crop&w=960&q=72&fm=jpg', 0xFF69B8FF),
     _WallpaperPreset('milky-way', 'راه شیری', 'کهکشان', 'آسمان پرستاره واقعی', 'https://images.unsplash.com/photo-1534796636912-3b95b3ab5986?fit=crop&w=960&q=72&fm=jpg', 0xFF9D8BFF),
     _WallpaperPreset('planet', 'سیاره‌ها', 'کهکشان', 'سیاره و مدار فضایی', 'https://images.unsplash.com/photo-1614730321146-b6fa6a46bcb4?fit=crop&w=960&q=72&fm=jpg', 0xFF76D7E8),
@@ -153,21 +161,29 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                   minScale: 1,
                   maxScale: 4,
                   child: SizedBox.expand(
-                    child: Image.network(
-                      preset.url,
-                      cacheWidth: 1800,
-                      filterQuality: FilterQuality.high,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text('تصویر بارگذاری نشد. اتصال اینترنت را بررسی و دوباره تلاش کن.', textAlign: TextAlign.center),
-                        ),
-                      ),
-                      loadingBuilder: (context, child, progress) => progress == null
-                          ? child
-                          : const Center(child: CircularProgressIndicator()),
-                    ),
+                    child: preset.localMotion
+                        ? Container(
+                            color: const Color(0xFF081326),
+                            child: ChatWallpaperPattern(
+                              style: preset.id,
+                              accent: Color(preset.accent),
+                            ),
+                          )
+                        : Image.network(
+                            preset.url,
+                            cacheWidth: 1800,
+                            filterQuality: FilterQuality.high,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text('تصویر بارگذاری نشد. اتصال اینترنت را بررسی و دوباره تلاش کن.', textAlign: TextAlign.center),
+                              ),
+                            ),
+                            loadingBuilder: (context, child, progress) => progress == null
+                                ? child
+                                : const Center(child: CircularProgressIndicator()),
+                          ),
                   ),
                 ),
               ),
@@ -197,12 +213,24 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     if (loadingId != null) return;
     setState(() => loadingId = preset.id);
     try {
-      final downloaded = await _downloadPreset(preset);
-      await _applyPhoto(downloaded, style: 'photo_${preset.id}', accent: preset.accent);
+      if (preset.localMotion) {
+        // Built-in animated styles are bundled in the app code: no image
+        // request, download, storage quota, or network dependency.
+        await appTheme.setBackgroundImage(null);
+        await appTheme.setBackgroundEffects(true);
+        await appTheme.setBackgroundSeed(0xFF081326);
+        await appTheme.setSeed(preset.accent);
+        await appTheme.setBackgroundStyle(preset.id);
+      } else {
+        final downloaded = await _downloadPreset(preset);
+        await _applyPhoto(downloaded, style: 'photo_${preset.id}', accent: preset.accent);
+      }
       if (!mounted) return;
       HapticFeedback.selectionClick();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('پس‌زمینه «${preset.title}» ذخیره شد؛ آفلاین هم نمایش داده می‌شود.')),
+        SnackBar(content: Text(preset.localMotion
+            ? 'پس‌زمینه متحرک «${preset.title}» فعال شد؛ کاملاً آفلاین است.'
+            : 'پس‌زمینه «${preset.title}» ذخیره شد؛ آفلاین هم نمایش داده می‌شود.')),
       );
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -309,9 +337,9 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: [
         _preview(),
         const SizedBox(height: 18),
-        const Text('تصاویر واقعی برای گفتگو', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+        const Text('پس‌زمینه‌های زنده و تصاویر', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
         const SizedBox(height: 5),
-        Text('تصاویر با وضوح بالاتر نمایش داده می‌شوند؛ نسخه بهینه‌شده روی گوشی ذخیره می‌شود تا بدون اینترنت هم در دسترس باشد.',
+        Text('پس‌زمینه‌های زنده داخلی بدون دانلود و اینترنت اجرا می‌شوند. تصاویر واقعی نیز پس از انتخاب روی گوشی ذخیره می‌شوند.',
           style: TextStyle(color: scheme.onSurfaceVariant, height: 1.5)),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: categories.map((item) => ChoiceChip(
@@ -327,7 +355,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
           itemBuilder: (context, index) {
             final p = visiblePresets[index];
             final busy = loadingId == p.id;
-            final selected = appTheme.backgroundStyle == 'photo_${p.id}';
+            final selected = p.localMotion ? appTheme.backgroundStyle == p.id : appTheme.backgroundStyle == 'photo_${p.id}';
             return Material(
               color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(18), clipBehavior: Clip.antiAlias,
               child: InkWell(
@@ -335,16 +363,22 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                 child: Stack(fit: StackFit.expand, children: [
                   // Thumbnails only need a small decoded bitmap. The full
                   // image is fetched only when the user opens a preview.
-                  Image.network(p.url, cacheWidth: 480, cacheHeight: 420,
-                    fit: BoxFit.cover, filterQuality: FilterQuality.medium, gaplessPlayback: true,
-                    errorBuilder: (_, __, ___) => Container(
-                      color: scheme.surfaceContainerHighest,
-                      child: const Center(child: Icon(Icons.broken_image_outlined, size: 30)),
+                  if (p.localMotion)
+                    Container(
+                      color: const Color(0xFF081326),
+                      child: ChatWallpaperPattern(style: p.id, accent: Color(p.accent)),
+                    )
+                  else
+                    Image.network(p.url, cacheWidth: 480, cacheHeight: 420,
+                      fit: BoxFit.cover, filterQuality: FilterQuality.medium, gaplessPlayback: true,
+                      errorBuilder: (_, __, ___) => Container(
+                        color: scheme.surfaceContainerHighest,
+                        child: const Center(child: Icon(Icons.broken_image_outlined, size: 30)),
+                      ),
+                      loadingBuilder: (context, child, progress) => progress == null ? child :
+                        Container(color: scheme.surfaceContainerHighest,
+                          child: const Center(child: CircularProgressIndicator(strokeWidth: 2))),
                     ),
-                    loadingBuilder: (context, child, progress) => progress == null ? child :
-                      Container(color: scheme.surfaceContainerHighest,
-                        child: const Center(child: CircularProgressIndicator(strokeWidth: 2))),
-                  ),
                   const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
                     begin: Alignment.topCenter, end: Alignment.bottomCenter,
                     colors: [Colors.transparent, Color(0xD9000000)], stops: [0.35, 1],
