@@ -21,7 +21,7 @@ class ChatBackgroundPage extends StatefulWidget {
 }
 
 class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
-  static const int _maxBytes = 700 * 1024;
+  static const int _maxBytes = 1536 * 1024;
   static const categories = ['همه', 'کهکشان', 'موسیقی', 'انیمه', 'گربه‌ها', 'کاراکتر', 'طبیعت', 'شهر و هنر'];
   static const presets = <_WallpaperPreset>[
     _WallpaperPreset('nebula', 'سحابی آبی', 'کهکشان', 'فضای عمیق و ستاره‌ها', 'https://images.unsplash.com/photo-1462331940025-496dfbfc7564?fit=crop&w=960&q=72&fm=jpg', 0xFF69B8FF),
@@ -99,15 +99,15 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
   Future<Uint8List> _compress(Uint8List source) async {
     final decoded = img.decodeImage(source);
     if (decoded == null) throw StateError('فرمت تصویر پشتیبانی نمی‌شود.');
-    final resized = decoded.width > 1100 ? img.copyResize(decoded, width: 1100) : decoded;
-    var quality = 76;
+    final resized = decoded.width > 1800 ? img.copyResize(decoded, width: 1800) : decoded;
+    var quality = 88;
     var bytes = Uint8List.fromList(img.encodeJpg(resized, quality: quality));
-    while (bytes.length > _maxBytes && quality > 42) {
-      quality -= 8;
+    while (bytes.length > _maxBytes && quality > 58) {
+      quality -= 6;
       bytes = Uint8List.fromList(img.encodeJpg(resized, quality: quality));
     }
     if (bytes.length > _maxBytes) {
-      bytes = Uint8List.fromList(img.encodeJpg(img.copyResize(resized, width: 760), quality: 48));
+      bytes = Uint8List.fromList(img.encodeJpg(img.copyResize(resized, width: 1200), quality: 62));
     }
     if (bytes.length > _maxBytes) throw StateError('حجم تصویر برای ذخیره آفلاین زیاد است.');
     return bytes;
@@ -155,8 +155,8 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                   child: SizedBox.expand(
                     child: Image.network(
                       preset.url,
-                      cacheWidth: 1200,
-                      filterQuality: FilterQuality.medium,
+                      cacheWidth: 1800,
+                      filterQuality: FilterQuality.high,
                       fit: BoxFit.contain,
                       errorBuilder: (_, __, ___) => const Center(
                         child: Padding(
@@ -311,7 +311,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
         const SizedBox(height: 18),
         const Text('تصاویر واقعی برای گفتگو', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
         const SizedBox(height: 5),
-        Text('یک عکس را انتخاب کن؛ نسخه فشرده روی گوشی ذخیره می‌شود تا بعداً بدون اینترنت هم نمایش داده شود.',
+        Text('تصاویر با وضوح بالاتر نمایش داده می‌شوند؛ نسخه بهینه‌شده روی گوشی ذخیره می‌شود تا بدون اینترنت هم در دسترس باشد.',
           style: TextStyle(color: scheme.onSurfaceVariant, height: 1.5)),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: categories.map((item) => ChoiceChip(
@@ -335,8 +335,8 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                 child: Stack(fit: StackFit.expand, children: [
                   // Thumbnails only need a small decoded bitmap. The full
                   // image is fetched only when the user opens a preview.
-                  Image.network(p.url, cacheWidth: 320, cacheHeight: 280,
-                    fit: BoxFit.cover, filterQuality: FilterQuality.low, gaplessPlayback: true,
+                  Image.network(p.url, cacheWidth: 480, cacheHeight: 420,
+                    fit: BoxFit.cover, filterQuality: FilterQuality.medium, gaplessPlayback: true,
                     errorBuilder: (_, __, ___) => Container(
                       color: scheme.surfaceContainerHighest,
                       child: const Center(child: Icon(Icons.broken_image_outlined, size: 30)),
@@ -412,7 +412,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
           label: const Text('حذف عکس و بازگشت به پس‌زمینه ساده'),
         ),
         const SizedBox(height: 8),
-        Text('تصویر پس‌زمینه برای همین حساب ذخیره می‌شود و در همه گفتگوها، حتی بدون اینترنت، نمایش داده خواهد شد.',
+        Text('تصویر با کیفیت مناسب و حجم کنترل‌شده برای همین حساب ذخیره می‌شود و در گفتگوها، حتی بدون اینترنت، نمایش داده خواهد شد.',
           style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12, height: 1.5)),
       ]),
     );
