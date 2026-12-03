@@ -9,6 +9,24 @@ import 'conversation_permission_matrix_page.dart';
 import 'conversation_security_service.dart';
 import 'conversation_join_requests_page.dart';
 
+Widget _groupMediaCount(IconData icon, String label, int count) {
+  return Builder(builder: (context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      decoration: BoxDecoration(color: scheme.primaryContainer.withValues(alpha: .4),
+        borderRadius: BorderRadius.circular(18)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 14, color: scheme.primary),
+        const SizedBox(width: 5),
+        Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+        const SizedBox(width: 4),
+        Text('$count', style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant)),
+      ]),
+    );
+  });
+}
+
 class GroupProfilePage extends StatefulWidget {
   final String conversationId;
   final String title;
@@ -20,6 +38,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   final db = Supabase.instance.client;
   Map<String, dynamic>? group;
   List<Map<String, dynamic>> members = [];
+  List<Map<String, dynamic>> sharedItems = [];
   List<Map<String, dynamic>> auditEvents = [];
   Map<String, Map<String, dynamic>> profiles = {};
   int onlineCount = 0;
@@ -130,10 +149,23 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         }
       }
 
+      var mediaRows = <Map<String, dynamic>>[];
+      try {
+        mediaRows = List<Map<String, dynamic>>.from(await db.from('messages')
+            .select('id,body,message_type,created_at')
+            .eq('conversation_id', widget.conversationId)
+            .isFilter('deleted_at', null)
+            .order('created_at', ascending: false)
+            .limit(80));
+      } catch (mediaError) {
+        debugPrint('Group profile media summary unavailable: $mediaError');
+      }
+
       if (!mounted) return;
       setState(() {
         group = g;
         members = ms;
+        sharedItems = mediaRows;
         auditEvents = events;
         loadError = null;
         final memberIds = ms.map((m) => m['user_id'].toString()).toSet();
@@ -495,9 +527,73 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         const SizedBox(height: 4), Text('فعال یعنی وضعیت آنلاین ثبت‌شده در حساب کاربر.', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
       ]))),
       const SizedBox(height: 12),
+      Card(child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.people_alt_rounded),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('اعضای گروه', style: TextStyle(fontWeight: FontWeight.w900))),
+            Text('${members.length} عضو • ${onlineCount} فعال',
+              style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            IconButton(tooltip: 'جستجو و مشاهده همه اعضا', visualDensity: VisualDensity.compact,
+              onPressed: showMembers, icon: const Icon(Icons.open_in_full_rounded, size: 18)),
+          ]),
+          if (members.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SizedBox(height: 78, child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: members.length > 12 ? 12 : members.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final id = '${members[index]['user_id']}';
+                final avatar = avatarOf(id);
+                return SizedBox(width: 58, child: Column(children: [
+                  CircleAvatar(radius: 23, backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
+                    child: avatar.isEmpty ? const Icon(Icons.person_outline_rounded) : null),
+                  const SizedBox(height: 5),
+                  Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                ]));
+              },
+            )),
+          ],
+          if (canAddMembers) Align(alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(onPressed: addMembersFromContacts,
+              icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+              label: const Text('افزودن عضو'))),
+        ]),
+      )),
+      const SizedBox(height: 10),
+      Card(child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Row(children: [
+            Icon(Icons.perm_media_outlined),
+            SizedBox(width: 8),
+            Text('رسانه‌ها و فایل‌های مشترک', style: TextStyle(fontWeight: FontWeight.w900)),
+          ]),
+          const SizedBox(height: 10),
+          Wrap(spacing: 7, runSpacing: 7, children: [
+            _groupMediaCount(Icons.photo_library_rounded, 'عکس و ویدیو',
+              sharedItems.where((m) => ['image','video'].contains('${m['message_type']}')).length),
+            _groupMediaCount(Icons.insert_drive_file_rounded, 'فایل‌ها',
+              sharedItems.where((m) => '${m['message_type']}' == 'file').length),
+            _groupMediaCount(Icons.graphic_eq_rounded, 'صدا و ویس',
+              sharedItems.where((m) => ['audio','voice'].contains('${m['message_type']}')).length),
+            _groupMediaCount(Icons.gif_box_rounded, 'گیف',
+              sharedItems.where((m) => '${m['message_type']}' == 'gif').length),
+            _groupMediaCount(Icons.link_rounded, 'لینک‌ها',
+              sharedItems.where((m) => RegExp(r'https?://|t\.me/|@[A-Za-z0-9_]{5,}').hasMatch('${m['body'] ?? ''}')).length),
+          ]),
+          if (sharedItems.isEmpty)
+            Padding(padding: const EdgeInsets.only(top: 10),
+              child: Text('هنوز رسانه‌ای در گروه ارسال نشده است.',
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12))),
+        ]),
+      )),
+      const SizedBox(height: 10),
       Card(child: Column(children: [
-        ListTile(leading: const Icon(Icons.people_alt_rounded), title: const Text('اعضای گروه'), subtitle: Text('${members.length} عضو • ${onlineCount} فعال'), trailing: const Icon(Icons.chevron_left), onTap: showMembers),
-        if (canAddMembers) ListTile(leading: const Icon(Icons.person_add_alt_1_rounded), title: const Text('افزودن اعضا از مخاطبین'), subtitle: const Text('انتخاب مخاطب و افزودن مستقیم به گروه'), trailing: const Icon(Icons.chevron_left), onTap: addMembersFromContacts),
         if (canManageInvite || canApproveJoin || admin) const Divider(height: 1),
         if (canManageInvite) ListTile(leading: const Icon(Icons.link_rounded), title: const Text('لینک دعوت'), subtitle: const Text('ساخت، کپی، اشتراک‌گذاری و باطل کردن لینک دعوت'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInvitePage(conversationId: widget.conversationId, title: title, type: 'group')))),
         if (canApproveJoin) ListTile(leading: const Icon(Icons.how_to_reg_rounded), title: const Text('درخواست‌های عضویت'), subtitle: const Text('بررسی و تأیید درخواست‌های ورود به گروه'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationJoinRequestsPage(conversationId: widget.conversationId, title: title, type: 'group')))),
