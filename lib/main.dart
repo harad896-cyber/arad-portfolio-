@@ -10128,7 +10128,9 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
                   children: [
                     Expanded(
                       child: Text(
-                        'مشترکین کانال • ${members.length} نفر',
+                        type == 'group'
+                            ? 'اعضای گروه • ${members.length} نفر'
+                            : 'مشترکین کانال • ${members.length} نفر',
                         style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
                       ),
                     ),
@@ -10153,7 +10155,11 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            subtitle: Text(role == 'owner' ? 'مالک کانال' : role == 'admin' ? 'مدیر کانال' : 'مشترک'),
+                            subtitle: Text(
+                              role == 'owner' ? (type == 'group' ? 'مالک گروه' : 'مالک کانال') :
+                              role == 'admin' ? (type == 'group' ? 'مدیر گروه' : 'مدیر کانال') :
+                              role == 'moderator' ? 'ناظر' : (type == 'group' ? 'عضو گروه' : 'مشترک کانال'),
+                            ),
                             trailing: const Icon(Icons.chevron_left_rounded),
                             onTap: id.isEmpty ? null : () {
                               Navigator.pop(sheet);
