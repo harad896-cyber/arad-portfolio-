@@ -543,7 +543,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             const SizedBox(height: 8),
             SizedBox(height: 78, child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              itemCount: members.length > 12 ? 12 : members.length,
+              itemCount: members.length,
               separatorBuilder: (_, __) => const SizedBox(width: 12),
               itemBuilder: (context, index) {
                 final id = '${members[index]['user_id']}';
@@ -589,7 +589,27 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
           if (sharedItems.isEmpty)
             Padding(padding: const EdgeInsets.only(top: 10),
               child: Text('هنوز رسانه‌ای در گروه ارسال نشده است.',
-                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12))),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)))
+          else ...sharedItems.take(4).map((item) {
+            final kind = (item['message_type'] ?? 'text').toString();
+            final body = (item['body'] ?? '').toString().trim();
+            final icon = kind == 'image' ? Icons.image_rounded
+                : kind == 'video' ? Icons.video_file_rounded
+                : kind == 'file' ? Icons.insert_drive_file_rounded
+                : (kind == 'audio' || kind == 'voice') ? Icons.graphic_eq_rounded
+                : kind == 'gif' ? Icons.gif_box_rounded
+                : Icons.link_rounded;
+            final label = body.isEmpty
+                ? (kind == 'voice' ? 'پیام صوتی' : kind == 'text' ? 'پیام متنی' : 'رسانه')
+                : body;
+            return ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
+              title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(kind == 'text' ? 'پیام متنی' : kind),
+            );
+          }),
         ]),
       )),
       const SizedBox(height: 10),
@@ -601,22 +621,6 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         const Divider(height: 1),
         ListTile(leading: Icon(owner ? Icons.delete_forever_rounded : Icons.logout_rounded), title: Text(owner ? 'حذف کامل گروه' : 'خروج از گروه', style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(owner ? 'برای همه حذف می‌شود' : 'فقط شما خارج می‌شوید'), onTap: owner ? deleteGroup : leaveGroup),
       ])),
-      if (admin && auditEvents.isNotEmpty) ...[
-        const SizedBox(height: 12),
-        Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [const Icon(Icons.history_rounded), const SizedBox(width: 8), const Expanded(child: Text('فعالیت‌های اخیر گروه', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900))), Text('${auditEvents.length}', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))]),
-          const SizedBox(height: 8),
-          ...auditEvents.take(8).map((e) {
-            final action = (e['action'] ?? '').toString();
-            final actor = (e['actor_id'] ?? '').toString();
-            final target = (e['target_user_id'] ?? '').toString();
-            final at = DateTime.tryParse('${e['created_at'] ?? ''}')?.toLocal();
-            final time = at == null ? '' : '${at.month.toString().padLeft(2, '0')}/${at.day.toString().padLeft(2, '0')} ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-            final details = (e['details'] ?? '').toString().trim();
-            return ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const CircleAvatar(radius: 17, child: Icon(Icons.bolt_rounded, size: 17)), title: Text(auditActionLabel(action), style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text('${actor.isEmpty ? 'سیستم' : nameOf(actor)}${target.isEmpty ? '' : ' · عضو: ${nameOf(target)}'}${details.isEmpty ? '' : '\\n$details'}'), trailing: Text(time, style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)));
-          }),
-        ]))),
-      ],
       if (busy) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
     ]));
   }
