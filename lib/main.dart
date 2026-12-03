@@ -9562,28 +9562,6 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       final byId = {for(final p in profiles) p['id'].toString():p};
       final enriched = rows.map((m)=>{...m,'_profile':byId[m['user_id'].toString()] ?? <String,dynamic>{}}).toList()
         ..sort((a,b) => (a['role']=='owner' ? 0 : a['role']=='admin' ? 1 : 2).compareTo(b['role']=='owner' ? 0 : b['role']=='admin' ? 1 : 2));
-      var shared = <Map<String, dynamic>>[];
-      try {
-        shared = List<Map<String, dynamic>>.from(await supabase
-            .from('messages')
-            .select('id,body,message_type,created_at')
-            .eq('conversation_id', widget.conversationId)
-            .isFilter('deleted_at', null)
-            .order('created_at', ascending: false)
-            .limit(120));
-        final currentUid = supabase.auth.currentUser?.id;
-        if (currentUid != null && shared.isNotEmpty) {
-          try {
-            final hidden = await supabase.from('message_user_deletions')
-                .select('message_id').eq('user_id', currentUid)
-                .inFilter('message_id', shared.map((m) => '${m['id']}').toList());
-            final hiddenIds = (hidden as List).map((r) => '${r['message_id']}').toSet();
-            shared.removeWhere((m) => hiddenIds.contains('${m['id']}'));
-          } catch (_) {}
-        }
-      } catch (e) {
-        debugPrint('Conversation profile media summary unavailable: $e');
-      }
       final access = await ConversationSecurityService(supabase).loadAccess(widget.conversationId);
       final resolvedRole = access.role;
             if(!mounted)return;
@@ -10074,6 +10052,28 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
           final other = ms.firstWhere((m) => '${m['user_id']}' != uid, orElse: () => {'_profile': {}});
           p = Map<String,dynamic>.from(other['_profile'] as Map);
         }
+      }
+      var shared = <Map<String, dynamic>>[];
+      try {
+        shared = List<Map<String, dynamic>>.from(await supabase
+            .from('messages')
+            .select('id,body,message_type,created_at')
+            .eq('conversation_id', widget.conversationId)
+            .isFilter('deleted_at', null)
+            .order('created_at', ascending: false)
+            .limit(120));
+        final currentUid = supabase.auth.currentUser?.id;
+        if (currentUid != null && shared.isNotEmpty) {
+          try {
+            final hidden = await supabase.from('message_user_deletions')
+                .select('message_id').eq('user_id', currentUid)
+                .inFilter('message_id', shared.map((m) => '${m['id']}').toList());
+            final hiddenIds = (hidden as List).map((r) => '${r['message_id']}').toSet();
+            shared.removeWhere((m) => hiddenIds.contains('${m['id']}'));
+          } catch (_) {}
+        }
+      } catch (e) {
+        debugPrint('Conversation profile media summary unavailable: $e');
       }
       if (!mounted) return;
       setState(() {
