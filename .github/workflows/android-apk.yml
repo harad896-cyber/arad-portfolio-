@@ -46,6 +46,35 @@ jobs:
             flutter create --platforms=android --org com.gapresan --project-name arad_messenger .
           fi
 
+      - name: Ensure Android Gradle plugin repositories
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/settings.gradle.kts")
+          if not path.exists():
+              raise SystemExit("Generated Android settings.gradle.kts is missing")
+          source = path.read_text()
+          match = re.search(r"(pluginManagement\\s*\\{[\\s\\S]*?repositories\\s*\\{)([\\s\\S]*?)(\\n\\s*\\})", source)
+          if not match:
+              raise SystemExit("Could not locate pluginManagement.repositories in Android settings")
+          body = match.group(2)
+          required = ("google()", "mavenCentral()", "gradlePluginPortal()")
+          additions = [repo for repo in required if not re.search(r"(?m)^\\s*" + re.escape(repo) + r"\\s*$", body)]
+          if additions:
+              body = body.rstrip() + "\\n        " + "\\n        ".join(additions) + "\\n      "
+              source = source[:match.start(2)] + body + source[match.end(2):]
+              path.write_text(source)
+          print("Android plugin repositories:", ", ".join(required))
+          PY
+
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
       - name: Install Android NDK (retry transient SDK download failures)
         shell: bash
         run: |
@@ -75,18 +104,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for attempt in 1 2 3 4; do
-            if flutter build apk --release \
-              --dart-define=APP_VERSION="$(grep '^version:' pubspec.yaml | awk '{print $2}')" \
+          for attempt in 1 2 3 4 5; do
+            if flutter build apk --release \\
+              --dart-define=APP_VERSION="$(grep '^version:' pubspec.yaml | awk '{print $2}')" \\
               --dart-define=GOOGLE_SERVER_CLIENT_ID="${GOOGLE_SERVER_CLIENT_ID:-}"; then
               exit 0
             fi
-            if [ "$attempt" -lt 4 ]; then
-              echo "Gradle dependency/build attempt $attempt failed; waiting before retry."
-              sleep $((attempt * 20))
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 45))
+              echo "Gradle dependency/build attempt $attempt failed; waiting ${delay}s before retry."
+              sleep "$delay"
             fi
           done
-          echo "Android release build failed after 4 attempts."
+          echo "Android release build failed after 5 attempts."
           exit 1
 
       - name: Verify APK
