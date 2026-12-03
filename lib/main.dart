@@ -10318,6 +10318,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
                 ]),
               ),
             ),
+          ],
           Card(child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
