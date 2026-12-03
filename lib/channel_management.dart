@@ -725,49 +725,124 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
     final x = c!;
     return Scaffold(
       appBar: AppBar(title: const Text('مدیریت کانال')),
-      body: ListView(padding: const EdgeInsets.all(14), children: [
-        Card(child: ListTile(
-          leading: GestureDetector(onTap: canEditChannel && !busy ? changeAvatar : null,
-            child: CircleAvatar(radius: 26,
-              backgroundImage: (x['avatar_url'] ?? '').toString().isEmpty ? null : NetworkImage(x['avatar_url'].toString()),
-              child: (x['avatar_url'] ?? '').toString().isEmpty ? const Icon(Icons.campaign_rounded) : null)),
-          title: Text((x['title'] ?? widget.title).toString(), style: const TextStyle(fontWeight: FontWeight.w900)),
-          subtitle: Text('$_subscriberCount مشترک • $_adminCount مدیر • ${x['is_public'] == true ? 'عمومی' : 'خصوصی'}'),
-          trailing: IconButton(tooltip: 'ویرایش مشخصات', onPressed: canEditChannel && !busy ? edit : null,
-            icon: const Icon(Icons.edit_outlined)))),
-        const SizedBox(height: 8),
-        Card(child: Column(children: [
-          ListTile(leading: const Icon(Icons.people_alt_rounded), title: const Text('مشترکین و مدیران'),
-            subtitle: Text('${subscribers.length} عضو • $_adminCount مدیر'),
-            trailing: const Icon(Icons.chevron_left_rounded), onTap: showSubscribers),
-          if (canAddSubscribers) ListTile(leading: const Icon(Icons.person_add_alt_1_rounded),
-            title: const Text('افزودن مشترک'), onTap: busy ? null : addSubscribers),
-        ])),
-        const SizedBox(height: 8),
-        Card(child: Column(children: [
-          ListTile(leading: const Icon(Icons.lock_rounded), title: const Text('قانون انتشار کانال'),
-            subtitle: const Text('فقط مالک و مدیران می‌توانند پیام و رسانه منتشر کنند. مشترکان فقط می‌خوانند و واکنش می‌دهند.')),
-          const ListTile(leading: Icon(Icons.campaign_rounded), title: Text('ارسال پیام: فقط مالک و مدیر')),
-          const ListTile(leading: Icon(Icons.photo_library_outlined), title: Text('ارسال عکس و فایل: فقط مالک و مدیر')),
-          SwitchListTile(secondary: const Icon(Icons.public_rounded), title: const Text('کانال عمومی'),
-            subtitle: const Text('کانال با آیدی قابل پیدا کردن باشد'),
-            value: x['is_public'] == true, onChanged: canEditChannel && !busy ? (v) => save(public: v) : null),
-          SwitchListTile(secondary: const Icon(Icons.verified_user_outlined), title: const Text('تأیید عضویت توسط مدیریت'),
-            value: x['join_approval'] == true, onChanged: canEditChannel && !busy ? (v) => save(approval: v) : null),
-          SwitchListTile(secondary: const Icon(Icons.emoji_emotions_outlined), title: const Text('واکنش مشترکان به پست‌ها'),
-            value: x['allow_reactions'] != false, onChanged: canEditChannel && !busy ? (v) => save(reactions: v) : null),
-        ])),
-        if (canManage) Card(child: ListTile(
-          leading: const Icon(Icons.link_rounded), title: const Text('لینک دعوت کانال'),
-          subtitle: const Text('ساخت، کپی یا ابطال لینک دعوت'),
-          trailing: const Icon(Icons.chevron_left_rounded),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) =>
-            ConversationInvitePage(conversationId: widget.conversationId, title: widget.title, type: 'channel'))))),
-        if (owner) Card(child: ListTile(
-          leading: const Icon(Icons.delete_forever_rounded), title: const Text('حذف کامل کانال'),
-          subtitle: const Text('کانال و پست‌های آن برای همه حذف می‌شود.'), onTap: busy ? null : delete)),
-        if (busy) const Padding(padding: EdgeInsets.all(18), child: Center(child: CircularProgressIndicator())),
-      ]),
-    );
-  }
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          Card(
+            child: ListTile(
+              leading: GestureDetector(
+                onTap: canEditChannel && !busy ? changeAvatar : null,
+                child: CircleAvatar(
+                  radius: 26,
+                  backgroundImage: (x['avatar_url'] ?? '').toString().isEmpty
+                      ? null
+                      : NetworkImage(x['avatar_url'].toString()),
+                  child: (x['avatar_url'] ?? '').toString().isEmpty
+                      ? const Icon(Icons.campaign_rounded)
+                      : null,
+                ),
+              ),
+              title: Text((x['title'] ?? widget.title).toString(),
+                  style: const TextStyle(fontWeight: FontWeight.w900)),
+              subtitle: Text('$_subscriberCount مشترک • $_adminCount مدیر • ${x['is_public'] == true ? 'عمومی' : 'خصوصی'}'),
+              trailing: IconButton(
+                tooltip: 'ویرایش مشخصات',
+                onPressed: canEditChannel && !busy ? edit : null,
+                icon: const Icon(Icons.edit_outlined),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              leading: const Icon(Icons.people_alt_rounded),
+              title: const Text('مشترکان و مدیران'),
+              subtitle: Text('${subscribers.length} مشترک • $_adminCount مدیر'),
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.people_outline_rounded),
+                  title: const Text('مشاهده و مدیریت اعضا'),
+                  onTap: showSubscribers,
+                ),
+                if (canAddSubscribers)
+                  ListTile(
+                    leading: const Icon(Icons.person_add_alt_1_rounded),
+                    title: const Text('افزودن مشترک'),
+                    onTap: busy ? null : addSubscribers,
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              leading: const Icon(Icons.tune_rounded),
+              title: const Text('تنظیمات کانال'),
+              subtitle: const Text('انتشار فقط توسط مالک و مدیران'),
+              children: [
+                const ListTile(
+                  leading: Icon(Icons.lock_rounded),
+                  title: Text('ارسال پیام و رسانه فقط برای مالک و مدیران فعال است'),
+                  subtitle: Text('مشترکان فقط می‌خوانند و در صورت فعال‌بودن واکنش می‌دهند.'),
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.public_rounded),
+                  title: const Text('کانال عمومی'),
+                  value: x['is_public'] == true,
+                  onChanged: canEditChannel && !busy ? (v) => save(public: v) : null,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.verified_user_outlined),
+                  title: const Text('تأیید عضویت توسط مدیریت'),
+                  value: x['join_approval'] == true,
+                  onChanged: canEditChannel && !busy ? (v) => save(approval: v) : null,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.emoji_emotions_outlined),
+                  title: const Text('واکنش مشترکان به پست‌ها'),
+                  value: x['allow_reactions'] != false,
+                  onChanged: canEditChannel && !busy ? (v) => save(reactions: v) : null,
+                ),
+              ],
+            ),
+          ),
+          if (canManage) ...[
+            const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.link_rounded),
+                title: const Text('لینک دعوت کانال'),
+                subtitle: const Text('ساخت، کپی یا باطل‌کردن لینک'),
+                trailing: const Icon(Icons.chevron_left_rounded),
+                onTap: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => ConversationInvitePage(
+                    conversationId: widget.conversationId,
+                    title: widget.title,
+                    type: 'channel',
+                  ),
+                )),
+              ),
+            ),
+          ],
+          if (owner) ...[
+            const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.delete_forever_rounded, color: Theme.of(context).colorScheme.error),
+                title: const Text('حذف کانال'),
+                subtitle: const Text('حذف کانال و پست‌های آن برای همه'),
+                onTap: busy ? null : delete,
+              ),
+            ),
+          ],
+          if (busy)
+            const Padding(
+              padding: EdgeInsets.all(18),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+        ],
+      ),
+    ); }
 }
