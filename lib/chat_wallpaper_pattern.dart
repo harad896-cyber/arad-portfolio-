@@ -2,14 +2,72 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// Lightweight, decorative patterns for the conversation canvas.
-class ChatWallpaperPattern extends StatelessWidget {
+class ChatWallpaperPattern extends StatefulWidget {
   const ChatWallpaperPattern({super.key, required this.style, required this.accent});
   final String style;
   final Color accent;
 
   @override
+  State<ChatWallpaperPattern> createState() => _ChatWallpaperPatternState();
+}
+
+class _ChatWallpaperPatternState extends State<ChatWallpaperPattern>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  late final AnimationController _motion;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _motion = AnimationController(vsync: this, duration: const Duration(seconds: 28))
+      ..repeat();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (!_motion.isAnimating) _motion.repeat();
+    } else {
+      _motion.stop(canceled: false);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatWallpaperPattern oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.style != widget.style || oldWidget.accent != widget.accent) {
+      // Keep the same smooth motion phase when a user changes the wallpaper.
+      if (!_motion.isAnimating) _motion.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _motion.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => IgnorePointer(
-    child: CustomPaint(painter: _ChatWallpaperPainter(style, accent), child: const SizedBox.expand()),
+    child: RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _motion,
+        builder: (context, _) {
+          final t = _motion.value * math.pi * 2;
+          return Transform.translate(
+            offset: Offset(math.sin(t) * 7, math.cos(t * .7) * 5),
+            child: Transform.scale(
+              scale: 1.025 + math.sin(t) * .012,
+              child: CustomPaint(
+                painter: _ChatWallpaperPainter(widget.style, widget.accent),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          );
+        },
+      ),
+    ),
   );
 }
 
