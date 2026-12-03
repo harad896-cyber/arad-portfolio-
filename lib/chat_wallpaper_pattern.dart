@@ -126,7 +126,7 @@ class _ChatWallpaperPainter extends CustomPainter {
       case 'anime-night':
         // Quiet moonlit anime-inspired sky: drifting petals and twinkling stars.
         final moon = Offset(size.width * .78, size.height * .20);
-        canvas.drawCircle(moon, math.min(size.width, size.height) * .095,
+        canvas.drawCircle(moon, (math.min(size.width, size.height) * .095).toDouble(),
             Paint()..color = const Color(0xFFFFE9C9).withValues(alpha: .13));
         for (var i = 0; i < 34; i++) {
           final x = ((i * 83 + 17) % 991) / 991 * size.width;
@@ -274,7 +274,8 @@ class _ChatWallpaperPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _ChatWallpaperPainter old) => old.style != style || old.accent != accent;
+  bool shouldRepaint(covariant _ChatWallpaperPainter old) =>
+      old.style != style || old.accent != accent || old.progress != progress;
 }
 
 
