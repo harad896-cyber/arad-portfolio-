@@ -12666,6 +12666,9 @@ class _ChatPageState extends State<ChatPage> {
         try { await _voiceRecorder.stop(); } catch (_) {}
         return;
       }
+      // Short native feedback confirms that voice recording has actually started.
+      unawaited(SystemSound.play(SystemSoundType.click));
+      unawaited(HapticFeedback.selectionClick());
       _voiceStartedAt = DateTime.now();
       if (mounted) {
         setState(() {
@@ -12726,6 +12729,8 @@ class _ChatPageState extends State<ChatPage> {
     String? path;
     try {
       path = await _voiceRecorder.stop();
+      // A distinct confirmation tone marks the end of recording.
+      unawaited(SystemSound.play(SystemSoundType.alert));
     } catch (_) {
       path = null;
       if (mounted) showMsg(context, 'ضبط ویس متوقف نشد؛ دوباره تلاش کنید.');
