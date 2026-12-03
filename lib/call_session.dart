@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -84,6 +85,15 @@ class _CallSessionPageState extends State<CallSessionPage> {
     await _startCallFlow();
   }
 
+  Future<void> _playCallFeedback() async {
+    try {
+      await SystemSound.play(SystemSoundType.alert);
+      await HapticFeedback.mediumImpact();
+    } catch (_) {
+      // Sound/haptics are best-effort; call setup must never fail because of them.
+    }
+  }
+
   Future<void> _startCallFlow() async {
     if (widget.incoming && widget.existingCallId != null) {
       await _startIncomingCall();
@@ -104,6 +114,8 @@ class _CallSessionPageState extends State<CallSessionPage> {
       if (uid == null) throw Exception('برای تماس باید وارد حساب شوید.');
       _callId = widget.existingCallId;
       _ringingSince = DateTime.now();
+      // Notify the user when the incoming-call screen is opened.
+      unawaited(_playCallFeedback());
       if (_callId == null) throw Exception('شناسه تماس نامعتبر است.');
       final row = await supabase.from('call_sessions').select('caller_id,callee_id,status,call_type,offer_sdp').eq('id', _callId!).single();
       if (_ending || !mounted) return;
@@ -210,6 +222,8 @@ class _CallSessionPageState extends State<CallSessionPage> {
       // session id and close the server-side ringing state instead of orphaning it.
       _callId = row['id'].toString();
       _ringingSince = DateTime.now();
+      // Audible + haptic confirmation when an outgoing call starts ringing.
+      unawaited(_playCallFeedback());
       if (_ending || !mounted) {
         unawaited(_finishStatus('cancelled'));
         return;
