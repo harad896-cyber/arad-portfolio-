@@ -10253,54 +10253,64 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
                     Expanded(child: Text(type == 'group' ? 'اعضای گروه' : 'مشترکین کانال',
                       style: const TextStyle(fontWeight: FontWeight.w900))),
                     Text('${members.length}', style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w800)),
-                    if (type == 'channel')
-                      IconButton(tooltip: 'نمایش همه مشترکین', visualDensity: VisualDensity.compact,
-                        onPressed: _showChannelSubscribers, icon: const Icon(Icons.open_in_full_rounded, size: 18)),
                   ]),
                   if (members.isEmpty)
                     Padding(padding: const EdgeInsets.symmetric(vertical: 10),
                       child: Text(type == 'group' ? 'هنوز عضوی نمایش داده نمی‌شود.' : 'هنوز مشترکی نمایش داده نمی‌شود.',
                         style: TextStyle(color: scheme.onSurfaceVariant)))
                   else ...[
-                    const SizedBox(height: 8),
-                    SizedBox(height: 82, child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: members.length > 12 ? 12 : members.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 12),
-                      itemBuilder: (context, index) {
-                        final m = members[index];
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 12,
+                      children: members.map((m) {
                         final p = (m['_profile'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+                        final id = (m['user_id'] ?? '').toString();
                         final label = (p['display_name'] ?? p['username'] ?? 'کاربر').toString();
-                        return SizedBox(width: 58, child: Column(children: [
-                          avatar(p, size: 46),
-                          const SizedBox(height: 5),
-                          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
-                        ]));
-                      },
-                    )),
-                    if (members.length > 12)
-                      TextButton(onPressed: _showChannelSubscribers,
-                        child: Text('نمایش همه • ${members.length} نفر')),
+                        final role = (m['role'] ?? 'member').toString();
+                        final roleLabel = role == 'owner'
+                            ? (type == 'group' ? 'مالک' : 'مالک کانال')
+                            : role == 'admin'
+                                ? 'مدیر'
+                                : role == 'moderator' ? 'ناظر' : (type == 'group' ? 'عضو' : 'مشترک');
+                        return SizedBox(
+                          width: 76,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: id.isEmpty ? null : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => PublicUserProfilePage(profile: {...p, 'id': id}),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Column(children: [
+                                avatar(p, size: 42),
+                                const SizedBox(height: 4),
+                                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                                Text(roleLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 9, color: scheme.onSurfaceVariant)),
+                              ]),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
                   ],
+                  if (canManageConversation)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        onPressed: _openConversationManagement,
+                        icon: const Icon(Icons.tune_rounded, size: 18),
+                        label: Text(type == 'group' ? 'مدیریت گروه' : 'مدیریت کانال'),
+                      ),
+                    ),
                 ]),
               ),
             ),
-            if (canManageConversation)
-              Card(
-                child: ListTile(
-                  leading: Icon(Icons.admin_panel_settings_rounded, color: scheme.primary),
-                  title: Text(type == 'group' ? 'مدیریت گروه' : 'مدیریت کانال'),
-                  subtitle: Text(
-                    type == 'group'
-                        ? 'افزودن عضو، تعیین مدیر، حذف یا محرومیت و تنظیمات گروه'
-                        : 'افزودن مشترک، مدیریت مدیران، لینک دعوت و تنظیمات کانال',
-                  ),
-                  trailing: const Icon(Icons.chevron_left_rounded),
-                  onTap: _openConversationManagement,
-                ),
-              ),
-          ],
           Card(child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
