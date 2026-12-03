@@ -10113,6 +10113,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
 
   Future<void> _showChannelSubscribers() async {
     if (!mounted) return;
+    final type = conversation['type']?.toString() ?? 'direct';
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
