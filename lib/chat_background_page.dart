@@ -32,6 +32,10 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     _WallpaperPreset('ocean', 'اقیانوس زنده', 'طبیعت', 'موج‌های آرام و متحرک • بدون دانلود', '', 0xFF59C7E8, localMotion: true),
     _WallpaperPreset('music', 'موج موسیقی', 'موسیقی', 'موج صوتی متحرک • بدون دانلود', '', 0xFFFF9B75, localMotion: true),
     _WallpaperPreset('neon', 'شهر نئونی', 'شهر و هنر', 'نورهای نئونی متحرک • بدون دانلود', '', 0xFFB36BFF, localMotion: true),
+    _WallpaperPreset('anime', 'شب انیمه‌ای', 'انیمه', 'ماه، ستاره و شکوفه‌های شناور • متحرک و آفلاین', '', 0xFFFF9BCB, localMotion: true),
+    _WallpaperPreset('cat', 'گربه‌های شناور', 'گربه‌ها', 'طرح گربه و حرکت نرم دم • متحرک و آفلاین', '', 0xFFFFB8D2, localMotion: true),
+    _WallpaperPreset('emerald', 'شب زمردی', 'طبیعت', 'موج نور سبز و ذرات آرام • متحرک و آفلاین', '', 0xFF62E6B5, localMotion: true),
+    _WallpaperPreset('underwater', 'دنیای زیر آب', 'طبیعت', 'حباب‌ها و موج‌های آرام • متحرک و آفلاین', '', 0xFF75DFF0, localMotion: true),
     _WallpaperPreset('nebula', 'سحابی آبی', 'کهکشان', 'فضای عمیق و ستاره‌ها', 'https://images.unsplash.com/photo-1462331940025-496dfbfc7564?fit=crop&w=960&q=72&fm=jpg', 0xFF69B8FF),
     _WallpaperPreset('milky-way', 'راه شیری', 'کهکشان', 'آسمان پرستاره واقعی', 'https://images.unsplash.com/photo-1534796636912-3b95b3ab5986?fit=crop&w=960&q=72&fm=jpg', 0xFF9D8BFF),
     _WallpaperPreset('planet', 'سیاره‌ها', 'کهکشان', 'سیاره و مدار فضایی', 'https://images.unsplash.com/photo-1614730321146-b6fa6a46bcb4?fit=crop&w=960&q=72&fm=jpg', 0xFF76D7E8),
@@ -301,9 +305,16 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
           ) : null,
         ),
         child: Stack(children: [
+          if (provider == null && appTheme.backgroundEffects)
+            Positioned.fill(child: RepaintBoundary(
+              child: ChatWallpaperPattern(
+                style: appTheme.backgroundStyle,
+                accent: Color(appTheme.seed),
+              ),
+            )),
           Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
             gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-              colors: [Colors.black.withValues(alpha: .14), Colors.black.withValues(alpha: .5)]),
+              colors: [Colors.black.withValues(alpha: .10), Colors.black.withValues(alpha: .38)]),
           ))),
           Positioned(top: 12, left: 14, right: 14, child: Row(children: [
             const CircleAvatar(radius: 17, backgroundColor: Color(0xFFB6D7F5),
@@ -317,8 +328,6 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
           ])),
           Positioned(left: 0, right: 0, bottom: 47, child: _bubble('سلام! این پس‌زمینه چطوره؟', false)),
           Positioned(left: 0, right: 0, bottom: 5, child: _bubble('خیلی زیبا و واضح است ✨', true)),
-          if (!hasImage) const Center(child: Text('یک تصویر واقعی انتخاب کن',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
         ]),
       ),
     );
