@@ -18,7 +18,7 @@ class ProfileLiveBackground extends StatefulWidget {
 }
 
 class _ProfileLiveBackgroundState extends State<ProfileLiveBackground>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _styles = <String, (String, Color, Color, Color)>{
     'aurora': ('شفق قطبی', Color(0xFF071D35), Color(0xFF087E83), Color(0xFF8A65C7)),
     'galaxy': ('کهکشان', Color(0xFF090B2B), Color(0xFF34246F), Color(0xFFB34E91)),
@@ -35,11 +35,21 @@ class _ProfileLiveBackgroundState extends State<ProfileLiveBackground>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 18),
+      duration: const Duration(seconds: 24),
     )..repeat();
     _load();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (!_controller.isAnimating) _controller.repeat();
+    } else {
+      _controller.stop(canceled: false);
+    }
   }
 
   Future<void> _load() async {
@@ -138,6 +148,7 @@ class _ProfileLiveBackgroundState extends State<ProfileLiveBackground>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }
@@ -154,12 +165,14 @@ class _ProfileLiveBackgroundState extends State<ProfileLiveBackground>
           child: Stack(
             fit: StackFit.expand,
             children: [
-              AnimatedBuilder(
-                animation: _controller,
-                builder: (context, _) => CustomPaint(
-                  painter: _ProfileLivePainter(
-                    progress: _controller.value,
-                    colors: [colors.$2, colors.$3, colors.$4],
+              RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: _controller,
+                  builder: (context, _) => CustomPaint(
+                    painter: _ProfileLivePainter(
+                      progress: _controller.value,
+                      colors: [colors.$2, colors.$3, colors.$4],
+                    ),
                   ),
                 ),
               ),
@@ -228,19 +241,24 @@ class _ProfileLivePainter extends CustomPainter {
       ).createShader(rect);
     canvas.drawRect(rect, base);
 
-    final glowPaint = Paint()..maskFilter = const MaskFilter.blur(BlurStyle.normal, 24);
+    final glowPaint = Paint();
     for (var i = 0; i < 4; i++) {
       final phase = progress * math.pi * 2 + i * math.pi / 2;
       final center = Offset(
         size.width * (.5 + .38 * math.sin(phase * .7 + i)),
         size.height * (.48 + .42 * math.cos(phase + i * .8)),
       );
-      glowPaint.color = colors[(i + 1) % colors.length].withValues(alpha: .48);
-      canvas.drawCircle(center, 28 + 13 * math.sin(phase).abs(), glowPaint);
+      final glowColor = colors[(i + 1) % colors.length];
+      final glowRadius = 34 + 12 * math.sin(phase).abs();
+      glowPaint.shader = RadialGradient(
+        colors: [glowColor.withValues(alpha: .52), glowColor.withValues(alpha: .16), glowColor.withValues(alpha: 0)],
+        stops: const [0, .52, 1],
+      ).createShader(Rect.fromCircle(center: center, radius: glowRadius));
+      canvas.drawCircle(center, glowRadius, glowPaint);
     }
 
     final stars = Paint()..color = Colors.white.withValues(alpha: .58);
-    for (var i = 0; i < 34; i++) {
+    for (var i = 0; i < 26; i++) {
       final x = ((i * 73.17) % 997) / 997 * size.width;
       final y = ((i * 41.73) % 389) / 389 * size.height;
       final twinkle = .25 + .75 * ((math.sin(progress * math.pi * 2 + i * 1.7) + 1) / 2);
@@ -255,7 +273,7 @@ class _ProfileLivePainter extends CustomPainter {
     for (var layer = 0; layer < 3; layer++) {
       final path = Path();
       final yBase = size.height * (.56 + layer * .13);
-      for (var x = 0.0; x <= size.width; x += 4) {
+      for (var x = 0.0; x <= size.width; x += 6) {
         final y = yBase + math.sin((x / size.width * math.pi * 2) + progress * math.pi * 2 + layer) * (8 + layer * 3);
         if (x == 0) {
           path.moveTo(x, y);
