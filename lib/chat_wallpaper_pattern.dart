@@ -60,7 +60,7 @@ class _ChatWallpaperPatternState extends State<ChatWallpaperPattern>
             child: Transform.scale(
               scale: 1.025 + math.sin(t) * .012,
               child: CustomPaint(
-                painter: _ChatWallpaperPainter(widget.style, widget.accent),
+                painter: _ChatWallpaperPainter(widget.style, widget.accent, progress: _motion.value),
                 child: const SizedBox.expand(),
               ),
             ),
@@ -72,9 +72,10 @@ class _ChatWallpaperPatternState extends State<ChatWallpaperPattern>
 }
 
 class _ChatWallpaperPainter extends CustomPainter {
-  const _ChatWallpaperPainter(this.style, this.accent);
+  const _ChatWallpaperPainter(this.style, this.accent, {required this.progress});
   final String style;
   final Color accent;
+  final double progress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -119,6 +120,85 @@ class _ChatWallpaperPainter extends CustomPainter {
           final y = size.height * (.50 + i * .10);
           final path = Path()..moveTo(-8, y)..cubicTo(size.width * .25, y - 28, size.width * .58, y + 30, size.width + 8, y - 16);
           canvas.drawPath(path, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.5..color = accent.withValues(alpha: .09 + i * .012));
+        }
+        break;
+      case 'anime':
+      case 'anime-night':
+        // Quiet moonlit anime-inspired sky: drifting petals and twinkling stars.
+        final moon = Offset(size.width * .78, size.height * .20);
+        canvas.drawCircle(moon, math.min(size.width, size.height) * .095,
+            Paint()..color = const Color(0xFFFFE9C9).withValues(alpha: .13));
+        for (var i = 0; i < 34; i++) {
+          final x = ((i * 83 + 17) % 991) / 991 * size.width;
+          final y = ((i * 149 + 41) % 983) / 983 * size.height;
+          final twinkle = .12 + .22 * ((math.sin(progress * math.pi * 2 + i) + 1) / 2);
+          canvas.drawCircle(Offset(x, y), i % 6 == 0 ? 1.8 : .9,
+              Paint()..color = Colors.white.withValues(alpha: twinkle));
+        }
+        for (var i = 0; i < 9; i++) {
+          final phase = progress * math.pi * 2 + i * 1.7;
+          final x = ((i * 127 + 70) % 997) / 997 * size.width + math.sin(phase) * 13;
+          final y = ((i * 191 + 100) % 983) / 983 * size.height + math.cos(phase * .7) * 17;
+          canvas.save();
+          canvas.translate(x, y);
+          canvas.rotate(phase * .18);
+          final petal = Paint()..color = const Color(0xFFFFB6D1).withValues(alpha: .22);
+          canvas.drawOval(Rect.fromCenter(center: Offset.zero, width: 5, height: 11), petal);
+          canvas.restore();
+        }
+        break;
+      case 'cat':
+      case 'cat-dream':
+        // Minimal floating cat silhouettes keep the central reading area calm.
+        for (var i = 0; i < 4; i++) {
+          final phase = progress * math.pi * 2 + i * math.pi / 2;
+          final center = Offset(size.width * (.18 + i * .21) + math.sin(phase) * 8,
+              size.height * (.20 + (i % 2) * .48) + math.cos(phase) * 7);
+          final r = 19.0 + (i % 2) * 4;
+          final paint = Paint()..color = accent.withValues(alpha: .13);
+          canvas.drawCircle(center, r, paint);
+          final ears = Path()
+            ..moveTo(center.dx - r * .72, center.dy - r * .35)
+            ..lineTo(center.dx - r * .62, center.dy - r * 1.18)
+            ..lineTo(center.dx - r * .05, center.dy - r * .68)
+            ..moveTo(center.dx + r * .05, center.dy - r * .68)
+            ..lineTo(center.dx + r * .62, center.dy - r * 1.18)
+            ..lineTo(center.dx + r * .72, center.dy - r * .35);
+          canvas.drawPath(ears, Paint()..style = PaintingStyle.stroke..strokeWidth = 3..strokeCap = StrokeCap.round..color = accent.withValues(alpha: .18));
+          final tail = Path()
+            ..moveTo(center.dx + r * .7, center.dy + r * .3)
+            ..cubicTo(center.dx + r * 1.8, center.dy + r * .1, center.dx + r * 1.3, center.dy - r * .8, center.dx + r * 1.9, center.dy - r * .65);
+          canvas.drawPath(tail, Paint()..style = PaintingStyle.stroke..strokeWidth = 3..strokeCap = StrokeCap.round..color = accent.withValues(alpha: .16));
+        }
+        break;
+      case 'emerald':
+        for (var i = 0; i < 6; i++) {
+          final phase = progress * math.pi * 2 + i * .9;
+          final rect = Rect.fromCenter(
+            center: Offset(size.width * (.2 + i * .13) + math.sin(phase) * 10,
+                size.height * (.22 + (i % 3) * .25)),
+            width: size.width * (.22 + (i % 2) * .05), height: size.height * .13);
+          canvas.drawOval(rect, Paint()..style = PaintingStyle.stroke..strokeWidth = 2
+            ..color = const Color(0xFF62E6B5).withValues(alpha: .08));
+        }
+        break;
+      case 'underwater':
+        for (var i = 0; i < 22; i++) {
+          final phase = (progress + i / 22) % 1.0;
+          final x = ((i * 71 + 23) % 997) / 997 * size.width + math.sin(phase * math.pi * 2 + i) * 8;
+          final y = size.height * (1 - phase);
+          final radius = 2.0 + (i % 4) * 1.7;
+          canvas.drawCircle(Offset(x, y), radius, Paint()..style = PaintingStyle.stroke
+            ..strokeWidth = 1.1..color = const Color(0xFF8DEBFF).withValues(alpha: .10 + (i % 3) * .035));
+        }
+        for (var i = 0; i < 4; i++) {
+          final path = Path()..moveTo(0, size.height * (.58 + i * .09));
+          for (var x = 0.0; x <= size.width; x += 12) {
+            final y = size.height * (.58 + i * .09) + math.sin(x / size.width * math.pi * 2 + progress * math.pi * 2 + i) * 9;
+            path.lineTo(x, y);
+          }
+          canvas.drawPath(path, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.6
+            ..color = const Color(0xFF75DFF0).withValues(alpha: .10));
         }
         break;
       case 'neon':
