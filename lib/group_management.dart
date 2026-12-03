@@ -1269,36 +1269,14 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           const SizedBox(height: 8),
           Card(
             clipBehavior: Clip.antiAlias,
-            child: ExpansionTile(
-              leading: const Icon(Icons.tune_rounded),
-              title: const Text('تنظیمات گروه'),
-              subtitle: const Text('قوانین و دسترسی‌ها'),
-              children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.public_rounded),
-                  title: const Text('گروه عمومی'),
-                  value: g['is_public'] == true,
-                  onChanged: canEditGroup && !busy ? changePublicVisibility : null,
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.admin_panel_settings_rounded),
-                  title: const Text('فقط مدیران پیام بفرستند'),
-                  value: g['only_admins_can_post'] == true,
-                  onChanged: canEditGroup && !busy ? (v) => updateSettings(adminsPost: v) : null,
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.person_add_alt_1_rounded),
-                  title: const Text('افزودن عضو فقط توسط مدیران'),
-                  value: g['only_admins_can_add'] == true,
-                  onChanged: canEditGroup && !busy ? (v) => updateSettings(adminsAdd: v) : null,
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.verified_user_outlined),
-                  title: const Text('تأیید درخواست عضویت'),
-                  value: g['join_approval'] == true,
-                  onChanged: canEditGroup && !busy ? (v) => updateSettings(approval: v) : null,
-                ),
-              ],
+            child: SwitchListTile(
+              secondary: const Icon(Icons.public_rounded),
+              title: const Text('گروه عمومی'),
+              subtitle: Text(g['is_public'] == true
+                  ? 'گروه در جستجو و لینک عمومی قابل پیدا کردن است.'
+                  : 'فقط با دعوت یا لینک خصوصی می‌توان وارد گروه شد.'),
+              value: g['is_public'] == true,
+              onChanged: canEditGroup && !busy ? changePublicVisibility : null,
             ),
           ),
           if (canManageInvite) ...[
