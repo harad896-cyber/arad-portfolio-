@@ -71,11 +71,23 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
 
-      - name: Build release APK
+      - name: Build release APK (retry transient Maven/Gradle rate limits)
+        shell: bash
         run: |
-          flutter build apk --release \
-            --dart-define=APP_VERSION="$(grep '^version:' pubspec.yaml | awk '{print $2}')" \
-            --dart-define=GOOGLE_SERVER_CLIENT_ID="${GOOGLE_SERVER_CLIENT_ID:-}"
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            if flutter build apk --release \
+              --dart-define=APP_VERSION="$(grep '^version:' pubspec.yaml | awk '{print $2}')" \
+              --dart-define=GOOGLE_SERVER_CLIENT_ID="${GOOGLE_SERVER_CLIENT_ID:-}"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              echo "Gradle dependency/build attempt $attempt failed; waiting before retry."
+              sleep $((attempt * 20))
+            fi
+          done
+          echo "Android release build failed after 4 attempts."
+          exit 1
 
       - name: Verify APK
         run: |
