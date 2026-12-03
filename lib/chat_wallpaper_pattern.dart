@@ -92,9 +92,11 @@ class _ChatWallpaperPainter extends CustomPainter {
         canvas.drawOval(Rect.fromCenter(center: Offset(size.width * .76, size.height * .28), width: size.width * .55, height: size.height * .14), ring);
         canvas.drawOval(Rect.fromCenter(center: Offset(size.width * .76, size.height * .28), width: size.width * .40, height: size.height * .10), ring..color = Colors.white.withValues(alpha: .07));
         for (var i = 0; i < 54; i++) {
-          final x = ((i * 73 + 19) % 997) / 997 * size.width;
-          final y = ((i * 137 + 41) % 991) / 991 * size.height;
-          canvas.drawCircle(Offset(x, y), .7 + (i % 3) * .45, Paint()..color = Colors.white.withValues(alpha: .16 + (i % 4) * .035));
+          final phase = progress * math.pi * 2 + i * .73;
+          final x = ((i * 73 + 19) % 997) / 997 * size.width + math.sin(phase) * (2 + i % 4);
+          final y = ((i * 137 + 41) % 991) / 991 * size.height + math.cos(phase * .65) * 3;
+          final twinkle = .12 + .20 * ((math.sin(phase * 1.4) + 1) / 2);
+          canvas.drawCircle(Offset(x, y), .7 + (i % 3) * .45, Paint()..color = Colors.white.withValues(alpha: twinkle));
         }
         break;
       case 'music':
@@ -102,7 +104,8 @@ class _ChatWallpaperPainter extends CustomPainter {
         for (var i = 0; i < 44; i++) {
           final x = size.width * (i + 1) / 45;
           final envelope = math.sin(i / 43 * math.pi).abs();
-          final h = 7 + (math.sin(i * 1.71).abs() * 28 + (i % 4) * 3) * envelope;
+          final pulse = .65 + .35 * math.sin(progress * math.pi * 2 + i * .42).abs();
+          final h = 7 + (math.sin(i * 1.71 + progress * math.pi * 2).abs() * 28 + (i % 4) * 3) * envelope * pulse;
           wave.color = accent.withValues(alpha: .10 + envelope * .13);
           canvas.drawLine(Offset(x, size.height * .73 - h / 2), Offset(x, size.height * .73 + h / 2), wave);
         }
@@ -111,14 +114,15 @@ class _ChatWallpaperPainter extends CustomPainter {
         for (var i = 0; i < 4; i++) {
           final path = Path()
             ..moveTo(-size.width * .1, size.height * (.20 + i * .11))
-            ..cubicTo(size.width * .25, size.height * (.02 + i * .12), size.width * .58, size.height * (.42 + i * .06), size.width * 1.1, size.height * (.12 + i * .14));
+            ..cubicTo(size.width * .25, size.height * (.02 + i * .12) + math.sin(progress * math.pi * 2 + i) * 13, size.width * .58, size.height * (.42 + i * .06) - math.sin(progress * math.pi * 2 + i) * 9, size.width * 1.1, size.height * (.12 + i * .14));
           canvas.drawPath(path, Paint()..style = PaintingStyle.stroke..strokeWidth = 28 + i * 8..strokeCap = StrokeCap.round..color = accent.withValues(alpha: .035 + i * .01)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16));
         }
         break;
       case 'ocean':
         for (var i = 0; i < 5; i++) {
           final y = size.height * (.50 + i * .10);
-          final path = Path()..moveTo(-8, y)..cubicTo(size.width * .25, y - 28, size.width * .58, y + 30, size.width + 8, y - 16);
+          final drift = math.sin(progress * math.pi * 2 + i * .8) * 11;
+          final path = Path()..moveTo(-8, y + drift)..cubicTo(size.width * .25, y - 28 - drift, size.width * .58, y + 30 + drift, size.width + 8, y - 16 + drift);
           canvas.drawPath(path, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.5..color = accent.withValues(alpha: .09 + i * .012));
         }
         break;
@@ -226,8 +230,9 @@ class _ChatWallpaperPainter extends CustomPainter {
         for (var i = 0; i < 72; i++) {
           final x = ((i * 97 + 31) % 991) / 991 * size.width;
           final y = ((i * 173 + 17) % 983) / 983 * size.height;
-          canvas.drawCircle(Offset(x, y), .7 + (i % 4) * .35,
-              Paint()..color = Colors.white.withValues(alpha: .13 + (i % 3) * .035));
+          final shimmer = .10 + .18 * ((math.sin(progress * math.pi * 2 + i * .5) + 1) / 2);
+          canvas.drawCircle(Offset(x + math.sin(progress * math.pi * 2 + i) * 2, y), .7 + (i % 4) * .35,
+              Paint()..color = Colors.white.withValues(alpha: shimmer));
         }
         break;
       case 'silk':
