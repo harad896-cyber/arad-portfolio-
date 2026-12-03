@@ -10364,32 +10364,6 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
               }),
             ]),
           )),
-          if (type == 'group')
-            Card(
-              child: ExpansionTile(
-                leading: Icon(Icons.people_alt_outlined),
-                title: Text(trUi('اعضای گروه')),
-                subtitle: Text(trUi('برای دیدن پروفایل هر عضو روی نام او بزنید')),
-                children: members.take(50).map((m) {
-                  final p = (m['_profile'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
-                  final id = (m['user_id'] ?? p['id'] ?? '').toString();
-                  return ListTile(
-                    leading: avatar(p),
-                    title: Text('${p['display_name'] ?? p['username'] ?? 'کاربر'}'),
-                    subtitle: Text('${m['role'] ?? 'member'}'),
-                    trailing: Icon(Icons.chevron_left_rounded),
-                    onTap: id.isEmpty
-                        ? null
-                        : () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => PublicUserProfilePage(profile: {...p, 'id': id}),
-                              ),
-                            ),
-                  );
-                }).toList(),
-              ),
-            ),
         ],
       ),
     );
