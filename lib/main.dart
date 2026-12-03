@@ -10198,7 +10198,14 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
           Center(child: Column(children: [
             type == 'direct' ? avatar(peer, size: 108) : CircleAvatar(radius:54,backgroundColor:scheme.primaryContainer,backgroundImage:avatarUrl.isNotEmpty?NetworkImage(avatarUrl):null,child:avatarUrl.isEmpty?Icon(type=='group'?Icons.groups_rounded:Icons.campaign_rounded,size:46,color:scheme.primary):null),
             SizedBox(height:12),
-            Row(mainAxisAlignment:MainAxisAlignment.center,children:[Flexible(child:Text(title,textAlign:TextAlign.center,style:TextStyle(fontSize:23,fontWeight:FontWeight.w900))),if(type=='direct'&&peer['is_verified']==true) Padding(padding:EdgeInsets.only(right:5),child:Icon(Icons.verified_rounded,color:Color(0xFF2F9BFF)))]),
+            Row(mainAxisAlignment:MainAxisAlignment.center, children: [
+              Flexible(child: Text(title, textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900))),
+              if (type == 'direct' && peer['is_verified'] == true) ...[
+                const SizedBox(width: 7),
+                const AnimatedVerifiedBadge(size: 23),
+              ],
+            ]),
             if(type=='direct'&&'${peer['username'] ?? ''}'.isNotEmpty) Text('@'+'${peer['username']}',style:TextStyle(color:scheme.primary,fontWeight:FontWeight.w700)),
             if(type=='direct') Text(peer['is_online']==true?'آنلاین':'آخرین بازدید: '+_homeTime(peer['last_seen']),style:TextStyle(color:scheme.onSurfaceVariant)),
             if(bio.trim().isNotEmpty) Padding(padding:const EdgeInsets.only(top:10),child:Text(bio,textAlign:TextAlign.center,style:TextStyle(height:1.45,color:scheme.onSurfaceVariant))),
@@ -10561,7 +10568,7 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
         return ListView(padding: const EdgeInsets.fromLTRB(8, 8, 8, 24), children: [
           if (users.isNotEmpty) ...[
             const _SearchSectionHeader(title: 'کاربران', icon: Icons.people_alt_rounded),
-            ...users.map((p) => ListTile(leading: _avatar(p), title: Row(children: [Flexible(child: Text((p['display_name'] ?? p['username'] ?? 'کاربر').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800))), if (p['is_verified'] == true) Padding(padding: EdgeInsets.only(right: 5), child: Icon(Icons.verified_rounded, size: 16, color: Color(0xFF2F9BFF))) ]), subtitle: Text((p['username'] ?? '').toString().isEmpty ? (p['bio'] ?? '').toString() : '@' + p['username'].toString()), onTap: () => close(context, {...p, '_kind': 'user'}))),
+            ...users.map((p) => ListTile(leading: _avatar(p), title: Row(children: [Flexible(child: Text((p['display_name'] ?? p['username'] ?? 'کاربر').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800))), if (p['is_verified'] == true) Padding(padding: const EdgeInsets.only(right: 5), child: AnimatedVerifiedBadge(size: 17)) ]), subtitle: Text((p['username'] ?? '').toString().isEmpty ? (p['bio'] ?? '').toString() : '@' + p['username'].toString()), onTap: () => close(context, {...p, '_kind': 'user'}))),
           ],
           if (chats.isNotEmpty) ...[
             const _SearchSectionHeader(title: 'گفتگوها', icon: Icons.forum_rounded),
@@ -15672,7 +15679,7 @@ class _ChatPageState extends State<ChatPage> {
                   child: avatar.isEmpty?const Icon(Icons.person_outline_rounded):null),
                 title: Text((profile['display_name'] ?? profile['username'] ?? 'کاربر').toString()),
                 subtitle: Text(role),
-                trailing: profile['is_verified']==true?const Icon(Icons.verified_rounded,color:Colors.blue):null,
+                trailing: profile['is_verified'] == true ? const AnimatedVerifiedBadge(size: 19) : null,
               );
             })),
           ]),
