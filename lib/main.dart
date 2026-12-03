@@ -44,6 +44,7 @@ import 'channel_post_comments_sheet.dart';
 import 'conversation_permission_matrix_page.dart';
 import 'conversation_add_members_page.dart';
 import 'profile_page.dart' hide PostgrestException;
+import 'profile_live_background.dart';
 import 'chat_background_page.dart';
 import 'chat_wallpaper_pattern.dart';
 import 'chat_ui/chat_theme.dart';
@@ -9297,6 +9298,23 @@ class NotificationsPage extends StatelessWidget {
   Widget build(BuildContext context) => NotificationsCenterPage();
 }
 
+Widget _profileMediaChip(IconData icon, String label, int count, ColorScheme scheme) {
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+    decoration: BoxDecoration(
+      color: scheme.primaryContainer.withValues(alpha: .42),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, size: 15, color: scheme.primary),
+      const SizedBox(width: 5),
+      Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+      const SizedBox(width: 5),
+      Text('$count', style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant)),
+    ]),
+  );
+}
+
 class SharedMediaPage extends StatefulWidget {
   final String conversationId;
   SharedMediaPage({super.key, this.conversationId=''});
@@ -9544,6 +9562,28 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       final byId = {for(final p in profiles) p['id'].toString():p};
       final enriched = rows.map((m)=>{...m,'_profile':byId[m['user_id'].toString()] ?? <String,dynamic>{}}).toList()
         ..sort((a,b) => (a['role']=='owner' ? 0 : a['role']=='admin' ? 1 : 2).compareTo(b['role']=='owner' ? 0 : b['role']=='admin' ? 1 : 2));
+      var shared = <Map<String, dynamic>>[];
+      try {
+        shared = List<Map<String, dynamic>>.from(await supabase
+            .from('messages')
+            .select('id,body,message_type,created_at')
+            .eq('conversation_id', widget.conversationId)
+            .isFilter('deleted_at', null)
+            .order('created_at', ascending: false)
+            .limit(120));
+        final currentUid = supabase.auth.currentUser?.id;
+        if (currentUid != null && shared.isNotEmpty) {
+          try {
+            final hidden = await supabase.from('message_user_deletions')
+                .select('message_id').eq('user_id', currentUid)
+                .inFilter('message_id', shared.map((m) => '${m['id']}').toList());
+            final hiddenIds = (hidden as List).map((r) => '${r['message_id']}').toSet();
+            shared.removeWhere((m) => hiddenIds.contains('${m['id']}'));
+          } catch (_) {}
+        }
+      } catch (e) {
+        debugPrint('Conversation profile media summary unavailable: $e');
+      }
       final access = await ConversationSecurityService(supabase).loadAccess(widget.conversationId);
       final resolvedRole = access.role;
             if(!mounted)return;
@@ -9993,6 +10033,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
   Map<String,dynamic> conversation = {};
   Map<String,dynamic> peer = {};
   List<Map<String,dynamic>> members = [];
+  List<Map<String,dynamic>> sharedMessages = [];
   bool canManageConversation = false;
 
   @override void initState() { super.initState(); _load(); }
@@ -10039,6 +10080,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
         conversation = Map<String,dynamic>.from(c);
         peer = p;
         members = ms;
+        sharedMessages = shared;
         canManageConversation = canManage;
         loading = false;
       });
@@ -10144,6 +10186,8 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
       body: loading ? Center(child: CircularProgressIndicator()) : ListView(
         padding: const EdgeInsets.fromLTRB(16,12,16,32),
         children: [
+          if (type == 'direct' && '${peer['id'] ?? ''}'.isNotEmpty)
+            ProfileLiveBackground(profileId: '${peer['id']}', editable: false),
           Center(child: Column(children: [
             type == 'direct' ? avatar(peer, size: 108) : CircleAvatar(radius:54,backgroundColor:scheme.primaryContainer,backgroundImage:avatarUrl.isNotEmpty?NetworkImage(avatarUrl):null,child:avatarUrl.isEmpty?Icon(type=='group'?Icons.groups_rounded:Icons.campaign_rounded,size:46,color:scheme.primary):null),
             SizedBox(height:12),
@@ -10192,19 +10236,47 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
           SizedBox(height:22),
           if (type == 'group' || type == 'channel') ...[
             Card(
-              child: ListTile(
-                leading: Icon(type == 'group' ? Icons.groups_rounded : Icons.campaign_rounded),
-                title: Text(type == 'group' ? 'اعضای گروه' : 'مشترکین کانال'),
-                subtitle: Text('${members.length} نفر • مشاهده فهرست'),
-                trailing: const Icon(Icons.chevron_left_rounded),
-                onTap: type == 'group'
-                    ? () => Navigator.push(context, MaterialPageRoute(
-                        builder: (_) => group_management.GroupProfilePage(
-                          conversationId: widget.conversationId,
-                          title: title,
-                        ),
-                      ))
-                    : _showChannelSubscribers,
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Icon(type == 'group' ? Icons.groups_rounded : Icons.campaign_rounded, color: scheme.primary),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(type == 'group' ? 'اعضای گروه' : 'مشترکین کانال',
+                      style: const TextStyle(fontWeight: FontWeight.w900))),
+                    Text('${members.length}', style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w800)),
+                    if (type == 'channel')
+                      IconButton(tooltip: 'نمایش همه مشترکین', visualDensity: VisualDensity.compact,
+                        onPressed: _showChannelSubscribers, icon: const Icon(Icons.open_in_full_rounded, size: 18)),
+                  ]),
+                  if (members.isEmpty)
+                    Padding(padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Text(type == 'group' ? 'هنوز عضوی نمایش داده نمی‌شود.' : 'هنوز مشترکی نمایش داده نمی‌شود.',
+                        style: TextStyle(color: scheme.onSurfaceVariant)))
+                  else ...[
+                    const SizedBox(height: 8),
+                    SizedBox(height: 82, child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: members.length > 12 ? 12 : members.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 12),
+                      itemBuilder: (context, index) {
+                        final m = members[index];
+                        final p = (m['_profile'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+                        final label = (p['display_name'] ?? p['username'] ?? 'کاربر').toString();
+                        return SizedBox(width: 58, child: Column(children: [
+                          avatar(p, size: 46),
+                          const SizedBox(height: 5),
+                          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                        ]));
+                      },
+                    )),
+                    if (members.length > 12)
+                      TextButton(onPressed: _showChannelSubscribers,
+                        child: Text('نمایش همه • ${members.length} نفر')),
+                  ],
+                ]),
               ),
             ),
             if (canManageConversation)
@@ -10222,11 +10294,51 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
                 ),
               ),
           ],
-          Card(child:Column(children:[
-            ListTile(leading:Icon(Icons.search_rounded),title:Text(trUi('جستجوی داخل گفتگو')),onTap:()=>showSearch(context:context,delegate:MessageSearchDelegate(widget.conversationId))),
-            ListTile(leading:Icon(Icons.photo_library_outlined),title:Text(trUi('رسانه‌ها و فایل‌های مشترک')),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>SharedMediaPage(conversationId:widget.conversationId)))),
-            
-          ])),
+          Card(child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Icon(Icons.perm_media_outlined),
+                const SizedBox(width: 8),
+                Expanded(child: Text('رسانه‌ها و فایل‌های مشترک', style: const TextStyle(fontWeight: FontWeight.w900))),
+                IconButton(tooltip: 'جستجو در گفتگو', onPressed: () => showSearch(
+                  context: context, delegate: MessageSearchDelegate(widget.conversationId)),
+                  icon: const Icon(Icons.search_rounded)),
+              ]),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                _profileMediaChip(Icons.photo_library_rounded, 'عکس و ویدیو',
+                  sharedMessages.where((m) => ['image','video','gif'].contains('${m['message_type']}')).length, scheme),
+                _profileMediaChip(Icons.insert_drive_file_rounded, 'فایل‌ها',
+                  sharedMessages.where((m) => '${m['message_type']}' == 'file').length, scheme),
+                _profileMediaChip(Icons.graphic_eq_rounded, 'صدا و ویس',
+                  sharedMessages.where((m) => ['audio','voice'].contains('${m['message_type']}')).length, scheme),
+                _profileMediaChip(Icons.gif_box_rounded, 'گیف',
+                  sharedMessages.where((m) => '${m['message_type']}' == 'gif').length, scheme),
+                _profileMediaChip(Icons.link_rounded, 'لینک‌ها',
+                  sharedMessages.where((m) => RegExp(r'https?://|t\.me/|@[A-Za-z0-9_]{5,}').hasMatch('${m['body'] ?? ''}')).length, scheme),
+              ]),
+              const SizedBox(height: 10),
+              if (sharedMessages.isEmpty)
+                Text('هنوز رسانه یا فایلی در این گفتگو نیست.',
+                  style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12))
+              else ...sharedMessages.take(4).map((m) {
+                final type = '${m['message_type'] ?? 'text'}';
+                final body = '${m['body'] ?? ''}'.trim();
+                final icon = type == 'image' ? Icons.image_rounded :
+                    type == 'video' ? Icons.video_file_rounded :
+                    type == 'file' ? Icons.insert_drive_file_rounded :
+                    (type == 'audio' || type == 'voice') ? Icons.graphic_eq_rounded :
+                    type == 'gif' ? Icons.gif_box_rounded : Icons.link_rounded;
+                return ListTile(dense: true, contentPadding: EdgeInsets.zero,
+                  leading: Icon(icon, color: scheme.primary),
+                  title: Text(body.isEmpty ? (type == 'voice' ? 'پیام صوتی' : 'رسانه') : body,
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(type == 'text' ? 'پیام متنی' : type),
+                );
+              }),
+            ]),
+          )),
           if (type == 'group')
             Card(
               child: ExpansionTile(
