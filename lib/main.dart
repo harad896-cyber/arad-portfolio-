@@ -15537,9 +15537,21 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _openChatProfile() async {
-    if (_chatType != 'direct') {
+    if (_chatType == 'group') {
       if (mounted) await Navigator.push(context, MaterialPageRoute(
-        builder: (_) => ConversationInfoPage(conversationId: widget.id, fallbackTitle: widget.title),
+        builder: (_) => group_management.GroupProfilePage(
+          conversationId: widget.id,
+          title: widget.title,
+        ),
+      ));
+      return;
+    }
+    if (_chatType == 'channel') {
+      if (mounted) await Navigator.push(context, MaterialPageRoute(
+        builder: (_) => ConversationInfoPage(
+          conversationId: widget.id,
+          fallbackTitle: widget.title,
+        ),
       ));
       return;
     }
