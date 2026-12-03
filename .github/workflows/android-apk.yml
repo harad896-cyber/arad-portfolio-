@@ -57,14 +57,14 @@ jobs:
           if not path.exists():
               raise SystemExit("Generated Android settings.gradle.kts is missing")
           source = path.read_text()
-          match = re.search(r"(pluginManagement\\s*\\{[\\s\\S]*?repositories\\s*\\{)([\\s\\S]*?)(\\n\\s*\\})", source)
+          match = re.search(r"(pluginManagement\s*\{[\s\S]*?repositories\s*\{)([\s\S]*?)(\n\s*\})", source)
           if not match:
               raise SystemExit("Could not locate pluginManagement.repositories in Android settings")
           body = match.group(2)
           required = ("google()", "mavenCentral()", "gradlePluginPortal()")
-          additions = [repo for repo in required if not re.search(r"(?m)^\\s*" + re.escape(repo) + r"\\s*$", body)]
+          additions = [repo for repo in required if not re.search(r"(?m)^\s*" + re.escape(repo) + r"\s*$", body)]
           if additions:
-              body = body.rstrip() + "\\n        " + "\\n        ".join(additions) + "\\n      "
+              body = body.rstrip() + "\n        " + "\n        ".join(additions) + "\n      "
               source = source[:match.start(2)] + body + source[match.end(2):]
               path.write_text(source)
           print("Android plugin repositories:", ", ".join(required))
