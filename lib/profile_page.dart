@@ -16,6 +16,7 @@ import 'main.dart';
 import 'owner_admin_page.dart';
 import 'chat_background_page.dart';
 import 'polish_widgets.dart';
+import 'profile_live_background.dart';
 
 const _profileSecureAccounts = FlutterSecureStorage();
 
@@ -802,6 +803,9 @@ class _ProfilePageState extends State<ProfilePage> {
             Container(width: 34, height: 3, decoration: BoxDecoration(color: s.primary.withValues(alpha: .55), borderRadius: BorderRadius.circular(4))),
           ]),
         ),
+        const SizedBox(height: 2),
+        ProfileLiveBackground(profileId: supabase.auth.currentUser?.id ?? 'local'),
+        const SizedBox(height: 12),
         glass(Padding(
           padding: const EdgeInsets.fromLTRB(18, 24, 18, 20),
           child: Column(children: [
