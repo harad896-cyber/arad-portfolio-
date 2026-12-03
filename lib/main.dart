@@ -12474,16 +12474,22 @@ class _ChatPageState extends State<ChatPage> {
 
     text.clear();
     _offlineOutbox.add(queuedItem);
+
+    // Render the optimistic bubble immediately. Local persistence still
+    // completes before any network write, so a fast tap feels instant without
+    // sacrificing the durable offline retry guarantee.
+    if (mounted) {
+      setState(() {
+        replyMessage = null;
+        sending = true;
+        messages = [...messages, optimistic];
+        timelineItems = [...timelineItems, {...optimistic, '__kind': 'message'}]
+          ..sort(_compareTimelineItems);
+        messages.sort(_compareChatMessages);
+      });
+    }
     await _persistOfflineOutbox();
     if (!mounted) return;
-    setState(() {
-      replyMessage = null;
-      sending = true;
-      messages = [...messages, optimistic];
-      timelineItems = [...timelineItems, {...optimistic, '__kind': 'message'}]
-        ..sort(_compareTimelineItems);
-      messages.sort(_compareChatMessages);
-    });
     if (keepKeyboardOpen) {
       _composerFocus.requestFocus();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -12535,7 +12541,8 @@ class _ChatPageState extends State<ChatPage> {
                 ? <String, dynamic>{...m, '__queued': true}
                 : m).toList();
           });
-          showMsg(context, 'پیام ذخیره شد و پس از اتصال اینترنت ارسال می‌شود.');
+          // The persistent offline banner and pending bubble already communicate
+          // this state; avoid interrupting every offline send with a toast.
         }
       }
     } finally {
