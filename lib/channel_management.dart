@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'haptic_service.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -755,6 +756,22 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
           const SizedBox(height: 8),
           Card(
             clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.shield_outlined)),
+              title: const Text('مجوزها و مدیران', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: const Text('کنترل نقش‌ها، انتشار، واکنش و دیدگاه‌ها'),
+              trailing: const Icon(Icons.chevron_left_rounded),
+              onTap: canManage ? () { HapticService.selection(); Navigator.push(context, MaterialPageRoute(
+                builder: (_) => ConversationPermissionMatrixPage(
+                  conversationId: widget.conversationId,
+                  title: x['title']?.toString() ?? widget.title,
+                ),
+               )).then((_) => load()); } : null,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            clipBehavior: Clip.antiAlias,
             child: ExpansionTile(
               leading: const Icon(Icons.people_alt_rounded),
               title: const Text('مشترکان و مدیران'),
@@ -763,13 +780,13 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                 ListTile(
                   leading: const Icon(Icons.people_outline_rounded),
                   title: const Text('مشاهده و مدیریت اعضا'),
-                  onTap: showSubscribers,
+                  onTap: () { HapticService.selection(); showSubscribers(); },
                 ),
                 if (canAddSubscribers)
                   ListTile(
                     leading: const Icon(Icons.person_add_alt_1_rounded),
                     title: const Text('افزودن مشترک'),
-                    onTap: busy ? null : addSubscribers,
+                    onTap: busy ? null : () { HapticService.light(); addSubscribers(); },
                   ),
               ],
             ),

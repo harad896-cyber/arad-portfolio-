@@ -2,8 +2,22 @@ name: GapResan Verified Android Installer
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [feature/gapresan-dice-prototype, fix/gapresan-home-navigation-audit]
+    paths:
+      - 'lib/**'
+      - 'test/**'
+      - 'assets/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'analysis_options.yaml'
+      - 'supabase/**'
+      - 'supabase_migrations/**'
+      - '.github/workflows/**'
+      - '.github/keys/**'
+      - '.github/scripts/android-smoke-test.sh'
   push:
-    branches: [feature/gapresan-dice-prototype]
+    branches: [feature/gapresan-dice-prototype, fix/gapresan-home-navigation-audit]
     paths:
       - 'lib/**'
       - 'test/**'
@@ -64,6 +78,13 @@ jobs:
           ET.register_namespace("android", android)
           tree = ET.parse(manifest)
           root = tree.getroot()
+          # Android haptic feedback uses the platform vibrator service.
+          permission = "android.permission.VIBRATE"
+          if not any(
+              node.tag == "uses-permission" and node.get(f"{{{android}}}name") == permission
+              for node in root.findall("uses-permission")
+          ):
+              ET.SubElement(root, "uses-permission", {f"{{{android}}}name": permission})
           activity = next(
               (node for node in root.iter("activity")
                if node.get(f"{{{android}}}name", "").endswith("MainActivity")),
@@ -105,7 +126,7 @@ jobs:
           chmod 600 "$HOME/.android/debug.keystore"
           keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
       - run: flutter pub get
-      - run: dart format lib/main.dart lib/fun_zone.dart lib/fun_game_engine.dart lib/fun_game_room_chat.dart lib/fun_game_voice_call.dart lib/chess_game.dart lib/chess_engine/chess.dart lib/chess_room_chat.dart lib/fun_zone_theme.dart lib/fun_game_leaderboard.dart lib/gap_coin_wallet.dart lib/ludo_game.dart lib/ludo_engine.dart lib/ludo_lobby.dart lib/ludo_customization.dart lib/ludo_character_editor.dart lib/ludo_xp_service.dart test/ludo_character_editor_test.dart test/ludo_xp_service_test.dart test/widget_test.dart test/ludo_engine_test.dart test/ludo_customization_test.dart test/chess_rules_test.dart test/fun_zone_theme_test.dart test/ludo_rules_test.dart
+      - run: dart format lib/main.dart lib/haptic_service.dart lib/group_management.dart lib/channel_management.dart lib/fun_zone.dart lib/fun_game_engine.dart lib/fun_game_room_chat.dart lib/fun_game_voice_call.dart lib/chess_game.dart lib/chess_engine/chess.dart lib/chess_room_chat.dart lib/fun_zone_theme.dart lib/fun_game_leaderboard.dart lib/gap_coin_wallet.dart lib/ludo_game.dart lib/ludo_engine.dart lib/ludo_lobby.dart lib/ludo_customization.dart lib/ludo_character_editor.dart lib/ludo_xp_service.dart test/ludo_character_editor_test.dart test/ludo_xp_service_test.dart test/widget_test.dart test/ludo_engine_test.dart test/ludo_customization_test.dart test/chess_rules_test.dart test/fun_zone_theme_test.dart test/ludo_rules_test.dart
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
       # Build one universal APK. The same test key is reused on every CI run.
@@ -157,13 +178,12 @@ jobs:
       # successfully in the Android emulator. A failed smoke test blocks release.
       - name: Install APK and launch on Android emulator
         id: android_smoke
-        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
           profile: pixel_2
-          emulator-boot-timeout: 300
+          emulator-boot-timeout: 600
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
           script: |

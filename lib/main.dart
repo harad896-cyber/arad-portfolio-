@@ -57,6 +57,7 @@ import 'wallpaper_storage.dart';
 import 'advanced_features.dart';
 import 'stories.dart';
 import 'fun_zone.dart';
+import 'haptic_service.dart';
 
 /// Supplied by the build workflows from pubspec.yaml so release UI and APK share one version source.
 const String kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
@@ -3467,7 +3468,7 @@ class _QuickControlsPageState extends State<QuickControlsPage> {
         subtitle: Text(subtitle),
         trailing: Icon(Icons.chevron_left_rounded),
         onTap: () {
-          HapticFeedback.selectionClick();
+          HapticService.selection();
           Navigator.push(context, MaterialPageRoute(builder: (_) => page));
         },
       ),
@@ -7738,8 +7739,10 @@ class _HomePageState extends State<HomePage> {
             : navIndex == 0
                 ? chatsView()
                 : navIndex == 1
-                    ? ProfilePage(onOpenContacts: () => setState(() { showContacts = true; _contactsFuture = null; _homeChromeVisible = true; _chatTopGlowVisible = true; }))
-                    : const FunZonePage(),
+                    ? contactsView()
+                    : navIndex == 2
+                        ? ProfilePage(onOpenContacts: () => setState(() { showContacts = true; _contactsFuture = null; _homeChromeVisible = true; _chatTopGlowVisible = true; }))
+                        : const FunZonePage(),
       ))),
       floatingActionButton: navIndex == 0 ? IgnorePointer(ignoring: !_homeChromeVisible, child: AnimatedOpacity(duration: const Duration(milliseconds: 180), opacity: _homeChromeVisible ? 1 : 0, child: AnimatedScale(duration: const Duration(milliseconds: 180), scale: _homeChromeVisible ? 1 : .78, child: FloatingActionButton(tooltip: trUi('گفتگوی جدید'), onPressed: createDirect, child: Icon(Icons.edit_rounded))))) : null,
       bottomNavigationBar: AnimatedSize(
@@ -7749,7 +7752,7 @@ class _HomePageState extends State<HomePage> {
         child: ClipRect(
           child: Align(
             alignment: Alignment.bottomCenter,
-            heightFactor: (_homeChromeVisible || navIndex == 2) ? 1 : 0,
+            heightFactor: 1, // Keep primary navigation fixed at the bottom on every home tab.
             child: SafeArea(
               top: false,
               minimum: const EdgeInsets.fromLTRB(12, 0, 12, 7),
@@ -7757,9 +7760,7 @@ class _HomePageState extends State<HomePage> {
                 borderRadius: BorderRadius.circular(24),
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                  child: LiveMotionBackdrop(
-                    borderRadius: BorderRadius.circular(18),
-                    child: Container(
+                  child: Container(
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: .16),
                       borderRadius: BorderRadius.circular(18),
@@ -7773,7 +7774,7 @@ class _HomePageState extends State<HomePage> {
                       elevation: 0,
                       selectedIndex: navIndex,
                       onDestinationSelected: (i) {
-                        HapticFeedback.selectionClick();
+                        HapticService.selection();
                         if (i == navIndex) {
                           if (i == 1) {
                             setState(() => showContacts = false);
@@ -7788,10 +7789,10 @@ class _HomePageState extends State<HomePage> {
                       },
                       destinations: [
                         NavigationDestination(icon: Icon(Icons.forum_outlined), selectedIcon: Icon(Icons.forum_rounded), label: trUi('گفتگوها')),
+                        NavigationDestination(icon: Icon(Icons.people_outline_rounded), selectedIcon: Icon(Icons.people_rounded), label: trUi('مخاطبین')),
                         NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: trUi('پروفایل')),
                         NavigationDestination(icon: Icon(Icons.sports_esports_outlined), selectedIcon: Icon(Icons.sports_esports_rounded), label: trUi('سرگرمی')),
                       ],
-                    ),
                     ),
                   ),
                 ),
@@ -8393,7 +8394,7 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
     final id = request['id']?.toString() ?? '';
     if (id.isEmpty || _respondingIds.contains(id)) return;
     setState(() => _respondingIds.add(id));
-    HapticFeedback.selectionClick();
+    HapticService.selection();
     try {
       await supabase.rpc('respond_to_friend_request', params: {
         'p_request_id': request['id'], 'p_accept': accept,
@@ -8440,7 +8441,7 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
                             subtitle: Text(p['username'] == null ? 'درخواست دوستی' : '@${p['username']}'),
                             trailing: Icon(Icons.chevron_left_rounded, color: scheme.onSurfaceVariant),
                             onTap: () {
-                              HapticFeedback.selectionClick();
+                              HapticService.selection();
                               Navigator.push(context, MaterialPageRoute(
                                 builder: (_) => PublicUserProfilePage(profile: p),
                               ));
@@ -8574,7 +8575,7 @@ class UserSearchDelegate extends SearchDelegate<Map<String, dynamic>?> {
                 ),
                 trailing: const Icon(Icons.chevron_left_rounded),
                 onTap: () {
-                  HapticFeedback.selectionClick();
+                  HapticService.selection();
                   Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -8761,7 +8762,7 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
                   ),
                   selected: isSelected,
                   onTap: busy ? null : () {
-                    HapticFeedback.selectionClick();
+                    HapticService.selection();
                     setState(() {
                       if (isSelected) {
                         selected.removeWhere((x) => x['id'] == p['id']);
@@ -8853,7 +8854,7 @@ class ContactSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
                   title: Text((p['display_name'] ?? p['username'] ?? 'کاربر').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Text('@${p['username'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
                   onTap: () {
-                    HapticFeedback.selectionClick();
+                    HapticService.selection();
                     Navigator.push(context, MaterialPageRoute(
                       builder: (_) => PublicUserProfilePage(profile: p),
                     ));
@@ -8869,7 +8870,7 @@ class ContactSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
                               return;
                             }
                             setRowState(() => adding = true);
-                            HapticFeedback.selectionClick();
+                            HapticService.selection();
                             try {
                               await supabase.from('contacts').upsert(
                                 {'user_id': uid, 'contact_id': id},
@@ -12885,7 +12886,7 @@ class _ChatPageState extends State<ChatPage> {
       }
       // Short native feedback confirms that voice recording has actually started.
       unawaited(SystemSound.play(SystemSoundType.click));
-      unawaited(HapticFeedback.selectionClick());
+      unawaited(HapticService.selection());
       _voiceStartedAt = DateTime.now();
       if (mounted) {
         setState(() {
@@ -13446,7 +13447,7 @@ class _ChatPageState extends State<ChatPage> {
     final sameReaction = mine.any((r) => r['reaction']?.toString() == emoji);
 
     // Give immediate feedback; network reconciliation happens after the UI update.
-    HapticFeedback.selectionClick();
+    HapticService.selection();
     _showReactionBurst(emoji);
     if (mounted) setState(() {
       final current = List<Map<String, dynamic>>.from(reactions[messageId] ?? const []);
@@ -14182,7 +14183,7 @@ class _ChatPageState extends State<ChatPage> {
     final canEdit = mine && message['message_type'] == 'text' && message['deleted_at'] == null;
     final body = (message['body'] ?? '').toString();
     void runAction(FutureOr<void> Function() action) {
-      HapticFeedback.selectionClick();
+      HapticService.selection();
       Navigator.pop(context);
       action();
     }
@@ -14216,7 +14217,7 @@ class _ChatPageState extends State<ChatPage> {
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
             ...emojis.map((e) => InkWell(
               borderRadius: BorderRadius.circular(16),
-              onTap: () { HapticFeedback.selectionClick(); Navigator.pop(context); reactTo(message, e); },
+              onTap: () { HapticService.selection(); Navigator.pop(context); reactTo(message, e); },
               child: Padding(padding: const EdgeInsets.all(6), child: Text(e, style: TextStyle(fontSize: 23))),
             )),
             IconButton(
@@ -16981,7 +16982,7 @@ class _ReplySwipeToReplyState extends State<ReplySwipeToReply> {
     final next = (_dragX + details.delta.dx).clamp(-76.0, 76.0).toDouble();
     if (!_thresholdHapticSent && next.abs() >= 48) {
       _thresholdHapticSent = true;
-      HapticFeedback.selectionClick();
+      HapticService.selection();
     } else if (next.abs() < 30) {
       _thresholdHapticSent = false;
     }
@@ -16995,7 +16996,7 @@ class _ReplySwipeToReplyState extends State<ReplySwipeToReply> {
     setState(() => _dragX = 0);
     _thresholdHapticSent = false;
     if (shouldReply) {
-      HapticFeedback.mediumImpact();
+      HapticService.medium();
       widget.onReply();
     }
   }
