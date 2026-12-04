@@ -1018,6 +1018,141 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     finally { if (mounted) setState(() => busy = false); }
   }
 
+  /// Owner-only bulk admin picker. Existing moderators are preserved unless
+  /// they are explicitly promoted; only deselected admins are demoted.
+  Future<void> manageAdmins() async {
+    if (!owner || busy || group == null) return;
+    final ownerId = group?['created_by']?.toString();
+    final candidates = members.where((m) => m['user_id']?.toString() != ownerId).toList();
+    final selected = <String>{
+      for (final m in candidates)
+        if (m['role']?.toString() == 'admin') m['user_id'].toString(),
+    };
+    final result = await showModalBottomSheet<Set<String>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, setSheet) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(sheet).height * .78,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('انتخاب مدیران گروه', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 4),
+                      Text('افراد موردنظر را تیک بزنید. مالک گروه قابل تغییر نیست. مدیران انتخاب‌نشده به عضو عادی برمی‌گردند.',
+                        style: TextStyle(color: Theme.of(sheet).colorScheme.onSurfaceVariant, fontSize: 12)),
+                      const SizedBox(height: 8),
+                      Text('مدیر انتخاب‌شده: ${selected.length}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: candidates.isEmpty
+                    ? const Center(child: Text('هنوز عضوی برای تعیین مدیریت وجود ندارد.'))
+                    : ListView.builder(
+                        itemCount: candidates.length,
+                        itemBuilder: (context, index) {
+                          final member = candidates[index];
+                          final id = member['user_id'].toString();
+                          final profile = profiles[id] ?? {};
+                          final avatar = (profile['avatar_url'] ?? '').toString();
+                          final role = (member['role'] ?? 'member').toString();
+                          return CheckboxListTile(
+                            value: selected.contains(id),
+                            onChanged: (value) => setSheet(() {
+                              if (value == true) {
+                                selected.add(id);
+                              } else {
+                                selected.remove(id);
+                              }
+                            }),
+                            secondary: CircleAvatar(
+                              backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
+                              child: avatar.isEmpty ? const Icon(Icons.person_outline_rounded) : null,
+                            ),
+                            title: Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(role == 'admin' ? 'مدیر فعلی' : role == 'moderator' ? 'ناظر' : 'عضو'),
+                            controlAffinity: ListTileControlAffinity.trailing,
+                          );
+                        },
+                      ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.pop(sheet, Set<String>.from(selected)),
+                      icon: const Icon(Icons.check_rounded),
+                      label: Text('ثبت مدیران (${selected.length})'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    final currentAdmins = <String>{
+      for (final m in candidates)
+        if (m['role']?.toString() == 'admin') m['user_id'].toString(),
+    };
+    final promote = result.difference(currentAdmins);
+    final demote = currentAdmins.difference(result);
+    if (promote.isEmpty && demote.isEmpty) {
+      toast('تغییری در مدیران ایجاد نشد.');
+      return;
+    }
+    setState(() => busy = true);
+    var succeeded = 0;
+    final failures = <String>[];
+    try {
+      for (final id in promote) {
+        try {
+          await db.rpc('set_group_member_role', params: {
+            'p_conversation_id': widget.conversationId,
+            'p_user_id': id,
+            'p_role': 'admin',
+          });
+          succeeded++;
+        } catch (e) {
+          failures.add(nameOf(id));
+          debugPrint('Promote group admin failed for $id: $e');
+        }
+      }
+      for (final id in demote) {
+        try {
+          await db.rpc('set_group_member_role', params: {
+            'p_conversation_id': widget.conversationId,
+            'p_user_id': id,
+            'p_role': 'member',
+          });
+          succeeded++;
+        } catch (e) {
+          failures.add(nameOf(id));
+          debugPrint('Demote group admin failed for $id: $e');
+        }
+      }
+      await load();
+      if (failures.isEmpty) {
+        toast('$succeeded تغییر نقش با موفقیت ثبت شد.');
+      } else {
+        toast('$succeeded تغییر ثبت شد؛ برای ${failures.length} نفر خطا رخ داد. دوباره بررسی کنید.');
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> setRole(String id, String role) async {
     if (!owner || busy || id == group?['created_by']?.toString()) return;
     final label = role == 'admin' ? 'مدیر' : role == 'moderator' ? 'ناظر' : 'عضو';
@@ -1341,6 +1476,14 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               title: const Text('اعضا و مدیران'),
               subtitle: Text('${members.length} عضو'),
               children: [
+                if (owner)
+                  ListTile(
+                    leading: const Icon(Icons.admin_panel_settings_rounded),
+                    title: const Text('انتخاب مدیران'),
+                    subtitle: const Text('با تیک‌زدن افراد، مدیران گروه را تعیین کنید'),
+                    trailing: const Icon(Icons.chevron_left_rounded),
+                    onTap: busy ? null : manageAdmins,
+                  ),
                 if (canAddMembers)
                   ListTile(
                     leading: const Icon(Icons.person_add_alt_1_rounded),
