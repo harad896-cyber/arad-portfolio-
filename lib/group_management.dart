@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'haptic_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'group_moderation.dart';
@@ -24,7 +25,7 @@ Widget _managementActionCard(
     title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
     subtitle: Text(subtitle),
     trailing: const Icon(Icons.chevron_left_rounded),
-    onTap: onTap,
+    onTap: () { HapticService.selection(); onTap(); },
   ),
 );
 
