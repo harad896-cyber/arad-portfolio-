@@ -189,10 +189,10 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             memberIds.contains(p['id'].toString()) && p['is_online'] == true).length;
         profiles = {for (final p in ps) p['id'].toString(): p};
         owner = access.role == 'owner';
-        admin = access.isManager;
+        admin = access.isManager || access.can('edit_group_info') || access.can('add_members') || access.can('remove_members') || access.can('delete_messages') || access.can('mute_members') || access.can('approve_join') || access.can('create_invite_link') || access.can('revoke_invite_link') || access.can('view_members');
         canAddMembers = access.can('add_members');
         canRemoveMembers = access.can('remove_members');
-        canEditGroup = access.isManager;
+        canEditGroup = access.can('edit_group_info');
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
         canCreateInvite = access.can('create_invite_link');
@@ -769,7 +769,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   Map<String, dynamic>? group;
   List<Map<String, dynamic>> members = [];
   Map<String, Map<String, dynamic>> profiles = {};
-  bool loading = true, busy = false, admin = false, owner = false, canEditGroup = false, canRemoveMembers = false, canAddMembers = false, canDeleteMessages = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
+  bool loading = true, busy = false, admin = false, owner = false, canEditGroup = false, canChangeGroupRules = false, canRemoveMembers = false, canAddMembers = false, canDeleteMessages = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
   bool get canManageInvite => canCreateInvite || canRevokeInvite;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   String memberQuery = '';
@@ -826,11 +826,12 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         profiles = {for (final p in ps) p['id'].toString(): p};
         loadError = null;
         owner = access.role == 'owner';
-        admin = access.isManager;
+        admin = access.isManager || access.can('edit_group_info') || access.can('add_members') || access.can('remove_members') || access.can('delete_messages') || access.can('mute_members') || access.can('approve_join') || access.can('create_invite_link') || access.can('revoke_invite_link') || access.can('view_members');
         canAddMembers = access.can('add_members');
         canRemoveMembers = access.can('remove_members');
         canDeleteMessages = access.can('delete_messages');
-        canEditGroup = access.isManager;
+        canEditGroup = access.can('edit_group_info');
+        canChangeGroupRules = access.isManager;
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
         canCreateInvite = access.can('create_invite_link');
@@ -1271,7 +1272,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   }
 
   Future<void> chooseAutoDelete() async {
-    if (!canEditGroup || busy || group == null) return;
+    if (!canChangeGroupRules || busy || group == null) return;
     final current = (group!['auto_delete_seconds'] as num?)?.toInt() ?? 0;
     const options = <int>[0, 86400, 604800, 2592000];
     final chosen = await showDialog<int>(
@@ -1303,7 +1304,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   }
 
   Future<void> updateSettings({String? title, String? description, String? username, bool? publicGroup, bool? approval, bool? adminsPost, bool? adminsAdd, bool? reactions, int? autoDeleteSeconds}) async {
-    if (!canEditGroup || group == null || busy) return;
+    final changesRestrictedSettings = username != null || publicGroup != null || approval != null || adminsPost != null || adminsAdd != null || reactions != null || autoDeleteSeconds != null;
+    if (!canEditGroup || (changesRestrictedSettings && !canChangeGroupRules) || group == null || busy) return;
     final g = group!;
     setState(() => busy = true);
     try {
@@ -1565,26 +1567,26 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                   title: const Text('ارسال پیام توسط اعضا'),
                   value: g['only_admins_can_post'] != true,
-                  onChanged: canEditGroup && !busy ? (v) => updateSettings(adminsPost: !v) : null,
+                  onChanged: canChangeGroupRules && !busy ? (v) => updateSettings(adminsPost: !v) : null,
                 ),
                 SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                   title: const Text('افزودن اعضا توسط اعضا'),
                   value: g['only_admins_can_add'] != true,
-                  onChanged: canEditGroup && !busy ? (v) => updateSettings(adminsAdd: !v) : null,
+                  onChanged: canChangeGroupRules && !busy ? (v) => updateSettings(adminsAdd: !v) : null,
                 ),
                 SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                   title: const Text('واکنش به پیام‌ها'),
                   value: g['allow_reactions'] != false,
-                  onChanged: canEditGroup && !busy ? (v) => updateSettings(reactions: v) : null,
+                  onChanged: canChangeGroupRules && !busy ? (v) => updateSettings(reactions: v) : null,
                 ),
                 ListTile(
                   leading: const Icon(Icons.perm_media_outlined),
                   title: const Text('مجوز رسانه، فایل و لینک'),
                   subtitle: const Text('تنظیم جداگانه برای نقش‌های اعضا و مدیران'),
                   trailing: const Icon(Icons.chevron_left_rounded),
-                  onTap: busy ? null : () => Navigator.push(context, MaterialPageRoute(
+                  onTap: !canChangeGroupRules || busy ? null : () => Navigator.push(context, MaterialPageRoute(
                     builder: (_) => ConversationPermissionMatrixPage(
                       conversationId: widget.conversationId,
                       title: widget.title,
