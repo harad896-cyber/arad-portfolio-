@@ -27,7 +27,7 @@ class _ChatWallpaperPatternState extends State<ChatWallpaperPattern>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      if (!_motion.isAnimating) _motion.repeat();
+      if (widget.animate && !_motion.isAnimating) _motion.repeat();
     } else {
       _motion.stop(canceled: false);
     }
