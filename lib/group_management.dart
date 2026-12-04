@@ -515,7 +515,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   List<Map<String, dynamic>> get _audio => sharedItems.where((m) =>
       ['audio','voice'].contains('${m['message_type']}')).toList();
   List<Map<String, dynamic>> get _linkMessages => sharedItems.where((m) =>
-      RegExp(r'https?://|t\\.me/|@[A-Za-z0-9_]{5,}').hasMatch('${m['body'] ?? ''}')).toList();
+      RegExp(r'https?://|t\.me/|@[A-Za-z0-9_]{5,}').hasMatch('${m['body'] ?? ''}')).toList();
 
   Future<String?> _attachmentUrl(Map<String, dynamic> item) async {
     final path = (sharedAttachments['${item['id']}']?['storage_path'] ?? '').toString();
@@ -623,7 +623,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
 
   Widget _linksTab() {
     final entries = <({String value, Map<String, dynamic> message})>[];
-    final pattern = RegExp(r'https?://[^\\s]+|t\\.me/[^\\s]+|@[A-Za-z0-9_]{5,}');
+    final pattern = RegExp(r'https?://[^\s]+|t\.me/[^\s]+|@[A-Za-z0-9_]{5,}');
     for (final message in _linkMessages) {
       for (final match in pattern.allMatches('${message['body'] ?? ''}')) {
         final value = (match.group(0) ?? '').replaceAll(RegExp(r'[),.!؟]+$'), '');
