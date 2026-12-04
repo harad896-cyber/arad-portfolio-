@@ -366,6 +366,11 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
     if (!owner || busy || c == null) return;
     final ownerId = c?['created_by']?.toString();
     final candidates = subscribers.where((m) => m['user_id']?.toString() != ownerId).toList();
+    final candidateIds = candidates.map((m) => m['user_id'].toString()).toSet().toList();
+    final profileRows = candidateIds.isEmpty ? <Map<String, dynamic>>[] :
+        List<Map<String, dynamic>>.from(await db.from('profiles')
+          .select('id,display_name,username,avatar_url').inFilter('id', candidateIds));
+    final profilesById = {for (final p in profileRows) p['id'].toString(): p};
     final selected = <String>{
       for (final member in candidates)
         if (_roleFor(member) == 'admin') member['user_id'].toString(),
@@ -413,8 +418,14 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                                 selected.remove(id);
                               }
                             }),
-                            secondary: CircleAvatar(child: Icon(role == 'admin' ? Icons.admin_panel_settings_rounded : Icons.person_outline_rounded)),
-                            title: Text(_nameOf(member), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            secondary: CircleAvatar(
+                              backgroundImage: (profilesById[id]?['avatar_url'] ?? '').toString().isEmpty
+                                  ? null : NetworkImage(profilesById[id]!['avatar_url'].toString()),
+                              child: (profilesById[id]?['avatar_url'] ?? '').toString().isEmpty
+                                  ? Icon(role == 'admin' ? Icons.admin_panel_settings_rounded : Icons.person_outline_rounded)
+                                  : null,
+                            ),
+                            title: Text((profilesById[id]?['display_name'] ?? profilesById[id]?['username'] ?? 'مشترک').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
                             subtitle: Text(role == 'admin' ? 'مدیر فعلی' : role == 'moderator' ? 'ناظر' : 'مشترک'),
                             controlAffinity: ListTileControlAffinity.trailing,
                           );
