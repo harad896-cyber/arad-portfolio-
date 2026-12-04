@@ -3,9 +3,10 @@ import 'package:flutter/material.dart';
 
 /// Lightweight, decorative patterns for the conversation canvas.
 class ChatWallpaperPattern extends StatefulWidget {
-  const ChatWallpaperPattern({super.key, required this.style, required this.accent});
+  const ChatWallpaperPattern({super.key, required this.style, required this.accent, this.animate = true});
   final String style;
   final Color accent;
+  final bool animate;
 
   @override
   State<ChatWallpaperPattern> createState() => _ChatWallpaperPatternState();
@@ -19,8 +20,8 @@ class _ChatWallpaperPatternState extends State<ChatWallpaperPattern>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _motion = AnimationController(vsync: this, duration: const Duration(seconds: 28))
-      ..repeat();
+    _motion = AnimationController(vsync: this, duration: const Duration(seconds: 28));
+    if (widget.animate) _motion.repeat();
   }
 
   @override
@@ -35,9 +36,13 @@ class _ChatWallpaperPatternState extends State<ChatWallpaperPattern>
   @override
   void didUpdateWidget(covariant ChatWallpaperPattern oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.animate != widget.animate) {
+      if (widget.animate && !_motion.isAnimating) _motion.repeat();
+      if (!widget.animate && _motion.isAnimating) _motion.stop(canceled: false);
+    }
     if (oldWidget.style != widget.style || oldWidget.accent != widget.accent) {
       // Keep the same smooth motion phase when a user changes the wallpaper.
-      if (!_motion.isAnimating) _motion.repeat();
+      if (widget.animate && !_motion.isAnimating) _motion.repeat();
     }
   }
 
@@ -80,23 +85,40 @@ class _ChatWallpaperPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final soft = Paint()..color = accent.withValues(alpha: .07)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 28);
+    final soft = Paint()..color = accent.withValues(alpha: .18)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 30);
     canvas.drawCircle(Offset(size.width * .84, size.height * .16), (math.min(size.width, size.height) * .22).toDouble(), soft);
-    soft.color = accent.withValues(alpha: .045);
+    soft.color = accent.withValues(alpha: .12);
     canvas.drawCircle(Offset(size.width * .12, size.height * .78), (math.min(size.width, size.height) * .28).toDouble(), soft);
 
     switch (style) {
       case 'galaxy':
       case 'orbit':
-        final ring = Paint()..style = PaintingStyle.stroke..strokeWidth = 1.2..color = accent.withValues(alpha: .13);
+        final ring = Paint()..style = PaintingStyle.stroke..strokeWidth = 1.2..color = accent.withValues(alpha: .28);
         canvas.drawOval(Rect.fromCenter(center: Offset(size.width * .76, size.height * .28), width: size.width * .55, height: size.height * .14), ring);
         canvas.drawOval(Rect.fromCenter(center: Offset(size.width * .76, size.height * .28), width: size.width * .40, height: size.height * .10), ring..color = Colors.white.withValues(alpha: .07));
         for (var i = 0; i < 54; i++) {
           final phase = progress * math.pi * 2 + i * .73;
           final x = ((i * 73 + 19) % 997) / 997 * size.width + math.sin(phase) * (2 + i % 4);
           final y = ((i * 137 + 41) % 991) / 991 * size.height + math.cos(phase * .65) * 3;
-          final twinkle = .12 + .20 * ((math.sin(phase * 1.4) + 1) / 2);
+          final twinkle = .24 + .42 * ((math.sin(phase * 1.4) + 1) / 2);
           canvas.drawCircle(Offset(x, y), .7 + (i % 3) * .45, Paint()..color = Colors.white.withValues(alpha: twinkle));
+        }
+        break;
+      case 'neon':
+      case 'city':
+        for (var i = 0; i < 6; i++) {
+          final phase = progress * math.pi * 2 + i * .85;
+          final path = Path()
+            ..moveTo(-size.width * .1, size.height * (.18 + i * .12))
+            ..cubicTo(size.width * .22, size.height * (.04 + i * .12) + math.sin(phase) * 22,
+                size.width * .62, size.height * (.42 + i * .05) - math.cos(phase) * 18,
+                size.width * 1.1, size.height * (.16 + i * .12));
+          canvas.drawPath(path, Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round
+            ..strokeWidth = 18 + i * 5
+            ..color = (i.isEven ? accent : const Color(0xFFFF4FD8)).withValues(alpha: .13)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14));
         }
         break;
       case 'music':
@@ -115,7 +137,7 @@ class _ChatWallpaperPainter extends CustomPainter {
           final path = Path()
             ..moveTo(-size.width * .1, size.height * (.20 + i * .11))
             ..cubicTo(size.width * .25, size.height * (.02 + i * .12) + math.sin(progress * math.pi * 2 + i) * 13, size.width * .58, size.height * (.42 + i * .06) - math.sin(progress * math.pi * 2 + i) * 9, size.width * 1.1, size.height * (.12 + i * .14));
-          canvas.drawPath(path, Paint()..style = PaintingStyle.stroke..strokeWidth = 28 + i * 8..strokeCap = StrokeCap.round..color = accent.withValues(alpha: .035 + i * .01)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16));
+          canvas.drawPath(path, Paint()..style = PaintingStyle.stroke..strokeWidth = 28 + i * 8..strokeCap = StrokeCap.round..color = accent.withValues(alpha: .10 + i * .025)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16));
         }
         break;
       case 'ocean':
@@ -123,7 +145,7 @@ class _ChatWallpaperPainter extends CustomPainter {
           final y = size.height * (.50 + i * .10);
           final drift = math.sin(progress * math.pi * 2 + i * .8) * 11;
           final path = Path()..moveTo(-8, y + drift)..cubicTo(size.width * .25, y - 28 - drift, size.width * .58, y + 30 + drift, size.width + 8, y - 16 + drift);
-          canvas.drawPath(path, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.5..color = accent.withValues(alpha: .09 + i * .012));
+          canvas.drawPath(path, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.5..color = accent.withValues(alpha: .18 + i * .025));
         }
         break;
       case 'anime':
@@ -135,7 +157,7 @@ class _ChatWallpaperPainter extends CustomPainter {
         for (var i = 0; i < 34; i++) {
           final x = ((i * 83 + 17) % 991) / 991 * size.width;
           final y = ((i * 149 + 41) % 983) / 983 * size.height;
-          final twinkle = .12 + .22 * ((math.sin(progress * math.pi * 2 + i) + 1) / 2);
+          final twinkle = .24 + .42 * ((math.sin(progress * math.pi * 2 + i) + 1) / 2);
           canvas.drawCircle(Offset(x, y), i % 6 == 0 ? 1.8 : .9,
               Paint()..color = Colors.white.withValues(alpha: twinkle));
         }
@@ -224,7 +246,7 @@ class _ChatWallpaperPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeCap = StrokeCap.round
             ..strokeWidth = 34 + i * 7
-            ..color = (i.isEven ? accent : const Color(0xFF7C6BFF)).withValues(alpha: .045)
+            ..color = (i.isEven ? accent : const Color(0xFF7C6BFF)).withValues(alpha: .11)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22));
         }
         for (var i = 0; i < 72; i++) {
@@ -270,7 +292,7 @@ class _ChatWallpaperPainter extends CustomPainter {
         }
         break;
       default:
-        final dots = Paint()..style = PaintingStyle.stroke..strokeWidth = 1..color = accent.withValues(alpha: .07);
+        final dots = Paint()..style = PaintingStyle.stroke..strokeWidth = 1..color = accent.withValues(alpha: .15);
         for (var i = 0; i < 8; i++) {
           final rect = Rect.fromLTWH(size.width * (.08 + i * .12), size.height * (.12 + (i % 3) * .2), 30 + i * 4, 30 + i * 4);
           canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(10)), dots);
