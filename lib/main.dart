@@ -35,6 +35,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'group_management.dart' as group_management;
+import 'account_security_page.dart';
 import 'group_advanced_admin.dart';
 import 'channel_management.dart';
 import 'invite.dart';
@@ -2384,6 +2385,7 @@ class _ProfessionalSettingsPageState extends State<ProfessionalSettingsPage>{
   List<Map<String,String>> get items=>[
     {'cat':'حریم خصوصی و امنیت','title':'حریم خصوصی','desc':'آخرین بازدید، وضعیت آنلاین، شماره تلفن و دیده‌شدن پروفایل'},
     {'cat':'حریم خصوصی و امنیت','title':'امنیت','desc':'نشست‌ها، خروج از دستگاه‌ها و کنترل‌های امنیتی'},
+    {'cat':'حریم خصوصی و امنیت','title':'رمز و ایمیل','desc':'تغییر امن ایمیل ورود و رمز عبور حساب'},
     {'cat':'اعلان‌ها','title':'اعلان‌ها','desc':'پیام‌های خوانده‌نشده و به‌روزرسانی گفتگوها'},
     {'cat':'کنترل برنامه','title':'مصرف داده','desc':'تنظیم حالت کم‌مصرف و دانلود خودکار'},
     {'cat':'کنترل برنامه','title':'دسترسی‌پذیری','desc':'تنظیم اندازه متن و کنتراست برای خوانایی بهتر'},
@@ -2414,6 +2416,44 @@ class _ProfessionalSettingsPageState extends State<ProfessionalSettingsPage>{
           subtitle:Text(supabase.auth.currentUser?.email??trUi('حساب واردشده')),
           trailing:Icon(Icons.chevron_left_rounded),onTap:()=>_open('حساب کاربری'),
         )),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(trUi('دسترسی سریع'), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                const SizedBox(height: 4),
+                Text(
+                  trUi('مهم‌ترین کنترل‌های حساب را سریع پیدا کنید.'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ActionChip(
+                      avatar: const Icon(Icons.lock_outline_rounded, size: 18),
+                      label: Text(trUi('حریم خصوصی')),
+                      onPressed: () => _open('حریم خصوصی'),
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.security_rounded, size: 18),
+                      label: Text(trUi('امنیت دستگاه‌ها')),
+                      onPressed: () => _open('امنیت'),
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.palette_outlined, size: 18),
+                      label: Text(trUi('ظاهر و رنگ‌ها')),
+                      onPressed: () => _open('ظاهر'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
         ...groups.entries.expand<Widget>((g)=><Widget>[
           Padding(padding:const EdgeInsets.fromLTRB(4,18,4,8),child:Text(trUi(g.key),style:TextStyle(fontSize:14,fontWeight:FontWeight.w900))),
           ...g.value.map<Widget>((x)=>Card(margin:const EdgeInsets.only(bottom:6),child:ListTile(
@@ -2437,7 +2477,7 @@ class _ProfessionalSettingsPageState extends State<ProfessionalSettingsPage>{
     );
   }
   IconData _iconForSetting(String s)=>switch(s){
-    'حساب کاربری'=>Icons.manage_accounts_rounded,'حریم خصوصی'=>Icons.lock_outline_rounded,'امنیت'=>Icons.security_rounded,
+    'حساب کاربری'=>Icons.manage_accounts_rounded,'حریم خصوصی'=>Icons.lock_outline_rounded,'امنیت'=>Icons.security_rounded,'رمز و ایمیل'=>Icons.password_rounded,
     'اعلان‌ها'=>Icons.notifications_none_rounded,'مصرف داده'=>Icons.data_saver_on_rounded,'دسترسی‌پذیری'=>Icons.accessibility_new_rounded,'دسترسی‌های برنامه'=>Icons.admin_panel_settings_rounded,
     'تماس‌ها'=>Icons.call_rounded,'ظاهر'=>Icons.palette_outlined,'پس‌زمینه چت'=>Icons.wallpaper_rounded,'زبان'=>Icons.language_rounded,
     'تنظیمات گفتگو'=>Icons.chat_bubble_outline_rounded,'پوشه‌های گفتگو'=>Icons.folder_copy_outlined,'پیام‌های ذخیره‌شده'=>Icons.bookmark_outline_rounded,
@@ -2448,11 +2488,12 @@ class _ProfessionalSettingsPageState extends State<ProfessionalSettingsPage>{
       case 'حساب کاربری': Navigator.push(context,MaterialPageRoute(builder:(_)=>ProfilePage())); break;
       case 'حریم خصوصی': Navigator.push(context,MaterialPageRoute(builder:(_)=>PrivacySettingsPage())); break;
       case 'امنیت': Navigator.push(context,MaterialPageRoute(builder:(_)=>SecurityCenterPage())); break;
+      case 'رمز و ایمیل': Navigator.push(context,MaterialPageRoute(builder:(_)=>const AccountSecurityPage())); break;
       case 'اعلان‌ها': Navigator.push(context,MaterialPageRoute(builder:(_)=>NotificationsCenterPage())); break;
       case 'مصرف داده': Navigator.push(context,MaterialPageRoute(builder:(_)=>DataSettingsPage())); break;
       case 'دسترسی‌پذیری': Navigator.push(context,MaterialPageRoute(builder:(_)=>AccessibilityPage())); break;
       case 'تماس‌ها': Navigator.push(context,MaterialPageRoute(builder:(_)=>CallHistoryPage())); break;
-      case 'ظاهر': _showThemeSheet(); break;
+      case 'ظاهر': Navigator.push(context,MaterialPageRoute(builder:(_)=>AppAppearancePage())); break;
       case 'پس‌زمینه چت': Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatBackgroundPage())); break;
       case 'زبان': _showLanguageSheet(); break;
       case 'تنظیمات گفتگو': Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatSettingsPage())); break;
