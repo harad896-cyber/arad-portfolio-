@@ -15293,9 +15293,14 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _onAppThemeChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    appTheme.addListener(_onAppThemeChanged);
     _openChatConversationCounts.update(widget.id, (count) => count + 1, ifAbsent: () => 1);
     _composerFocus.addListener(_onComposerFocus);
     text.addListener(_scheduleComposerDraftSave);
@@ -15396,6 +15401,13 @@ class _ChatPageState extends State<ChatPage> {
         callback: (_) { _scheduleChatReload(); _scheduleAccessRefresh(); },
       )
       .onPostgresChanges(
+        event: PostgresChangeEvent.update,
+        schema: 'public',
+        table: 'conversations',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'id', value: widget.id),
+        callback: (_) => _scheduleAccessRefresh(),
+      )
+      .onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'chat_mutes',
@@ -15420,6 +15432,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     _chatDisposed = true;
+    appTheme.removeListener(_onAppThemeChanged);
     final openCount = _openChatConversationCounts[widget.id] ?? 0;
     if (openCount <= 1) {
       _openChatConversationCounts.remove(widget.id);
@@ -15637,21 +15650,27 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _openChatProfile() async {
     if (_chatType == 'group') {
-      if (mounted) await Navigator.push(context, MaterialPageRoute(
-        builder: (_) => group_management.GroupProfilePage(
-          conversationId: widget.id,
-          title: widget.title,
-        ),
-      ));
+      if (mounted) {
+        await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => group_management.GroupProfilePage(
+            conversationId: widget.id,
+            title: widget.title,
+          ),
+        ));
+        if (mounted) await _loadChatType();
+      }
       return;
     }
     if (_chatType == 'channel') {
-      if (mounted) await Navigator.push(context, MaterialPageRoute(
-        builder: (_) => ConversationInfoPage(
-          conversationId: widget.id,
-          fallbackTitle: widget.title,
-        ),
-      ));
+      if (mounted) {
+        await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => ConversationInfoPage(
+            conversationId: widget.id,
+            fallbackTitle: widget.title,
+          ),
+        ));
+        if (mounted) await _loadChatType();
+      }
       return;
     }
     try {
@@ -16073,9 +16092,15 @@ class _ChatPageState extends State<ChatPage> {
               enabled: appTheme.backgroundEffects && !reduceMotion,
               primary: scheme.primary,
             ),
-            if (appTheme.backgroundEffects && !reduceMotion && appTheme.backgroundImageBytes == null)
+            if (appTheme.backgroundEffects && appTheme.backgroundImageBytes == null)
               RepaintBoundary(
-                child: ChatWallpaperPattern(style: appTheme.backgroundStyle, accent: scheme.primary),
+                // Reduced-motion mode keeps the selected design visible as a
+                // still wallpaper instead of falling back to a plain dark fill.
+                child: ChatWallpaperPattern(
+                  style: appTheme.backgroundStyle,
+                  accent: Color(appTheme.seed),
+                  animate: !reduceMotion,
+                ),
               ),
             Column(
           children: [
