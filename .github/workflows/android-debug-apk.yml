@@ -3,7 +3,7 @@ name: GapResan Verified Android Installer
 on:
   workflow_dispatch:
   pull_request:
-    branches: [feature/gapresan-dice-prototype]
+    branches: [feature/gapresan-dice-prototype, fix/gapresan-home-navigation-audit]
     paths:
       - 'lib/**'
       - 'test/**'
