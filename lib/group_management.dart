@@ -1,3 +1,20 @@
+Widget _managementActionCard(
+  BuildContext context, {
+  required IconData icon,
+  required String title,
+  required String subtitle,
+  required VoidCallback onTap,
+}) => Card(
+  clipBehavior: Clip.antiAlias,
+  child: ListTile(
+    leading: CircleAvatar(child: Icon(icon)),
+    title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+    subtitle: Text(subtitle),
+    trailing: const Icon(Icons.chevron_left_rounded),
+    onTap: onTap,
+  ),
+);
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
@@ -1334,6 +1351,19 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             ),
           ),
           const SizedBox(height: 8),
+          _managementActionCard(
+            context,
+            icon: Icons.shield_outlined,
+            title: 'مجوزها و سطح دسترسی',
+            subtitle: 'مدیریت جداگانه دسترسی مالک، مدیر، ناظر و اعضا',
+            onTap: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => ConversationPermissionMatrixPage(
+                conversationId: widget.conversationId,
+                title: g['title']?.toString() ?? widget.title,
+              ),
+            )).then((_) => load()),
+          ),
+          const SizedBox(height: 8),
           Card(
             clipBehavior: Clip.antiAlias,
             child: ExpansionTile(
@@ -1409,6 +1439,16 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   ),
               ],
             ),
+          ),
+          const SizedBox(height: 8),
+          _managementActionCard(
+            context,
+            icon: Icons.photo_library_outlined,
+            title: 'رسانه‌های گروه',
+            subtitle: 'مشاهده عکس‌ها، ویدیوها، فایل‌ها و پیوندهای گروه',
+            onTap: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => GroupProfilePage(conversationId: widget.conversationId, title: widget.title),
+            )),
           ),
           const SizedBox(height: 8),
           Card(
