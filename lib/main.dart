@@ -7124,7 +7124,10 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ),
-      Padding(
+      LiveMotionBackdrop(
+        height: 64,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
         padding: EdgeInsets.fromLTRB(16, _chatTopGlowVisible ? 8 : 5, 12, _chatTopGlowVisible ? 8 : 5),
         child: Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -7157,6 +7160,7 @@ class _HomePageState extends State<HomePage> {
           ),
           const SizedBox(width: 4),
         ]),
+        ),
       ),
       SizedBox(
         height: 40,
