@@ -755,6 +755,22 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
           const SizedBox(height: 8),
           Card(
             clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.shield_outlined)),
+              title: const Text('مجوزها و مدیران', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: const Text('کنترل نقش‌ها، انتشار، واکنش و دیدگاه‌ها'),
+              trailing: const Icon(Icons.chevron_left_rounded),
+              onTap: canManage ? () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => ConversationPermissionMatrixPage(
+                  conversationId: widget.conversationId,
+                  title: x['title']?.toString() ?? widget.title,
+                ),
+              )).then((_) => load()) : null,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            clipBehavior: Clip.antiAlias,
             child: ExpansionTile(
               leading: const Icon(Icons.people_alt_rounded),
               title: const Text('مشترکان و مدیران'),
