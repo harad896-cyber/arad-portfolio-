@@ -1079,10 +1079,23 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   Future<void> editInfo() async {
     if (!canEditGroup || group == null) return;
     final t = TextEditingController(text: (group!['title'] ?? widget.title).toString());
-    final u = TextEditingController(text: (group!['username'] ?? '').toString());
     final d = TextEditingController(text: (group!['description'] ?? '').toString());
-    await showDialog<void>(context: context, builder: (dialog) => AlertDialog(title: const Text('ویرایش پروفایل گروه'), content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: t, decoration: const InputDecoration(labelText: 'نام گروه')), const SizedBox(height: 10), TextField(controller: u, autocorrect: false, decoration: const InputDecoration(labelText: 'نام کاربری عمومی', prefixText: '@', helperText: 'برای عمومی کردن گروه لازم است؛ فقط حروف انگلیسی، عدد و زیرخط.')), const SizedBox(height: 10), TextField(controller: d, maxLines: 3, decoration: const InputDecoration(labelText: 'توضیحات'))])), actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('لغو')), FilledButton(onPressed: () { Navigator.pop(dialog); updateSettings(title: t.text.trim(), description: d.text.trim(), username: u.text.trim().replaceFirst('@', '')); }, child: const Text('ذخیره'))]));
-    t.dispose(); u.dispose(); d.dispose();
+    await showDialog<void>(context: context, builder: (dialog) => AlertDialog(
+      title: const Text('ویرایش مشخصات گروه'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: t, decoration: const InputDecoration(labelText: 'نام گروه')),
+        const SizedBox(height: 10),
+        TextField(controller: d, maxLines: 3, decoration: const InputDecoration(labelText: 'توضیحات گروه')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('لغو')),
+        FilledButton(onPressed: () {
+          Navigator.pop(dialog);
+          updateSettings(title: t.text.trim(), description: d.text.trim());
+        }, child: const Text('ذخیره')),
+      ],
+    ));
+    t.dispose(); d.dispose();
   }
 
   Future<void> changePublicVisibility(bool value) async {
