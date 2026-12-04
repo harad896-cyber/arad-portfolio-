@@ -7768,13 +7768,11 @@ class _HomePageState extends State<HomePage> {
                 borderRadius: BorderRadius.circular(24),
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                  child: LiveMotionBackdrop(
-                    borderRadius: BorderRadius.circular(18),
-                    child: Container(
+                  child: Container(
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: .16),
+                      color: Theme.of(context).colorScheme.surface.withValues(alpha: .94),
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: Colors.white.withValues(alpha: .20)),
+                      border: Border.all(color: Colors.white.withValues(alpha: .16)),
                     ),
                     child: NavigationBar(
                       height: 62,
@@ -7802,7 +7800,6 @@ class _HomePageState extends State<HomePage> {
                         NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: trUi('پروفایل')),
                         NavigationDestination(icon: Icon(Icons.sports_esports_outlined), selectedIcon: Icon(Icons.sports_esports_rounded), label: trUi('سرگرمی')),
                       ],
-                    ),
                     ),
                   ),
                 ),
