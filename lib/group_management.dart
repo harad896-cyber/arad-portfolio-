@@ -1492,6 +1492,24 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                     title: const Text('افزودن عضو'),
                     onTap: busy ? null : addMembers,
                   ),
+                if (owner)
+                  ListTile(
+                    leading: const Icon(Icons.person_off_outlined),
+                    title: const Text('اعضای حذف‌شده و درخواست‌های عضویت'),
+                    subtitle: const Text('مشاهده محروم‌شده‌ها، بازگردانی و بررسی درخواست‌ها'),
+                    trailing: const Icon(Icons.chevron_left_rounded),
+                    onTap: busy
+                        ? null
+                        : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => GroupAdvancedAdminPage(
+                                  conversationId: widget.conversationId,
+                                  title: widget.title,
+                                ),
+                              ),
+                            ),
+                  ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
                   child: TextField(
