@@ -7751,7 +7751,7 @@ class _HomePageState extends State<HomePage> {
         child: ClipRect(
           child: Align(
             alignment: Alignment.bottomCenter,
-            heightFactor: (_homeChromeVisible || navIndex == 2) ? 1 : 0,
+            heightFactor: 1, // Keep primary navigation fixed at the bottom on every home tab.
             child: SafeArea(
               top: false,
               minimum: const EdgeInsets.fromLTRB(12, 0, 12, 7),
