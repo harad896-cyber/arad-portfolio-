@@ -45,6 +45,7 @@ import 'conversation_permission_matrix_page.dart';
 import 'conversation_add_members_page.dart';
 import 'profile_page.dart' hide PostgrestException;
 import 'profile_live_background.dart';
+import 'live_motion_backdrop.dart';
 import 'chat_background_page.dart';
 import 'chat_wallpaper_pattern.dart';
 import 'chat_ui/chat_theme.dart';
@@ -4942,89 +4943,176 @@ class _LoginPageState extends State<LoginPage>{
       if (mounted) setState(() => busy = false);
     }
   }
-  @override Widget build(BuildContext context){final t=Theme.of(context);return Scaffold(body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(22),child:ConstrainedBox(constraints:BoxConstraints(maxWidth:520),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [t.colorScheme.primary, t.colorScheme.secondary],
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-        ),
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Column(
-        children: [
-          Text(
-            'گپ‌رسان',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 27,
-              fontWeight: FontWeight.w900,
-              color: t.colorScheme.onPrimary,
-              letterSpacing: .2,
+  @override
+  Widget build(BuildContext context) {
+    final localeCode = aradLanguageController.locale.languageCode;
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      backgroundColor: const Color(0xFF071A36),
+      body: SafeArea(
+        child: SizedBox.expand(
+          child: LiveMotionBackdrop(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(22, 10, 22, 28),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: PopupMenuButton<String>(
+                          tooltip: 'انتخاب زبان',
+                          onSelected: (value) => aradLanguageController.setLocale(value),
+                          itemBuilder: (context) => AppStrings.supported.map((code) =>
+                            PopupMenuItem<String>(
+                              value: code,
+                              child: Row(children: [
+                                if (localeCode == code) const Icon(Icons.check_rounded, size: 18),
+                                if (localeCode == code) const SizedBox(width: 8),
+                                Text(AppStrings.names[code] ?? code),
+                              ]),
+                            )).toList(),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: .13),
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: Colors.white.withValues(alpha: .25)),
+                            ),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              const Icon(Icons.language_rounded, color: Colors.white, size: 19),
+                              const SizedBox(width: 8),
+                              Text(AppStrings.names[localeCode] ?? 'فارسی',
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                              const SizedBox(width: 5),
+                              const Icon(Icons.expand_more_rounded, color: Colors.white),
+                            ]),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 28),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: .10),
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(color: Colors.white.withValues(alpha: .22)),
+                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .16), blurRadius: 28, offset: const Offset(0, 12))],
+                        ),
+                        child: Column(children: [
+                          Container(
+                            width: 76, height: 76,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: Colors.white.withValues(alpha: .55), width: 1.5),
+                              boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: .28), blurRadius: 24)],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(22),
+                              child: Image.asset('assets/app_icon.jpg', fit: BoxFit.cover),
+                            ),
+                          ),
+                          const SizedBox(height: 15),
+                          const Text('گپ‌رسان', textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 29, fontWeight: FontWeight.w900, color: Colors.white)),
+                          const SizedBox(height: 7),
+                          const Text('ارتباطی ساده، سریع و امن.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white70)),
+                        ]),
+                      ),
+                      const SizedBox(height: 18),
+                      Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF9FAFF).withValues(alpha: .96),
+                          borderRadius: BorderRadius.circular(26),
+                          border: Border.all(color: Colors.white.withValues(alpha: .65)),
+                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .18), blurRadius: 24, offset: const Offset(0, 10))],
+                        ),
+                        child: Column(children: [
+                          if (signup) ...[
+                            TextField(controller: first, decoration: InputDecoration(labelText: trUi('نام'), prefixIcon: const Icon(Icons.person_outline))),
+                            const SizedBox(height: 12),
+                            TextField(controller: last, decoration: InputDecoration(labelText: trUi('نام خانوادگی'), prefixIcon: const Icon(Icons.badge_outlined))),
+                            const SizedBox(height: 12),
+                          ],
+                          TextField(
+                            controller: email,
+                            keyboardType: TextInputType.emailAddress,
+                            onChanged: (v) => setState(() => emailError = validEmail(v) ? null : 'ایمیل معتبر نیست'),
+                            decoration: InputDecoration(labelText: trUi('ایمیل'), errorText: emailError, prefixIcon: const Icon(Icons.email_outlined)),
+                          ),
+                          if (!signup) ...[
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: password, obscureText: obscure,
+                              onChanged: (v) => setState(() => passwordError = passwordMessage(v)),
+                              decoration: InputDecoration(
+                                labelText: trUi('رمز عبور'), errorText: passwordError,
+                                prefixIcon: const Icon(Icons.lock_outline_rounded),
+                                suffixIcon: IconButton(onPressed: () => setState(() => obscure = !obscure),
+                                  icon: Icon(obscure ? Icons.visibility : Icons.visibility_off)),
+                              ),
+                            ),
+                            Align(alignment: Alignment.centerRight,
+                              child: TextButton(onPressed: busy ? null : forgotPassword, child: Text(trUi('رمز را فراموش کرده‌ام')))),
+                          ],
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 52, width: double.infinity,
+                            child: FilledButton(
+                              onPressed: busy ? null : submit,
+                              child: busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+                                : Text(signup ? trUi('ثبت‌نام و دریافت کد') : trUi('ورود به حساب')),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            height: 50, width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => PhoneOtpPage())),
+                              icon: const Icon(Icons.sms_outlined),
+                              label: Text(trUi('ورود یا ثبت‌نام با شماره موبایل')),
+                            ),
+                          ),
+                          if (!signup) ...[
+                            const SizedBox(height: 12),
+                            Row(children: [
+                              const Expanded(child: Divider()),
+                              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(trUi('یا'))),
+                              const Expanded(child: Divider()),
+                            ]),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              height: 50, width: double.infinity,
+                              child: OutlinedButton(
+                                onPressed: busy ? null : signInWithGoogle,
+                                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                  const Text('G', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF4285F4))),
+                                  const SizedBox(width: 10),
+                                  Text(trUi('ورود با گوگل')),
+                                ]),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          TextButton(onPressed: busy ? null : () => setState(() => signup = !signup),
+                            child: Text(signup ? trUi('حساب دارم؛ ورود') : trUi('حساب ندارم؛ ثبت‌نام'))),
+                        ]),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
-          SizedBox(height: 10),
-          Text(
-            'ارتباطی ساده، سریع و امن.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: t.colorScheme.onPrimary.withValues(alpha: .94),
-            ),
-          ),
-        ],
-      ),
-    ),
-    SizedBox(height:20),
-    Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(children:[
-      if(signup)...[TextField(controller:first,decoration:InputDecoration(labelText:'نام',prefixIcon:Icon(Icons.person_outline))),SizedBox(height:12),TextField(controller:last,decoration:InputDecoration(labelText:'نام خانوادگی',prefixIcon:Icon(Icons.badge_outlined))),SizedBox(height:12)],
-      TextField(controller:email,keyboardType:TextInputType.emailAddress,onChanged:(v)=>setState(()=>emailError=validEmail(v)?null:'ایمیل معتبر نیست'),decoration:InputDecoration(labelText:'ایمیل',errorText:emailError,prefixIcon:Icon(Icons.email_outlined))),
-      if(!signup)...[TextField(controller:password,obscureText:obscure,onChanged:(v)=>setState(()=>passwordError=passwordMessage(v)),decoration:InputDecoration(labelText:'رمز عبور',errorText:passwordError,prefixIcon:Icon(Icons.lock_outline_rounded),suffixIcon:IconButton(onPressed:()=>setState(()=>obscure=!obscure),icon:Icon(obscure?Icons.visibility:Icons.visibility_off)))),],
-      if(!signup)Align(alignment:Alignment.centerRight,child:TextButton(onPressed:busy?null:forgotPassword,child:Text(trUi('رمز را فراموش کرده‌ام')))),
-      SizedBox(height:8),SizedBox(height:52,width:double.infinity,child:FilledButton(onPressed:busy?null:submit,child:busy?CircularProgressIndicator():Text(signup?'ثبت‌نام و دریافت کد':'ورود به حساب'))),
-      SizedBox(height: 10),
-      SizedBox(
-        height: 50,
-        width: double.infinity,
-        child: OutlinedButton.icon(
-          onPressed: busy ? null : () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => PhoneOtpPage()),
-          ),
-          icon: Icon(Icons.sms_outlined),
-          label: Text(trUi('ورود یا ثبت‌نام با شماره موبایل')),
         ),
       ),
-      if (!signup) ...[
-        SizedBox(height: 12),
-        Row(children: [
-          Expanded(child: Divider()),
-          Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text(trUi('یا'))),
-          Expanded(child: Divider()),
-        ]),
-        SizedBox(height: 12),
-        SizedBox(
-          height: 50,
-          width: double.infinity,
-          child: OutlinedButton(
-            onPressed: busy ? null : signInWithGoogle,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(trUi('G'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF4285F4))),
-                SizedBox(width: 10),
-                Text(trUi('ورود با گوگل')),
-              ],
-            ),
-          ),
-        ),
-      ],
-      SizedBox(height:8),TextButton(onPressed:busy?null:()=>setState(()=>signup=!signup),child:Text(signup?'حساب دارم؛ ورود':'حساب ندارم؛ ثبت‌نام'))
-    ])))
-  ]))))));}
+    );
+  }
   @override void dispose(){email.dispose();password.dispose();first.dispose();last.dispose();super.dispose();}
 }
 
@@ -7025,7 +7113,11 @@ class _HomePageState extends State<HomePage> {
                 child: Align(
                   alignment: Alignment.topCenter,
                   heightFactor: _chatTopGlowVisible ? 1 : 0,
-                  child: SizedBox(height: 46, child: StoriesTray()),
+                  child: LiveMotionBackdrop(
+                     height: 46,
+                     borderRadius: BorderRadius.circular(18),
+                     child: const StoriesTray(),
+                   ),
                 ),
               ),
             ),
@@ -7661,11 +7753,13 @@ class _HomePageState extends State<HomePage> {
                 borderRadius: BorderRadius.circular(24),
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                  child: Container(
+                  child: LiveMotionBackdrop(
+                    borderRadius: BorderRadius.circular(18),
+                    child: Container(
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surface,
+                      color: Colors.black.withValues(alpha: .16),
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .55)),
+                      border: Border.all(color: Colors.white.withValues(alpha: .20)),
                     ),
                     child: NavigationBar(
                       height: 62,
@@ -7693,6 +7787,7 @@ class _HomePageState extends State<HomePage> {
                         NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: trUi('پروفایل')),
                         NavigationDestination(icon: Icon(Icons.sports_esports_outlined), selectedIcon: Icon(Icons.sports_esports_rounded), label: trUi('سرگرمی')),
                       ],
+                    ),
                     ),
                   ),
                 ),
