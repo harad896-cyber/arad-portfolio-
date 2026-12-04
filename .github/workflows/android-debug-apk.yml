@@ -2,6 +2,20 @@ name: GapResan Verified Android Installer
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [feature/gapresan-dice-prototype]
+    paths:
+      - 'lib/**'
+      - 'test/**'
+      - 'assets/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'analysis_options.yaml'
+      - 'supabase/**'
+      - 'supabase_migrations/**'
+      - '.github/workflows/**'
+      - '.github/keys/**'
+      - '.github/scripts/android-smoke-test.sh'
   push:
     branches: [feature/gapresan-dice-prototype]
     paths:
@@ -157,7 +171,6 @@ jobs:
       # successfully in the Android emulator. A failed smoke test blocks release.
       - name: Install APK and launch on Android emulator
         id: android_smoke
-        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
