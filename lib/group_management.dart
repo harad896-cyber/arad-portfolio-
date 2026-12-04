@@ -8,6 +8,7 @@ import 'polish_widgets.dart';
 import 'conversation_permission_matrix_page.dart';
 import 'conversation_security_service.dart';
 import 'conversation_join_requests_page.dart';
+import 'voice_message_player.dart';
 
 Widget _groupMediaCount(IconData icon, String label, int count) {
   return Builder(builder: (context) {
@@ -656,21 +657,34 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       itemBuilder: (context, index) {
         final item = _audio[index]; final a = sharedAttachments['${item['id']}'];
         final duration = (a?['duration_ms'] as num?)?.toInt();
-        return Card(child: ListTile(
-          leading: CircleAvatar(child: Icon(item['message_type'] == 'voice'
-            ? Icons.mic_rounded : Icons.music_note_rounded)),
-          title: Text(_itemTitle(item), maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(item['message_type'] == 'voice' ? 'پیام صوتی${duration == null ? '' : ' • ${(duration / 1000).round()} ثانیه'}' : 'موسیقی'),
-          trailing: IconButton(icon: const Icon(Icons.open_in_new_rounded), tooltip: 'نمایش نشانی فایل',
-            onPressed: () async {
-              final url = await _attachmentUrl(item); if (!mounted) return;
-              if (url == null) { toast('فایل صوتی در دسترس نیست.'); return; }
-              showDialog<void>(context: context, builder: (d) => AlertDialog(
-                title: Text(_itemTitle(item)), content: SelectableText(url),
-                actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('بستن'))],
-              ));
-            }),
-        ));
+        final storagePath = (a?['storage_path'] ?? '').toString();
+        final mimeType = (a?['mime_type'] ?? 'audio/mpeg').toString();
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                CircleAvatar(child: Icon(item['message_type'] == 'voice'
+                  ? Icons.mic_rounded : Icons.music_note_rounded)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(_itemTitle(item), maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w800))),
+                if (item['message_type'] == 'voice')
+                  const Text('ویس', style: TextStyle(fontSize: 11)),
+              ]),
+              if (storagePath.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                VoiceMessagePlayer(
+                  loadAudio: () => db.storage.from('chat-media').download(storagePath),
+                  initialDurationMs: duration ?? 0,
+                  mimeType: mimeType,
+                ),
+              ] else
+                const Padding(padding: EdgeInsets.only(top: 8),
+                  child: Text('فایل صوتی پیوست ندارد.', style: TextStyle(fontSize: 12))),
+            ]),
+          ),
+        );
       },
     );
   }
