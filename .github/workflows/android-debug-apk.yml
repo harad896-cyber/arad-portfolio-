@@ -159,6 +159,9 @@ jobs:
         id: android_smoke
         if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37 disables software CPU emulation unless this is explicit.
+          ANDROID_I_WANT_MY_TCG: yes
         with:
           api-level: 34
           arch: x86_64
