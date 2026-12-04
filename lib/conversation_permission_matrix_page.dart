@@ -128,7 +128,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
       );
       await load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تنظیمات مشترک در سرور ذخیره شد.')),
+        const SnackBar(content: Text('تنظیمات همین گفتگو در سرور ذخیره شد.')),
       );
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -171,9 +171,9 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('تنظیمات مشترک', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                  const Text('تنظیمات همین گفتگو', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
                   const SizedBox(height: 4),
-                  Text('این گزینه‌ها بین گروه و کانال مشترک‌اند؛ محدودیت هر نقش همچنان جداگانه اعمال می‌شود.',
+                  Text('این تغییرات فقط برای همین ${isChannel ? 'کانال' : 'گروه'} ذخیره می‌شود و روی گفتگوهای دیگر اثری ندارد.',
                     style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -215,7 +215,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
                   SizedBox(width: double.infinity, child: FilledButton.icon(
                     onPressed: saving ? null : saveSharedSettings,
                     icon: const Icon(Icons.save_rounded),
-                    label: const Text('ذخیره تنظیمات مشترک'),
+                    label: const Text('ذخیره برای همین گفتگو'),
                   )),
                 ]),
               ),
