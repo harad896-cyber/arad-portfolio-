@@ -1556,14 +1556,42 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           const SizedBox(height: 8),
           Card(
             clipBehavior: Clip.antiAlias,
-            child: SwitchListTile(
-              secondary: const Icon(Icons.admin_panel_settings_rounded),
-              title: const Text('فقط مدیران پیام بدهند'),
-              subtitle: Text(g['only_admins_can_post'] == true
-                  ? 'ارسال پیام و رسانه فقط برای مالک و مدیران فعال است.'
-                  : 'همه اعضای مجاز گروه می‌توانند پیام و رسانه بفرستند.'),
-              value: g['only_admins_can_post'] == true,
-              onChanged: canEditGroup && !busy ? (value) => updateSettings(adminsPost: value) : null,
+            child: ExpansionTile(
+              leading: const Icon(Icons.tune_rounded),
+              title: const Text('اختیارات گروه', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: const Text('دسترسی‌های همین گروه را روشن یا خاموش کنید'),
+              children: [
+                SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  title: const Text('ارسال پیام توسط اعضا'),
+                  value: g['only_admins_can_post'] != true,
+                  onChanged: canEditGroup && !busy ? (v) => updateSettings(adminsPost: !v) : null,
+                ),
+                SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  title: const Text('افزودن اعضا توسط اعضا'),
+                  value: g['only_admins_can_add'] != true,
+                  onChanged: canEditGroup && !busy ? (v) => updateSettings(adminsAdd: !v) : null,
+                ),
+                SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  title: const Text('واکنش به پیام‌ها'),
+                  value: g['allow_reactions'] != false,
+                  onChanged: canEditGroup && !busy ? (v) => updateSettings(reactions: v) : null,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.perm_media_outlined),
+                  title: const Text('مجوز رسانه، فایل و لینک'),
+                  subtitle: const Text('تنظیم جداگانه برای نقش‌های اعضا و مدیران'),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: busy ? null : () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => ConversationPermissionMatrixPage(
+                      conversationId: widget.conversationId,
+                      title: widget.title,
+                    ),
+                  )),
+                ),
+              ],
             ),
           ),
           if (canManageInvite) ...[
