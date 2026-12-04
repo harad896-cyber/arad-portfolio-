@@ -4126,6 +4126,23 @@ class _SecurityCenterPageState extends State<SecurityCenterPage> {
                         child: ListTile(
                           leading: CircleAvatar(
                             backgroundColor: scheme.primaryContainer,
+                            child: Icon(Icons.password_rounded, color: scheme.primary),
+                          ),
+                          title: Text(trUi('تغییر ایمیل و رمز عبور'), style: const TextStyle(fontWeight: FontWeight.w900)),
+                          subtitle: Text(trUi('برای تغییر اطلاعات ورود، رمز فعلی بررسی می‌شود.')),
+                          trailing: const Icon(Icons.chevron_left_rounded),
+                          onTap: busy
+                              ? null
+                              : () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(builder: (_) => const AccountSecurityPage()),
+                                  ),
+                        ),
+                      ),
+                      Card(
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: scheme.primaryContainer,
                             child: Icon(Icons.devices_rounded, color: scheme.primary),
                           ),
                           title: Text(trUi('$activeCount دستگاه فعال برای این حساب'), style: TextStyle(fontWeight: FontWeight.w900)),
