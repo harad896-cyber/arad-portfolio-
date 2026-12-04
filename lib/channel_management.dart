@@ -361,6 +361,135 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
     }
   }
 
+  /// Owner-only bulk manager picker for channels; the owner is never a candidate.
+  Future<void> manageChannelAdmins() async {
+    if (!owner || busy || c == null) return;
+    final ownerId = c?['created_by']?.toString();
+    final candidates = subscribers.where((m) => m['user_id']?.toString() != ownerId).toList();
+    final selected = <String>{
+      for (final member in candidates)
+        if (_roleFor(member) == 'admin') member['user_id'].toString(),
+    };
+    final result = await showModalBottomSheet<Set<String>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, setSheet) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(sheet).height * .78,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('انتخاب مدیران کانال', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 4),
+                      Text('مشترکان موردنظر را تیک بزنید. مالک کانال قابل تغییر نیست؛ برداشتن تیک، دسترسی مدیریت را لغو می‌کند.',
+                        style: TextStyle(color: Theme.of(sheet).colorScheme.onSurfaceVariant, fontSize: 12)),
+                      const SizedBox(height: 8),
+                      Text('مدیر انتخاب‌شده: ${selected.length}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: candidates.isEmpty
+                    ? const Center(child: Text('هنوز مشترکی برای تعیین مدیریت وجود ندارد.'))
+                    : ListView.builder(
+                        itemCount: candidates.length,
+                        itemBuilder: (context, index) {
+                          final member = candidates[index];
+                          final id = member['user_id'].toString();
+                          final role = _roleFor(member);
+                          return CheckboxListTile(
+                            value: selected.contains(id),
+                            onChanged: busy ? null : (value) => setSheet(() {
+                              if (value == true) {
+                                selected.add(id);
+                              } else {
+                                selected.remove(id);
+                              }
+                            }),
+                            secondary: CircleAvatar(child: Icon(role == 'admin' ? Icons.admin_panel_settings_rounded : Icons.person_outline_rounded)),
+                            title: Text(_nameOf(member), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(role == 'admin' ? 'مدیر فعلی' : role == 'moderator' ? 'ناظر' : 'مشترک'),
+                            controlAffinity: ListTileControlAffinity.trailing,
+                          );
+                        },
+                      ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.pop(sheet, Set<String>.from(selected)),
+                      icon: const Icon(Icons.check_rounded),
+                      label: Text('ثبت مدیران (${selected.length})'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    final currentAdmins = <String>{
+      for (final member in candidates)
+        if (_roleFor(member) == 'admin') member['user_id'].toString(),
+    };
+    final promote = result.difference(currentAdmins);
+    final demote = currentAdmins.difference(result);
+    if (promote.isEmpty && demote.isEmpty) {
+      toast('تغییری در مدیران ایجاد نشد.');
+      return;
+    }
+    setState(() => busy = true);
+    var succeeded = 0;
+    final failures = <String>[];
+    try {
+      for (final id in promote) {
+        try {
+          await db.rpc('set_channel_member_role', params: {
+            'p_conversation_id': widget.conversationId,
+            'p_user_id': id,
+            'p_role': 'admin',
+          });
+          succeeded++;
+        } catch (error) {
+          failures.add(id);
+          debugPrint('Promote channel admin failed for $id: $error');
+        }
+      }
+      for (final id in demote) {
+        try {
+          await db.rpc('set_channel_member_role', params: {
+            'p_conversation_id': widget.conversationId,
+            'p_user_id': id,
+            'p_role': 'subscriber',
+          });
+          succeeded++;
+        } catch (error) {
+          failures.add(id);
+          debugPrint('Demote channel admin failed for $id: $error');
+        }
+      }
+      await load();
+      if (failures.isEmpty) {
+        toast('$succeeded تغییر نقش با موفقیت ثبت شد.');
+      } else {
+        toast('$succeeded تغییر ثبت شد؛ برای ${failures.length} نفر خطا رخ داد.');
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> setSubscriberRole(String userId, String role) async {
     if (!owner || busy || userId == c?['created_by']?.toString()) return;
     setState(() => busy = true);
@@ -765,6 +894,13 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                   title: const Text('مشاهده و مدیریت اعضا'),
                   onTap: showSubscribers,
                 ),
+                if (owner)
+                  ListTile(
+                    leading: const Icon(Icons.admin_panel_settings_rounded),
+                    title: const Text('انتخاب مدیران کانال'),
+                    subtitle: Text('$_adminCount مدیر فعلی'),
+                    onTap: busy ? null : manageChannelAdmins,
+                  ),
                 if (canAddSubscribers)
                   ListTile(
                     leading: const Icon(Icons.person_add_alt_1_rounded),
