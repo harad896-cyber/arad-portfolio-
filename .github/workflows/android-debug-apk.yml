@@ -17,7 +17,7 @@ on:
       - '.github/keys/**'
       - '.github/scripts/android-smoke-test.sh'
   push:
-    branches: [feature/gapresan-dice-prototype]
+    branches: [feature/gapresan-dice-prototype, fix/gapresan-home-navigation-audit]
     paths:
       - 'lib/**'
       - 'test/**'
@@ -176,7 +176,7 @@ jobs:
           api-level: 34
           arch: x86_64
           profile: pixel_2
-          emulator-boot-timeout: 300
+          emulator-boot-timeout: 600
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
           script: |
