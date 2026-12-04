@@ -39,6 +39,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   Map<String, dynamic>? group;
   List<Map<String, dynamic>> members = [];
   List<Map<String, dynamic>> sharedItems = [];
+  Map<String, Map<String, dynamic>> sharedAttachments = {};
   List<Map<String, dynamic>> auditEvents = [];
   Map<String, Map<String, dynamic>> profiles = {};
   int onlineCount = 0;
@@ -150,13 +151,26 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       }
 
       var mediaRows = <Map<String, dynamic>>[];
+      var attachmentRows = <Map<String, dynamic>>[];
       try {
         mediaRows = List<Map<String, dynamic>>.from(await db.from('messages')
             .select('id,body,message_type,created_at')
             .eq('conversation_id', widget.conversationId)
             .isFilter('deleted_at', null)
             .order('created_at', ascending: false)
-            .limit(80));
+            .limit(160));
+        final messageIds = mediaRows.map((m) => m['id'].toString()).toList();
+        if (messageIds.isNotEmpty) {
+          try {
+            attachmentRows = List<Map<String, dynamic>>.from(
+              await db.from('message_attachments')
+                  .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms')
+                  .inFilter('message_id', messageIds),
+            );
+          } catch (attachmentError) {
+            debugPrint('Group profile attachment metadata unavailable: $attachmentError');
+          }
+        }
       } catch (mediaError) {
         debugPrint('Group profile media summary unavailable: $mediaError');
       }
@@ -166,6 +180,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         group = g;
         members = ms;
         sharedItems = mediaRows;
+        sharedAttachments = {for (final a in attachmentRows) a['message_id'].toString(): a};
         auditEvents = events;
         loadError = null;
         final memberIds = ms.map((m) => m['user_id'].toString()).toSet();
@@ -495,134 +510,236 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
 
   @override void initState() { super.initState(); load(); }
 
+  List<Map<String, dynamic>> get _media => sharedItems.where((m) =>
+      ['image','video','gif','short_video'].contains('${m['message_type']}')).toList();
+  List<Map<String, dynamic>> get _audio => sharedItems.where((m) =>
+      ['audio','voice'].contains('${m['message_type']}')).toList();
+  List<Map<String, dynamic>> get _linkMessages => sharedItems.where((m) =>
+      RegExp(r'https?://|t\\.me/|@[A-Za-z0-9_]{5,}').hasMatch('${m['body'] ?? ''}')).toList();
+
+  Future<String?> _attachmentUrl(Map<String, dynamic> item) async {
+    final path = (sharedAttachments['${item['id']}']?['storage_path'] ?? '').toString();
+    if (path.isEmpty) return null;
+    try { return await db.storage.from('chat-media').createSignedUrl(path, 3600); }
+    catch (_) { return null; }
+  }
+
+  String _itemTitle(Map<String, dynamic> item) {
+    final file = (sharedAttachments['${item['id']}']?['file_name'] ?? '').toString().trim();
+    final body = (item['body'] ?? '').toString().trim();
+    if (file.isNotEmpty) return file;
+    if (body.isNotEmpty) return body;
+    return item['message_type'] == 'voice' ? 'پیام صوتی'
+      : item['message_type'] == 'audio' ? 'موسیقی'
+      : item['message_type'] == 'image' ? 'تصویر' : 'ویدیو';
+  }
+
+  Widget _emptyTab(String message, IconData icon) => Center(
+    child: Padding(padding: const EdgeInsets.all(28), child: Column(
+      mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 38, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        const SizedBox(height: 9), Text(message, textAlign: TextAlign.center,
+          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      ],
+    )),
+  );
+
+  Widget _mediaTab() {
+    if (_media.isEmpty) return _emptyTab('عکس‌ها و ویدیوهای ارسال‌شده در گروه اینجا جمع می‌شوند.', Icons.photo_library_outlined);
+    return GridView.builder(
+      padding: const EdgeInsets.all(10),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3, crossAxisSpacing: 8, mainAxisSpacing: 8, childAspectRatio: .92),
+      itemCount: _media.length,
+      itemBuilder: (context, index) {
+        final item = _media[index]; final type = '${item['message_type']}';
+        return FutureBuilder<String?>(
+          future: _attachmentUrl(item),
+          builder: (context, snap) {
+            final url = snap.data;
+            return Card(clipBehavior: Clip.antiAlias, child: InkWell(
+              onTap: () async {
+                final resolved = url ?? await _attachmentUrl(item);
+                if (!mounted) return;
+                if (resolved == null) { toast('فایل این رسانه در دسترس نیست.'); return; }
+                showDialog<void>(context: context, builder: (d) => AlertDialog(
+                  title: Text(_itemTitle(item), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  content: SelectableText(resolved),
+                  actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('بستن'))],
+                ));
+              },
+              child: Stack(fit: StackFit.expand, children: [
+                if (type == 'image' && url != null)
+                  Image.network(url, fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined)))
+                else Container(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  child: Center(child: Icon(
+                    type == 'video' || type == 'short_video' ? Icons.play_circle_outline_rounded
+                    : type == 'gif' ? Icons.gif_box_rounded : Icons.image_outlined, size: 38)),
+                ),
+                Positioned(left: 5, right: 5, bottom: 5, child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                  decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(6)),
+                  child: Text(type == 'video' || type == 'short_video' ? 'ویدیو' : type == 'gif' ? 'GIF' : 'عکس',
+                    style: const TextStyle(color: Colors.white, fontSize: 10)),
+                )),
+              ]),
+            ));
+          },
+        );
+      },
+    );
+  }
+
+  Widget _membersTab() => Column(children: [
+    if (canAddMembers) Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      child: SizedBox(width: double.infinity, child: OutlinedButton.icon(
+        onPressed: busy ? null : addMembersFromContacts,
+        icon: const Icon(Icons.person_add_alt_1_rounded), label: const Text('افزودن عضو'))),
+    ),
+    Expanded(child: members.isEmpty
+      ? _emptyTab('هنوز عضوی در گروه ثبت نشده است.', Icons.people_outline_rounded)
+      : ListView.separated(
+        padding: const EdgeInsets.symmetric(vertical: 6), itemCount: members.length,
+        separatorBuilder: (_, __) => const Divider(height: 1, indent: 68),
+        itemBuilder: (context, index) {
+          final m = members[index]; final id = m['user_id'].toString();
+          final p = profiles[id] ?? {}; final avatar = avatarOf(id);
+          final role = group?['created_by']?.toString() == id ? 'مالک'
+            : m['role'] == 'admin' ? 'مدیر' : m['role'] == 'moderator' ? 'ناظر' : 'عضو';
+          return ListTile(
+            leading: CircleAvatar(backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
+              child: avatar.isEmpty ? const Icon(Icons.person_outline_rounded) : null),
+            title: Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${(p['username'] ?? '').toString().isEmpty ? '' : '@${p['username']} • '}$role'),
+            trailing: p['is_verified'] == true
+              ? Icon(Icons.verified_rounded, color: Theme.of(context).colorScheme.primary, size: 19) : null,
+          );
+        },
+      )),
+  ]);
+
+  Widget _linksTab() {
+    final entries = <({String value, Map<String, dynamic> message})>[];
+    final pattern = RegExp(r'https?://[^\\s]+|t\\.me/[^\\s]+|@[A-Za-z0-9_]{5,}');
+    for (final message in _linkMessages) {
+      for (final match in pattern.allMatches('${message['body'] ?? ''}')) {
+        final value = (match.group(0) ?? '').replaceAll(RegExp(r'[),.!؟]+$'), '');
+        if (value.isNotEmpty) entries.add((value: value, message: message));
+      }
+    }
+    if (entries.isEmpty) return _emptyTab('هر لینکی که در پیام‌های گروه فرستاده شود، خودکار در این قسمت جمع می‌شود.', Icons.link_outlined);
+    return ListView.separated(
+      padding: const EdgeInsets.all(10), itemCount: entries.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 6),
+      itemBuilder: (context, index) {
+        final entry = entries[index];
+        final date = DateTime.tryParse('${entry.message['created_at'] ?? ''}')?.toLocal();
+        return Card(child: ListTile(
+          leading: const CircleAvatar(child: Icon(Icons.link_rounded)),
+          title: SelectableText(entry.value, style: TextStyle(
+            color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700)),
+          subtitle: Text(date == null ? 'پیوند ارسال‌شده در گروه'
+            : '${date.year}/${date.month.toString().padLeft(2,'0')}/${date.day.toString().padLeft(2,'0')}'),
+        ));
+      },
+    );
+  }
+
+  Widget _audioTab() {
+    if (_audio.isEmpty) return _emptyTab('پیام‌های صوتی و موسیقی‌ها به ترتیب تازه‌ترین ارسال اینجا نمایش داده می‌شوند.', Icons.graphic_eq_rounded);
+    return ListView.separated(
+      padding: const EdgeInsets.all(10), itemCount: _audio.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 6),
+      itemBuilder: (context, index) {
+        final item = _audio[index]; final a = sharedAttachments['${item['id']}'];
+        final duration = (a?['duration_ms'] as num?)?.toInt();
+        return Card(child: ListTile(
+          leading: CircleAvatar(child: Icon(item['message_type'] == 'voice'
+            ? Icons.mic_rounded : Icons.music_note_rounded)),
+          title: Text(_itemTitle(item), maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(item['message_type'] == 'voice' ? 'پیام صوتی${duration == null ? '' : ' • ${(duration / 1000).round()} ثانیه'}' : 'موسیقی'),
+          trailing: IconButton(icon: const Icon(Icons.open_in_new_rounded), tooltip: 'نمایش نشانی فایل',
+            onPressed: () async {
+              final url = await _attachmentUrl(item); if (!mounted) return;
+              if (url == null) { toast('فایل صوتی در دسترس نیست.'); return; }
+              showDialog<void>(context: context, builder: (d) => AlertDialog(
+                title: Text(_itemTitle(item)), content: SelectableText(url),
+                actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('بستن'))],
+              ));
+            }),
+        ));
+      },
+    );
+  }
+
   @override Widget build(BuildContext context) {
     if (loading) return Scaffold(appBar: AppBar(title: const Text('پروفایل گروه')), body: const AppSkeletonList(count: 6));
     if (group == null) return Scaffold(
       appBar: AppBar(title: const Text('پروفایل گروه')),
-      body: Center(child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.cloud_off_rounded, size: 48),
-          const SizedBox(height: 12),
+      body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(
+        mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.cloud_off_rounded, size: 48), const SizedBox(height: 12),
           const Text('اطلاعات گروه بارگذاری نشد. اتصال اینترنت و دسترسی عضویت را بررسی کنید.', textAlign: TextAlign.center),
-          if ((loadError ?? '').isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(loadError!, maxLines: 3, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ],
-          const SizedBox(height: 16),
-          FilledButton.icon(onPressed: load, icon: const Icon(Icons.refresh_rounded), label: const Text('تلاش دوباره')),
-        ]),
-      )),
+          if ((loadError ?? '').isNotEmpty) Text(loadError!, maxLines: 3, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
+          const SizedBox(height: 16), FilledButton.icon(onPressed: load,
+            icon: const Icon(Icons.refresh_rounded), label: const Text('تلاش دوباره')),
+        ],
+      ))),
     );
-    final g = group!; final title = (g['title'] ?? widget.title).toString(); final desc = (g['description'] ?? '').toString().trim(); final image = (g['avatar_url'] ?? '').toString();
-    return Scaffold(appBar: AppBar(title: const Text('پروفایل گروه')), body: ListView(padding: const EdgeInsets.all(16), children: [
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
-        GestureDetector(onTap: canEditGroup ? changeGroupAvatar : null, child: Stack(alignment: Alignment.bottomRight, children: [CircleAvatar(radius: 48, backgroundImage: image.isNotEmpty ? NetworkImage(image) : null, child: image.isEmpty ? const Icon(Icons.groups_rounded, size: 44) : null), if (canEditGroup) Container(padding: const EdgeInsets.all(7), decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle), child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 17))])),
-        if (canEditGroup && image.isNotEmpty) TextButton.icon(onPressed: busy ? null : removeGroupAvatar, icon: const Icon(Icons.delete_outline_rounded), label: const Text('حذف عکس گروه')),
-        const SizedBox(height: 10), Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
-        if ((g['username'] ?? '').toString().trim().isNotEmpty) Text('@${g['username']}', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8), Text(desc.isEmpty ? 'بدون توضیحات' : desc, textAlign: TextAlign.center),
-        const SizedBox(height: 10), Text('${members.length} عضو • ${onlineCount} فعال', style: const TextStyle(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 4), Text('فعال یعنی وضعیت آنلاین ثبت‌شده در حساب کاربر.', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-      ]))),
-      const SizedBox(height: 12),
-      Card(child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const Icon(Icons.people_alt_rounded),
-            const SizedBox(width: 8),
-            const Expanded(child: Text('اعضای گروه', style: TextStyle(fontWeight: FontWeight.w900))),
-            Text('${members.length} عضو • ${onlineCount} فعال',
-              style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            IconButton(tooltip: 'جستجو و مشاهده همه اعضا', visualDensity: VisualDensity.compact,
-              onPressed: showMembers, icon: const Icon(Icons.open_in_full_rounded, size: 18)),
-          ]),
-          if (members.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            SizedBox(height: 78, child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: members.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (context, index) {
-                final id = '${members[index]['user_id']}';
-                final avatar = avatarOf(id);
-                return SizedBox(width: 58, child: Column(children: [
-                  CircleAvatar(radius: 23, backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
-                    child: avatar.isEmpty ? const Icon(Icons.person_outline_rounded) : null),
-                  const SizedBox(height: 5),
-                  Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
-                ]));
-              },
-            )),
+    final g = group!; final title = (g['title'] ?? widget.title).toString();
+    final desc = (g['description'] ?? '').toString().trim(); final image = (g['avatar_url'] ?? '').toString();
+    return DefaultTabController(length: 4, child: Scaffold(
+      appBar: AppBar(title: const Text('پروفایل گروه')),
+      body: Column(children: [
+        Padding(padding: const EdgeInsets.fromLTRB(14, 12, 14, 8), child: Card(
+          child: Padding(padding: const EdgeInsets.all(14), child: Column(children: [
+            GestureDetector(onTap: canEditGroup ? changeGroupAvatar : null,
+              child: Stack(alignment: Alignment.bottomRight, children: [
+                CircleAvatar(radius: 42, backgroundImage: image.isNotEmpty ? NetworkImage(image) : null,
+                  child: image.isEmpty ? const Icon(Icons.groups_rounded, size: 38) : null),
+                if (canEditGroup) Container(padding: const EdgeInsets.all(6),
+                  decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                  child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 16)),
+              ])),
+            const SizedBox(height: 8), Text(title, textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+            if ((g['username'] ?? '').toString().trim().isNotEmpty)
+              Text('@${g['username']}', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700)),
+            if (desc.isNotEmpty) ...[const SizedBox(height: 4), Text(desc, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis)],
+            const SizedBox(height: 8), Text('${members.length} عضو • $onlineCount فعال',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+          ])),
+        )),
+        Material(color: Theme.of(context).colorScheme.surface, child: TabBar(
+          isScrollable: true,
+          tabs: [
+            Tab(icon: const Icon(Icons.photo_library_outlined, size: 18), text: 'رسانه (${_media.length})'),
+            Tab(icon: const Icon(Icons.people_alt_outlined, size: 18), text: 'اعضا (${members.length})'),
+            Tab(icon: const Icon(Icons.link_rounded, size: 18), text: 'پیوندها (${_linkMessages.length})'),
+            Tab(icon: const Icon(Icons.graphic_eq_rounded, size: 18), text: 'صداها (${_audio.length})'),
           ],
-          if (canAddMembers) Align(alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(onPressed: addMembersFromContacts,
-              icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-              label: const Text('افزودن عضو'))),
+        )),
+        Expanded(child: TabBarView(children: [_mediaTab(), _membersTab(), _linksTab(), _audioTab()])),
+      ]),
+      bottomNavigationBar: SafeArea(top: false, child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+        child: Wrap(alignment: WrapAlignment.spaceEvenly, spacing: 4, runSpacing: 0, children: [
+          if (canManageInvite) TextButton.icon(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) =>
+              ConversationInvitePage(conversationId: widget.conversationId, title: title, type: 'group'))).then((_) => load()),
+            icon: const Icon(Icons.link_rounded, size: 18), label: const Text('لینک دعوت')),
+          if (admin) TextButton.icon(onPressed: openManagement,
+            icon: const Icon(Icons.tune_rounded, size: 18), label: const Text('تنظیمات گروه')),
+          if (owner) TextButton.icon(onPressed: deleteGroup,
+            icon: const Icon(Icons.delete_outline_rounded, size: 18), label: const Text('حذف گروه')),
+          if (!owner) TextButton.icon(onPressed: leaveGroup,
+            icon: const Icon(Icons.logout_rounded, size: 18), label: const Text('خروج')),
         ]),
       )),
-      const SizedBox(height: 10),
-      Card(child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Row(children: [
-            Icon(Icons.perm_media_outlined),
-            SizedBox(width: 8),
-            Text('رسانه‌ها و فایل‌های مشترک', style: TextStyle(fontWeight: FontWeight.w900)),
-          ]),
-          const SizedBox(height: 10),
-          Wrap(spacing: 7, runSpacing: 7, children: [
-            _groupMediaCount(Icons.photo_library_rounded, 'عکس و ویدیو',
-              sharedItems.where((m) => ['image','video'].contains('${m['message_type']}')).length),
-            _groupMediaCount(Icons.insert_drive_file_rounded, 'فایل‌ها',
-              sharedItems.where((m) => '${m['message_type']}' == 'file').length),
-            _groupMediaCount(Icons.graphic_eq_rounded, 'صدا و ویس',
-              sharedItems.where((m) => ['audio','voice'].contains('${m['message_type']}')).length),
-            _groupMediaCount(Icons.gif_box_rounded, 'گیف',
-              sharedItems.where((m) => '${m['message_type']}' == 'gif').length),
-            _groupMediaCount(Icons.link_rounded, 'لینک‌ها',
-              sharedItems.where((m) => RegExp(r'https?://|t\.me/|@[A-Za-z0-9_]{5,}').hasMatch('${m['body'] ?? ''}')).length),
-          ]),
-          if (sharedItems.isEmpty)
-            Padding(padding: const EdgeInsets.only(top: 10),
-              child: Text('هنوز رسانه‌ای در گروه ارسال نشده است.',
-                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)))
-          else ...sharedItems.take(4).map((item) {
-            final kind = (item['message_type'] ?? 'text').toString();
-            final body = (item['body'] ?? '').toString().trim();
-            final icon = kind == 'image' ? Icons.image_rounded
-                : kind == 'video' ? Icons.video_file_rounded
-                : kind == 'file' ? Icons.insert_drive_file_rounded
-                : (kind == 'audio' || kind == 'voice') ? Icons.graphic_eq_rounded
-                : kind == 'gif' ? Icons.gif_box_rounded
-                : Icons.link_rounded;
-            final label = body.isEmpty
-                ? (kind == 'voice' ? 'پیام صوتی' : kind == 'text' ? 'پیام متنی' : 'رسانه')
-                : body;
-            return ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
-              title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text(kind == 'text' ? 'پیام متنی' : kind),
-            );
-          }),
-        ]),
-      )),
-      const SizedBox(height: 10),
-      Card(child: Column(children: [
-        if (canManageInvite || canApproveJoin || admin) const Divider(height: 1),
-        if (canManageInvite) ListTile(leading: const Icon(Icons.link_rounded), title: const Text('لینک دعوت'), subtitle: const Text('ساخت، کپی، اشتراک‌گذاری و باطل کردن لینک دعوت'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInvitePage(conversationId: widget.conversationId, title: title, type: 'group')))),
-        if (canApproveJoin) ListTile(leading: const Icon(Icons.how_to_reg_rounded), title: const Text('درخواست‌های عضویت'), subtitle: const Text('بررسی و تأیید درخواست‌های ورود به گروه'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationJoinRequestsPage(conversationId: widget.conversationId, title: title, type: 'group')))),
-        if (admin) ListTile(leading: const Icon(Icons.admin_panel_settings_rounded), title: const Text('تنظیمات و مدیریت گروه'), subtitle: const Text('اعضا، مدیران، مشخصات و دسترسی‌ها'), trailing: const Icon(Icons.chevron_left), onTap: openManagement),
-        const Divider(height: 1),
-        ListTile(leading: Icon(owner ? Icons.delete_forever_rounded : Icons.logout_rounded), title: Text(owner ? 'حذف کامل گروه' : 'خروج از گروه', style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(owner ? 'برای همه حذف می‌شود' : 'فقط شما خارج می‌شوید'), onTap: owner ? deleteGroup : leaveGroup),
-      ])),
-      if (busy) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
-    ]));
+    ));
   }
 }
 
@@ -1270,13 +1387,13 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           Card(
             clipBehavior: Clip.antiAlias,
             child: SwitchListTile(
-              secondary: const Icon(Icons.public_rounded),
-              title: const Text('گروه عمومی'),
-              subtitle: Text(g['is_public'] == true
-                  ? 'گروه در جستجو و لینک عمومی قابل پیدا کردن است.'
-                  : 'فقط با دعوت یا لینک خصوصی می‌توان وارد گروه شد.'),
-              value: g['is_public'] == true,
-              onChanged: canEditGroup && !busy ? changePublicVisibility : null,
+              secondary: const Icon(Icons.admin_panel_settings_rounded),
+              title: const Text('فقط مدیران پیام بدهند'),
+              subtitle: Text(g['only_admins_can_post'] == true
+                  ? 'ارسال پیام و رسانه فقط برای مالک و مدیران فعال است.'
+                  : 'همه اعضای مجاز گروه می‌توانند پیام و رسانه بفرستند.'),
+              value: g['only_admins_can_post'] == true,
+              onChanged: canEditGroup && !busy ? (value) => updateSettings(adminsPost: value) : null,
             ),
           ),
           if (canManageInvite) ...[
