@@ -78,6 +78,13 @@ jobs:
           ET.register_namespace("android", android)
           tree = ET.parse(manifest)
           root = tree.getroot()
+          # Android haptic feedback uses the platform vibrator service.
+          permission = "android.permission.VIBRATE"
+          if not any(
+              node.tag == "uses-permission" and node.get(f"{{{android}}}name") == permission
+              for node in root.findall("uses-permission")
+          ):
+              ET.SubElement(root, "uses-permission", {f"{{{android}}}name": permission})
           activity = next(
               (node for node in root.iter("activity")
                if node.get(f"{{{android}}}name", "").endswith("MainActivity")),
