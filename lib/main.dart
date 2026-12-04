@@ -7068,7 +7068,10 @@ class _HomePageState extends State<HomePage> {
         color: selected ? scheme.primary : scheme.surfaceContainerHighest.withValues(alpha: dark ? .62 : .86),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         child: InkWell(
-          onTap: onTap,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
           borderRadius: BorderRadius.circular(14),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -7169,6 +7172,14 @@ class _HomePageState extends State<HomePage> {
           reverse: true,
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 5),
           children: [
+            filterChip(label: trUi('مخاطبین'), icon: Icons.contacts_rounded, selected: false, onTap: () => setState(() {
+              showContacts = true;
+              selectedFolderId = null;
+              selectedFilter = 0;
+              _contactsFuture = null;
+              _homeChromeVisible = true;
+              _chatTopGlowVisible = true;
+            })),
             filterChip(label: trUi('همه'), icon: Icons.forum_rounded, selected: selectedFilter == 0 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 0; })),
             filterChip(label: trUi('خصوصی'), icon: Icons.person_rounded, selected: selectedFilter == 1 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 1; })),
             filterChip(label: trUi('گروه‌ها'), icon: Icons.groups_rounded, selected: selectedFilter == 2 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 2; })),
