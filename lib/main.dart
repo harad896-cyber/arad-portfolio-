@@ -11406,29 +11406,58 @@ class _ChatPageState extends State<ChatPage> {
   bool _canModerateConversation = false;
   bool _chatTypeReady = false;
   bool _groupOnlyAdminsCanPost = false;
+  String _channelMode = 'one_way';
   ConversationAccess? _conversationAccess;
   String? _lastSecureInviteUrl;
   String? _lastSecureInviteId;
   bool get _canReactInConversation => _chatType == 'direct' || _conversationAccess?.can('react') == true;
+  bool get _isConversationManager =>
+      _conversationAccess?.role == 'owner' || _conversationAccess?.role == 'admin';
+
   bool get _canPostToConversation {
     if (!_chatTypeReady) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
     final access = _conversationAccess;
-    if (access == null || !access.can('send_messages')) return false;
-    // A channel is a broadcast feed: subscribers and moderators never get
-    // the composer, even if an old role-matrix row accidentally grants SEND.
-    if (_chatType == 'channel') return access.role == 'owner' || access.role == 'admin';
-    if (_groupOnlyAdminsCanPost) return access.role == 'owner' || access.role == 'admin';
-    return true;
+    if (access == null) return false;
+    if (_isConversationManager) return true;
+    if (_chatType == 'channel') {
+      return _channelMode == 'two_way' &&
+          (access.can('send_messages') || access.can('send_media'));
+    }
+    return !_groupOnlyAdminsCanPost &&
+        (access.can('send_messages') || access.can('send_media') ||
+         access.can('send_stickers_gifs'));
   }
+
+  bool get _canSendText {
+    if (!_chatTypeReady) return false;
+    if (_chatType != 'group' && _chatType != 'channel') return true;
+    final access = _conversationAccess;
+    if (access == null) return false;
+    if (_isConversationManager) return true;
+    if (_chatType == 'channel' && _channelMode != 'two_way') return false;
+    if (_chatType == 'group' && _groupOnlyAdminsCanPost) return false;
+    return access.can('send_messages');
+  }
+
   bool get _canSendMedia {
     if (!_chatTypeReady) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
     final access = _conversationAccess;
-    if (access == null || !access.can('send_media')) return false;
-    if (_chatType == 'channel') return access.role == 'owner' || access.role == 'admin';
-    if (_groupOnlyAdminsCanPost) return access.role == 'owner' || access.role == 'admin';
-    return true;
+    if (access == null) return false;
+    if (_isConversationManager) return true;
+    if (_chatType == 'channel' && _channelMode != 'two_way') return false;
+    if (_chatType == 'group' && _groupOnlyAdminsCanPost) return false;
+    return access.can('send_media');
+  }
+
+  bool get _canSendStickersGifs {
+    if (!_chatTypeReady) return false;
+    if (_chatType != 'group' && _chatType != 'channel') return true;
+    if (_isConversationManager) return true;
+    if (_chatType == 'channel') return _channelMode == 'two_way' && (_conversationAccess?.can('send_media') ?? false);
+    if (_groupOnlyAdminsCanPost) return false;
+    return _conversationAccess?.can('send_stickers_gifs') ?? false;
   }
   String? _localChatTitle;
   String _groupAvatarUrl = '';
@@ -11564,7 +11593,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _deliverOfflineMessage(Map<String, dynamic> item) async {
-    if (!_canPostToConversation) throw StateError('مجوز ارسال پیام متنی در این گفتگو فعال نیست.');
+    if (!_canSendText) throw StateError('مجوز ارسال پیام متنی در این گفتگو فعال نیست.');
     final clientId = item['client_message_id']?.toString() ?? '';
     if (clientId.isEmpty) return;
     final payload = <String, dynamic>{
@@ -11624,7 +11653,9 @@ class _ChatPageState extends State<ChatPage> {
     final targetConversationId = conversationId ?? widget.id;
     if (targetConversationId == widget.id &&
         (!_canPostToConversation ||
-         (messageType.toLowerCase() != 'text' && messageType.toLowerCase() != 'system' && !_canSendMedia))) {
+         ((messageType.toLowerCase() == 'text' || messageType.toLowerCase() == 'system') && !_canSendText) ||
+         (const {'sticker','stickers','gif','giphy','animation'}.contains(messageType.toLowerCase()) && !_canSendStickersGifs) ||
+         (!const {'text','system','sticker','stickers','gif','giphy','animation'}.contains(messageType.toLowerCase()) && !_canSendMedia))) {
       throw StateError('مجوز ارسال این نوع پیام در این گفتگو فعال نیست.');
     }
     final clientId = clientMessageId ?? _newClientMessageId();
@@ -12311,13 +12342,14 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _loadChatType() async {
     try {
       final r = await supabase.from('conversations')
-          .select('type,only_admins_can_post').eq('id', widget.id).maybeSingle()
+          .select('type,only_admins_can_post,channel_mode').eq('id', widget.id).maybeSingle()
           .timeout(const Duration(seconds: 6));
       if (!mounted || r == null) return;
       final resolvedType = (r['type'] ?? 'direct').toString();
       setState(() {
         _chatType = resolvedType;
         _groupOnlyAdminsCanPost = resolvedType == 'group' && r['only_admins_can_post'] == true;
+        _channelMode = resolvedType == 'channel' ? (r['channel_mode'] ?? 'one_way').toString() : 'one_way';
         _canManageConversation = false;
         _canModerateConversation = false;
         _conversationAccess = null;
@@ -12342,6 +12374,7 @@ class _ChatPageState extends State<ChatPage> {
         _canModerateConversation = false;
         _conversationAccess = null;
         _groupOnlyAdminsCanPost = false;
+        _channelMode = 'one_way';
         _chatTypeReady = false;
       });
     }
@@ -13180,7 +13213,7 @@ class _ChatPageState extends State<ChatPage> {
     final value = text.text.trim();
     final uid = supabase.auth.currentUser?.id;
     if (value.isEmpty || sending || uid == null) return;
-    if (!_canPostToConversation) {
+    if (!_canSendText) {
       showMsg(context, 'مجوز ارسال پیام متنی در این گفتگو فعال نیست.');
       return;
     }
@@ -16333,7 +16366,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _focusPostComposer() {
-    if (!_canPostToConversation) return;
+    if (!_canSendText) return;
     _composerFocus.requestFocus();
     _scrollToLatestForKeyboard();
   }
@@ -16795,7 +16828,7 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
               ),
-            if (!recordingVoice && _canPostToConversation && !_composerFocus.hasFocus)
+            if (!recordingVoice && _canSendText && !_composerFocus.hasFocus)
               SizedBox(
                 height: 44,
                 child: ListView(
@@ -16955,7 +16988,7 @@ class _ChatPageState extends State<ChatPage> {
                               shape: CircleBorder(),
                               padding: const EdgeInsets.all(10),
                             ),
-                            onPressed: _canPostToConversation ? _showChatEmojiPicker : null,
+                            onPressed: _canSendStickersGifs ? _showChatEmojiPicker : null,
                             tooltip: trUi('باز کردن پنل ایموجی و استیکرها'),
                             icon: Icon(Icons.emoji_emotions_rounded, color: scheme.primary),
                           ),
@@ -16963,7 +16996,7 @@ class _ChatPageState extends State<ChatPage> {
                             child: TextField(
                               controller: text,
                               focusNode: _composerFocus,
-                              readOnly: !_canPostToConversation,
+                              readOnly: !_canSendText,
                               contextMenuBuilder: (context, editableTextState) {
                                 final selection = text.selection;
                                 final hasSelection = selection.isValid &&
@@ -17055,7 +17088,7 @@ class _ChatPageState extends State<ChatPage> {
                                 );
                               },
                               onSubmitted: (_) {
-                                if (_enterToSend && !sending && _canPostToConversation) {
+                                if (_enterToSend && !sending && _canSendText) {
                                   unawaited(sendText());
                                 }
                               },
@@ -17074,7 +17107,7 @@ class _ChatPageState extends State<ChatPage> {
                                   ? TextInputAction.send
                                   : TextInputAction.newline,
                               decoration: InputDecoration(
-                                hintText: _canPostToConversation ? trUi('پیام خود را بنویسید…') : 'فقط مالک و مدیران کانال می‌توانند پست منتشر کنند',
+                                hintText: _canSendText ? trUi('پیام خود را بنویسید…') : (_canPostToConversation ? 'ارسال پیام متنی برای اعضا غیرفعال است' : 'ارسال در این گفتگو مجاز نیست'),
                                 filled: true,
                                 fillColor: Colors.transparent,
                                 hintStyle: TextStyle(
@@ -17116,7 +17149,7 @@ class _ChatPageState extends State<ChatPage> {
                                 visualDensity: VisualDensity.compact,
                                 padding: const EdgeInsets.all(11),
                               ),
-                              onPressed: sending || !_canPostToConversation ? null : sendText,
+                              onPressed: sending || !_canSendText ? null : sendText,
                               icon: sending
                                   ? SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                                   : Icon(Icons.send_rounded, size: 24),
