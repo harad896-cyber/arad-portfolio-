@@ -863,32 +863,111 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
       ])),
     );
     final x = c!;
+    final scheme = Theme.of(context).colorScheme;
+    final channelDescription = (x['description'] ?? '').toString().trim();
+    final channelUsername = (x['username'] ?? '').toString().trim();
+    final staffCount = _adminCount + _moderatorCount;
     return Scaffold(
       appBar: AppBar(title: const Text('مدیریت کانال')),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
           Card(
-            child: ListTile(
-              leading: GestureDetector(
-                onTap: canEditChannel && !busy ? changeAvatar : null,
-                child: CircleAvatar(
-                  radius: 26,
-                  backgroundImage: (x['avatar_url'] ?? '').toString().isEmpty
-                      ? null
-                      : NetworkImage(x['avatar_url'].toString()),
-                  child: (x['avatar_url'] ?? '').toString().isEmpty
-                      ? const Icon(Icons.campaign_rounded)
-                      : null,
+            clipBehavior: Clip.antiAlias,
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [
+                    scheme.primaryContainer.withValues(alpha: .72),
+                    scheme.surface,
+                  ],
                 ),
               ),
-              title: Text((x['title'] ?? widget.title).toString(),
-                  style: const TextStyle(fontWeight: FontWeight.w900)),
-              subtitle: Text('$_subscriberCount مشترک • $_adminCount مدیر • ${x['is_public'] == true ? 'عمومی' : 'خصوصی'}'),
-              trailing: IconButton(
-                tooltip: 'ویرایش مشخصات',
-                onPressed: canEditChannel && !busy ? edit : null,
-                icon: const Icon(Icons.edit_outlined),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      GestureDetector(
+                        onTap: canEditChannel && !busy ? changeAvatar : null,
+                        child: CircleAvatar(
+                          radius: 28,
+                          backgroundColor: scheme.surface,
+                          backgroundImage: (x['avatar_url'] ?? '').toString().isEmpty
+                              ? null
+                              : NetworkImage(x['avatar_url'].toString()),
+                          child: (x['avatar_url'] ?? '').toString().isEmpty
+                              ? Icon(Icons.campaign_rounded, color: scheme.primary, size: 27)
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              (x['title'] ?? widget.title).toString(),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              channelUsername.isEmpty
+                                  ? (x['is_public'] == true ? 'کانال عمومی' : 'کانال خصوصی')
+                                  : '@$channelUsername',
+                              textDirection: TextDirection.ltr,
+                              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'ویرایش مشخصات',
+                        onPressed: canEditChannel && !busy ? edit : null,
+                        icon: const Icon(Icons.edit_outlined),
+                      ),
+                    ],
+                  ),
+                  if (channelDescription.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      channelDescription,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(Icons.people_alt_outlined, size: 16),
+                        label: Text('$_subscriberCount مشترک'),
+                      ),
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(Icons.admin_panel_settings_outlined, size: 16),
+                        label: Text('$staffCount مدیر و ناظر'),
+                      ),
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: Icon(
+                          x['is_public'] == true ? Icons.public_rounded : Icons.lock_outline_rounded,
+                          size: 16,
+                        ),
+                        label: Text(x['is_public'] == true ? 'عمومی' : 'خصوصی'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
