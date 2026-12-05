@@ -11476,10 +11476,15 @@ class _ChatPageState extends State<ChatPage> {
     final access = _conversationAccess;
     if (access == null) return false;
     if (_isConversationManager) return true;
+
+    // Channel publishing is role-based, never inferred from two-way comments.
     if (_chatType == 'channel') {
-      return _channelMode == 'two_way' &&
-          (access.can('send_messages') || access.can('send_media'));
+      if (access.role != 'publisher') return false;
+      return access.can('send_messages') ||
+          access.can('send_media') ||
+          access.can('send_stickers_gifs');
     }
+
     return !_groupOnlyAdminsCanPost &&
         (access.can('send_messages') || access.can('send_media') ||
          access.can('send_stickers_gifs'));
@@ -11491,8 +11496,11 @@ class _ChatPageState extends State<ChatPage> {
     final access = _conversationAccess;
     if (access == null) return false;
     if (_isConversationManager) return true;
-    if (_chatType == 'channel' && _channelMode != 'two_way') return false;
-    if (_chatType == 'group' && _groupOnlyAdminsCanPost) return false;
+
+    if (_chatType == 'channel') {
+      return access.role == 'publisher' && access.can('send_messages');
+    }
+    if (_groupOnlyAdminsCanPost) return false;
     return access.can('send_messages');
   }
 
@@ -11502,18 +11510,26 @@ class _ChatPageState extends State<ChatPage> {
     final access = _conversationAccess;
     if (access == null) return false;
     if (_isConversationManager) return true;
-    if (_chatType == 'channel' && _channelMode != 'two_way') return false;
-    if (_chatType == 'group' && _groupOnlyAdminsCanPost) return false;
+
+    if (_chatType == 'channel') {
+      return access.role == 'publisher' && access.can('send_media');
+    }
+    if (_groupOnlyAdminsCanPost) return false;
     return access.can('send_media');
   }
 
   bool get _canSendStickersGifs {
     if (!_chatTypeReady) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
+    final access = _conversationAccess;
+    if (access == null) return false;
     if (_isConversationManager) return true;
-    if (_chatType == 'channel') return _channelMode == 'two_way' && (_conversationAccess?.can('send_media') ?? false);
+
+    if (_chatType == 'channel') {
+      return access.role == 'publisher' && access.can('send_media');
+    }
     if (_groupOnlyAdminsCanPost) return false;
-    return _conversationAccess?.can('send_stickers_gifs') ?? false;
+    return access.can('send_stickers_gifs');
   }
   String? _localChatTitle;
   String _groupAvatarUrl = '';
