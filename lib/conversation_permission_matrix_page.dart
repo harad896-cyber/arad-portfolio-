@@ -19,6 +19,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
   bool saving = false;
   bool allowReactions = true;
   bool commentsEnabled = false;
+  String channelMode = 'one_way';
   String whoCanReact = 'all_members';
   String whoCanComment = 'all_members';
 
@@ -63,9 +64,11 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
         db.from('conversation_settings')
             .select('allow_reactions,who_can_react,comments_enabled,who_can_comment')
             .eq('conversation_id', widget.conversationId).maybeSingle(),
+        db.from('conversations').select('channel_mode').eq('id', widget.conversationId).maybeSingle(),
       ]);
       final list = List<Map<String,dynamic>>.from(results[0] as List);
       final settings = results[1] as Map?;
+      final conversation = results[2] as Map?;
       final pending = a.can('approve_join')
           ? List<Map<String,dynamic>>.from(await db.rpc('list_conversation_join_requests', params: {'p_conversation_id': widget.conversationId}) as List)
           : <Map<String,dynamic>>[];
@@ -77,6 +80,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
         allowReactions = settings?['allow_reactions'] != false;
         whoCanReact = (settings?['who_can_react'] ?? 'all_members').toString();
         commentsEnabled = settings?['comments_enabled'] == true;
+        channelMode = (conversation?['channel_mode'] ?? 'one_way').toString();
         whoCanComment = (settings?['who_can_comment'] ?? 'all_members').toString();
         loading = false;
       });
@@ -88,7 +92,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
   bool valueOf(String role, String key) => rows.any((r) => r['role'] == role && r['permission_key'] == key && r['enabled'] == true);
 
   bool _channelRoleLocked(String role, String key, bool isChannel) {
-    if (!isChannel) return false;
+    if (!isChannel || channelMode == 'two_way') return false;
     const adminOnly = {
       'send_messages','send_media','add_members','remove_members',
       'create_invite_link','revoke_invite_link','pin_messages',
@@ -165,7 +169,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
           children: [
             Text(widget.title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
             const SizedBox(height: 6),
-            Text(isChannel ? 'در کانال فقط مالک و مدیر اجازه انتشار دارند. این محدودیت در دیتابیس هم اعمال می‌شود.' : 'مجوزهای اعضای گروه مستقل از مجوزهای کانال ذخیره می‌شوند.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            Text(isChannel ? (channelMode == 'two_way' ? 'کانال دوطرفه است؛ مشترکان امکان ارسال دارند و اختیارات مدیریتی جداگانه باقی می‌ماند.' : 'در کانال یک‌طرفه فقط مالک و مدیر اجازه انتشار دارند. این محدودیت در دیتابیس هم اعمال می‌شود.') : 'مجوزهای اعضای گروه مستقل از مجوزهای کانال ذخیره می‌شوند.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             const SizedBox(height: 12),
             Card(
               child: Padding(
