@@ -139,7 +139,12 @@ jobs:
           test -n "$APP_ID"
           echo "Verified application ID: $APP_ID"
           # Samsung phones use ARM64; reject APKs missing native phone libraries.
-          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/libflutter.so          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/libflutter.so$'
+          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/libapp.so$'
+          unzip -Z1 "$APK" | grep -q '^lib/armeabi-v7a/libflutter.so$'
+          echo "Verified ARM64 and ARMv7 native libraries"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
+          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
           sha256sum "$APK" | tee "$APK.sha256"
           cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
           (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
