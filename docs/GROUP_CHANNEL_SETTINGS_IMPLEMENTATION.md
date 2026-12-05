@@ -7,7 +7,7 @@ This is a native Gapresan implementation. It does not reuse Soroush source code,
 - Channel management and publication controls: lib/channel_management.dart
 - Channel creation form: ChannelCreatePage in lib/main.dart
 - Shared permission-matrix viewer: lib/conversation_permission_matrix_page.dart
-- Database enforcement: additive migrations in supabase/migrations/2026120512*.sql, 2026120513*.sql, and 20261205134500_track_group_member_inviter.sql
+- Database enforcement: additive migrations in supabase/migrations/2026120512*.sql, 2026120513*.sql, and 20261205134500_track_group_member_inviter.sql and 20261205140000_preserve_partial_group_composer_access.sql
 
 ## Permission matrix
 
@@ -45,7 +45,7 @@ The role matrix is supplemented by per-user permission overrides for each group 
 ## Test checklist
 
 ### Group
-- [ ] Create a group and add members; the 500th membership succeeds and the 501st is rejected.
+- [ ] Create a group and add members; the group can contain at most 500 total members, including the owner; the 501st is rejected.
 - [ ] Turn off text only: ordinary members cannot send text, but can still send media/stickers if those switches remain on.
 - [ ] Turn off media only: text and stickers still work; media/file insert is rejected by the database.
 - [ ] Turn off stickers/GIF only: text and media still work; sticker/GIF insert is rejected.
