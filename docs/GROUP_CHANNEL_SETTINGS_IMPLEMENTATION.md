@@ -14,7 +14,7 @@ This is a native Gapresan implementation. It does not reuse Soroush source code,
 | Action | Owner | Admin | Moderator | Group member | Channel subscriber |
 |---|---|---|---|---|---|
 | Change group/channel owner settings | Yes | No | No | No | No |
-| Publish in one-way channel | Yes | Yes | No | — | No |
+| Publish in one-way channel | Yes | No | No | — | No |
 | Publish in two-way channel | Yes | Yes | No | — | Yes |
 | Group text | Yes | Yes | According to group policy | group_allow_member_text | — |
 | Group media | Yes | Yes | According to group policy | group_allow_member_media | — |
@@ -38,7 +38,7 @@ The role matrix is supplemented by per-user permission overrides for each group 
 ## Channel behavior
 - Creation requires a unique ID of 6–64 lowercase ASCII characters matching ^[a-z0-9._]{6,64}$.
 - The owner selects one-way or two-way publication at creation.
-- In one-way mode, only owner/admin can publish. In two-way mode, subscribers also receive send permissions through the server permission resolver, RLS policy, and message trigger.
+- In one-way mode, only the channel creator/owner can publish; appointed admins can manage only the controls granted to them.  In two-way mode, subscribers also receive send permissions through the server permission resolver, RLS policy, and message trigger.
 - The channel owner can change its ID, mode, and external-mapping flag. These actions are audited.
 - The external-mapping switch is a configuration flag only. Actual cross-messenger delivery still needs provider-specific adapters, credentials, webhook handling, and retry/monitoring; this change does not claim external delivery is complete.
 
@@ -57,7 +57,7 @@ The role matrix is supplemented by per-user permission overrides for each group 
 
 ### Channel
 - [ ] Channel creation rejects missing/short/long/uppercase/invalid IDs and duplicate IDs.
-- [ ] One-way channel rejects subscriber text and media inserts at RLS/trigger level.
+- [ ] One-way channel rejects admin and subscriber text/media/sticker inserts at RLS/trigger level; only the creator can publish.
 - [ ] Two-way channel permits subscriber text/media and continues to reserve management controls for owner/admin.
 - [ ] Only the owner can edit ID, publication mode, and external-mapping flag.
 - [ ] Channel settings and role changes write audit rows.
