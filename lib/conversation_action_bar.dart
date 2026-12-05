@@ -55,12 +55,15 @@ class ConversationActionBar extends StatelessWidget {
       if (!isChannel)
         (icon: Icons.search_rounded, label: 'جستجو', action: onSearch, hint: null, selected: false),
       if (isChannel) ...[
-        // Keep the channel footer compact: publishing happens in the admin-only
-        // composer above, while subscriber actions stay limited to mute/invites.
+        // Channel subscribers never receive publishing controls here.
+        // Keep management actions concise and make channel information discoverable.
+        (icon: Icons.info_outline_rounded, label: 'اطلاعات کانال', action: onInfo, hint: null, selected: false),
         if (canManageInvite)
           (icon: Icons.link_rounded, label: 'مدیریت لینک دعوت', action: onInvite, hint: null, selected: false),
         if (canCopyInvite)
           (icon: Icons.copy_rounded, label: 'کپی لینک', action: onCopyLink, hint: null, selected: false),
+        if (onShare != null)
+          (icon: Icons.share_rounded, label: 'اشتراک‌گذاری', action: onShare, hint: null, selected: false),
       ] else ...[
         if (onMembers != null)
           (icon: Icons.people_alt_rounded, label: 'اعضا', action: onMembers, hint: null, selected: false),
