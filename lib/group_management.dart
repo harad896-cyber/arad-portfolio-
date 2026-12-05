@@ -682,7 +682,6 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
               ),
               title: Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text('${(profile['username'] ?? '').toString().isEmpty ? '' : '@${profile['username']} • '}$role'),
-              onLongPress: busy ? null : () => showMemberActions(id, member['role']?.toString() ?? 'member'),
               trailing: profile['is_verified'] == true
                 ? Icon(Icons.verified_rounded, color: Theme.of(context).colorScheme.primary, size: 19)
                 : null,
