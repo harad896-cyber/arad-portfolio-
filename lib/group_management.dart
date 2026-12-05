@@ -635,6 +635,22 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
 
 
   Widget _membersTab() {
+    if (group?['group_hide_members'] == true && !admin) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.visibility_off_rounded, size: 42),
+              SizedBox(height: 12),
+              Text('فهرست اعضای این گروه توسط مالک پنهان شده است.',
+                textAlign: TextAlign.center),
+            ],
+          ),
+        ),
+      );
+    }
     final query = _memberSearchQuery.trim().toLowerCase();
     final visibleMembers = members.where((member) {
       final id = member['user_id'].toString();
