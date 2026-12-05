@@ -7042,6 +7042,58 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<void> _openGlobalSearch() async {
+    final result = await showSearch<Map<String, dynamic>?>(
+      context: context,
+      delegate: GlobalSearchDelegate(),
+    );
+    if (result == null || !mounted) return;
+
+    try {
+      final kind = result['_kind']?.toString() ?? '';
+      String conversationId = '';
+      String title = '';
+
+      if (kind == 'user') {
+        conversationId = await _ensureDirectConversationForUser(result) ?? '';
+        title = (result['display_name'] ?? result['username'] ?? 'گفتگوی شخصی').toString();
+      } else if (kind == 'chat') {
+        conversationId = (result['id'] ?? '').toString();
+        title = (result['title'] ?? 'گفتگو').toString();
+      } else if (kind == 'message') {
+        conversationId = (result['conversation_id'] ?? '').toString();
+        final row = await supabase
+            .from('conversations')
+            .select('id,type,title')
+            .eq('id', conversationId)
+            .maybeSingle();
+        final type = (row?['type'] ?? 'direct').toString();
+        title = (row?['title'] ?? (type == 'group'
+            ? 'گروه'
+            : type == 'channel'
+                ? 'کانال'
+                : 'گفتگوی خصوصی')).toString();
+      }
+
+      if (conversationId.isEmpty || conversationId == 'null') {
+        showMsg(context, 'گفتگو از نتیجهٔ جستجو باز نشد. دوباره تلاش کنید.');
+        return;
+      }
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ChatPage(id: conversationId, title: title),
+        ),
+      );
+      if (mounted) unawaited(load());
+    } catch (error) {
+      if (mounted) {
+        showMsg(context, 'بازکردن نتیجهٔ جستجو ناموفق بود: ${_friendlyError(error.toString())}');
+      }
+    }
+  }
+
   Future<void> createDirect() async {
     final result = await showSearch<Map<String, dynamic>?>(context: context, delegate: UserSearchDelegate());
     if (result == null) return;
@@ -7502,6 +7554,12 @@ class _HomePageState extends State<HomePage> {
             SizedBox(height: 2),
             Text(selectedFilter == 5 ? trUi('آرشیو گفتگوها') : '${filteredChats.length} ${trUi('گفتگو')}', style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
           ])),
+          actionButton(
+            icon: Icons.search_rounded,
+            tooltip: trUi('جستجوی سراسری'),
+            onTap: _openGlobalSearch,
+          ),
+          const SizedBox(width: 8),
           PopupMenuButton<String>(
             tooltip: trUi('منوی اصلی'),
             padding: EdgeInsets.zero,
@@ -10864,7 +10922,15 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
   Widget buildSuggestions(BuildContext context) => _results(context);
 
   Future<Map<String,dynamic>> _search(String value) async {
-    final q = value.trim();
+    // Remove PostgREST filter grammar characters before interpolating the
+    // value into the profile OR filter. Keep Persian/Arabic letters and
+    // normal username characters supported by GapResan.
+    var q = value
+        .trim()
+        .replaceAll(RegExp(r'[^A-Za-z0-9_\u0600-\u06FF\s-]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (q.length > 80) q = q.substring(0, 80);
     if (q.isEmpty) return {'messages': <Map<String,dynamic>>[], 'users': <Map<String,dynamic>>[], 'chats': <Map<String,dynamic>>[], 'public_chats': <Map<String,dynamic>>[]};
     final uid = supabase.auth.currentUser?.id;
     if (uid == null) return {'messages': <Map<String,dynamic>>[], 'users': <Map<String,dynamic>>[], 'chats': <Map<String,dynamic>>[], 'public_chats': <Map<String,dynamic>>[]};
