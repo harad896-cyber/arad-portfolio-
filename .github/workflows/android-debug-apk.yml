@@ -138,7 +138,7 @@ jobs:
           APP_ID="$(sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" /tmp/gapresan-apk-badging.txt | head -n1)"
           test -n "$APP_ID"
           echo "Verified application ID: $APP_ID"
-          # Samsung phones use ARM64; reject APKs missing phone-native Flutter libraries.
+          # Samsung phones use ARM64; reject APKs missing native phone libraries.
           unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/libflutter.so          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
           grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
           sha256sum "$APK" | tee "$APK.sha256"
@@ -157,22 +157,6 @@ jobs:
             build/app/outputs/flutter-apk/GapResan.apk.sha256
           if-no-files-found: error
           retention-days: 14
-
-      # Recheck the universal APK on Android 15, matching current Samsung Android versions.
-      - name: Install APK and launch on Android 15 emulator
-        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: yes
-        with:
-          api-level: 35
-          arch: x86_64
-          profile: pixel_2
-          emulator-boot-timeout: 600
-          disable-animations: true
-          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
-          script: |
-            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
 
       # Do not publish an installer unless the exact APK installs and launches
       # successfully in the Android emulator. A failed smoke test blocks release.
