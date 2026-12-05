@@ -10135,7 +10135,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   Map<String,dynamic> group = {};
   List<Map<String,dynamic>> members = [];
   String myRole = 'member';
-  bool canEditRules = false, canManageMembers = false, canAddMembers = false, canRemoveMembers = false;
+  bool canEditRules = false, canManageMembers = false, canAddMembers = false, canRemoveMembers = false, canModerateMembers = false;
   bool get isCreator => group['created_by']?.toString() == supabase.auth.currentUser?.id;
 
   @override void initState() { super.initState(); _load(); }
@@ -10148,7 +10148,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     try {
       final groupRows = await Future.wait<dynamic>([
         supabase.from('conversations').select().eq('id', widget.conversationId).single(),
-        supabase.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id', widget.conversationId),
+        supabase.from('conversation_members').select('user_id,role,joined_at,added_by').eq('conversation_id', widget.conversationId),
       ]);
       final c = Map<String,dynamic>.from(groupRows[0] as Map);
       final rows = List<Map<String,dynamic>>.from(groupRows[1] as List);
@@ -10173,7 +10173,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       setState(() {
         group=Map<String,dynamic>.from(c); members=enriched; myRole=resolvedRole; loadError=null;
         canAddMembers=access.can('add_members');
-        canRemoveMembers=access.can('remove_members');
+        canModerateMembers=access.can('remove_members');
+        canRemoveMembers=canModerateMembers || enriched.any((m) => m['added_by']?.toString() == supabase.auth.currentUser?.id);
         canManageMembers=canAddMembers || canRemoveMembers;
         canEditRules=access.can('edit_group_info');
         loading=false;
@@ -10357,6 +10358,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     final targetId = (member['user_id'] ?? '').toString();
     final targetRole = (member['role'] ?? 'member').toString();
     final uid = supabase.auth.currentUser?.id;
+    final canRemoveTarget = canModerateMembers || member['added_by']?.toString() == uid;
     if (targetId.isEmpty || targetId == uid || targetId == group['created_by']?.toString() || targetRole == 'owner') {
       showMsg(context, 'حساب خودت یا مالک اصلی گروه قابل اخراج نیست.');
       return;
@@ -10369,10 +10371,10 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         ListTile(leading: avatar(profile), title: Text(name, style: TextStyle(fontWeight: FontWeight.w800)), subtitle: Text('@${profile['username'] ?? ''}')),
         ListTile(leading: Icon(Icons.person_outline_rounded), title: Text(trUi('مشاهده پروفایل')), onTap: () => Navigator.pop(sheet, 'profile')),
         if (isCreator) ListTile(leading: Icon(targetRole == 'admin' ? Icons.person_rounded : Icons.admin_panel_settings_rounded), title: Text(targetRole == 'admin' ? 'عزل از مدیریت' : 'تعیین به‌عنوان مدیر'), onTap: () => Navigator.pop(sheet, 'role')),
-        if (canRemoveMembers) ...[
+        if (canRemoveTarget)
           ListTile(leading: Icon(Icons.person_remove_alt_1_rounded), title: Text(trUi('اخراج از گروه')), onTap: () => Navigator.pop(sheet, 'remove')),
+        if (canModerateMembers)
           ListTile(leading: Icon(Icons.block_rounded, color: Theme.of(sheet).colorScheme.error), title: Text(trUi('محروم کردن از گروه'), style: TextStyle(color: Theme.of(sheet).colorScheme.error)), onTap: () => Navigator.pop(sheet, 'ban')),
-        ],
       ])),
     );
     if (!mounted || action == null) return;
@@ -10404,7 +10406,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       }
       return;
     }
-    if (!canRemoveMembers) return;
+    if ((action == 'remove' && !canRemoveTarget) || (action == 'ban' && !canModerateMembers)) return;
     final reasonController = TextEditingController();
     final confirmed = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
       title: Text(action == 'ban' ? 'محروم کردن $name' : 'اخراج $name'),
