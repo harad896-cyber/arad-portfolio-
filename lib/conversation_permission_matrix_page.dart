@@ -22,6 +22,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
   String channelMode = 'one_way';
   String whoCanReact = 'all_members';
   String whoCanComment = 'all_members';
+  Map<String,bool> chatSettings = {};
 
   static const groupPermissions = <String,String>{
     'send_messages':'ارسال پیام',
@@ -88,10 +89,16 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
             .select('allow_reactions,who_can_react,comments_enabled,who_can_comment')
             .eq('conversation_id', widget.conversationId).maybeSingle(),
         db.from('conversations').select('channel_mode').eq('id', widget.conversationId).maybeSingle(),
+        db.from(a.type == 'channel' ? 'channel_settings' : 'group_settings')
+            .select('permission_code,enabled').eq('chat_id', widget.conversationId),
       ]);
       final list = List<Map<String,dynamic>>.from(results[0] as List);
       final settings = results[1] as Map?;
       final conversation = results[2] as Map?;
+      final loadedChatSettings = <String,bool>{
+        for (final item in List<Map<String,dynamic>>.from(results[3] as List))
+          item['permission_code'].toString(): item['enabled'] == true,
+      };
       final pending = a.can('approve_join')
           ? List<Map<String,dynamic>>.from(await db.rpc('list_conversation_join_requests', params: {'p_conversation_id': widget.conversationId}) as List)
           : <Map<String,dynamic>>[];
@@ -105,6 +112,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
         commentsEnabled = settings?['comments_enabled'] == true;
         channelMode = (conversation?['channel_mode'] ?? 'one_way').toString();
         whoCanComment = (settings?['who_can_comment'] ?? 'all_members').toString();
+        chatSettings = loadedChatSettings;
         loading = false;
       });
     } catch (e) {
@@ -175,6 +183,29 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
     }
   }
 
+
+  Future<void> setChatSetting(String key, bool enabled) async {
+    if (saving) return;
+    setState(() => saving = true);
+    try {
+      await ConversationSecurityService(db).setChatPermissionSetting(
+        widget.conversationId, key, enabled,
+      );
+      if (!mounted) return;
+      setState(() => chatSettings[key] = enabled);
+      await load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('محدودیت گفتگو در سرور ذخیره شد.')),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('ذخیره محدودیت ناموفق بود: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   Future<void> reviewRequest(String id, bool approve) async {
     try {
       await db.rpc('review_conversation_join_request', params: {'p_request_id': id, 'p_approve': approve});
@@ -191,6 +222,28 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
     final isChannel = access?.type == 'channel';
     final roles = isChannel ? const ['admin','publisher','subscriber'] : const ['admin','member'];
     final permissionEntries = isChannel ? channelPermissions.entries : groupPermissions.entries;
+    final settingLabels = isChannel
+      ? const <String,String>{
+          'send_messages':'فعال‌بودن انتشار پیام',
+          'send_media':'فعال‌بودن انتشار رسانه',
+          'edit_channel_info':'اجازه ویرایش اطلاعات کانال',
+          'create_invite_link':'فعال‌بودن لینک دعوت',
+          'pin_messages':'فعال‌بودن سنجاق پست',
+          'react':'فعال‌بودن واکنش‌ها',
+          'comment':'فعال‌بودن دیدگاه‌ها',
+          'toggle_comments':'امکان مدیریت دیدگاه‌ها',
+          'cross_post':'فعال‌بودن نگاشت',
+        }
+      : const <String,String>{
+          'send_messages':'فعال‌بودن ارسال پیام',
+          'send_media':'فعال‌بودن ارسال رسانه',
+          'send_stickers':'فعال‌بودن استیکر',
+          'add_members':'امکان افزودن عضو',
+          'create_invite_link':'فعال‌بودن لینک دعوت',
+          'pin_messages':'فعال‌بودن سنجاق پیام',
+          'mention_all':'فعال‌بودن منشن همه',
+          'lock_group':'امکان قفل گروه',
+        };
     return Scaffold(
       appBar: AppBar(title: Text('مجوزهای ${isChannel ? 'کانال' : 'گروه'}')),
       body: loading ? const Center(child: CircularProgressIndicator()) : error != null
@@ -261,7 +314,27 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
               ),
             ),
             const SizedBox(height: 12),
-            if (access?.can('approve_join') == true) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('کلیدهای اصلی گفتگو', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                  const SizedBox(height: 4),
+                  Text('خاموش‌کردن هر گزینه دسترسی مربوطه را در سرور می‌بندد؛ مالک همچنان دسترسی مالکیتی خود را حفظ می‌کند.',
+                    style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                  for (final entry in settingLabels.entries)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(entry.value),
+                      value: chatSettings[entry.key] ?? true,
+                      onChanged: saving ? null : (value) => setChatSetting(entry.key, value),
+                    ),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (access?.can('approve_join') == true) [
               Card(child: ExpansionTile(
                 title: Text('درخواست‌های عضویت (${requests.length})', style: const TextStyle(fontWeight: FontWeight.w800)),
                 children: requests.isEmpty
