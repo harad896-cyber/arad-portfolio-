@@ -7409,9 +7409,13 @@ class _HomePageState extends State<HomePage> {
                 child: Align(
                   alignment: Alignment.topCenter,
                   heightFactor: _chatTopGlowVisible ? 1 : 0,
-                  child: LiveMotionBackdrop(
+                  child: Container(
                      height: 46,
-                     borderRadius: BorderRadius.circular(18),
+                     decoration: BoxDecoration(
+                       color: scheme.surfaceContainerLow,
+                       borderRadius: BorderRadius.circular(18),
+                       border: Border.all(color: scheme.outlineVariant.withValues(alpha: .48)),
+                     ),
                      child: const StoriesTray(),
                    ),
                 ),
@@ -7420,9 +7424,13 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ),
-      LiveMotionBackdrop(
+      Container(
         height: 64,
-        borderRadius: BorderRadius.circular(18),
+        decoration: BoxDecoration(
+          color: glass,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: scheme.outlineVariant.withValues(alpha: .48)),
+        ),
         child: Padding(
         padding: EdgeInsets.fromLTRB(16, _chatTopGlowVisible ? 8 : 5, 12, _chatTopGlowVisible ? 8 : 5),
         child: Row(children: [
@@ -7442,8 +7450,16 @@ class _HomePageState extends State<HomePage> {
               else if (value == 'folders') _openFolderManager();
               else if (value == 'all') setState(() { selectedFolderId = null; selectedFilter = 0; });
               else if (value == 'group') createGroup();
-              else if (value == 'join') _joinGroupByInviteCode();
-              else if (value == 'stories') Navigator.push(context, MaterialPageRoute(builder: (_) => StoriesPage()));
+              else if (value == 'channel') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => ChannelCreatePage()),
+                ).then((_) => load());
+              } else if (value == 'join') {
+                _joinGroupByInviteCode();
+              } else if (value == 'stories') {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => StoriesPage()));
+              }
             },
             itemBuilder: (_) => [
               PopupMenuItem(value: 'controls', child: ListTile(dense: true, leading: Icon(Icons.tune_rounded), title: Text(trUi('کنترل سریع برنامه')))),
@@ -7451,6 +7467,8 @@ class _HomePageState extends State<HomePage> {
               PopupMenuItem(value: 'folders', child: ListTile(dense: true, leading: Icon(Icons.folder_open_rounded), title: Text(trUi('مدیریت پوشه‌های گفتگو')))),
               PopupMenuItem(value: 'archive', child: ListTile(dense: true, leading: Icon(Icons.archive_outlined), title: Text(trUi('بایگانی')))),
               PopupMenuItem(value: 'group', child: ListTile(dense: true, leading: Icon(Icons.group_add_outlined), title: Text(trUi('ساخت گروه')))),
+              PopupMenuItem(value: 'channel', child: ListTile(dense: true, leading: Icon(Icons.campaign_outlined), title: Text(trUi('ساخت کانال')))),
+              PopupMenuItem(value: 'stories', child: ListTile(dense: true, leading: Icon(Icons.auto_awesome_outlined), title: Text(trUi('استوری‌ها')))),
               PopupMenuItem(value: 'join', child: ListTile(dense: true, leading: Icon(Icons.link_rounded), title: Text(trUi('پیوستن با لینک گروه')))),
             ],
           ),
