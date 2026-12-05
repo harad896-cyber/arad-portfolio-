@@ -334,7 +334,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
               ),
             ),
             const SizedBox(height: 12),
-            if (access?.can('approve_join') == true) [
+            if (access?.can('approve_join') == true) ...[
               Card(child: ExpansionTile(
                 title: Text('درخواست‌های عضویت (${requests.length})', style: const TextStyle(fontWeight: FontWeight.w800)),
                 children: requests.isEmpty
