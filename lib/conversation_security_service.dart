@@ -105,4 +105,12 @@ class ConversationSecurityService {
       'p_conversation_id': id, 'p_role': role, 'p_permission': permission, 'p_enabled': enabled,
     });
   }
+
+  Future<void> setChatPermissionSetting(String id, String permission, bool enabled) async {
+    await client.rpc('set_chat_permission_setting', params: {
+      'p_chat_id': id,
+      'p_permission_code': permission,
+      'p_enabled': enabled,
+    });
+  }
 }
