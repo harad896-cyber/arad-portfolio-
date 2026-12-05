@@ -87,7 +87,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       // Never infer add/edit rights from legacy UI flags or a partial member row.
       final initialReads = await Future.wait<dynamic>([
         db.from('conversations')
-            .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds')
+            .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds')
             .eq('id', widget.conversationId)
             .single(),
         db.from('conversation_members')
@@ -853,7 +853,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     try {
       final results = await Future.wait<dynamic>([
         db.from('conversations')
-            .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds')
+            .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds')
             .eq('id', widget.conversationId).single(),
         db.from('conversation_members')
             .select('user_id,role,joined_at')
@@ -1372,6 +1372,38 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     }
   }
 
+  Future<void> updatePostingRules({bool? text, bool? media, bool? stickersGifs}) async {
+    if (!canChangeGroupRules || group == null || busy) return;
+    final current = group!;
+    final allowText = text ?? current['group_allow_member_text'] != false;
+    final allowMedia = media ?? current['group_allow_member_media'] != false;
+    final allowStickers = stickersGifs ?? current['group_allow_member_stickers_gifs'] != false;
+    setState(() => busy = true);
+    try {
+      await db.rpc('set_group_posting_rules', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_allow_member_text': allowText,
+        'p_allow_member_media': allowMedia,
+        'p_allow_member_stickers_gifs': allowStickers,
+      });
+      final persisted = Map<String, dynamic>.from(await db.from('conversations')
+          .select('group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_post')
+          .eq('id', widget.conversationId).single());
+      if (persisted['group_allow_member_text'] != allowText ||
+          persisted['group_allow_member_media'] != allowMedia ||
+          persisted['group_allow_member_stickers_gifs'] != allowStickers) {
+        throw StateError('مجوزهای جدید از سرور تأیید نشدند.');
+      }
+      if (mounted) setState(() => group = {...current, ...persisted});
+      toast('قفل‌های ارسال گروه ذخیره شد.');
+    } catch (e) {
+      toast('تغییر اختیارات ارسال ناموفق بود: $e');
+      await load();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> updateSettings({String? title, String? description, String? username, bool? publicGroup, bool? approval, bool? adminsPost, bool? adminsAdd, bool? reactions, int? autoDeleteSeconds}) async {
     final changesRestrictedSettings = username != null || publicGroup != null || approval != null || adminsPost != null || adminsAdd != null || reactions != null || autoDeleteSeconds != null;
     if (!canEditGroup || (changesRestrictedSettings && !canChangeGroupRules) || group == null || busy) return;
@@ -1739,9 +1771,21 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               children: [
                 SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  title: const Text('ارسال پیام توسط اعضا'),
-                  value: g['only_admins_can_post'] != true,
-                  onChanged: canChangeGroupRules && !busy ? (v) => updateSettings(adminsPost: !v) : null,
+                  title: const Text('ارسال پیام متنی'),
+                  value: g['group_allow_member_text'] != false,
+                  onChanged: canChangeGroupRules && !busy ? (v) => updatePostingRules(text: v) : null,
+                ),
+                SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  title: const Text('ارسال رسانه و فایل'),
+                  value: g['group_allow_member_media'] != false,
+                  onChanged: canChangeGroupRules && !busy ? (v) => updatePostingRules(media: v) : null,
+                ),
+                SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  title: const Text('ارسال استیکر و GIF'),
+                  value: g['group_allow_member_stickers_gifs'] != false,
+                  onChanged: canChangeGroupRules && !busy ? (v) => updatePostingRules(stickersGifs: v) : null,
                 ),
                 SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
