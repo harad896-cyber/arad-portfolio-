@@ -177,7 +177,10 @@ jobs:
           unzip -t "$APK"
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
           unzip -Z1 "$APK" > /tmp/apk-files.txt
-          grep -q '^lib/arm64-v8a/libflutter.so
+          grep -q '^lib/arm64-v8a/libflutter.so$' /tmp/apk-files.txt
+          grep -q '^lib/arm64-v8a/libapp.so$' /tmp/apk-files.txt
+          grep -q '^lib/armeabi-v7a/libflutter.so$' /tmp/apk-files.txt
+          sha256sum "$APK" | tee "$APK.sha256"
       - name: Install APK and launch on Android 15 emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -191,15 +194,6 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
           script: |
             APK_PATH=build/app/outputs/flutter-apk/app-release.apk bash .github/scripts/android-smoke-test.sh
-      - name: Upload release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: arad-messenger-release-apk
-          path: |
-            build/app/outputs/flutter-apk/app-release.apk
-            build/app/outputs/flutter-apk/app-release.apk.sha256
-          if-no-files-found: error
-          retention-days: 14
       - name: Publish verified Android APK
         uses: softprops/action-gh-release@v3
         with:
@@ -207,7 +201,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: GapResan Samsung Test ${{ github.run_number }}
           body: |
-            Direct-install APK for Samsung/Android phones.
+            Direct-install APK for Android phones.
             Signed with the persistent GapResan test key; install directly, no ZIP extraction.
             Published only after archive/signature/ARM ABI checks and Android 15 emulator install + launch smoke test.
           prerelease: true
@@ -216,31 +210,6 @@ jobs:
           files: |
             build/app/outputs/flutter-apk/app-release.apk
             build/app/outputs/flutter-apk/app-release.apk.sha256
- /tmp/apk-files.txt
-          grep -q '^lib/arm64-v8a/libapp.so
-      - name: Upload release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: arad-messenger-release-apk
-          path: |
-            build/app/outputs/flutter-apk/app-release.apk
-            build/app/outputs/flutter-apk/app-release.apk.sha256
-          if-no-files-found: error
-          retention-days: 14
- /tmp/apk-files.txt
-          grep -q '^lib/armeabi-v7a/libflutter.so
-      - name: Upload release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: arad-messenger-release-apk
-          path: |
-            build/app/outputs/flutter-apk/app-release.apk
-            build/app/outputs/flutter-apk/app-release.apk.sha256
-          if-no-files-found: error
-          retention-days: 14
- /tmp/apk-files.txt
-          sha256sum "$APK" | tee "$APK.sha256"
-
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
