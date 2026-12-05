@@ -139,7 +139,728 @@ jobs:
           test -n "$APP_ID"
           echo "Verified application ID: $APP_ID"
           # Samsung phones use ARM64; reject APKs missing native phone libraries.
-          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/libflutter.so          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
+          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/libflutter.so          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+          cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
+          (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
+          file "$APK"
+
+      # Publish one direct-install APK, not a ZIP containing a second copy of the APK.
+      # This keeps the download small and avoids extraction failures on phones.
+      - name: Upload direct-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-apk
+          path: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
+      - name: Install APK and launch on Android emulator
+        id: android_smoke
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37 disables software CPU emulation unless this is explicit.
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
+
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
+      - name: Publish direct-install APK to GitHub Releases
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Android Test ${{ github.run_number }}
+          body: |
+            Project 2 / GapResan test build.
+            Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
+            Download GapResan.apk and install it directly; no ZIP extraction is required.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
+            This is a test build, not a production Play Store release.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+
+
+          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/libapp.so          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
+          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+          cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
+          (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
+          file "$APK"
+
+      # Publish one direct-install APK, not a ZIP containing a second copy of the APK.
+      # This keeps the download small and avoids extraction failures on phones.
+      - name: Upload direct-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-apk
+          path: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
+      - name: Install APK and launch on Android emulator
+        id: android_smoke
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37 disables software CPU emulation unless this is explicit.
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
+
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
+      - name: Publish direct-install APK to GitHub Releases
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Android Test ${{ github.run_number }}
+          body: |
+            Project 2 / GapResan test build.
+            Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
+            Download GapResan.apk and install it directly; no ZIP extraction is required.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
+            This is a test build, not a production Play Store release.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+
+
+          unzip -Z1 "$APK" | grep -q '^lib/armeabi-v7a/libflutter.so          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
+          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+          cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
+          (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
+          file "$APK"
+
+      # Publish one direct-install APK, not a ZIP containing a second copy of the APK.
+      # This keeps the download small and avoids extraction failures on phones.
+      - name: Upload direct-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-apk
+          path: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
+      - name: Install APK and launch on Android emulator
+        id: android_smoke
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37 disables software CPU emulation unless this is explicit.
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
+
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
+      - name: Publish direct-install APK to GitHub Releases
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Android Test ${{ github.run_number }}
+          body: |
+            Project 2 / GapResan test build.
+            Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
+            Download GapResan.apk and install it directly; no ZIP extraction is required.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
+            This is a test build, not a production Play Store release.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+
+
+          echo "Verified ARM64 and ARMv7 native libraries"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
+          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+          cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
+          (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
+          file "$APK"
+
+      # Publish one direct-install APK, not a ZIP containing a second copy of the APK.
+      # This keeps the download small and avoids extraction failures on phones.
+      - name: Upload direct-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-apk
+          path: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
+      - name: Install APK and launch on Android emulator
+        id: android_smoke
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37 disables software CPU emulation unless this is explicit.
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
+
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
+      - name: Publish direct-install APK to GitHub Releases
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Android Test ${{ github.run_number }}
+          body: |
+            Project 2 / GapResan test build.
+            Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
+            Download GapResan.apk and install it directly; no ZIP extraction is required.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
+            This is a test build, not a production Play Store release.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+
+
+          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/libapp.so          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+          cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
+          (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
+          file "$APK"
+
+      # Publish one direct-install APK, not a ZIP containing a second copy of the APK.
+      # This keeps the download small and avoids extraction failures on phones.
+      - name: Upload direct-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-apk
+          path: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
+      - name: Install APK and launch on Android emulator
+        id: android_smoke
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37 disables software CPU emulation unless this is explicit.
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
+
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
+      - name: Publish direct-install APK to GitHub Releases
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Android Test ${{ github.run_number }}
+          body: |
+            Project 2 / GapResan test build.
+            Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
+            Download GapResan.apk and install it directly; no ZIP extraction is required.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
+            This is a test build, not a production Play Store release.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+
+
+          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/libapp.so          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
+          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+          cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
+          (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
+          file "$APK"
+
+      # Publish one direct-install APK, not a ZIP containing a second copy of the APK.
+      # This keeps the download small and avoids extraction failures on phones.
+      - name: Upload direct-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-apk
+          path: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
+      - name: Install APK and launch on Android emulator
+        id: android_smoke
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37 disables software CPU emulation unless this is explicit.
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
+
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
+      - name: Publish direct-install APK to GitHub Releases
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Android Test ${{ github.run_number }}
+          body: |
+            Project 2 / GapResan test build.
+            Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
+            Download GapResan.apk and install it directly; no ZIP extraction is required.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
+            This is a test build, not a production Play Store release.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+
+
+          unzip -Z1 "$APK" | grep -q '^lib/armeabi-v7a/libflutter.so          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
+          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+          cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
+          (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
+          file "$APK"
+
+      # Publish one direct-install APK, not a ZIP containing a second copy of the APK.
+      # This keeps the download small and avoids extraction failures on phones.
+      - name: Upload direct-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-apk
+          path: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
+      - name: Install APK and launch on Android emulator
+        id: android_smoke
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37 disables software CPU emulation unless this is explicit.
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
+
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
+      - name: Publish direct-install APK to GitHub Releases
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Android Test ${{ github.run_number }}
+          body: |
+            Project 2 / GapResan test build.
+            Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
+            Download GapResan.apk and install it directly; no ZIP extraction is required.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
+            This is a test build, not a production Play Store release.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+
+
+          echo "Verified ARM64 and ARMv7 native libraries"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
+          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+          cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
+          (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
+          file "$APK"
+
+      # Publish one direct-install APK, not a ZIP containing a second copy of the APK.
+      # This keeps the download small and avoids extraction failures on phones.
+      - name: Upload direct-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-apk
+          path: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
+      - name: Install APK and launch on Android emulator
+        id: android_smoke
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37 disables software CPU emulation unless this is explicit.
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
+
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
+      - name: Publish direct-install APK to GitHub Releases
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Android Test ${{ github.run_number }}
+          body: |
+            Project 2 / GapResan test build.
+            Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
+            Download GapResan.apk and install it directly; no ZIP extraction is required.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
+            This is a test build, not a production Play Store release.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+
+
+          unzip -Z1 "$APK" | grep -q '^lib/armeabi-v7a/libflutter.so          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+          cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
+          (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
+          file "$APK"
+
+      # Publish one direct-install APK, not a ZIP containing a second copy of the APK.
+      # This keeps the download small and avoids extraction failures on phones.
+      - name: Upload direct-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-apk
+          path: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
+      - name: Install APK and launch on Android emulator
+        id: android_smoke
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37 disables software CPU emulation unless this is explicit.
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
+
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
+      - name: Publish direct-install APK to GitHub Releases
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Android Test ${{ github.run_number }}
+          body: |
+            Project 2 / GapResan test build.
+            Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
+            Download GapResan.apk and install it directly; no ZIP extraction is required.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
+            This is a test build, not a production Play Store release.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+
+
+          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/libapp.so          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
+          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+          cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
+          (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
+          file "$APK"
+
+      # Publish one direct-install APK, not a ZIP containing a second copy of the APK.
+      # This keeps the download small and avoids extraction failures on phones.
+      - name: Upload direct-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-apk
+          path: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
+      - name: Install APK and launch on Android emulator
+        id: android_smoke
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37 disables software CPU emulation unless this is explicit.
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
+
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
+      - name: Publish direct-install APK to GitHub Releases
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Android Test ${{ github.run_number }}
+          body: |
+            Project 2 / GapResan test build.
+            Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
+            Download GapResan.apk and install it directly; no ZIP extraction is required.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
+            This is a test build, not a production Play Store release.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+
+
+          unzip -Z1 "$APK" | grep -q '^lib/armeabi-v7a/libflutter.so          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
+          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+          cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
+          (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
+          file "$APK"
+
+      # Publish one direct-install APK, not a ZIP containing a second copy of the APK.
+      # This keeps the download small and avoids extraction failures on phones.
+      - name: Upload direct-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-apk
+          path: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
+      - name: Install APK and launch on Android emulator
+        id: android_smoke
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37 disables software CPU emulation unless this is explicit.
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
+
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
+      - name: Publish direct-install APK to GitHub Releases
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Android Test ${{ github.run_number }}
+          body: |
+            Project 2 / GapResan test build.
+            Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
+            Download GapResan.apk and install it directly; no ZIP extraction is required.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
+            This is a test build, not a production Play Store release.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+
+
+          echo "Verified ARM64 and ARMv7 native libraries"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
+          grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+          cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
+          (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
+          file "$APK"
+
+      # Publish one direct-install APK, not a ZIP containing a second copy of the APK.
+      # This keeps the download small and avoids extraction failures on phones.
+      - name: Upload direct-install Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-apk
+          path: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Do not publish an installer unless the exact APK installs and launches
+      # successfully in the Android emulator. A failed smoke test blocks release.
+      - name: Install APK and launch on Android emulator
+        id: android_smoke
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Android Emulator 37 disables software CPU emulation unless this is explicit.
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/GapResan.apk bash .github/scripts/android-smoke-test.sh
+
+      # Publish only after analyzer, tests, archive/signature checks, and emulator launch all pass.
+      - name: Publish direct-install APK to GitHub Releases
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Android Test ${{ github.run_number }}
+          body: |
+            Project 2 / GapResan test build.
+            Preferred: download GapResan.apk and install it directly (no ZIP extraction required).
+            Download GapResan.apk and install it directly; no ZIP extraction is required.
+            Built from commit ${{ github.sha }} after Flutter analyze, tests, APK archive, package ID, signing verification, and a successful Android emulator install/launch smoke test.
+            This is a test build, not a production Play Store release.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/GapResan.apk
+            build/app/outputs/flutter-apk/GapResan.apk.sha256
+
+
+          echo "Verified ARM64 and ARMv7 native libraries"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-apk-signature.txt
           grep -qi "f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c" /tmp/gapresan-apk-signature.txt
           sha256sum "$APK" | tee "$APK.sha256"
           cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
