@@ -195,11 +195,13 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
         ?? member['role']?.toString();
     if (role == 'owner') return 'owner';
     if (role == 'admin') return 'admin';
+    if (role == 'publisher') return 'publisher';
     if (role == 'moderator') return 'moderator';
     return 'subscriber';
   }
   int get _subscriberCount => subscribers.where((m) => _roleFor(m) == 'subscriber').length;
   int get _adminCount => subscribers.where((m) => _roleFor(m) == 'admin').length;
+  int get _publisherCount => subscribers.where((m) => _roleFor(m) == 'publisher').length;
   int get _moderatorCount => subscribers.where((m) => _roleFor(m) == 'moderator').length;
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
   Future<void> load() async {
@@ -937,7 +939,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
     final scheme = Theme.of(context).colorScheme;
     final channelDescription = (x['description'] ?? '').toString().trim();
     final channelUsername = (x['username'] ?? '').toString().trim();
-    final staffCount = _adminCount + _moderatorCount;
+    final staffCount = _adminCount + _publisherCount + _moderatorCount;
     return Scaffold(
       appBar: AppBar(title: const Text('مدیریت کانال')),
       body: ListView(
