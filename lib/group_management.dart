@@ -593,34 +593,91 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     );
   }
 
-  Widget _membersTab() => Column(children: [
-    if (canAddMembers) Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-      child: SizedBox(width: double.infinity, child: OutlinedButton.icon(
-        onPressed: busy ? null : addMembersFromContacts,
-        icon: const Icon(Icons.person_add_alt_1_rounded), label: const Text('افزودن عضو'))),
-    ),
-    Expanded(child: members.isEmpty
-      ? _emptyTab('هنوز عضوی در گروه ثبت نشده است.', Icons.people_outline_rounded)
-      : ListView.separated(
-        padding: const EdgeInsets.symmetric(vertical: 6), itemCount: members.length,
-        separatorBuilder: (_, __) => const Divider(height: 1, indent: 68),
-        itemBuilder: (context, index) {
-          final m = members[index]; final id = m['user_id'].toString();
-          final p = profiles[id] ?? {}; final avatar = avatarOf(id);
-          final role = group?['created_by']?.toString() == id ? 'مالک'
-            : m['role'] == 'admin' ? 'مدیر' : m['role'] == 'moderator' ? 'ناظر' : 'عضو';
-          return ListTile(
-            leading: CircleAvatar(backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
-              child: avatar.isEmpty ? const Icon(Icons.person_outline_rounded) : null),
-            title: Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text('${(p['username'] ?? '').toString().isEmpty ? '' : '@${p['username']} • '}$role'),
-            trailing: p['is_verified'] == true
-              ? Icon(Icons.verified_rounded, color: Theme.of(context).colorScheme.primary, size: 19) : null,
-          );
-        },
-      )),
-  ]);
+  String _memberSearchQuery = '';
+
+  Widget _membersTab() {
+    final query = _memberSearchQuery.trim().toLowerCase();
+    final visibleMembers = members.where((member) {
+      final id = member['user_id'].toString();
+      final profile = profiles[id] ?? {};
+      final name = nameOf(id).toLowerCase();
+      final username = (profile['username'] ?? '').toString().toLowerCase();
+      final role = group?['created_by']?.toString() == id ? 'مالک'
+          : member['role'] == 'admin' ? 'مدیر'
+          : member['role'] == 'moderator' ? 'ناظر' : 'عضو';
+      return query.isEmpty || name.contains(query) ||
+          username.contains(query) || role.contains(query);
+    }).toList();
+
+    return Column(children: [
+      if (canAddMembers)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          child: SizedBox(width: double.infinity, child: OutlinedButton.icon(
+            onPressed: busy ? null : addMembersFromContacts,
+            icon: const Icon(Icons.person_add_alt_1_rounded),
+            label: const Text('افزودن عضو'),
+          )),
+        ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+        child: TextField(
+          onChanged: (value) => setState(() => _memberSearchQuery = value),
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            hintText: 'جستجوی نام، نام کاربری یا نقش',
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: _memberSearchQuery.isEmpty ? null : IconButton(
+              tooltip: 'پاک‌کردن جستجو',
+              onPressed: () => setState(() => _memberSearchQuery = ''),
+              icon: const Icon(Icons.close_rounded),
+            ),
+            isDense: true,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        child: Row(children: [
+          Text('${visibleMembers.length} از ${members.length} عضو',
+            style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const Spacer(),
+          if (onlineCount > 0)
+            Text('$onlineCount آنلاین',
+              style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700)),
+        ]),
+      ),
+      Expanded(child: visibleMembers.isEmpty
+        ? _emptyTab(query.isEmpty ? 'هنوز عضوی در گروه ثبت نشده است.' : 'عضوی با این مشخصات پیدا نشد.',
+            query.isEmpty ? Icons.people_outline_rounded : Icons.search_off_rounded)
+        : ListView.separated(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          itemCount: visibleMembers.length,
+          separatorBuilder: (_, __) => const Divider(height: 1, indent: 68),
+          itemBuilder: (context, index) {
+            final member = visibleMembers[index];
+            final id = member['user_id'].toString();
+            final profile = profiles[id] ?? {};
+            final avatar = avatarOf(id);
+            final role = group?['created_by']?.toString() == id ? 'مالک'
+              : member['role'] == 'admin' ? 'مدیر'
+              : member['role'] == 'moderator' ? 'ناظر' : 'عضو';
+            return ListTile(
+              leading: CircleAvatar(
+                backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
+                child: avatar.isEmpty ? const Icon(Icons.person_outline_rounded) : null,
+              ),
+              title: Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text('${(profile['username'] ?? '').toString().isEmpty ? '' : '@${profile['username']} • '}$role'),
+              trailing: profile['is_verified'] == true
+                ? Icon(Icons.verified_rounded, color: Theme.of(context).colorScheme.primary, size: 19)
+                : null,
+            );
+          },
+        )),
+    ]);
+  }
 
   Widget _linksTab() {
     final entries = <({String value, Map<String, dynamic> message})>[];
