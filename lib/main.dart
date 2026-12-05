@@ -10226,17 +10226,22 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     if (!canEditRules || saving) return;
     var publicGroup = group['is_public'] == true;
     var approval = group['join_approval'] == true;
-    var adminsPost = group['only_admins_can_post'] == true;
+    var allowText = group['group_allow_member_text'] != false;
+    var allowMedia = group['group_allow_member_media'] != false;
+    var allowStickers = group['group_allow_member_stickers_gifs'] != false;
     var adminsAdd = group['only_admins_can_add'] == true;
     var reactions = group['allow_reactions'] != false;
     var ttl = (group['auto_delete_seconds'] as num?)?.toInt() ?? 0;
     final result = await showDialog<Map<String, dynamic>>(context: context, builder: (dialog) =>
       StatefulBuilder(builder: (dialog, setDialog) => AlertDialog(
-        title: Text(trUi('تنظیمات کامل گروه')),
+        title: Text(trUi('تنظیمات گروه')) ,
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('گروه عمومی')), subtitle: Text(trUi('امکان پیدا کردن گروه با نام کاربری')), value: publicGroup, onChanged: (v) => setDialog(() => publicGroup = v)),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('تأیید درخواست عضویت')), value: approval, onChanged: (v) => setDialog(() => approval = v)),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('فقط مدیران پیام بفرستند')), value: adminsPost, onChanged: (v) => setDialog(() => adminsPost = v)),
+          const Divider(),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('ارسال پیام متنی توسط اعضا'), value: allowText, onChanged: (v) => setDialog(() => allowText = v)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('ارسال رسانه و فایل توسط اعضا'), value: allowMedia, onChanged: (v) => setDialog(() => allowMedia = v)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('ارسال استیکر و GIF توسط اعضا'), value: allowStickers, onChanged: (v) => setDialog(() => allowStickers = v)),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('فقط مدیران عضو اضافه کنند')), value: adminsAdd, onChanged: (v) => setDialog(() => adminsAdd = v)),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('واکنش‌های ایموجی')), value: reactions, onChanged: (v) => setDialog(() => reactions = v)),
           SizedBox(height: 8),
@@ -10244,7 +10249,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             items: [DropdownMenuItem(value: 0, child: Text(trUi('خاموش'))), DropdownMenuItem(value: 86400, child: Text(trUi('پس از ۱ روز'))), DropdownMenuItem(value: 604800, child: Text(trUi('پس از ۱ هفته'))), DropdownMenuItem(value: 2592000, child: Text(trUi('پس از ۱ ماه')))],
             onChanged: (v) => setDialog(() => ttl = v ?? 0)),
         ])),
-        actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: Text(trUi('لغو'))), FilledButton(onPressed: () => Navigator.pop(dialog, {'public':publicGroup,'approval':approval,'post':adminsPost,'add':adminsAdd,'reactions':reactions,'ttl':ttl}), child: Text(trUi('ذخیره همه تنظیمات')))],
+        actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: Text(trUi('لغو'))),
+          FilledButton(onPressed: () => Navigator.pop(dialog, {'public':publicGroup,'approval':approval,'text':allowText,'media':allowMedia,'stickers':allowStickers,'add':adminsAdd,'reactions':reactions,'ttl':ttl}), child: Text(trUi('ذخیره همه تنظیمات')))],
       )));
     if (result == null) return;
     setState(() => saving = true);
@@ -10257,20 +10263,27 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         'p_is_public': result['public'],
         'p_username': group['username'],
         'p_join_approval': result['approval'],
-        'p_only_admins_can_post': result['post'],
+        'p_only_admins_can_post': group['only_admins_can_post'] ?? false,
         'p_only_admins_can_add': result['add'],
         'p_auto_delete_seconds': result['ttl'],
         'p_allow_reactions': result['reactions'],
       });
+      await supabase.rpc('set_group_posting_rules', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_allow_member_text': result['text'],
+        'p_allow_member_media': result['media'],
+        'p_allow_member_stickers_gifs': result['stickers'],
+      });
       final persisted = await supabase.from('conversations')
-          .select('is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds')
-          .eq('id', widget.conversationId)
-          .single();
+          .select('is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs')
+          .eq('id', widget.conversationId).single();
       final verified = persisted['is_public'] == result['public'] &&
           persisted['join_approval'] == result['approval'] &&
-          persisted['only_admins_can_post'] == result['post'] &&
           persisted['only_admins_can_add'] == result['add'] &&
           persisted['allow_reactions'] == result['reactions'] &&
+          persisted['group_allow_member_text'] == result['text'] &&
+          persisted['group_allow_member_media'] == result['media'] &&
+          persisted['group_allow_member_stickers_gifs'] == result['stickers'] &&
           (persisted['auto_delete_seconds'] as num?)?.toInt() == (result['ttl'] as num?)?.toInt();
       if (!verified) throw StateError('تنظیمات جدید گروه از سرور تأیید نشد.');
       if (mounted) setState(() => group = {...group, ...persisted});
@@ -10280,7 +10293,6 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       if (mounted) showMsg(context, 'ذخیره تنظیمات ناموفق بود: ${_friendlyError(e.toString())}');
     } finally { if (mounted) setState(() => saving = false); }
   }
-
   Future<void> _editRules() async {
     if (!canEditRules || saving) return;
     final titleController = TextEditingController(text: (group['title'] ?? widget.title).toString());
