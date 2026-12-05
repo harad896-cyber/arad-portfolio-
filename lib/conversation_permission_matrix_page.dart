@@ -244,6 +244,9 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
           'mention_all':'فعال‌بودن منشن همه',
           'lock_group':'امکان قفل گروه',
         };
+    final settingEntries = settingLabels.entries.where(
+      (entry) => entry.key != 'cross_post' || access?.role == 'owner',
+    );
     return Scaffold(
       appBar: AppBar(title: Text('مجوزهای ${isChannel ? 'کانال' : 'گروه'}')),
       body: loading ? const Center(child: CircularProgressIndicator()) : error != null
@@ -322,7 +325,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
                   const SizedBox(height: 4),
                   Text('خاموش‌کردن هر گزینه دسترسی مربوطه را در سرور می‌بندد؛ مالک همچنان دسترسی مالکیتی خود را حفظ می‌کند.',
                     style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                  for (final entry in settingLabels.entries)
+                  for (final entry in settingEntries)
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
