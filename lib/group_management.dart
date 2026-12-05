@@ -1455,8 +1455,10 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       title: const Text('ویرایش مشخصات گروه'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: t, decoration: const InputDecoration(labelText: 'نام گروه')),
-        const SizedBox(height: 10),
-        TextField(controller: d, maxLines: 3, decoration: const InputDecoration(labelText: 'توضیحات گروه')),
+        if (owner) ...[
+          const SizedBox(height: 10),
+          TextField(controller: d, maxLines: 3, decoration: const InputDecoration(labelText: 'توضیحات گروه')),
+        ],
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('لغو')),
