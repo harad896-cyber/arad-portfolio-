@@ -1276,8 +1276,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     if (owner && currentRole == 'admin') {
       actions.add((value: 'permissions', label: 'اختیارات این مدیر', icon: Icons.tune_rounded));
     }
-    final target = members.where((m) => m['user_id']?.toString() == id).cast<Map<String, dynamic>?>().firstOrNull;
-    final canRemoveTarget = canModerateMembers || target?['added_by']?.toString() == db.auth.currentUser?.id;
+    final canRemoveTarget = canModerateMembers || members.any((m) =>
+        m['user_id']?.toString() == id && m['added_by']?.toString() == db.auth.currentUser?.id);
     if (canRemoveTarget) {
       actions.add((value: 'remove', label: 'حذف از گروه', icon: Icons.person_remove_outlined));
     }
