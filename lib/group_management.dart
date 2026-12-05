@@ -941,6 +941,36 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   String avatarOf(String id) => (profiles[id]?['avatar_url'] ?? '').toString();
   void toast(String s) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s))); }
 
+  Future<void> updateGroupDisplaySettings({bool? protectContent, bool? hideMembers}) async {
+    if (!owner || busy || group == null) return;
+    final current = group!;
+    final nextProtect = protectContent ?? current['group_protect_content'] == true;
+    final nextHide = hideMembers ?? current['group_hide_members'] == true;
+    setState(() => busy = true);
+    try {
+      await db.rpc('update_group_display_settings', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_protect_content': nextProtect,
+        'p_hide_members': nextHide,
+      });
+      final saved = Map<String, dynamic>.from(await db
+          .from('conversations')
+          .select('group_protect_content,group_hide_members')
+          .eq('id', widget.conversationId)
+          .single());
+      if (saved['group_protect_content'] != nextProtect ||
+          saved['group_hide_members'] != nextHide) {
+        throw StateError('تنظیمات جدید از سرور تأیید نشد.');
+      }
+      if (mounted) setState(() => group = {...current, ...saved});
+      toast('تنظیمات گروه ذخیره شد.');
+    } catch (e) {
+      toast('ذخیره تنظیمات گروه ناموفق بود: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> load() async {
     if (mounted && group == null) setState(() { loading = true; loadError = null; });
     try {
