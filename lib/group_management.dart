@@ -775,37 +775,83 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     );
     final g = group!; final title = (g['title'] ?? widget.title).toString();
     final desc = (g['description'] ?? '').toString().trim(); final image = (g['avatar_url'] ?? '').toString();
+    final scheme = Theme.of(context).colorScheme;
     return DefaultTabController(length: 4, child: Scaffold(
       appBar: AppBar(title: const Text('پروفایل گروه')),
       body: Column(children: [
-        Padding(padding: const EdgeInsets.fromLTRB(14, 12, 14, 8), child: Card(
-          child: Padding(padding: const EdgeInsets.all(14), child: Column(children: [
-            GestureDetector(onTap: canEditGroup ? changeGroupAvatar : null,
-              child: Stack(alignment: Alignment.bottomRight, children: [
-                CircleAvatar(radius: 42, backgroundImage: image.isNotEmpty ? NetworkImage(image) : null,
-                  child: image.isEmpty ? const Icon(Icons.groups_rounded, size: 38) : null),
-                if (canEditGroup) Container(padding: const EdgeInsets.all(6),
-                  decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                  child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 16)),
-              ])),
-            const SizedBox(height: 8), Text(title, textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
-            if ((g['username'] ?? '').toString().trim().isNotEmpty)
-              Text('@${g['username']}', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700)),
-            if (desc.isNotEmpty) ...[const SizedBox(height: 4), Text(desc, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis)],
-            const SizedBox(height: 8), Text('${members.length} عضو • $onlineCount فعال',
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-          ])),
-        )),
-        Material(color: Theme.of(context).colorScheme.surface, child: TabBar(
-          isScrollable: true,
-          tabs: [
-            Tab(icon: const Icon(Icons.photo_library_outlined, size: 18), text: 'رسانه (${_media.length})'),
-            Tab(icon: const Icon(Icons.people_alt_outlined, size: 18), text: 'اعضا (${members.length})'),
-            Tab(icon: const Icon(Icons.link_rounded, size: 18), text: 'پیوندها (${_linkMessages.length})'),
-            Tab(icon: const Icon(Icons.graphic_eq_rounded, size: 18), text: 'صداها (${_audio.length})'),
-          ],
-        )),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(26),
+              gradient: LinearGradient(
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+                colors: [scheme.primaryContainer.withValues(alpha: .72), scheme.surfaceContainerHighest.withValues(alpha: .72)],
+              ),
+              border: Border.all(color: scheme.outlineVariant.withValues(alpha: .55)),
+            ),
+            child: Column(children: [
+              GestureDetector(
+                onTap: canEditGroup ? changeGroupAvatar : null,
+                child: Stack(alignment: Alignment.bottomRight, children: [
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: scheme.primary.withValues(alpha: .55), width: 2)),
+                    child: CircleAvatar(
+                      radius: 66,
+                      backgroundColor: scheme.secondaryContainer,
+                      backgroundImage: image.isNotEmpty ? NetworkImage(image) : null,
+                      child: image.isEmpty ? Icon(Icons.groups_rounded, size: 58, color: scheme.onSecondaryContainer) : null,
+                    ),
+                  ),
+                  if (canEditGroup) Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle, border: Border.all(color: scheme.surface, width: 3)),
+                    child: Icon(Icons.camera_alt_rounded, color: scheme.onPrimary, size: 19),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 14),
+              Text(title, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 25, height: 1.2, fontWeight: FontWeight.w900)),
+              if ((g['username'] ?? '').toString().trim().isNotEmpty) ...[
+                const SizedBox(height: 5),
+                Text('@${g['username']}', style: TextStyle(fontSize: 14, color: scheme.primary, fontWeight: FontWeight.w800)),
+              ],
+              if (desc.isNotEmpty) ...[
+                const SizedBox(height: 9),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Text(desc, textAlign: TextAlign.center, maxLines: 4, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, height: 1.5, color: scheme.onSurfaceVariant)),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Wrap(alignment: WrapAlignment.center, spacing: 10, runSpacing: 8, children: [
+                _groupMediaCount(Icons.people_alt_rounded, 'عضو', members.length),
+                _groupMediaCount(Icons.circle, 'آنلاین', onlineCount),
+              ]),
+            ]),
+          ),
+        ),
+        Material(
+          color: scheme.surface,
+          child: TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.center,
+            labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+            unselectedLabelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            tabs: [
+              Tab(icon: const Icon(Icons.photo_library_outlined, size: 20), text: 'رسانه (${_media.length})'),
+              Tab(icon: const Icon(Icons.people_alt_outlined, size: 20), text: 'اعضا (${members.length})'),
+              Tab(icon: const Icon(Icons.link_rounded, size: 20), text: 'پیوندها (${_linkMessages.length})'),
+              Tab(icon: const Icon(Icons.graphic_eq_rounded, size: 20), text: 'صداها (${_audio.length})'),
+            ],
+          ),
+        ),
         Expanded(child: TabBarView(children: [_mediaTab(), _membersTab(), _linksTab(), _audioTab()])),
       ]),
       bottomNavigationBar: SafeArea(top: false, child: Padding(
