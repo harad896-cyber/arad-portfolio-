@@ -16,13 +16,17 @@ class ConversationSecurityService {
   Future<ConversationAccess> loadAccess(String conversationId) async {
     final raw = await client.rpc('get_conversation_access', params: {'p_conversation_id': conversationId});
     final map = Map<String, dynamic>.from(raw as Map);
+    final resolvedType = map['type']?.toString() ?? '';
+    if (!const {'direct','group','channel','saved'}.contains(resolvedType)) {
+      throw StateError('نوع گفتگو از سرور معتبر دریافت نشد؛ دسترسی ارسال بسته شد.');
+    }
     final permissions = Map<String, dynamic>.from(map['permissions'] as Map? ?? const {});
     permissions['comments_enabled'] = map['comments_enabled'] == true;
     // One authoritative server round-trip returns the complete permission
     // snapshot. Do not call the SECURITY DEFINER helper once per permission.
     permissions['remove_members'] = permissions['ban_members'] == true;
     return ConversationAccess(
-      type: map['type']?.toString() ?? 'group',
+      type: resolvedType,
       role: map['role']?.toString() ?? 'member',
       permissions: permissions.map((k, v) => MapEntry(k, v == true)),
     );
