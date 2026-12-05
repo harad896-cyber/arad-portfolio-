@@ -21,14 +21,12 @@ begin
   v_role:=public.conversation_actor_role(p_conversation_id,p_user_id);
   if v_type not in ('group','channel') or v_role is null then return false; end if;
   if p_permission='MANAGE_ADMINS' then return v_role='owner'; end if;
-  if v_type='channel' and coalesce(v_channel_mode,'one_way')='one_way'
+  if v_type='channel'
      and p_permission in ('SEND_MESSAGE','SEND_MEDIA') then
     return v_role in ('owner','admin','publisher');
   end if;
   if v_type='group' and p_permission in ('CREATE_INVITE_LINK','REVOKE_INVITE_LINK')
      and v_role not in ('owner','admin') then return false; end if;
-  if v_type='channel' and v_channel_mode='two_way' and v_role='subscriber'
-     and p_permission in ('SEND_MESSAGE','SEND_MEDIA') then return true; end if;
 
   select * into v_settings from public.conversation_settings where conversation_id=p_conversation_id;
   if not found then return false; end if;
@@ -95,16 +93,14 @@ begin
   if v_type='group' and p_permission in ('create_invite_link','revoke_invite_link')
      and v_role not in ('owner','admin') then return false; end if;
 
-  if v_type='channel' and coalesce(v_channel_mode,'one_way')='one_way'
+  if v_type='channel'
      and p_permission in ('send_messages','send_media','send_stickers_gifs') then
     return v_role in ('owner','admin','publisher');
   end if;
   if p_permission='send_stickers_gifs' then
     if v_type='group' then return v_role in ('owner','admin') or coalesce(v_group_stickers,true); end if;
-    return v_type='channel' and v_channel_mode='two_way' and v_role='subscriber';
+    return false;
   end if;
-  if v_type='channel' and v_channel_mode='two_way' and v_role='subscriber'
-     and p_permission in ('send_messages','send_media') then return true; end if;
   if v_type='group' and v_role not in ('owner','admin') then
     if p_permission='send_messages' and not coalesce(v_group_text,true) then return false; end if;
     if p_permission='send_media' and not coalesce(v_group_media,true) then return false; end if;
@@ -163,7 +159,7 @@ begin
     v_role:=public.conversation_actor_role(new.conversation_id,v_actor);
     if v_role is null then raise exception using errcode='42501',message='not_a_conversation_member'; end if;
     if v_type='channel' then
-      if coalesce(v_channel_mode,'one_way')='one_way' and v_role not in ('owner','admin','publisher') then
+      if v_role not in ('owner','admin','publisher') then
         raise exception using errcode='42501',message='channel_creator_only';
       end if;
     elsif v_role not in ('owner','admin') then
