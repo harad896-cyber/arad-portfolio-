@@ -20,7 +20,7 @@ begin
     from public.conversations c where c.id=p_conversation_id;
   v_role:=public.conversation_actor_role(p_conversation_id,p_user_id);
   if v_type not in ('group','channel') or v_role is null then return false; end if;
-  if p_permission='MANAGE_ADMINS' then return v_role in ('owner','admin','publisher'); end if;
+  if p_permission='MANAGE_ADMINS' then return v_role='owner'; end if;
   if v_type='channel' and coalesce(v_channel_mode,'one_way')='one_way'
      and p_permission in ('SEND_MESSAGE','SEND_MEDIA') then
     return v_role in ('owner','admin','publisher');
@@ -50,12 +50,12 @@ begin
   if p_permission='DELETE_ANY_MESSAGE' and v_role not in ('owner','admin') then return false; end if;
   if p_permission='REACT' then
     if not coalesce(v_settings.allow_reactions,false) then return false; end if;
-    if v_settings.who_can_react='owner_only' and v_role not in ('owner','admin','publisher') then return false; end if;
+    if v_settings.who_can_react='owner_only' and v_role<>'owner' then return false; end if;
     if v_settings.who_can_react='admins_only' and v_role not in ('owner','admin') then return false; end if;
   end if;
   if p_permission='COMMENT' then
     if v_type<>'channel' or not coalesce(v_settings.comments_enabled,false) then return false; end if;
-    if v_settings.who_can_comment='owner_only' and v_role not in ('owner','admin','publisher') then return false; end if;
+    if v_settings.who_can_comment='owner_only' and v_role<>'owner' then return false; end if;
     if v_settings.who_can_comment='admins_only' and v_role not in ('owner','admin') then return false; end if;
   end if;
   select o.allowed into v_allowed from public.conversation_permission_overrides o
@@ -116,7 +116,7 @@ begin
     if p_permission='approve_join' then return v_role in ('owner','admin'); end if;
     return v_type='group' and v_role in ('owner','admin','moderator');
   end if;
-  if p_permission='manage_admins' then return v_role in ('owner','admin','publisher'); end if;
+  if p_permission='manage_admins' then return v_role='owner'; end if;
   v_permission:=case p_permission
     when 'send_messages' then 'SEND_MESSAGE'::public.conversation_permission_v2
     when 'send_media' then 'SEND_MEDIA'::public.conversation_permission_v2
