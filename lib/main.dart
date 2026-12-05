@@ -937,7 +937,7 @@ String trUi(String source) {
       'پروفایل':'پروفایل','پروفایل شما':'پروفایل شما','نام':'نام','نام کاربری':'نام کاربری','شناسه':'شناسه',
       'توضیحات':'شرح','بیو':'معرفی کوتاه','ویرایش پروفایل':'ویرایش پروفایل','تنظیمات':'تنظیمات',
       'تنظیمات گفتگو':'تنظیمات گپ','پس‌زمینه چت':'پس‌زمینه گپ','ظاهر':'ظاهر','روشن':'روشن','تاریک':'تاریک',
-      'اعلان‌ها':'آگاهی‌ها','مرکز اعلان‌ها':'مرکز آگاهی‌ها','حریم خصوصی':'محرمیت','امنیت':'امنیت','رمز و ایمیل':'رمز و ایمیل','تجربه گفتگو':'تجربه گپ','نمای پیام، شیوه ارسال و رفتار رسانه را ساده و یکجا تنظیم کنید.':'نمایش پیام، روش فرستادن و رسانه ره یکجا تنظیم کوین.','حریم و نمایش':'محرمیت و نمایش','مدیریت رسید خواندن و پیش‌نمایش لینک‌ها':'مدیریت نشان خوانده‌شدن و پیش‌نمایش لینک‌ها','انتخاب رفتار کلید Enter هنگام نوشتن':'انتخاب کار کلید Enter هنگام نوشتن','رسانه و صدا':'رسانه و صدا','کنترل پخش و ذخیره فایل‌های دریافتی':'کنترول پخش و ذخیره فایل‌های دریافتی','نمایش خلاصه لینک‌ها پیش از بازکردن':'نمایش خلاصه لینک‌ها پیش از بازکردن','با خاموش‌بودن، Enter خط جدید ایجاد می‌کند.':'وقتی خاموش باشد، Enter خط تازه می‌سازد.','پخش خودکار پیام‌های صوتی':'پخش خودکار پیام‌های صوتی','ذخیره فایل‌های رسانه‌ای در گالری دستگاه':'ذخیره فایل‌های رسانه‌ای در گالری دستگاه','این تنظیمات فقط برای حساب شما ذخیره می‌شوند.':'این تنظیمات تنها برای حساب شما ذخیره می‌شوند.','تنظیمات گفتگو بارگذاری نشد.':'تنظیمات گپ بارگذاری نشد.',
+      'اعلان‌ها':'آگاهی‌ها','مرکز اعلان‌ها':'مرکز آگاهی‌ها','حریم خصوصی':'محرمیت','امنیت':'امنیت','رمز و ایمیل':'رمز و ایمیل','تجربه گفتگو':'تجربه گپ','شیوه ارسال پیام و رسید خواندن را یکجا تنظیم کنید.':'روش فرستادن پیام و نشان خوانده‌شدن را یکجا تنظیم کنید.','حریم و نمایش':'محرمیت و نمایش','مدیریت وضعیت خوانده‌شدن پیام‌ها':'مدیریت حالت خوانده‌شدن پیام‌ها','انتخاب رفتار کلید Enter هنگام نوشتن':'انتخاب کار کلید Enter هنگام نوشتن','ارسال با Enter':'فرستادن با Enter','رسانه و صدا':'رسانه و صدا','کنترل پخش و ذخیره فایل‌های دریافتی':'کنترول پخش و ذخیره فایل‌های دریافتی','نمایش خلاصه لینک‌ها پیش از بازکردن':'نمایش خلاصه لینک‌ها پیش از بازکردن','با خاموش‌بودن، Enter خط جدید ایجاد می‌کند.':'وقتی خاموش باشد، Enter خط تازه می‌سازد.','پخش خودکار پیام‌های صوتی':'پخش خودکار پیام‌های صوتی','ذخیره فایل‌های رسانه‌ای در گالری دستگاه':'ذخیره فایل‌های رسانه‌ای در گالری دستگاه','این تنظیمات فقط برای حساب شما ذخیره می‌شوند.':'این تنظیمات تنها برای حساب شما ذخیره می‌شوند.','تنظیمات گفتگو بارگذاری نشد.':'تنظیمات گپ بارگذاری نشد.',
       'تغییر امن ایمیل ورود و رمز عبور حساب':'تغییر امن ایمیل ورود و رمز عبور حساب','دسترسی سریع':'دسترسی سریع','مهم‌ترین کنترل‌های حساب را سریع پیدا کنید.':'مهم‌ترین کنترل‌های حساب را سریع پیدا کنید.','امنیت دستگاه‌ها':'امنیت دستگاه‌ها','ظاهر و رنگ‌ها':'ظاهر و رنگ‌ها','تغییر ایمیل و رمز عبور':'تغییر ایمیل و رمز عبور','برای تغییر اطلاعات ورود، رمز فعلی بررسی می‌شود.':'برای تغییر اطلاعات ورود، رمز فعلی بررسی می‌شود.',
       'چهره':'چهره‌ها',
       'دست‌ها':'دست‌ها',
@@ -3069,10 +3069,7 @@ class ChatSettingsPage extends StatefulWidget {
 
 class _ChatSettingsPageState extends State<ChatSettingsPage> {
   bool receipts = true;
-  bool preview = true;
   bool enterSend = false;
-  bool autoplay = true;
-  bool saveGallery = false;
   bool loading = true;
   String? loadError;
 
@@ -3088,10 +3085,7 @@ class _ChatSettingsPageState extends State<ChatSettingsPage> {
       if (!mounted) return;
       setState(() {
         receipts = settings['read_receipts'] ?? true;
-        preview = settings['link_previews'] ?? true;
         enterSend = settings['enter_to_send'] ?? false;
-        autoplay = settings['autoplay_voice'] ?? true;
-        saveGallery = settings['save_media_to_gallery'] ?? false;
         loading = false;
         loadError = null;
       });
@@ -3239,7 +3233,7 @@ class _ChatSettingsPageState extends State<ChatSettingsPage> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    trUi('نمای پیام، شیوه ارسال و رفتار رسانه را ساده و یکجا تنظیم کنید.'),
+                                    trUi('شیوه ارسال پیام و رسید خواندن را یکجا تنظیم کنید.'),
                                     style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
                                   ),
                                 ],
@@ -3252,7 +3246,7 @@ class _ChatSettingsPageState extends State<ChatSettingsPage> {
                     const SizedBox(height: 8),
                     _section(
                       title: 'حریم و نمایش',
-                      subtitle: 'مدیریت رسید خواندن و پیش‌نمایش لینک‌ها',
+                      subtitle: 'مدیریت وضعیت خوانده‌شدن پیام‌ها',
                       icon: Icons.visibility_outlined,
                       children: [
                         _toggle(
@@ -3262,16 +3256,6 @@ class _ChatSettingsPageState extends State<ChatSettingsPage> {
                           value: receipts,
                           onChanged: (value) => _change(
                             'read_receipts', value, receipts, (next) => receipts = next,
-                          ),
-                        ),
-                        const Divider(height: 1, indent: 58),
-                        _toggle(
-                          title: 'پیش‌نمایش لینک',
-                          subtitle: 'نمایش خلاصه لینک‌ها پیش از بازکردن',
-                          icon: Icons.link_rounded,
-                          value: preview,
-                          onChanged: (value) => _change(
-                            'link_previews', value, preview, (next) => preview = next,
                           ),
                         ),
                       ],
@@ -3289,33 +3273,6 @@ class _ChatSettingsPageState extends State<ChatSettingsPage> {
                           value: enterSend,
                           onChanged: (value) => _change(
                             'enter_to_send', value, enterSend, (next) => enterSend = next,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    _section(
-                      title: 'رسانه و صدا',
-                      subtitle: 'کنترل پخش و ذخیره فایل‌های دریافتی',
-                      icon: Icons.perm_media_outlined,
-                      children: [
-                        _toggle(
-                          title: 'پخش خودکار صدا',
-                          subtitle: 'پخش خودکار پیام‌های صوتی',
-                          icon: Icons.play_circle_outline_rounded,
-                          value: autoplay,
-                          onChanged: (value) => _change(
-                            'autoplay_voice', value, autoplay, (next) => autoplay = next,
-                          ),
-                        ),
-                        const Divider(height: 1, indent: 58),
-                        _toggle(
-                          title: 'ذخیره رسانه در گالری',
-                          subtitle: 'ذخیره فایل‌های رسانه‌ای در گالری دستگاه',
-                          icon: Icons.photo_library_outlined,
-                          value: saveGallery,
-                          onChanged: (value) => _change(
-                            'save_media_to_gallery', value, saveGallery, (next) => saveGallery = next,
                           ),
                         ),
                       ],
@@ -11325,6 +11282,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _offlineMode = false;
   bool sending = false;
   bool _chatNotificationsMuted = false;
+  bool _enterToSend = false;
   Map<String, dynamic>? replyMessage;
   final AudioRecorder _voiceRecorder = AudioRecorder();
   final AudioPlayer _voicePlayer = AudioPlayer();
@@ -12171,6 +12129,17 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) setState(() => _chatNotificationsMuted = muted);
     } catch (e) {
       debugPrint('Chat notification preference load failed: $e');
+    }
+  }
+
+  Future<void> _loadChatComposerPreference() async {
+    try {
+      final settings = await loadUserSettings().timeout(const Duration(seconds: 5));
+      if (!mounted) return;
+      setState(() => _enterToSend = settings['enter_to_send'] == true);
+    } catch (error) {
+      // A settings fetch failure must not block chat entry or message sending.
+      debugPrint('Chat composer preference load failed: $error');
     }
   }
 
@@ -15755,6 +15724,7 @@ class _ChatPageState extends State<ChatPage> {
     unawaited(_restoreComposerDraft());
     _messagesScroll.addListener(_onMessagesScroll);
     _loadChatNotificationPreference();
+    unawaited(_loadChatComposerPreference());
     _connectivitySubscription = Connectivity().onConnectivityChanged.listen((results) {
       final offline = results.contains(ConnectivityResult.none);
       final wasOffline = _offlineMode;
@@ -16975,6 +16945,11 @@ class _ChatPageState extends State<ChatPage> {
                                   buttonItems: items,
                                 );
                               },
+                              onSubmitted: (_) {
+                                if (_enterToSend && !sending && _canPostToConversation) {
+                                  unawaited(sendText());
+                                }
+                              },
                               onChanged: (value) {
                                 _broadcastTyping(value);
                                 _updateMentionSuggestions(value);
@@ -16986,7 +16961,9 @@ class _ChatPageState extends State<ChatPage> {
                               onTapOutside: (_) {},
                               minLines: 1,
                               maxLines: 6,
-                              textInputAction: TextInputAction.newline,
+                              textInputAction: _enterToSend
+                                  ? TextInputAction.send
+                                  : TextInputAction.newline,
                               decoration: InputDecoration(
                                 hintText: _canPostToConversation ? trUi('پیام خود را بنویسید…') : 'فقط مالک و مدیران کانال می‌توانند پست منتشر کنند',
                                 filled: true,
