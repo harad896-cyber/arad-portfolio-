@@ -48,7 +48,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   int onlineCount = 0;
   bool loading = true, admin = false, owner = false, busy = false, canAddMembers = false, canRemoveMembers = false, canEditGroup = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
-  bool get canManageInvite => canCreateInvite || canRevokeInvite;
+  bool get canManageInvite => owner && (canCreateInvite || canRevokeInvite);
   String? loadError;
 
   String nameOf(String id) => (profiles[id]?['display_name'] ?? profiles[id]?['username'] ?? 'کاربر').toString();
@@ -932,7 +932,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   List<Map<String, dynamic>> members = [];
   Map<String, Map<String, dynamic>> profiles = {};
   bool loading = true, busy = false, admin = false, owner = false, canEditGroup = false, canChangeGroupRules = false, canRemoveMembers = false, canAddMembers = false, canDeleteMessages = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
-  bool get canManageInvite => canCreateInvite || canRevokeInvite;
+  bool get canManageInvite => owner && (canCreateInvite || canRevokeInvite);
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   String memberQuery = '';
   String? loadError;
