@@ -10275,7 +10275,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         'p_allow_member_stickers_gifs': result['stickers'],
       });
       final persisted = await supabase.from('conversations')
-          .select('is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs')
+          .select('is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs')
           .eq('id', widget.conversationId).single();
       final verified = persisted['is_public'] == result['public'] &&
           persisted['join_approval'] == result['approval'] &&
