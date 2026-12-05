@@ -1224,11 +1224,56 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     }
   }
 
+  Future<void> manageIndividualAdminPermissions(String id) async {
+    if (!owner || busy) return;
+    try {
+      final rows = List<Map<String, dynamic>>.from(await db.rpc('get_group_admin_permissions', params: {
+        'p_conversation_id': widget.conversationId, 'p_user_id': id,
+      }));
+      final values = <String, bool>{for (final row in rows) row['permission_key'].toString(): row['enabled'] == true};
+      const labels = <String, String>{
+        'SEND_MESSAGE': 'ارسال پیام', 'SEND_MEDIA': 'ارسال رسانه',
+        'ADD_MEMBER': 'افزودن عضو', 'CREATE_INVITE_LINK': 'ساخت لینک دعوت',
+        'REVOKE_INVITE_LINK': 'ابطال لینک دعوت', 'PIN_MESSAGE': 'سنجاق پیام',
+        'DELETE_ANY_MESSAGE': 'حذف پیام دیگران', 'EDIT_GROUP_INFO': 'ویرایش اطلاعات گروه',
+        'MUTE_MEMBER': 'بی‌صداکردن اعضا', 'BAN_MEMBER': 'حذف و محروم‌سازی عضو',
+        'VIEW_MEMBERS': 'مشاهده اعضا', 'REACT': 'مدیریت واکنش‌ها',
+      };
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (dialog) => StatefulBuilder(builder: (dialog, setDialog) => AlertDialog(
+        title: Text('اختیارات مدیر • ${nameOf(id)}'),
+        content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final entry in labels.entries)
+            CheckboxListTile(
+              dense: true, contentPadding: EdgeInsets.zero, title: Text(entry.value),
+              value: values[entry.key] ?? false,
+              onChanged: busy ? null : (value) async {
+                try {
+                  await db.rpc('set_group_admin_permission', params: {
+                    'p_conversation_id': widget.conversationId, 'p_user_id': id,
+                    'p_permission': entry.key, 'p_allowed': value == true,
+                  });
+                  setDialog(() => values[entry.key] = value == true);
+                } catch (e) {
+                  if (dialog.mounted) ScaffoldMessenger.of(dialog).showSnackBar(SnackBar(content: Text('ذخیره اختیار ناموفق بود: $e')));
+                }
+              },
+            ),
+        ]))),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('بستن'))],
+      )));
+    } catch (e) {
+      toast('بارگذاری اختیارات مدیر ناموفق بود: $e');
+    }
+  }
   Future<void> showMemberActions(String id, String currentRole) async {
     if (id == group?['created_by']?.toString() || busy) return;
     final actions = <({String value, String label, IconData icon})>[];
     if (owner) {
       actions.add((value: 'role', label: 'تغییر سطح دسترسی', icon: Icons.admin_panel_settings_outlined));
+    }
+    if (owner && currentRole == 'admin') {
+      actions.add((value: 'permissions', label: 'اختیارات این مدیر', icon: Icons.tune_rounded));
     }
     if (canRemoveMembers) {
       actions.add((value: 'remove', label: 'حذف از گروه', icon: Icons.person_remove_outlined));
@@ -1244,6 +1289,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       ])));
     if (!mounted || selected == null) return;
     if (selected == 'remove') { await removeMember(id); return; }
+    if (selected == 'permissions') { await manageIndividualAdminPermissions(id); return; }
     if (selected == 'role') {
       final role = await showModalBottomSheet<String>(context: context, showDragHandle: true,
         builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
