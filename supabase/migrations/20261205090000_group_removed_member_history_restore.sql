@@ -12,17 +12,18 @@ as $$
 declare
   v_actor uuid := auth.uid();
   v_type text;
+  v_owner uuid;
 begin
-  if v_actor is null or old.role = 'owner' then
+  if v_actor is null then
     return old;
   end if;
 
-  select c.type
-    into v_type
+  select c.type, c.created_by
+    into v_type, v_owner
     from public.conversations c
    where c.id = old.conversation_id;
 
-  if v_type is distinct from 'group' then
+  if v_type is distinct from 'group' or v_owner = old.user_id or old.role = 'owner' then
     return old;
   end if;
 
