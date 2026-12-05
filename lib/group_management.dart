@@ -627,11 +627,6 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
           decoration: InputDecoration(
             hintText: 'جستجوی نام، نام کاربری یا نقش',
             prefixIcon: const Icon(Icons.search_rounded),
-            suffixIcon: _memberSearchQuery.isEmpty ? null : IconButton(
-              tooltip: 'پاک‌کردن جستجو',
-              onPressed: () => setState(() => _memberSearchQuery = ''),
-              icon: const Icon(Icons.close_rounded),
-            ),
             isDense: true,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
           ),
