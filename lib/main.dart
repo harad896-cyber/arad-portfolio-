@@ -10353,6 +10353,45 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     } finally { if (mounted) setState(() => saving = false); }
   }
 
+  Future<void> _manageAdminPermissions(String id) async {
+    if (!isCreator || saving) return;
+    try {
+      final rows = List<Map<String, dynamic>>.from(await supabase.rpc('get_group_admin_permissions', params: {
+        'p_conversation_id': widget.conversationId, 'p_user_id': id,
+      }));
+      final values = <String, bool>{for (final row in rows) row['permission_key'].toString(): row['enabled'] == true};
+      const labels = <String, String>{
+        'SEND_MESSAGE': 'ارسال پیام', 'SEND_MEDIA': 'ارسال رسانه', 'ADD_MEMBER': 'افزودن عضو',
+        'CREATE_INVITE_LINK': 'ساخت لینک دعوت', 'REVOKE_INVITE_LINK': 'ابطال لینک دعوت',
+        'PIN_MESSAGE': 'سنجاق پیام', 'DELETE_ANY_MESSAGE': 'حذف پیام دیگران',
+        'EDIT_GROUP_INFO': 'ویرایش اطلاعات گروه', 'MUTE_MEMBER': 'بی‌صداکردن اعضا',
+        'BAN_MEMBER': 'حذف و محروم‌سازی عضو', 'VIEW_MEMBERS': 'مشاهده اعضا', 'REACT': 'مدیریت واکنش‌ها',
+      };
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (dialog) => StatefulBuilder(builder: (dialog, setDialog) => AlertDialog(
+        title: Text('اختیارات مدیر • ${members.firstWhere((m) => m['user_id']?.toString() == id, orElse: () => <String,dynamic>{})['_profile']?['display_name'] ?? 'مدیر'}'),
+        content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final entry in labels.entries)
+            CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text(entry.value),
+              value: values[entry.key] ?? false,
+              onChanged: saving ? null : (value) async {
+                try {
+                  await supabase.rpc('set_group_admin_permission', params: {
+                    'p_conversation_id': widget.conversationId, 'p_user_id': id,
+                    'p_permission': entry.key, 'p_allowed': value == true,
+                  });
+                  setDialog(() => values[entry.key] = value == true);
+                } catch (e) {
+                  if (dialog.mounted) ScaffoldMessenger.of(dialog).showSnackBar(SnackBar(content: Text('ذخیره اختیار ناموفق بود: $e')));
+                }
+              }),
+        ]))),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('بستن'))],
+      )));
+    } catch (e) {
+      if (mounted) showMsg(context, 'بارگذاری اختیارات مدیر ناموفق بود: ${_friendlyError(e.toString())}');
+    }
+  }
   Future<void> _manageMember(Map<String, dynamic> member) async {
     if ((!canRemoveMembers && !isCreator) || saving) return;
     final targetId = (member['user_id'] ?? '').toString();
@@ -10371,6 +10410,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         ListTile(leading: avatar(profile), title: Text(name, style: TextStyle(fontWeight: FontWeight.w800)), subtitle: Text('@${profile['username'] ?? ''}')),
         ListTile(leading: Icon(Icons.person_outline_rounded), title: Text(trUi('مشاهده پروفایل')), onTap: () => Navigator.pop(sheet, 'profile')),
         if (isCreator) ListTile(leading: Icon(targetRole == 'admin' ? Icons.person_rounded : Icons.admin_panel_settings_rounded), title: Text(targetRole == 'admin' ? 'عزل از مدیریت' : 'تعیین به‌عنوان مدیر'), onTap: () => Navigator.pop(sheet, 'role')),
+        if (isCreator && targetRole == 'admin') ListTile(leading: Icon(Icons.tune_rounded), title: Text('اختیارات این مدیر'), onTap: () => Navigator.pop(sheet, 'permissions')),
         if (canRemoveTarget)
           ListTile(leading: Icon(Icons.person_remove_alt_1_rounded), title: Text(trUi('اخراج از گروه')), onTap: () => Navigator.pop(sheet, 'remove')),
         if (canModerateMembers)
@@ -10378,6 +10418,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       ])),
     );
     if (!mounted || action == null) return;
+    if (action == 'permissions') { await _manageAdminPermissions(targetId); return; }
     if (action == 'profile') {
       await Navigator.push(context, MaterialPageRoute(builder: (_) => PublicUserProfilePage(profile: {...profile, 'id': targetId})));
       return;
