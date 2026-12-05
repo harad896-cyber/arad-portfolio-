@@ -10550,12 +10550,13 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             final roleLabel = role == 'owner' ? 'مالک' : role == 'admin' ? 'مدیر' : 'عضو';
             final memberId = m['user_id']?.toString();
             final currentId = supabase.auth.currentUser?.id;
-            final canModerate = canRemoveMembers &&
+            final canModerate = (canModerateMembers || m['added_by']?.toString() == currentId) &&
                 memberId != currentId &&
                 memberId != group['created_by']?.toString() &&
                 role != 'owner';
             return ListTile(
               dense: true,
+              onLongPress: canModerate ? () => _manageMember(m) : null,
               visualDensity: VisualDensity.compact,
               minVerticalPadding: 4,
               leading: avatar(p),
