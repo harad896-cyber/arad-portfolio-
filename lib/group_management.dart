@@ -922,6 +922,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
 
   Future<void> addMembers() async {
     if (!canAddMembers || busy) return;
+    if (members.length >= 500) { toast('ظرفیت گروه تکمیل است؛ حداکثر ۵۰۰ عضو.'); return; }
     final search = TextEditingController();
     final selected = <String>{};
     var requestId = 0;
@@ -1726,7 +1727,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             child: ExpansionTile(
               leading: const Icon(Icons.people_alt_rounded),
               title: const Text('اعضای گروه'),
-              subtitle: Text('${members.length} عضو'),
+              subtitle: Text('${members.length} از ۵۰۰ عضو'),
               children: [
                 if (canAddMembers)
                   ListTile(
