@@ -1844,19 +1844,22 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               children: [
                 SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  title: const Text('ارسال پیام متنی'),
+                  title: const Text('ارسال پیام (send_messages)'),
+                  subtitle: const Text('خاموش: فقط مالک و مدیران می‌توانند پیام متنی بفرستند.'),
                   value: g['group_allow_member_text'] != false,
                   onChanged: canChangeGroupRules && !busy ? (v) => updatePostingRules(text: v) : null,
                 ),
                 SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  title: const Text('ارسال رسانه و فایل'),
+                  title: const Text('ارسال رسانه (send_media) و فایل'),
+                  subtitle: const Text('خاموش: فقط مالک و مدیران می‌توانند رسانه بفرستند.'),
                   value: g['group_allow_member_media'] != false,
                   onChanged: canChangeGroupRules && !busy ? (v) => updatePostingRules(media: v) : null,
                 ),
                 SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  title: const Text('ارسال استیکر و GIF'),
+                  title: const Text('ارسال استیکر (send_stickers) و GIF'),
+                  subtitle: const Text('خاموش: فقط مالک و مدیران می‌توانند استیکر بفرستند.'),
                   value: g['group_allow_member_stickers_gifs'] != false,
                   onChanged: canChangeGroupRules && !busy ? (v) => updatePostingRules(stickersGifs: v) : null,
                 ),
