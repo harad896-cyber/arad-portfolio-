@@ -171,9 +171,12 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('تنظیمات مشترک', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                  Text(
+                    access?.type == 'channel' ? 'تنظیمات عمومی همین کانال' : 'تنظیمات عمومی همین گروه',
+                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                  ),
                   const SizedBox(height: 4),
-                  Text('این گزینه‌ها بین گروه و کانال مشترک‌اند؛ محدودیت هر نقش همچنان جداگانه اعمال می‌شود.',
+                  const Text('این گزینه‌ها فقط روی همین گفتگو اثر دارند و با گروه یا کانال دیگری مشترک نیستند.',
                     style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
