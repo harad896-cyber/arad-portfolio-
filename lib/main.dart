@@ -3059,45 +3059,275 @@ class _BlockedUsersPageState extends State<BlockedUsersPage> {
 
 class ChatSettingsPage extends StatefulWidget {
   ChatSettingsPage({super.key});
-  @override State<ChatSettingsPage> createState()=>_ChatSettingsPageState();
+  @override
+  State<ChatSettingsPage> createState() => _ChatSettingsPageState();
 }
-class _ChatSettingsPageState extends State<ChatSettingsPage>{
-  bool receipts=true,preview=true,enterSend=false,autoplay=true,saveGallery=false,loading=true;
-  @override void initState(){super.initState();_load();}
-  Future<void> _load()async{
-    try{
-      final s=await loadUserSettings();
-      if(!mounted)return;
-      setState((){
-        receipts=s['read_receipts']??true;
-        preview=s['link_previews']??true;
-        enterSend=s['enter_to_send']??false;
-        autoplay=s['autoplay_voice']??true;
-        saveGallery=s['save_media_to_gallery']??false;
-        loading=false;
-      });
-    }catch(e){if(mounted){setState(()=>loading=false);showMsg(context,'تنظیمات گفتگو بارگذاری نشد: $e');}}
+
+class _ChatSettingsPageState extends State<ChatSettingsPage> {
+  bool receipts = true;
+  bool preview = true;
+  bool enterSend = false;
+  bool autoplay = true;
+  bool saveGallery = false;
+  bool loading = true;
+  String? loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
   }
-  Future<void> _change(String key, bool value, bool previous, ValueChanged<bool> update) async {
+
+  Future<void> _load() async {
+    try {
+      final settings = await loadUserSettings();
+      if (!mounted) return;
+      setState(() {
+        receipts = settings['read_receipts'] ?? true;
+        preview = settings['link_previews'] ?? true;
+        enterSend = settings['enter_to_send'] ?? false;
+        autoplay = settings['autoplay_voice'] ?? true;
+        saveGallery = settings['save_media_to_gallery'] ?? false;
+        loading = false;
+        loadError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        loadError = _friendlyError(error.toString());
+      });
+    }
+  }
+
+  Future<void> _change(
+    String key,
+    bool value,
+    bool previous,
+    ValueChanged<bool> update,
+  ) async {
     if (mounted) setState(() => update(value));
     try {
       await saveUserSettings({key: value});
-    } catch (e) {
+    } catch (error) {
       if (!mounted) return;
       setState(() => update(previous));
-      showMsg(context, 'تنظیم ذخیره نشد؛ مقدار قبلی برگشت. ${_friendlyError(e.toString())}');
+      showMsg(
+        context,
+        'ذخیره تنظیم انجام نشد؛ مقدار قبلی برگشت. ${_friendlyError(error.toString())}',
+      );
     }
   }
-  @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:Text(trUi('تنظیمات گفتگو'))),
-    body:loading?Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(12),children:[
-      Card(child:SwitchListTile(title:Text(trUi('رسید خواندن')),subtitle:Text(trUi('وضعیت خوانده‌شدن پیام‌ها')),value:receipts,onChanged:(v)=>_change('read_receipts',v,receipts,(n)=>receipts=n))),
-      Card(child:SwitchListTile(title:Text(trUi('پیش‌نمایش لینک')),value:preview,onChanged:(v)=>_change('link_previews',v,preview,(n)=>preview=n))),
-      Card(child:SwitchListTile(title:Text(trUi('ارسال با Enter')),value:enterSend,onChanged:(v)=>_change('enter_to_send',v,enterSend,(n)=>enterSend=n))),
-      Card(child:SwitchListTile(title:Text(trUi('پخش خودکار صدا')),value:autoplay,onChanged:(v)=>_change('autoplay_voice',v,autoplay,(n)=>autoplay=n))),
-      Card(child:SwitchListTile(title:Text(trUi('ذخیره رسانه در گالری')),value:saveGallery,onChanged:(v)=>_change('save_media_to_gallery',v,saveGallery,(n)=>saveGallery=n))),
-    ]),
-  );
+
+  Widget _section({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required List<Widget> children,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 15, 16, 8),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 19,
+                  backgroundColor: scheme.primaryContainer,
+                  foregroundColor: scheme.primary,
+                  child: Icon(icon, size: 20),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        trUi(title),
+                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        trUi(subtitle),
+                        style: TextStyle(
+                          color: scheme.onSurfaceVariant,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _toggle({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+  }) {
+    return SwitchListTile(
+      secondary: Icon(icon, size: 20),
+      title: Text(trUi(title), style: const TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: subtitle.isEmpty ? null : Text(trUi(subtitle)),
+      value: value,
+      onChanged: loading ? null : onChanged,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: Text(trUi('تنظیمات گفتگو'))),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : loadError != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.cloud_off_rounded, size: 46, color: scheme.onSurfaceVariant),
+                        const SizedBox(height: 12),
+                        Text(trUi('تنظیمات گفتگو بارگذاری نشد.')),
+                        const SizedBox(height: 8),
+                        Text(loadError!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          onPressed: _load,
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: Text(trUi('تلاش دوباره')),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 28),
+                  children: [
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          children: [
+                            Icon(Icons.forum_rounded, size: 30, color: scheme.primary),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    trUi('تجربه گفتگو'),
+                                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    trUi('نمای پیام، شیوه ارسال و رفتار رسانه را ساده و یکجا تنظیم کنید.'),
+                                    style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _section(
+                      title: 'حریم و نمایش',
+                      subtitle: 'مدیریت رسید خواندن و پیش‌نمایش لینک‌ها',
+                      icon: Icons.visibility_outlined,
+                      children: [
+                        _toggle(
+                          title: 'رسید خواندن',
+                          subtitle: 'وضعیت خوانده‌شدن پیام‌ها',
+                          icon: Icons.done_all_rounded,
+                          value: receipts,
+                          onChanged: (value) => _change(
+                            'read_receipts', value, receipts, (next) => receipts = next,
+                          ),
+                        ),
+                        const Divider(height: 1, indent: 58),
+                        _toggle(
+                          title: 'پیش‌نمایش لینک',
+                          subtitle: 'نمایش خلاصه لینک‌ها پیش از بازکردن',
+                          icon: Icons.link_rounded,
+                          value: preview,
+                          onChanged: (value) => _change(
+                            'link_previews', value, preview, (next) => preview = next,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    _section(
+                      title: 'ارسال پیام',
+                      subtitle: 'انتخاب رفتار کلید Enter هنگام نوشتن',
+                      icon: Icons.send_rounded,
+                      children: [
+                        _toggle(
+                          title: 'ارسال با Enter',
+                          subtitle: 'با خاموش‌بودن، Enter خط جدید ایجاد می‌کند.',
+                          icon: Icons.keyboard_return_rounded,
+                          value: enterSend,
+                          onChanged: (value) => _change(
+                            'enter_to_send', value, enterSend, (next) => enterSend = next,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    _section(
+                      title: 'رسانه و صدا',
+                      subtitle: 'کنترل پخش و ذخیره فایل‌های دریافتی',
+                      icon: Icons.perm_media_outlined,
+                      children: [
+                        _toggle(
+                          title: 'پخش خودکار صدا',
+                          subtitle: 'پخش خودکار پیام‌های صوتی',
+                          icon: Icons.play_circle_outline_rounded,
+                          value: autoplay,
+                          onChanged: (value) => _change(
+                            'autoplay_voice', value, autoplay, (next) => autoplay = next,
+                          ),
+                        ),
+                        const Divider(height: 1, indent: 58),
+                        _toggle(
+                          title: 'ذخیره رسانه در گالری',
+                          subtitle: 'ذخیره فایل‌های رسانه‌ای در گالری دستگاه',
+                          icon: Icons.photo_library_outlined,
+                          value: saveGallery,
+                          onChanged: (value) => _change(
+                            'save_media_to_gallery', value, saveGallery, (next) => saveGallery = next,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        trUi('این تنظیمات فقط برای حساب شما ذخیره می‌شوند.'),
+                        style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+    );
+  }
 }
 
 class _ChoiceSheet extends StatelessWidget{
