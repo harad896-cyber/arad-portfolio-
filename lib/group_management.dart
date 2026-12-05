@@ -902,7 +902,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         canRemoveMembers = access.can('remove_members');
         canDeleteMessages = access.can('delete_messages');
         canEditGroup = access.can('edit_group_info');
-        canChangeGroupRules = access.isManager;
+        canChangeGroupRules = access.can('edit_group_info');
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
         canCreateInvite = access.can('create_invite_link');
