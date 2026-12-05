@@ -176,7 +176,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
                     style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
                   ),
                   const SizedBox(height: 4),
-                  const Text('این گزینه‌ها فقط روی همین گفتگو اثر دارند و با گروه یا کانال دیگری مشترک نیستند.',
+                  Text('این گزینه‌ها فقط روی همین گفتگو اثر دارند و با گروه یا کانال دیگری مشترک نیستند.',
                     style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
