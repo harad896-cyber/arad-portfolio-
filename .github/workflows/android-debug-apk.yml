@@ -112,7 +112,7 @@ jobs:
       - name: Build universal release APK
         # Give every test release a strictly increasing Android versionCode so
         # phones do not reject it as an attempted downgrade.
-        run: flutter build apk --release --build-number=${{ 1000000 + github.run_number }}
+        run: flutter build apk --release --build-number=$((1000000 + ${{ github.run_number }}))
       - name: Verify APK archive, package ID, and signing certificate
         shell: bash
         run: |
