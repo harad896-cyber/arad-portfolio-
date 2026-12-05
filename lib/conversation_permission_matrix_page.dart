@@ -189,7 +189,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
 
   @override Widget build(BuildContext context) {
     final isChannel = access?.type == 'channel';
-    final roles = isChannel ? const ['admin','publisher','subscriber','moderator'] : const ['admin','member','moderator'];
+    final roles = isChannel ? const ['admin','publisher','subscriber'] : const ['admin','member'];
     final permissionEntries = isChannel ? channelPermissions.entries : groupPermissions.entries;
     return Scaffold(
       appBar: AppBar(title: Text('مجوزهای ${isChannel ? 'کانال' : 'گروه'}')),
