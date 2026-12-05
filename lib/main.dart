@@ -1076,7 +1076,7 @@ String trUi(String source) {
       'کنترل سریع برنامه':'Quick app controls','منوی اصلی':'Main menu',
       'جستجوی سراسری پیام‌ها و کاربران':'Search all messages and users',
       'جستجو در گفتگوهای فعلی':'Search current chats','پاک کردن':'Clear','کانال‌ها':'Channels',
-      'خوانده‌نشده':'Unread','آرشیو':'Archived','نتیجه‌ای پیدا نشد':'No results found',
+      'خوانده‌نشده':'Unread','سنجاق‌شده':'Pinned','بی‌صدا':'Muted','آرشیو':'Archived','نتیجه‌ای پیدا نشد':'No results found',
       'هنوز گفتگویی ندارید':'No chats yet','نام یا عبارت دیگری را جستجو کنید.':'Search for another name or phrase.',
       'یک گفتگوی جدید شروع کنید یا از مخاطبین انتخاب کنید.':'Start a new chat or choose someone from Contacts.',
       'پیام نو':'New message','پیام جدید':'New message','پیام':'Message','پیام‌ها':'Messages',
@@ -1268,7 +1268,7 @@ String trUi(String source) {
       'پیوستن با لینک گروه':'د ګروپ لینک له لارې یوځای کېدل','دیدن استوری‌ها':'سټورۍ کتل',
       'کنترل سریع برنامه':'د اپلېکېشن چټک کنټرول','منوی اصلی':'اصلي مېنو','جستجوی سراسری پیام‌ها و کاربران':'د پیغامونو او کاروونکو عمومي لټون',
       'جستجو در گفتگوهای فعلی':'په اوسنیو خبرو کې لټون','پاک کردن':'پاکول','کانال‌ها':'چینلونه',
-      'خوانده‌نشده':'نه لوستل شوي','آرشیو':'آرشیف','نتیجه‌ای پیدا نشد':'پایله ونه موندل شوه',
+      'خوانده‌نشده':'نه لوستل شوي','سنجاق‌شده':'پین شوي','بی‌صدا':'غلي شوي','آرشیو':'آرشیف','نتیجه‌ای پیدا نشد':'پایله ونه موندل شوه',
       'هنوز گفتگویی ندارید':'تراوسه خبرې نه لرئ','نام یا عبارت دیگری را جستجو کنید.':'بل نوم یا عبارت ولټوئ.',
       'یک گفتگوی جدید شروع کنید یا از مخاطبین انتخاب کنید.':'نوې خبرې پیل کړئ یا له اړیکو څخه یو څوک وټاکئ.',
 
@@ -6528,18 +6528,37 @@ class _HomePageState extends State<HomePage> {
         ? ['direct', 'group', 'channel'][selectedFilter - 1]
         : null;
     final unreadOnly = selectedFilter == 4;
-    final folderId = selectedFolderId;
     final archivedOnly = selectedFilter == 5;
+    final pinnedOnly = selectedFilter == 6;
+    final mutedOnly = selectedFilter == 7;
+    final folderId = selectedFolderId;
     final folderSet = folderId == null ? null : (folderAssignments[folderId] ?? <String>{});
     return chats.where((c) {
+      final id = c['id'].toString();
       final matchesType = type == null || c['type'].toString() == type;
-      final matchesFolder = folderSet == null || folderSet.contains(c['id'].toString());
+      final matchesFolder = folderSet == null || folderSet.contains(id);
       final unreadCount = int.tryParse('${c['unread_count'] ?? c['unread'] ?? 0}') ?? 0;
-      final isUnread = unreadCount > 0 || c['unread'] == true;
-      final peer = c['_peer'] as Map<String,dynamic>?;
-      final isArchived = archivedChatIds.contains(c['id'].toString());
-      return matchesType && matchesFolder && (archivedOnly ? isArchived : !isArchived) && (!unreadOnly || isUnread);
-    }).toList()..sort((a,b) { final ap=pinnedChatIds.contains(a['id'].toString()); final bp=pinnedChatIds.contains(b['id'].toString()); if(ap!=bp) return ap?-1:1; final at=(a['_last']?['created_at']??'').toString(); final bt=(b['_last']?['created_at']??'').toString(); return bt.compareTo(at); });
+      final isUnread = unreadCount > 0 ||
+          c['unread'] == true ||
+          manuallyUnreadChatIds.contains(id);
+      final isArchived = archivedChatIds.contains(id);
+      final isPinned = pinnedChatIds.contains(id);
+      final isMuted = mutedChatIds.contains(id);
+      return matchesType &&
+          matchesFolder &&
+          (archivedOnly ? isArchived : !isArchived) &&
+          (!unreadOnly || isUnread) &&
+          (!pinnedOnly || isPinned) &&
+          (!mutedOnly || isMuted);
+    }).toList()
+      ..sort((a, b) {
+        final ap = pinnedChatIds.contains(a['id'].toString());
+        final bp = pinnedChatIds.contains(b['id'].toString());
+        if (ap != bp) return ap ? -1 : 1;
+        final at = (a['_last']?['created_at'] ?? '').toString();
+        final bt = (b['_last']?['created_at'] ?? '').toString();
+        return bt.compareTo(at);
+      });
   }
 
   String get _homeCacheKey {
@@ -7574,6 +7593,8 @@ class _HomePageState extends State<HomePage> {
             filterChip(label: trUi('گروه‌ها'), icon: Icons.groups_rounded, selected: selectedFilter == 2 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 2; })),
             filterChip(label: trUi('کانال‌ها'), icon: Icons.campaign_rounded, selected: selectedFilter == 3 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 3; })),
             filterChip(label: trUi('خوانده‌نشده'), icon: Icons.mark_email_unread_rounded, selected: selectedFilter == 4 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 4; })),
+            filterChip(label: trUi('سنجاق‌شده'), icon: Icons.push_pin_rounded, selected: selectedFilter == 6 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 6; })),
+            filterChip(label: trUi('بی‌صدا'), icon: Icons.notifications_off_rounded, selected: selectedFilter == 7 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 7; })),
             filterChip(label: trUi('آرشیو'), icon: Icons.archive_rounded, selected: selectedFilter == 5 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 5; })),
             ...chatFolders.map((folder) => filterChip(label: folder['name'].toString(), icon: Icons.folder_rounded, selected: selectedFolderId == folder['id'].toString(), onTap: () => setState(() { selectedFolderId = folder['id'].toString(); selectedFilter = 0; }))),
           ],
