@@ -947,7 +947,9 @@ String trUi(String source) {
       'سرگرمی':'سرگرمی',
       'طبیعت':'طبیعت',
       'پرمصرف':'پرکاربرد',
-      'همه':'همه','همه گفتگوها':'تمام گپ‌ها','گفتگوی جدید':'گپ نو','هنوز گفتگویی ندارید':'هنوز گپی ندارید',
+      'همه':'همه','فعال':'فعال','غیرفعال':'غیرفعال','لغوشده':'لغو شده',
+      'در این دسته دستگاهی وجود ندارد.':'در این دسته هیچ دستگاهی وجود ندارد.',
+      'همه گفتگوها':'تمام گپ‌ها','گفتگوی جدید':'گپ نو','هنوز گفتگویی ندارید':'هنوز گپی ندارید',
       'نتیجه‌ای پیدا نشد':'نتیجه‌ای پیدا نشد','نام یا عبارت دیگری را جستجو کنید.':'نام یا عبارت دیگری را جستجو کنید.',
       'پیوستن با لینک گروه':'پیوستن از راه لینک گروپ','کانال‌ها':'چنل‌ها','خوانده‌نشده':'خوانده‌نشده',
       'ارسال فایل':'فرستادن فایل','ارسال تصویر':'فرستادن تصویر','ارسال ویدیو':'فرستادن ویدیو','افزودن عضو':'افزودن عضو','مدیریت گروه':'مدیریت گروپ',
@@ -4181,6 +4183,7 @@ class _SecurityCenterPageState extends State<SecurityCenterPage> {
   bool loading = true;
   bool busy = false;
   String? error;
+  String _deviceFilter = 'all';
 
   @override
   void initState() {
@@ -4326,6 +4329,23 @@ class _SecurityCenterPageState extends State<SecurityCenterPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final activeCount = devices.where(_isRecent).length;
+    final inactiveCount = devices
+        .where((row) => row['revoked_at'] == null && !_isRecent(row))
+        .length;
+    final revokedCount =
+        devices.where((row) => row['revoked_at'] != null).length;
+    final visibleDevices = devices.where((row) {
+      switch (_deviceFilter) {
+        case 'active':
+          return _isRecent(row);
+        case 'inactive':
+          return row['revoked_at'] == null && !_isRecent(row);
+        case 'revoked':
+          return row['revoked_at'] != null;
+        default:
+          return true;
+      }
+    }).toList();
     return Scaffold(
       appBar: AppBar(
         title: Text(trUi('امنیت و دستگاه‌ها')),
@@ -4397,12 +4417,55 @@ class _SecurityCenterPageState extends State<SecurityCenterPage> {
                         padding: EdgeInsets.fromLTRB(4, 16, 4, 8),
                         child: Text(trUi('دستگاه‌های حساب'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
                       ),
+                      if (devices.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              ChoiceChip(
+                                selected: _deviceFilter == 'all',
+                                label: Text('${trUi('همه')} (${devices.length})'),
+                                onSelected: busy ? null : (_) => setState(() => _deviceFilter = 'all'),
+                              ),
+                              ChoiceChip(
+                                selected: _deviceFilter == 'active',
+                                label: Text('${trUi('فعال')} ($activeCount)'),
+                                onSelected: busy ? null : (_) => setState(() => _deviceFilter = 'active'),
+                              ),
+                              ChoiceChip(
+                                selected: _deviceFilter == 'inactive',
+                                label: Text('${trUi('غیرفعال')} ($inactiveCount)'),
+                                onSelected: busy ? null : (_) => setState(() => _deviceFilter = 'inactive'),
+                              ),
+                              ChoiceChip(
+                                selected: _deviceFilter == 'revoked',
+                                label: Text('${trUi('لغوشده')} ($revokedCount)'),
+                                onSelected: busy ? null : (_) => setState(() => _deviceFilter = 'revoked'),
+                              ),
+                            ],
+                          ),
+                        ),
                       if (devices.isEmpty)
                         Card(child: Padding(
                           padding: EdgeInsets.all(18),
                           child: Text(trUi('هنوز دستگاهی ثبت نشده است. این دستگاه پس از اتصال به سرویس در فهرست ثبت می‌شود.')),
                         )),
-                      ...devices.map((row) {
+                      if (devices.isNotEmpty && visibleDevices.isEmpty)
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(18),
+                            child: Row(
+                              children: [
+                                Icon(Icons.devices_other_rounded, color: scheme.onSurfaceVariant),
+                                const SizedBox(width: 10),
+                                Expanded(child: Text(trUi('در این دسته دستگاهی وجود ندارد.'))),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ...visibleDevices.map((row) {
                         final id = row['device_id']?.toString() ?? '';
                         final name = row['device_name']?.toString() ?? 'دستگاه';
                         final current = id.isNotEmpty && id == currentDeviceId;
