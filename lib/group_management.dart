@@ -88,7 +88,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       // Never infer add/edit rights from legacy UI flags or a partial member row.
       final initialReads = await Future.wait<dynamic>([
         db.from('conversations')
-            .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds')
+            .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds,group_protect_content,group_hide_members')
             .eq('id', widget.conversationId)
             .single(),
         db.from('conversation_members')
@@ -290,6 +290,36 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       }),
     );
     search.dispose();
+  }
+
+  Future<void> updateGroupDisplaySettings({bool? protectContent, bool? hideMembers}) async {
+    if (!owner || busy || group == null) return;
+    final current = group!;
+    final nextProtect = protectContent ?? current['group_protect_content'] == true;
+    final nextHide = hideMembers ?? current['group_hide_members'] == true;
+    setState(() => busy = true);
+    try {
+      await db.rpc('update_group_display_settings', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_protect_content': nextProtect,
+        'p_hide_members': nextHide,
+      });
+      final saved = Map<String, dynamic>.from(await db
+          .from('conversations')
+          .select('group_protect_content,group_hide_members')
+          .eq('id', widget.conversationId)
+          .single());
+      if (saved['group_protect_content'] != nextProtect ||
+          saved['group_hide_members'] != nextHide) {
+        throw StateError('تنظیمات جدید از سرور تأیید نشد.');
+      }
+      if (mounted) setState(() => group = {...current, ...saved});
+      toast('تنظیمات گروه ذخیره شد.');
+    } catch (e) {
+      toast('ذخیره تنظیمات گروه ناموفق بود: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> leaveGroup() async {
@@ -900,7 +930,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     try {
       final results = await Future.wait<dynamic>([
         db.from('conversations')
-            .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds')
+            .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds,group_protect_content,group_hide_members')
             .eq('id', widget.conversationId).single(),
         db.from('conversation_members')
             .select('user_id,role,joined_at,added_by')
@@ -1931,6 +1961,31 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             ),
           ),
 
+          if (owner) ...[
+            const SizedBox(height: 8),
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    secondary: const Icon(Icons.pan_tool_alt_rounded, color: Colors.redAccent),
+                    title: const Text('محافظت از محتوا'),
+                    subtitle: const Text('جلوگیری از فوروارد و ذخیره‌سازی محتوای گروه در بخش‌های پشتیبانی‌شدهٔ برنامه.'),
+                    value: g['group_protect_content'] == true,
+                    onChanged: busy ? null : (v) => updateGroupDisplaySettings(protectContent: v),
+                  ),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.visibility_off_rounded),
+                    title: const Text('پنهان کردن اعضا'),
+                    subtitle: const Text('فهرست اعضا برای کاربران عادی نمایش داده نشود؛ مدیران همچنان دسترسی مدیریتی دارند.'),
+                    value: g['group_hide_members'] == true,
+                    onChanged: busy ? null : (v) => updateGroupDisplaySettings(hideMembers: v),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Card(
             clipBehavior: Clip.antiAlias,
