@@ -2031,6 +2031,9 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           ],
           if (admin) ...[
             const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.link_rounded),
                 title: const Text('لینک دعوت'),
                 subtitle: Text(owner ? 'ساخت، کپی یا باطل‌کردن لینک' : 'مشاهده لینک ساخته‌شده توسط مالک'),
                 trailing: const Icon(Icons.chevron_left_rounded),
