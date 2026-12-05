@@ -2017,13 +2017,22 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   : null,
             ),
           ),
-          if (canManageInvite) ...[
+          if (owner) ...[
             const SizedBox(height: 8),
             Card(
               child: ListTile(
-                leading: const Icon(Icons.link_rounded),
+                leading: const Icon(Icons.campaign_rounded, color: Colors.deepPurpleAccent),
+                title: const Text('نوع گروه'),
+                subtitle: Text(g['is_public'] == true ? 'عمومی' : 'خصوصی'),
+                trailing: const Icon(Icons.chevron_left_rounded),
+                onTap: busy ? null : () => changePublicVisibility(g['is_public'] != true),
+              ),
+            ),
+          ],
+          if (admin) ...[
+            const SizedBox(height: 8),
                 title: const Text('لینک دعوت'),
-                subtitle: const Text('ساخت، کپی یا باطل‌کردن لینک'),
+                subtitle: Text(owner ? 'ساخت، کپی یا باطل‌کردن لینک' : 'مشاهده لینک ساخته‌شده توسط مالک'),
                 trailing: const Icon(Icons.chevron_left_rounded),
                 onTap: busy ? null : () => Navigator.push(context, MaterialPageRoute(
                   builder: (_) => ConversationInvitePage(
