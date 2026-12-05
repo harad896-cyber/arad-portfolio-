@@ -36,6 +36,7 @@ class GroupProfilePage extends StatefulWidget {
 }
 
 class _GroupProfilePageState extends State<GroupProfilePage> {
+  final TextEditingController _memberSearchController = TextEditingController();
   final db = Supabase.instance.client;
   Map<String, dynamic>? group;
   List<Map<String, dynamic>> members = [];
@@ -595,6 +596,13 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
 
   String _memberSearchQuery = '';
 
+  @override
+  void dispose() {
+    _memberSearchController.dispose();
+    super.dispose();
+  }
+
+
   Widget _membersTab() {
     final query = _memberSearchQuery.trim().toLowerCase();
     final visibleMembers = members.where((member) {
@@ -622,11 +630,20 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
         child: TextField(
+          controller: _memberSearchController,
           onChanged: (value) => setState(() => _memberSearchQuery = value),
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
             hintText: 'جستجوی نام، نام کاربری یا نقش',
             prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: _memberSearchQuery.isEmpty ? null : IconButton(
+              tooltip: 'پاک‌کردن جستجو',
+              onPressed: () {
+                _memberSearchController.clear();
+                setState(() => _memberSearchQuery = '');
+              },
+              icon: const Icon(Icons.close_rounded),
+            ),
             isDense: true,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
           ),
