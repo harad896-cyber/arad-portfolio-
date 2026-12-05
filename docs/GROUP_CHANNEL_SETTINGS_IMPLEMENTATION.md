@@ -68,3 +68,17 @@ The role matrix is supplemented by per-user permission overrides for each group 
 - [ ] Existing group messages and channel posts remain intact.
 - [ ] Group permission changes do not affect channels, and channel mode changes do not affect groups.
 - [ ] Flutter analyze, unit/widget tests, APK build, and Android emulator install/launch pass.
+
+## Group settings storage
+
+The group-level switches are stored independently in `public.group_settings`:
+
+| Column | Purpose |
+|---|---|
+| `group_id` | References the group conversation |
+| `permission_code` | One of the canonical group permission keys |
+| `enabled` | Whether that group-level switch is enabled |
+| `set_by` | Authenticated user who last changed it |
+| `updated_at` | Last update timestamp |
+
+The primary key is `(group_id, permission_code)`. Channel settings are not stored in this table. Changes go through `public.set_group_setting`, which validates that the target is a group, checks `EDIT_GROUP_INFO` on the server, and writes both group and security audit records. Direct client writes are denied by table grants and RLS.
