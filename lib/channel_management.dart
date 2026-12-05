@@ -1052,14 +1052,14 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
             child: ExpansionTile(
               leading: const Icon(Icons.tune_rounded),
               title: const Text('تنظیمات کانال'),
-              subtitle: const Text('انتشار فقط توسط مالک و مدیران'),
+              subtitle: const Text('شیوه انتشار پیام در کانال'),
               children: [
                 if (owner) ...[
                   ListTile(leading: const Icon(Icons.tag_rounded), title: const Text('شناسه کانال'),
                     subtitle: Text((x['channel_id'] ?? 'هنوز ثبت نشده').toString(), textDirection: TextDirection.ltr),
                     trailing: const Icon(Icons.edit_outlined), onTap: busy ? null : editChannelId),
                   ListTile(leading: const Icon(Icons.swap_horiz_rounded), title: const Text('نوع انتشار'),
-                    subtitle: Text(x['channel_mode'] == 'two_way' ? 'دوطرفه • دنبال‌کنندگان هم می‌توانند پیام بدهند' : 'یک‌طرفه • فقط مالک و مدیران پیام می‌دهند'),
+                    subtitle: Text(x['channel_mode'] == 'two_way' ? 'دوطرفه • دنبال‌کنندگان هم می‌توانند پیام بدهند' : 'یک‌طرفه • فقط سازنده کانال پیام می‌دهد'),
                     trailing: DropdownButton<String>(value: (x['channel_mode'] ?? 'one_way').toString(),
                       items: const [DropdownMenuItem(value: 'one_way', child: Text('یک‌طرفه')), DropdownMenuItem(value: 'two_way', child: Text('دوطرفه'))],
                       onChanged: busy ? null : (v) { if (v != null) updatePublicationSettings(mode: v); })),
@@ -1069,8 +1069,8 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                     onChanged: busy ? null : (v) => updatePublicationSettings(mapping: v)),
                 ],
                 ListTile(leading: Icon(x['channel_mode'] == 'two_way' ? Icons.forum_outlined : Icons.lock_rounded),
-                  title: Text(x['channel_mode'] == 'two_way' ? 'انتشار دوطرفه فعال است' : 'انتشار فقط برای مالک و مدیران'),
-                  subtitle: Text(x['channel_mode'] == 'two_way' ? 'مشترکان می‌توانند پیام بفرستند؛ اختیارات مدیریتی فقط برای مدیران است.' : 'مشترکان فقط می‌خوانند و در صورت فعال‌بودن واکنش می‌دهند.')),
+                  title: Text(x['channel_mode'] == 'two_way' ? 'انتشار دوطرفه فعال است' : 'فقط سازنده کانال پیام می‌دهد'),
+                  subtitle: Text(x['channel_mode'] == 'two_way' ? 'مشترکان می‌توانند پیام بفرستند؛ اختیارات مدیریتی فقط برای مدیران است.' : 'در حالت یک‌طرفه فقط سازنده کانال پیام می‌دهد؛ مشترکان فقط می‌خوانند و در صورت فعال‌بودن واکنش می‌دهند.')),
                 SwitchListTile(
                   secondary: const Icon(Icons.public_rounded),
                   title: const Text('کانال عمومی'),
