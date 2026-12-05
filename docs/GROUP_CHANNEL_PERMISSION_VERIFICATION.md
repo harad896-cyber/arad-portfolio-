@@ -43,6 +43,7 @@ All mutating checks were run in explicit transactions and rolled back. The tests
 | Direct member role-permission change | PASS | RPC rejected with `permission_denied` |
 | Member removes someone they did not invite | PASS | RPC rejected with `remove_only_members_you_added` |
 | Owner leaves group | PASS | RPC rejected with `owner_must_transfer_or_delete` |
+| Removed member loses message visibility | PASS | Member removal succeeded in rollback transaction; subsequent permission check was false and RLS message SELECT returned zero rows |
 | Private valid invite, approval off | PASS | Second account joined and received role `member` |
 | Revoked invite reused | PASS | Join RPC rejected with `invite_invalid` |
 | Channel one-way subscriber post | PASS | INSERT rejected with `42501` / `channel_publisher_only` |
@@ -56,6 +57,7 @@ All mutating checks were run in explicit transactions and rolled back. The tests
 | Valid channel ID | PASS | Lowercase valid ID accepted inside rollback transaction |
 | Two-way comment enabled | PASS | Subscriber comment INSERT succeeded inside rollback transaction |
 | Comment switch disabled | PASS | Subscriber comment INSERT rejected |
+| Admin cannot change owner-only cross-post switch | PASS | Setting RPC rejected with `only_owner_can_configure_channel_staff_and_cross_post` |
 | Publisher edits own post | PASS | UPDATE succeeded |
 | Subscriber edits publisher post | PASS | RLS left the original post unchanged |
 | Audit and settings table | PASS | Setting RPC created group_settings row and audit event |
