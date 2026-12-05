@@ -92,7 +92,9 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
   bool valueOf(String role, String key) => rows.any((r) => r['role'] == role && r['permission_key'] == key && r['enabled'] == true);
 
   bool _channelRoleLocked(String role, String key, bool isChannel) {
-    if (!isChannel || channelMode == 'two_way') return false;
+    if (!isChannel) return false;
+    if (channelMode == 'two_way' && role == 'subscriber' &&
+        const {'send_messages','send_media'}.contains(key)) return true;
     const adminOnly = {
       'send_messages','send_media','add_members','remove_members',
       'create_invite_link','revoke_invite_link','pin_messages',
@@ -104,8 +106,11 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
     return false;
   }
 
-  bool _effectiveValueOf(String role, String key, bool isChannel) =>
-      _channelRoleLocked(role, key, isChannel) ? false : valueOf(role, key);
+  bool _effectiveValueOf(String role, String key, bool isChannel) {
+    if (isChannel && channelMode == 'two_way' && role == 'subscriber' &&
+        const {'send_messages','send_media'}.contains(key)) return true;
+    return _channelRoleLocked(role, key, isChannel) ? false : valueOf(role, key);
+  }
 
   Future<void> update(String role, String key, bool value) async {
     if (saving) return;
