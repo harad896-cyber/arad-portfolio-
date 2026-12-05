@@ -23,29 +23,52 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
   String whoCanReact = 'all_members';
   String whoCanComment = 'all_members';
 
-  static const permissions = <String,String>{
+  static const groupPermissions = <String,String>{
     'send_messages':'ارسال پیام',
     'send_media':'ارسال رسانه',
+    'send_stickers':'ارسال استیکر',
     'add_members':'افزودن عضو',
-    'ban_members':'محروم‌سازی عضو',
     'create_invite_link':'ساخت لینک دعوت',
     'revoke_invite_link':'ابطال لینک دعوت',
     'pin_messages':'سنجاق پیام',
-    'delete_messages':'حذف پیام',
-    'edit_group_info':'ویرایش اطلاعات',
+    'delete_others_messages':'حذف پیام دیگران',
+    'edit_group_info':'ویرایش اطلاعات گروه',
     'mention_all':'منشن همه',
-    'mute_members':'بی‌صداکردن عضو',
+    'mute_member':'بی‌صداکردن عضو',
+    'remove_member':'حذف عضو',
+    'change_role':'تغییر نقش',
+    'approve_join':'تأیید درخواست عضویت',
+    'lock_group':'قفل گروه',
+    'delete_group':'حذف گروه',
+    'leave_group':'ترک گروه',
+    'react':'واکنش به پیام‌ها',
+  };
+  static const channelPermissions = <String,String>{
+    'send_messages':'انتشار پیام',
+    'send_media':'انتشار رسانه',
+    'edit_own_message':'ویرایش پیام خود',
+    'delete_others_messages':'حذف پیام دیگران',
+    'add_admin':'افزودن مدیر',
+    'remove_admin':'حذف مدیر',
+    'edit_channel_info':'ویرایش اطلاعات کانال',
+    'create_invite_link':'ساخت لینک دعوت',
+    'revoke_invite_link':'ابطال لینک دعوت',
+    'pin_messages':'سنجاق پست',
+    'mute_channel':'بی‌صداکردن کانال',
     'react':'واکنش به پست‌ها',
     'comment':'دیدگاه‌گذاری',
-    'view_members':'مشاهده اعضا',
-    'approve_join':'تأیید درخواست عضویت',
+    'toggle_comments':'فعال/غیرفعال‌کردن دیدگاه',
+    'cross_post':'نگاشت و انتشار هم‌زمان',
+    'delete_channel':'حذف کانال',
+    'leave_channel':'ترک کانال',
   };
 
   String roleLabel(String role) => switch(role) {
     'admin' => 'مدیر',
-    'moderator' => 'ناظر',
+    'publisher' => 'ناشر',
+    'moderator' => 'ناظر قدیمی',
     'member' => 'عضو',
-    'subscriber' => 'مشترک',
+    'subscriber' => 'دنبال‌کننده',
     _ => role,
   };
 
@@ -92,23 +115,27 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
   bool valueOf(String role, String key) => rows.any((r) => r['role'] == role && r['permission_key'] == key && r['enabled'] == true);
 
   bool _channelRoleLocked(String role, String key, bool isChannel) {
-    if (!isChannel) return false;
-    if (channelMode == 'two_way' && role == 'subscriber' &&
-        const {'send_messages','send_media'}.contains(key)) return true;
-    const adminOnly = {
-      'send_messages','send_media','add_members','remove_members',
-      'create_invite_link','revoke_invite_link','pin_messages',
-      'delete_messages','edit_group_info','approve_join','mention_all',
-    };
-    if (role != 'admin' && adminOnly.contains(key)) return true;
-    if (role == 'subscriber' && const {'ban_members','mute_members'}.contains(key)) return true;
-    if (key == 'delete_messages' && role != 'admin') return true;
+    if (!isChannel) {
+      if (role == 'member' && const {
+        'create_invite_link','revoke_invite_link','pin_messages','delete_others_messages',
+        'edit_group_info','mention_all','mute_member','remove_member','change_role',
+        'approve_join','lock_group','delete_group',
+      }.contains(key)) return true;
+      return false;
+    }
+    if (role == 'subscriber' && !const {
+      'react','comment','mute_channel','leave_channel',
+    }.contains(key)) return true;
+    if (role == 'publisher' && !const {
+      'send_messages','send_media','edit_own_message','react','comment','mute_channel','leave_channel',
+    }.contains(key)) return true;
+    if (role == 'admin' && const {
+      'add_admin','remove_admin','cross_post','delete_channel',
+    }.contains(key)) return true;
     return false;
   }
 
   bool _effectiveValueOf(String role, String key, bool isChannel) {
-    if (isChannel && channelMode == 'two_way' && role == 'subscriber' &&
-        const {'send_messages','send_media'}.contains(key)) return true;
     return _channelRoleLocked(role, key, isChannel) ? false : valueOf(role, key);
   }
 
@@ -162,7 +189,8 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
 
   @override Widget build(BuildContext context) {
     final isChannel = access?.type == 'channel';
-    final roles = isChannel ? const ['admin','moderator','subscriber'] : const ['admin','moderator','member'];
+    final roles = isChannel ? const ['admin','publisher','subscriber','moderator'] : const ['admin','member','moderator'];
+    final permissionEntries = isChannel ? channelPermissions.entries : groupPermissions.entries;
     return Scaffold(
       appBar: AppBar(title: Text('مجوزهای ${isChannel ? 'کانال' : 'گروه'}')),
       body: loading ? const Center(child: CircularProgressIndicator()) : error != null
@@ -174,7 +202,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
           children: [
             Text(widget.title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
             const SizedBox(height: 6),
-            Text(isChannel ? (channelMode == 'two_way' ? 'کانال دوطرفه است؛ مشترکان امکان ارسال دارند و اختیارات مدیریتی جداگانه باقی می‌ماند.' : 'در کانال یک‌طرفه فقط مالک و مدیر اجازه انتشار دارند. این محدودیت در دیتابیس هم اعمال می‌شود.') : 'مجوزهای اعضای گروه مستقل از مجوزهای کانال ذخیره می‌شوند.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            Text(isChannel ? (channelMode == 'two_way' ? 'در کانال دوطرفه هم انتشار پست فقط برای مالک، مدیر و ناشر است؛ دنبال‌کنندگان فقط در صورت فعال‌بودن دیدگاه‌ها نظر می‌گذارند.' : 'در کانال یک‌طرفه فقط مالک، مدیر و ناشر اجازه انتشار دارند. این محدودیت در دیتابیس هم اعمال می‌شود.') : 'مجوزهای اعضای گروه مستقل از مجوزهای کانال ذخیره می‌شوند.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             const SizedBox(height: 12),
             Card(
               child: Padding(
@@ -256,7 +284,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
                 title: Text(roleLabel(role), style: const TextStyle(fontWeight: FontWeight.w800)),
                 subtitle: Text(role == 'admin' && access?.role != 'owner' ? 'تغییر مجوز مدیر فقط در اختیار مالک است.' : 'تنظیم دسترسی‌های این نقش'),
                 children: [
-                  for (final entry in permissions.entries.where((entry) => isChannel || entry.key != 'comment'))
+                  for (final entry in permissionEntries)
                     SwitchListTile(
                       dense: true,
                       title: Text(entry.value),
