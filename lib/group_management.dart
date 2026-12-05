@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'group_moderation.dart';
 import 'group_advanced_admin.dart';
+import 'group_admin_permissions_page.dart';
 import 'channel_management.dart';
 import 'polish_widgets.dart';
 import 'conversation_permission_matrix_page.dart';
@@ -1223,6 +1224,64 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     }
   }
 
+  Future<void> showMemberActions(String id, String role, bool isMuted, bool isOwner) async {
+    final member = members.firstWhere(
+      (m) => m['user_id']?.toString() == id,
+      orElse: () => <String, dynamic>{},
+    );
+    final addedByMe = member['added_by']?.toString() == db.auth.currentUser?.id;
+    final canChangeRole = owner && !isOwner;
+    final canRemoveThisMember = !isOwner &&
+        (owner || (role == 'member' && addedByMe));
+    final canOpenAdminPermissions = owner && role == 'admin' && !isOwner;
+    if (!canChangeRole && !canRemoveThisMember &&
+        !canMuteMembers && !canOpenAdminPermissions) return;
+
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const CircleAvatar(child: Icon(Icons.person_outline_rounded)),
+            title: Text(nameOf(id), style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text(role == 'admin' ? 'مدیر' : role == 'moderator' ? 'ناظر' : 'عضو عادی'),
+          ),
+          if (canChangeRole && role != 'admin')
+            ListTile(leading: const Icon(Icons.admin_panel_settings_rounded),
+              title: const Text('مدیر کردن'), onTap: () => Navigator.pop(sheet, 'admin')),
+          if (canChangeRole && role != 'member')
+            ListTile(leading: const Icon(Icons.person_outline_rounded),
+              title: const Text('عضو عادی کردن'), onTap: () => Navigator.pop(sheet, 'member')),
+          if (canOpenAdminPermissions)
+            ListTile(leading: const Icon(Icons.tune_rounded),
+              title: const Text('اختیارات این مدیر'), onTap: () => Navigator.pop(sheet, 'permissions')),
+          if (canMuteMembers && !isOwner)
+            ListTile(leading: Icon(isMuted ? Icons.volume_up_rounded : Icons.volume_off_rounded),
+              title: Text(isMuted ? 'رفع محدودیت ارسال' : 'محدودکردن ارسال'),
+              onTap: () => Navigator.pop(sheet, isMuted ? 'unmute' : 'mute')),
+          if (canRemoveThisMember)
+            ListTile(leading: Icon(Icons.person_remove_alt_1_rounded, color: Theme.of(sheet).colorScheme.error),
+              title: Text('حذف از گروه', style: TextStyle(color: Theme.of(sheet).colorScheme.error)),
+              onTap: () => Navigator.pop(sheet, 'remove')),
+        ],
+      )),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'admin' || action == 'member') await setRole(id, action);
+    if (action == 'permissions') {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => GroupAdminPermissionsPage(
+        conversationId: widget.conversationId,
+        adminUserId: id,
+        adminName: nameOf(id),
+      )));
+    }
+    if (action == 'mute') await setMemberMute(id, true);
+    if (action == 'unmute') await setMemberMute(id, false);
+    if (action == 'remove') await removeMember(id);
+  }
+
   Future<void> setRole(String id, String role) async {
     if (!owner || busy || id == group?['created_by']?.toString()) return;
     final label = role == 'admin' ? 'مدیر' : role == 'moderator' ? 'ناظر' : 'عضو';
@@ -1692,8 +1751,12 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   final role = (m['role'] ?? 'member').toString();
                   final isMuted = memberRestrictions[id]?['muted'] == true;
                   final avatar = avatarOf(id);
+                  final addedByMe = m['added_by']?.toString() == db.auth.currentUser?.id;
+                  final canRemoveThisMember = !isOwner &&
+                      (owner || (role == 'member' && addedByMe));
                   return ListTile(
                     dense: true,
+                    onLongPress: busy ? null : () => showMemberActions(id, role, isMuted, isOwner),
                     leading: CircleAvatar(
                       backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
                       child: avatar.isEmpty ? const Icon(Icons.person_outline) : null,
@@ -1703,11 +1766,18 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                     trailing: isOwner
                         ? const Icon(Icons.lock_outline_rounded)
                         : PopupMenuButton<String>(
-                            enabled: !busy && (owner || canRemoveMembers || canMuteMembers),
+                            enabled: !busy && (owner || canRemoveThisMember || canMuteMembers),
                             onSelected: (v) {
                               if (v == 'admin') setRole(id, 'admin');
                               if (v == 'moderator') setRole(id, 'moderator');
                               if (v == 'member') setRole(id, 'member');
+                              if (v == 'permissions') {
+                                Navigator.push(context, MaterialPageRoute(builder: (_) => GroupAdminPermissionsPage(
+                                  conversationId: widget.conversationId,
+                                  adminUserId: id,
+                                  adminName: nameOf(id),
+                                )));
+                              }
                               if (v == 'mute') setMemberMute(id, true);
                               if (v == 'unmute') setMemberMute(id, false);
                               if (v == 'remove') removeMember(id);
@@ -1720,11 +1790,13 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                                 const PopupMenuItem(value: 'moderator', child: Text('ناظر کردن')),
                               if (owner && role != 'member')
                                 const PopupMenuItem(value: 'member', child: Text('عضو عادی')),
+                              if (owner && role == 'admin')
+                                const PopupMenuItem(value: 'permissions', child: Text('اختیارات این مدیر')),
                               if (canMuteMembers)
                                 PopupMenuItem(value: isMuted ? 'unmute' : 'mute', child: Text(isMuted ? 'رفع محدودیت ارسال' : 'محدودکردن ارسال')),
-                              if (owner || canRemoveMembers)
+                              if (canRemoveThisMember)
                                 const PopupMenuItem(value: 'remove', child: Text('حذف از گروه')),
-                              if (owner || canRemoveMembers)
+                              if (owner)
                                 const PopupMenuItem(value: 'ban', child: Text('محروم‌کردن')),
                             ],
                           ),
