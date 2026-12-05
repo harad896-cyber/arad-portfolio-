@@ -1471,44 +1471,30 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             ),
           ),
           const SizedBox(height: 8),
+          if (owner) ...[
+            Card(
+              child: ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.admin_panel_settings_rounded)),
+                title: const Text('مدیران گروه'),
+                subtitle: Text('${members.where((m) => m['role'] == 'admin' || m['role'] == 'moderator').length} مدیر و ناظر'),
+                trailing: const Icon(Icons.chevron_left_rounded),
+                onTap: busy ? null : manageAdmins,
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           Card(
             clipBehavior: Clip.antiAlias,
             child: ExpansionTile(
               leading: const Icon(Icons.people_alt_rounded),
-              title: const Text('اعضا و مدیران'),
+              title: const Text('اعضای گروه'),
               subtitle: Text('${members.length} عضو'),
               children: [
-                if (owner)
-                  ListTile(
-                    leading: const Icon(Icons.admin_panel_settings_rounded),
-                    title: const Text('انتخاب مدیران'),
-                    subtitle: const Text('با تیک‌زدن افراد، مدیران گروه را تعیین کنید'),
-                    trailing: const Icon(Icons.chevron_left_rounded),
-                    onTap: busy ? null : manageAdmins,
-                  ),
                 if (canAddMembers)
                   ListTile(
                     leading: const Icon(Icons.person_add_alt_1_rounded),
                     title: const Text('افزودن عضو'),
                     onTap: busy ? null : addMembers,
-                  ),
-                if (owner)
-                  ListTile(
-                    leading: const Icon(Icons.person_off_outlined),
-                    title: const Text('اعضای حذف‌شده و درخواست‌های عضویت'),
-                    subtitle: const Text('مشاهده محروم‌شده‌ها، بازگردانی و بررسی درخواست‌ها'),
-                    trailing: const Icon(Icons.chevron_left_rounded),
-                    onTap: busy
-                        ? null
-                        : () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => GroupAdvancedAdminPage(
-                                  conversationId: widget.conversationId,
-                                  title: widget.title,
-                                ),
-                              ),
-                            ),
                   ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
@@ -1573,6 +1559,29 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               ],
             ),
           ),
+
+          if (owner) ...[
+            const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.person_off_outlined)),
+                title: const Text('اعضای حذف‌شده و درخواست‌ها'),
+                subtitle: const Text('بازگردانی اعضا و بررسی درخواست‌های پیوستن'),
+                trailing: const Icon(Icons.chevron_left_rounded),
+                onTap: busy
+                    ? null
+                    : () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => GroupAdvancedAdminPage(
+                              conversationId: widget.conversationId,
+                              title: widget.title,
+                            ),
+                          ),
+                        ),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Card(
             clipBehavior: Clip.antiAlias,
@@ -1593,12 +1602,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   value: g['only_admins_can_add'] != true,
                   onChanged: canChangeGroupRules && !busy ? (v) => updateSettings(adminsAdd: !v) : null,
                 ),
-                SwitchListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  title: const Text('واکنش به پیام‌ها'),
-                  value: g['allow_reactions'] != false,
-                  onChanged: canChangeGroupRules && !busy ? (v) => updateSettings(reactions: v) : null,
-                ),
                 ListTile(
                   leading: const Icon(Icons.perm_media_outlined),
                   title: const Text('مجوز رسانه، فایل و لینک'),
@@ -1612,6 +1615,20 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   )),
                 ),
               ],
+            ),
+          ),
+
+          const SizedBox(height: 8),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: SwitchListTile(
+              secondary: const Icon(Icons.emoji_emotions_outlined),
+              title: const Text('واکنش به پیام‌ها'),
+              subtitle: const Text('اجازهٔ واکنش با ایموجی برای اعضای همین گروه'),
+              value: g['allow_reactions'] != false,
+              onChanged: canChangeGroupRules && !busy
+                  ? (v) => updateSettings(reactions: v)
+                  : null,
             ),
           ),
           if (canManageInvite) ...[
