@@ -9,8 +9,9 @@ class GroupAdvancedAdminPage extends StatefulWidget {
 }
 class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
   final db=Supabase.instance.client; bool loading=true,busy=false,owner=false;
-  List<Map<String,dynamic>> requests=[],banned=[],pinned=[],messages=[],admins=[];
+  List<Map<String,dynamic>> requests=[],banned=[],removedMembers=[],pinned=[],messages=[],admins=[];
   Map<String,Map<String,dynamic>> profiles={};
+  bool removedHistoryAvailable=true;
   String nameOf(String id)=>(profiles[id]?['display_name']??profiles[id]?['username']??'کاربر').toString();
   String avatarOf(String id)=>(profiles[id]?['avatar_url']??'').toString();
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
@@ -28,11 +29,39 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
             .compareTo(DateTime.tryParse('${a['created_at']??''}')??DateTime(1970)));
       final adminRows=List<Map<String,dynamic>>.from(await db.from('conversation_admins').select('user_id,role').eq('conversation_id',widget.conversationId).order('role'));
       final bs=List<Map<String,dynamic>>.from(await db.from('group_banned_members').select('user_id,reason,created_at').eq('conversation_id',widget.conversationId).order('created_at',ascending:false));
+      var removedRows=<Map<String,dynamic>>[];
+      var removedAvailable=true;
+      try{
+        removedRows=List<Map<String,dynamic>>.from(
+          await db.rpc('list_group_removed_members',params:{'p_conversation_id':widget.conversationId}) as List,
+        );
+      }catch(error){
+        removedAvailable=false;
+        debugPrint('Removed-member history RPC unavailable: $error');
+      }
       final ps=List<Map<String,dynamic>>.from(await db.from('group_pinned_messages').select('message_id,pinned_by,pinned_at').eq('conversation_id',widget.conversationId).order('pinned_at',ascending:false));
       final ms=List<Map<String,dynamic>>.from(await db.from('messages').select('id,sender_id,body,message_type,created_at').eq('conversation_id',widget.conversationId).order('created_at',ascending:false).limit(60));
-      final ids=<String>{...rs.map((x)=>x['user_id'].toString()),...adminRows.map((x)=>x['user_id'].toString()),...bs.map((x)=>x['user_id'].toString()),...ms.map((x)=>x['sender_id'].toString())};
+      final ids=<String>{
+        ...rs.map((x)=>x['user_id'].toString()),
+        ...adminRows.map((x)=>x['user_id'].toString()),
+        ...bs.map((x)=>x['user_id'].toString()),
+        ...removedRows.map((x)=>x['user_id'].toString()),
+        ...removedRows.where((x)=>x['removed_by']!=null).map((x)=>x['removed_by'].toString()),
+        ...ms.map((x)=>x['sender_id'].toString()),
+      };
       final prof=ids.isEmpty?<Map<String,dynamic>>[]:List<Map<String,dynamic>>.from(await db.from('profiles').select('id,display_name,username,avatar_url,is_verified').inFilter('id',ids.toList()));
-      if(!mounted)return; setState(() { owner=true; requests=rs; admins=adminRows; banned=bs; pinned=ps; messages=ms; profiles={for(final p in prof)p['id'].toString():p}; loading=false; });
+      if(!mounted)return; setState(() {
+        owner=true;
+        requests=rs;
+        admins=adminRows;
+        banned=bs;
+        removedMembers=removedRows;
+        removedHistoryAvailable=removedAvailable;
+        pinned=ps;
+        messages=ms;
+        profiles={for(final p in prof)p['id'].toString():p};
+        loading=false;
+      });
     }catch(e){if(mounted){setState(()=>loading=false);toast('مدیریت پیشرفته بارگذاری نشد: $e');}}
   }
   Future<void> review(String id,bool approve,{required bool legacy})async{
@@ -49,6 +78,27 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
     }catch(e){toast('عملیات ناموفق بود: $e');}
     finally{if(mounted)setState(()=>busy=false);}
   }
+  Future<void> restoreRemoved(String id)async{
+    if(!owner||busy)return;
+    setState(()=>busy=true);
+    try{
+      final restored=await db.rpc('restore_group_member',params:{
+        'p_conversation_id':widget.conversationId,
+        'p_user_id':id,
+      });
+      if(restored!=true){
+        toast('این عضو قبلاً بازگردانده شده است.');
+      }else{
+        toast('عضو با نقش عادی به گروه بازگردانده شد.');
+      }
+      await load();
+    }catch(error){
+      toast('بازگردانی عضو ناموفق بود: $error');
+    }finally{
+      if(mounted)setState(()=>busy=false);
+    }
+  }
+
   Future<void> unban(String id)async{if(!owner||busy)return;setState(()=>busy=true);try{await db.rpc('unban_group_member',params:{'p_conversation_id':widget.conversationId,'p_user_id':id});toast('محرومیت برداشته شد.');await load();}catch(e){toast('رفع محرومیت ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
   Future<void> restrict(String id)async{
     if(!owner||busy)return;
@@ -259,6 +309,53 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
                         ),
                       );
                     }).toList(),
+            ),
+          ),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              leading: const Icon(Icons.person_add_alt_1_rounded),
+              title: const Text('اعضای حذف‌شده', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text(removedHistoryAvailable ? '${removedMembers.length} نفر' : 'تاریخچه نیاز به به‌روزرسانی پایگاه داده دارد'),
+              children: !removedHistoryAvailable
+                  ? [const ListTile(
+                      dense: true,
+                      title: Text('برای فعال‌شدن فهرست حذف‌شده‌ها، مهاجرت پایگاه داده باید اجرا شود.'),
+                    )]
+                  : removedMembers.isEmpty
+                      ? [const ListTile(dense: true, title: Text('عضو حذف‌شده‌ای برای بازگردانی وجود ندارد.'))]
+                      : removedMembers.map((r) {
+                          final id = r['user_id'].toString();
+                          final removedAt = DateTime.tryParse('${r['removed_at'] ?? ''}')?.toLocal();
+                          final removedAtLabel = removedAt == null
+                              ? 'زمان حذف نامشخص'
+                              : 'حذف در ${removedAt.year}/${removedAt.month.toString().padLeft(2,'0')}/${removedAt.day.toString().padLeft(2,'0')}';
+                          final actorId = r['removed_by']?.toString() ?? '';
+                          final actorLabel = actorId.isEmpty ? '' : ' • توسط ${nameOf(actorId)}';
+                          final previousRole = (r['previous_role'] ?? 'member').toString();
+                          final roleLabel = previousRole == 'admin'
+                              ? 'مدیر'
+                              : previousRole == 'moderator'
+                                  ? 'ناظر'
+                                  : 'عضو';
+                          final avatar = avatarOf(id);
+                          return ListTile(
+                            dense: true,
+                            leading: CircleAvatar(
+                              radius: 19,
+                              backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null,
+                              child: avatar.isEmpty ? const Icon(Icons.person, size: 19) : null,
+                            ),
+                            title: Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text('$removedAtLabel • نقش قبلی: $roleLabel$actorLabel',
+                              maxLines: 2, overflow: TextOverflow.ellipsis),
+                            trailing: TextButton.icon(
+                              onPressed: busy ? null : () => restoreRemoved(id),
+                              icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
+                              label: const Text('بازگردانی'),
+                            ),
+                          );
+                        }).toList(),
             ),
           ),
           Card(
