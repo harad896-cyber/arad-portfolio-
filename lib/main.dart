@@ -1077,6 +1077,7 @@ String trUi(String source) {
       'جستجوی سراسری پیام‌ها و کاربران':'Search all messages and users',
       'جستجو در گفتگوهای فعلی':'Search current chats','پاک کردن':'Clear','کانال‌ها':'Channels',
       'خوانده‌نشده':'Unread','سنجاق‌شده':'Pinned','بی‌صدا':'Muted','آرشیو':'Archived','نتیجه‌ای پیدا نشد':'No results found',
+      'پیام خوانده‌نشده‌ای ندارید':'No unread chats','بایگانی خالی است':'Archive is empty','گفتگوی سنجاق‌شده‌ای ندارید':'No pinned chats','گفتگوی بی‌صدا ندارید':'No muted chats','این پوشه خالی است':'This folder is empty','گفتگویی در این فیلتر پیدا نشد':'No chats match this filter','همه گفتگوهایتان خوانده شده‌اند.':'You are all caught up.','گفتگوهای بایگانی‌شده در این بخش نمایش داده می‌شوند.':'Archived chats will appear here.','برای دسترسی سریع، گفتگوهای مهم را سنجاق کنید.':'Pin important chats to reach them quickly.','گفتگوهایی که اعلانشان بی‌صدا شده اینجا نمایش داده می‌شوند.':'Chats with muted notifications appear here.','گفتگوهای دلخواهتان را به این پوشه اضافه کنید.':'Add your selected chats to this folder.','فیلتر دیگری را انتخاب کنید یا همه گفتگوها را ببینید.':'Choose another filter or view all chats.','نمایش همه گفتگوها':'Show all chats',
       'هنوز گفتگویی ندارید':'No chats yet','نام یا عبارت دیگری را جستجو کنید.':'Search for another name or phrase.',
       'یک گفتگوی جدید شروع کنید یا از مخاطبین انتخاب کنید.':'Start a new chat or choose someone from Contacts.',
       'پیام نو':'New message','پیام جدید':'New message','پیام':'Message','پیام‌ها':'Messages',
@@ -1269,6 +1270,7 @@ String trUi(String source) {
       'کنترل سریع برنامه':'د اپلېکېشن چټک کنټرول','منوی اصلی':'اصلي مېنو','جستجوی سراسری پیام‌ها و کاربران':'د پیغامونو او کاروونکو عمومي لټون',
       'جستجو در گفتگوهای فعلی':'په اوسنیو خبرو کې لټون','پاک کردن':'پاکول','کانال‌ها':'چینلونه',
       'خوانده‌نشده':'نه لوستل شوي','سنجاق‌شده':'پین شوي','بی‌صدا':'غلي شوي','آرشیو':'آرشیف','نتیجه‌ای پیدا نشد':'پایله ونه موندل شوه',
+      'پیام خوانده‌نشده‌ای ندارید':'نه لوستل شوي خبرې نشته','بایگانی خالی است':'آرشیف تش دی','گفتگوی سنجاق‌شده‌ای ندارید':'پین شوې خبرې نشته','گفتگوی بی‌صدا ندارید':'غلې خبرې نشته','این پوشه خالی است':'دا فولډر تش دی','گفتگویی در این فیلتر پیدا نشد':'په دې فلټر کې خبرې ونه موندل شوې','همه گفتگوهایتان خوانده شده‌اند.':'ټولې خبرې مو لوستلې دي.','گفتگوهای بایگانی‌شده در این بخش نمایش داده می‌شوند.':'آرشیف شوې خبرې به دلته ښکاره شي.','برای دسترسی سریع، گفتگوهای مهم را سنجاق کنید.':'مهمې خبرې پین کړئ چې ژر ورته ورسېږئ.','گفتگوهایی که اعلانشان بی‌صدا شده اینجا نمایش داده می‌شوند.':'هغه خبرې چې خبرتیاوې یې غلې دي دلته ښکاري.','گفتگوهای دلخواهتان را به این پوشه اضافه کنید.':'خپلې خوښې خبرې دې فولډر ته ورزیاتې کړئ.','فیلتر دیگری را انتخاب کنید یا همه گفتگوها را ببینید.':'بل فلټر وټاکئ یا ټولې خبرې وګورئ.','نمایش همه گفتگوها':'ټولې خبرې ښکاره کول',
       'هنوز گفتگویی ندارید':'تراوسه خبرې نه لرئ','نام یا عبارت دیگری را جستجو کنید.':'بل نوم یا عبارت ولټوئ.',
       'یک گفتگوی جدید شروع کنید یا از مخاطبین انتخاب کنید.':'نوې خبرې پیل کړئ یا له اړیکو څخه یو څوک وټاکئ.',
 
@@ -7433,6 +7435,42 @@ class _HomePageState extends State<HomePage> {
     final dark = theme.brightness == Brightness.dark;
     final glass = scheme.surface.withValues(alpha: dark ? .96 : .98);
     final filteredChats = visibleChats;
+    final isFirstRun = chats.isEmpty && selectedFilter == 0 && selectedFolderId == null;
+    final emptyTitle = selectedFilter == 4
+        ? 'پیام خوانده‌نشده‌ای ندارید'
+        : selectedFilter == 5
+            ? 'بایگانی خالی است'
+            : selectedFilter == 6
+                ? 'گفتگوی سنجاق‌شده‌ای ندارید'
+                : selectedFilter == 7
+                    ? 'گفتگوی بی‌صدا ندارید'
+                    : selectedFolderId != null
+                        ? 'این پوشه خالی است'
+                        : isFirstRun
+                            ? 'هنوز گفتگویی ندارید'
+                            : 'گفتگویی در این فیلتر پیدا نشد';
+    final emptyDescription = selectedFilter == 4
+        ? 'همه گفتگوهایتان خوانده شده‌اند.'
+        : selectedFilter == 5
+            ? 'گفتگوهای بایگانی‌شده در این بخش نمایش داده می‌شوند.'
+            : selectedFilter == 6
+                ? 'برای دسترسی سریع، گفتگوهای مهم را سنجاق کنید.'
+                : selectedFilter == 7
+                    ? 'گفتگوهایی که اعلانشان بی‌صدا شده اینجا نمایش داده می‌شوند.'
+                    : selectedFolderId != null
+                        ? 'گفتگوهای دلخواهتان را به این پوشه اضافه کنید.'
+                        : isFirstRun
+                            ? 'یک گفتگوی جدید شروع کنید یا از مخاطبین انتخاب کنید.'
+                            : 'فیلتر دیگری را انتخاب کنید یا همه گفتگوها را ببینید.';
+    final emptyIcon = selectedFilter == 4
+        ? Icons.mark_email_read_rounded
+        : selectedFilter == 5
+            ? Icons.archive_outlined
+            : selectedFilter == 6
+                ? Icons.push_pin_rounded
+                : selectedFilter == 7
+                    ? Icons.notifications_off_rounded
+                    : Icons.forum_rounded;
     Widget actionButton({required IconData icon, required VoidCallback onTap, String? tooltip}) => Tooltip(
       message: tooltip ?? '',
       child: Material(
@@ -7647,13 +7685,24 @@ class _HomePageState extends State<HomePage> {
                 ? Center(child: Padding(
                     padding: const EdgeInsets.all(28),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Container(width: 76, height: 76, decoration: BoxDecoration(color: scheme.primaryContainer, shape: BoxShape.circle), child: Icon(Icons.forum_rounded, size: 34, color: scheme.primary)),
+                      Container(
+                        width: 76,
+                        height: 76,
+                        decoration: BoxDecoration(color: scheme.primaryContainer, shape: BoxShape.circle),
+                        child: Icon(emptyIcon, size: 34, color: scheme.primary),
+                      ),
                       SizedBox(height: 17),
-                      Text(trUi('هنوز گفتگویی ندارید'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+                      Text(trUi(emptyTitle), textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
                       SizedBox(height: 7),
-                      Text(trUi('یک گفتگوی جدید شروع کنید یا از مخاطبین انتخاب کنید.'), textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, height: 1.45)),
+                      Text(trUi(emptyDescription), textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, height: 1.45)),
                       SizedBox(height: 17),
-                      FilledButton.icon(onPressed: createDirect, icon: Icon(Icons.add_comment_rounded), label: Text(trUi('گفتگوی جدید'))),
+                      FilledButton.icon(
+                        onPressed: isFirstRun
+                            ? createDirect
+                            : () => setState(() { selectedFolderId = null; selectedFilter = 0; }),
+                        icon: Icon(isFirstRun ? Icons.add_comment_rounded : Icons.forum_rounded),
+                        label: Text(trUi(isFirstRun ? 'گفتگوی جدید' : 'نمایش همه گفتگوها')),
+                      ),
                     ]),
                   ))
                 : ListView.separated(
