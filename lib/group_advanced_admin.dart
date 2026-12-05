@@ -80,6 +80,25 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
   }
   Future<void> restoreRemoved(String id)async{
     if(!owner||busy)return;
+    final confirmed=await showDialog<bool>(
+      context:context,
+      builder:(dialog)=>AlertDialog(
+        title:const Text('بازگرداندن عضو'),
+        content:Text('${nameOf(id)} دوباره به گروه اضافه شود؟ دسترسی او با نقش عضو عادی فعال می‌شود و نقش مدیریتی قبلی بازنمی‌گردد.'),
+        actions:[
+          TextButton(
+            onPressed:()=>Navigator.pop(dialog,false),
+            child:const Text('انصراف'),
+          ),
+          FilledButton.icon(
+            onPressed:()=>Navigator.pop(dialog,true),
+            icon:const Icon(Icons.person_add_alt_1_rounded),
+            label:const Text('بازگرداندن'),
+          ),
+        ],
+      ),
+    )??false;
+    if(!confirmed||!mounted)return;
     setState(()=>busy=true);
     try{
       final restored=await db.rpc('restore_group_member',params:{
