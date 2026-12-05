@@ -91,7 +91,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             .eq('id', widget.conversationId)
             .single(),
         db.from('conversation_members')
-            .select('user_id,role,joined_at')
+            .select('user_id,role,joined_at,added_by')
             .eq('conversation_id', widget.conversationId)
             .order('joined_at'),
         () async {
@@ -192,7 +192,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         owner = access.role == 'owner';
         admin = access.isManager || access.can('edit_group_info') || access.can('add_members') || access.can('remove_members') || access.can('delete_messages') || access.can('mute_members') || access.can('approve_join') || access.can('create_invite_link') || access.can('revoke_invite_link') || access.can('view_members');
         canAddMembers = access.can('add_members');
-        canRemoveMembers = access.can('remove_members');
+        canModerateMembers = access.can('remove_members');
+        canRemoveMembers = canModerateMembers || ms.any((m) => m['added_by']?.toString() == db.auth.currentUser?.id);
         canEditGroup = access.can('edit_group_info');
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
@@ -839,7 +840,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   Map<String, dynamic>? group;
   List<Map<String, dynamic>> members = [];
   Map<String, Map<String, dynamic>> profiles = {};
-  bool loading = true, busy = false, admin = false, owner = false, canEditGroup = false, canChangeGroupRules = false, canRemoveMembers = false, canAddMembers = false, canDeleteMessages = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
+  bool loading = true, busy = false, admin = false, owner = false, canEditGroup = false, canChangeGroupRules = false, canRemoveMembers = false, canModerateMembers = false, canAddMembers = false, canDeleteMessages = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
   bool get canManageInvite => canCreateInvite || canRevokeInvite;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   String memberQuery = '';
@@ -857,7 +858,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds')
             .eq('id', widget.conversationId).single(),
         db.from('conversation_members')
-            .select('user_id,role,joined_at')
+            .select('user_id,role,joined_at,added_by')
             .eq('conversation_id', widget.conversationId).order('joined_at'),
         ConversationSecurityService(db).loadAccess(widget.conversationId),
         () async {
@@ -1275,7 +1276,9 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     if (owner && currentRole == 'admin') {
       actions.add((value: 'permissions', label: 'اختیارات این مدیر', icon: Icons.tune_rounded));
     }
-    if (canRemoveMembers) {
+    final target = members.where((m) => m['user_id']?.toString() == id).cast<Map<String, dynamic>?>().firstOrNull;
+    final canRemoveTarget = canModerateMembers || target?['added_by']?.toString() == db.auth.currentUser?.id;
+    if (canRemoveTarget) {
       actions.add((value: 'remove', label: 'حذف از گروه', icon: Icons.person_remove_outlined));
     }
     if (actions.isEmpty) return;
