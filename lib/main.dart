@@ -10173,7 +10173,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       setState(() {
         group=Map<String,dynamic>.from(c); members=enriched; myRole=resolvedRole; loadError=null;
         canAddMembers=access.can('add_members');
-        canModerateMembers=access.can('remove_members');
+        canModerateMembers=access.can('remove_members') && resolvedRole != 'member';
         canRemoveMembers=canModerateMembers || enriched.any((m) => m['added_by']?.toString() == supabase.auth.currentUser?.id);
         canManageMembers=canAddMembers || canRemoveMembers;
         canEditRules=access.can('edit_group_info');
