@@ -310,7 +310,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
   Future<void> updatePublicationSettings({String? channelId, String? mode, bool? mapping}) async {
     if (!owner || c == null || busy) return;
     final current = c!;
-    final nextId = (channelId ?? current['channel_id'] ?? '').toString().trim().toLowerCase();
+    final nextId = (channelId ?? current['channel_id'] ?? '').toString().trim();
     final nextMode = mode ?? (current['channel_mode'] ?? 'one_way').toString();
     final nextMapping = mapping ?? current['external_mapping_enabled'] == true;
     setState(() => busy = true);
@@ -548,7 +548,11 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
   }
 
   Future<void> setSubscriberRole(String userId, String role) async {
-    if (!owner || busy || userId == c?['created_by']?.toString()) return;
+    final canAssignPublisher = canManage && (role == 'publisher' || role == 'subscriber');
+    final canAssignAdmin = owner && role == 'admin';
+    final canAssignLegacyModerator = owner && role == 'moderator';
+    if (!(canAssignPublisher || canAssignAdmin || canAssignLegacyModerator) ||
+        busy || userId == c?['created_by']?.toString()) return;
     setState(() => busy = true);
     try {
       await db.rpc('set_channel_member_role', params: {
@@ -557,7 +561,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
         'p_role': role,
       });
       await load();
-      toast(role == 'admin' ? 'کاربر به مدیر کانال ارتقا یافت.' : role == 'moderator' ? 'کاربر به ناظر کانال ارتقا یافت.' : 'نقش کاربر به مشترک عادی بازگشت.');
+      toast(role == 'admin' ? 'کاربر به مدیر کانال ارتقا یافت.' : role == 'publisher' ? 'کاربر به ناشر کانال ارتقا یافت.' : role == 'moderator' ? 'کاربر به ناظر قدیمی کانال ارتقا یافت.' : 'نقش کاربر به دنبال‌کننده عادی بازگشت.');
     } catch (e) {
       toast('تغییر نقش مدیر ناموفق بود: $e');
     } finally {
@@ -803,11 +807,14 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                               final isModerator = channelAdmins.any(
                                 (a) => a['user_id']?.toString() == id && a['role'] == 'moderator',
                               ) || member['role'] == 'moderator';
+                              final isPublisher = channelAdmins.any(
+                                (a) => a['user_id']?.toString() == id && a['role'] == 'publisher',
+                              );
                               final isOwner = id == c?['created_by']?.toString();
                               final isMuted = memberRestrictions[id]?['muted'] == true;
                               final canTargetMute = id != c?['created_by']?.toString() &&
                                   (owner || (!isAdmin && !isModerator));
-                              final role = isOwner ? 'مالک کانال' : (isAdmin ? 'مدیر کانال' : (isModerator ? 'ناظر کانال' : 'مشترک'));
+                              final role = isOwner ? 'مالک کانال' : (isAdmin ? 'مدیر کانال' : (isPublisher ? 'ناشر کانال' : (isModerator ? 'ناظر قدیمی کانال' : 'دنبال‌کننده')));
                               return ListTile(
                                 leading: CircleAvatar(
                                   backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
@@ -817,7 +824,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                                 subtitle: Text('${(person['username'] ?? '').toString().isEmpty ? '' : '@${person['username']} · '}$role'),
                                 trailing: isOwner
                                     ? const Icon(Icons.lock_rounded)
-                                    : ((owner || ((canRemoveSubscribers || canMuteSubscribers) && canTargetMute))
+                                    : ((canManage || ((canRemoveSubscribers || canMuteSubscribers) && canTargetMute))
                                         ? PopupMenuButton<String>(
                                             enabled: !busy,
                                             onSelected: (value) {
@@ -829,7 +836,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                                                 setSubscriberMute(id, value == 'mute').then((_) {
                                                   if (sheet.mounted) setSheet(() {});
                                                 });
-                                              } else if (owner) {
+                                              } else if (canManage) {
                                                 setSubscriberRole(id, value).then((_) {
                                                   if (sheet.mounted) setSheet(() {});
                                                 });
@@ -843,6 +850,24 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                                                     contentPadding: EdgeInsets.zero,
                                                     leading: Icon(Icons.admin_panel_settings_rounded),
                                                     title: Text('مدیر کردن'),
+                                                  ),
+                                                ),
+                                              if (canManage && !isPublisher && !isAdmin && !isModerator)
+                                                const PopupMenuItem(
+                                                  value: 'publisher',
+                                                  child: ListTile(
+                                                    contentPadding: EdgeInsets.zero,
+                                                    leading: Icon(Icons.campaign_rounded),
+                                                    title: Text('ناشر کردن'),
+                                                  ),
+                                                ),
+                                              if (canManage && isPublisher)
+                                                const PopupMenuItem(
+                                                  value: 'subscriber',
+                                                  child: ListTile(
+                                                    contentPadding: EdgeInsets.zero,
+                                                    leading: Icon(Icons.person_rounded),
+                                                    title: Text('بازگرداندن به دنبال‌کننده'),
                                                   ),
                                                 ),
                                               if (owner && !isModerator)
