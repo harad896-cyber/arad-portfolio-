@@ -1,8 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'chat_core/rtc_ice_config.dart';
 
 class CallSessionPage extends StatefulWidget {
   final String conversationId;
@@ -26,10 +29,6 @@ class CallSessionPage extends StatefulWidget {
 
 class _CallSessionPageState extends State<CallSessionPage> {
   final supabase = Supabase.instance.client;
-  static const _turnUrl = String.fromEnvironment('TURN_URL', defaultValue: '');
-  static const _turnUser = String.fromEnvironment('TURN_USERNAME', defaultValue: '');
-  static const _turnCredential = String.fromEnvironment('TURN_CREDENTIAL', defaultValue: '');
-
   RTCPeerConnection? _peer;
   MediaStream? _localStream;
   RealtimeChannel? _channel;
@@ -39,6 +38,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
   Timer? _statusPollTimer;
   bool _cleanedUp = false;
   DateTime? _connectedAt;
+  DateTime? _ringingSince;
   Duration _duration = Duration.zero;
 
   bool _starting = true;
@@ -49,6 +49,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
   RTCVideoRenderer? _localRenderer;
   RTCVideoRenderer? _remoteRenderer;
   bool _acceptedIncoming = false;
+  bool _acceptRequested = false;
   bool _cameraEnabled = true;
   bool _frontCamera = true;
   bool _echoCancellation = true;
@@ -59,6 +60,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
   String _status = 'در حال آماده‌سازی تماس...';
 
   final List<RTCIceCandidate> _pendingRemoteCandidates = [];
+  final List<Map<String, dynamic>> _pendingSignals = [];
+  final Set<String> _seenSignalFingerprints = <String>{};
+  DateTime _signalCursor = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
   bool _remoteDescriptionSet = false;
 
   @override
@@ -81,6 +85,15 @@ class _CallSessionPageState extends State<CallSessionPage> {
     await _startCallFlow();
   }
 
+  Future<void> _playCallFeedback() async {
+    try {
+      await SystemSound.play(SystemSoundType.alert);
+      await HapticFeedback.mediumImpact();
+    } catch (_) {
+      // Sound/haptics are best-effort; call setup must never fail because of them.
+    }
+  }
+
   Future<void> _startCallFlow() async {
     if (widget.incoming && widget.existingCallId != null) {
       await _startIncomingCall();
@@ -100,6 +113,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
       final uid = supabase.auth.currentUser?.id;
       if (uid == null) throw Exception('برای تماس باید وارد حساب شوید.');
       _callId = widget.existingCallId;
+      _ringingSince = DateTime.now();
+      // Notify the user when the incoming-call screen is opened.
+      unawaited(_playCallFeedback());
       if (_callId == null) throw Exception('شناسه تماس نامعتبر است.');
       final row = await supabase.from('call_sessions').select('caller_id,callee_id,status,call_type,offer_sdp').eq('id', _callId!).single();
       if (_ending || !mounted) return;
@@ -108,9 +124,12 @@ class _CallSessionPageState extends State<CallSessionPage> {
       if (_peerUserId == null || _peerUserId == uid) throw Exception('تماس‌کننده نامعتبر است.');
       await _setupChannel();
       if (_ending || !mounted) return;
+      _startCallStatusMonitor();
       await _createPeerConnection();
       if (_ending || !mounted) return;
-      _startCallStatusMonitor();
+      if (_acceptRequested && _pendingOfferSdp != null && !_acceptedIncoming) {
+        unawaited(_acceptIncoming());
+      }
       if (mounted) {
         setState(() {
           _starting = false;
@@ -122,6 +141,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
         unawaited(_cleanup());
         return;
       }
+      if (_callId != null) unawaited(_finishStatus('failed'));
       if (mounted) {
         setState(() { _starting = false; _status = 'تماس برقرار نشد'; });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
@@ -131,6 +151,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
   }
 
   Future<void> _acceptIncoming() async {
+    _acceptRequested = true;
     final sdp = _pendingOfferSdp;
     final peer = _peer;
     if (sdp == null || peer == null) {
@@ -139,6 +160,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
     }
     try {
       _acceptedIncoming = true;
+      _acceptRequested = false;
       await peer.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
       _remoteDescriptionSet = true;
       await _flushRemoteCandidates();
@@ -199,6 +221,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
       // If the user hangs up while the insert is in flight, still retain the
       // session id and close the server-side ringing state instead of orphaning it.
       _callId = row['id'].toString();
+      _ringingSince = DateTime.now();
+      // Audible + haptic confirmation when an outgoing call starts ringing.
+      unawaited(_playCallFeedback());
       if (_ending || !mounted) {
         unawaited(_finishStatus('cancelled'));
         return;
@@ -206,9 +231,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
 
       await _setupChannel();
       if (_ending || !mounted) return;
+      _startCallStatusMonitor();
       await _createPeerConnection();
       if (_ending || !mounted) return;
-      _startCallStatusMonitor();
       await _createAndSendOffer();
       if (_ending || !mounted) return;
 
@@ -223,6 +248,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
         unawaited(_cleanup());
         return;
       }
+      if (_callId != null) unawaited(_finishStatus('failed'));
       if (mounted) {
         setState(() {
           _starting = false;
@@ -250,13 +276,57 @@ class _CallSessionPageState extends State<CallSessionPage> {
       final row = await supabase.from('call_sessions').select('status').eq('id', id).maybeSingle();
       final status = row?['status']?.toString();
       if (status == null) return;
-      if (status == 'ended' || status == 'cancelled' || status == 'rejected' || status == 'failed') {
+      if (status == 'ringing') {
+        final since = _ringingSince ?? DateTime.now();
+        if (DateTime.now().difference(since) >= const Duration(seconds: 45)) {
+          final endedAt = DateTime.now().toUtc().toIso8601String();
+          try {
+            await supabase.from('call_sessions').update({
+              'status': 'missed',
+              'ended_at': endedAt,
+            }).eq('id', id).eq('status', 'ringing');
+          } catch (_) {}
+          if (_ending) return;
+          _ending = true;
+          if (mounted) setState(() => _status = 'تماس بی‌پاسخ ماند');
+          await _cleanup();
+          if (mounted) Navigator.of(context).pop();
+          return;
+        }
+      }
+      if (status == 'ended' || status == 'cancelled' || status == 'missed' || status == 'rejected' || status == 'failed') {
         if (_ending) return;
         _ending = true;
         await _cleanup();
         if (mounted) Navigator.of(context).pop();
+        return;
       }
+      await _pollPersistedSignals(id);
     } catch (_) {}
+  }
+
+  Future<void> _pollPersistedSignals(String callId) async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || _ending) return;
+    try {
+      final rows = await supabase.from('call_signals')
+          .select('sender_id,payload,created_at')
+          .eq('session_id', callId)
+          .neq('sender_id', uid)
+          .gte('created_at', _signalCursor.toIso8601String())
+          .order('created_at')
+          .limit(200);
+      for (final row in rows as List) {
+        final raw = row['payload'];
+        if (raw is Map) _queueSignal(Map<String, dynamic>.from(raw));
+        final createdAt = DateTime.tryParse(row['created_at']?.toString() ?? '');
+        if (createdAt != null && createdAt.isAfter(_signalCursor)) {
+          _signalCursor = createdAt.toUtc();
+        }
+      }
+    } catch (error) {
+      debugPrint('Persisted call signal poll deferred: $error');
+    }
   }
 
   Future<void> _setupChannel() async {
@@ -264,8 +334,24 @@ class _CallSessionPageState extends State<CallSessionPage> {
     if (callId == null) throw Exception('شناسه تماس ایجاد نشد.');
     final channel = supabase.channel('call:$callId', opts: const RealtimeChannelConfig(private: true));
     channel.onBroadcast(event: 'signal', callback: (payload) {
-      unawaited(_handleSignal(payload));
+      _queueSignal(Map<String, dynamic>.from(payload));
     });
+    channel.onPostgresChanges(
+      event: PostgresChangeEvent.insert,
+      schema: 'public',
+      table: 'call_signals',
+      filter: PostgresChangeFilter(
+        type: PostgresChangeFilterType.eq,
+        column: 'session_id',
+        value: callId,
+      ),
+      callback: (change) {
+        final record = change.newRecord;
+        if (record['sender_id']?.toString() == supabase.auth.currentUser?.id) return;
+        final raw = record['payload'];
+        if (raw is Map) _queueSignal(Map<String, dynamic>.from(raw));
+      },
+    );
     await channel.subscribe();
     // The call may have been dismissed while Realtime was subscribing. In that
     // case cleanup has already run, so remove this late channel explicitly.
@@ -274,26 +360,51 @@ class _CallSessionPageState extends State<CallSessionPage> {
       return;
     }
     _channel = channel;
+    // Replay signals that arrived before this device joined the private channel.
+    try {
+      final uid = supabase.auth.currentUser?.id;
+      if (uid != null) {
+        final rows = await supabase.from('call_signals')
+            .select('sender_id,payload')
+            .eq('session_id', callId)
+            .neq('sender_id', uid)
+            .order('created_at')
+            .limit(200);
+        for (final row in rows as List) {
+          final raw = row['payload'];
+          if (raw is Map) _queueSignal(Map<String, dynamic>.from(raw));
+        }
+      }
+    } catch (error) {
+      debugPrint('Call signal replay deferred: $error');
+    }
   }
 
   Future<void> _createPeerConnection() async {
-    final configuration = <String, dynamic>{
-      'iceServers': [
-        {'urls': 'stun:stun.l.google.com:19302'},
-        {'urls': 'stun:stun1.l.google.com:19302'},
-        {'urls': 'stun:stun.cloudflare.com:3478'},
-        // Fallback TURN; deployments can override with TURN_* environment variables.
-        {'urls': 'turn:openrelay.metered.ca:80', 'username': 'openrelayproject', 'credential': 'openrelayproject'},
-        {'urls': 'turn:openrelay.metered.ca:443', 'username': 'openrelayproject', 'credential': 'openrelayproject'},
-        if (_turnUrl.isNotEmpty && _turnUser.isNotEmpty && _turnCredential.isNotEmpty)
-          {'urls': _turnUrl, 'username': _turnUser, 'credential': _turnCredential},
-      ],
-      'iceCandidatePoolSize': 10,
-      'iceTransportPolicy': 'all',
-      'sdpSemantics': 'unified-plan',
-      'bundlePolicy': 'max-bundle',
-      'rtcpMuxPolicy': 'require',
-    };
+    // اعتبارنامه TURN کوتاه‌عمر از Edge Function گرفته می‌شود؛ خطا مانع تماس STUN نمی‌شود.
+    var configuration = RtcIceServerConfig.peerConfiguration();
+    try {
+      final response = await supabase.functions
+          .invoke('get-turn-credentials')
+          .timeout(const Duration(seconds: 5));
+      if (response.status >= 200 && response.status < 300 &&
+          response.data is Map) {
+        final payload = Map<String, dynamic>.from(response.data as Map);
+        final rawUrls = payload['urls'];
+        final turnUrls = rawUrls is List
+            ? rawUrls.map((value) => value.toString()).toList()
+            : <String>[];
+        configuration = RtcIceServerConfig.peerConfiguration(
+          turnUrls: turnUrls,
+          username: payload['username']?.toString(),
+          credential: payload['credential']?.toString(),
+        );
+      }
+    } catch (error) {
+      // اگر سرویس TURN در دسترس نبود، تماس با STUN امتحان می‌شود.
+      debugPrint('Ephemeral TURN credentials unavailable: $error');
+    }
+    if (_ending || !mounted) return;
 
     final peer = await createPeerConnection(configuration);
     if (_ending || !mounted) {
@@ -304,7 +415,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
     _peer = peer;
 
     peer.onIceCandidate = (candidate) {
-      if (candidate.candidate == null || _channel == null) return;
+      if (candidate.candidate == null) return;
       unawaited(_sendSignal({
         'type': 'ice',
         'candidate': candidate.candidate,
@@ -357,6 +468,36 @@ class _CallSessionPageState extends State<CallSessionPage> {
         _remoteRenderer!.srcObject = event.streams.first;
       }
     };
+    final pendingSignals = List<Map<String, dynamic>>.from(_pendingSignals);
+    _pendingSignals.clear();
+    for (final signal in pendingSignals) {
+      if (_ending || !mounted) break;
+      await _handleSignal(signal);
+    }
+  }
+
+  String _signalFingerprint(Map<String, dynamic> payload) => [
+    payload['type'] ?? '',
+    payload['sdp'] ?? '',
+    payload['candidate'] ?? '',
+    payload['sdpMid'] ?? '',
+    payload['sdpMLineIndex'] ?? '',
+  ].join('|');
+
+  void _queueSignal(Map<String, dynamic> payload) {
+    if (_ending || !mounted) return;
+    final senderId = payload['sender_id']?.toString();
+    if (senderId != null && senderId == supabase.auth.currentUser?.id) return;
+    final signal = payload['payload'] is Map
+        ? Map<String, dynamic>.from(payload['payload'] as Map)
+        : payload;
+    final fingerprint = _signalFingerprint(signal);
+    if (!_seenSignalFingerprints.add(fingerprint)) return;
+    if (_peer == null) {
+      _pendingSignals.add(signal);
+    } else {
+      unawaited(_handleSignal(signal));
+    }
   }
 
   Future<void> _createAndSendOffer() async {
@@ -381,7 +522,11 @@ class _CallSessionPageState extends State<CallSessionPage> {
     try {
       if (type == 'offer' && widget.incoming) {
         _pendingOfferSdp = payload['sdp']?.toString();
-        if (mounted && !_acceptedIncoming) setState(() => _status = 'تماس ورودی — آماده پاسخ');
+        if (_acceptRequested && !_acceptedIncoming) {
+          unawaited(_acceptIncoming());
+        } else if (mounted && !_acceptedIncoming) {
+          setState(() => _status = 'تماس ورودی — آماده پاسخ');
+        }
       } else if (type == 'answer') {
         final sdp = payload['sdp']?.toString();
         if (sdp == null) return;
@@ -426,9 +571,31 @@ class _CallSessionPageState extends State<CallSessionPage> {
   }
 
   Future<void> _sendSignal(Map<String, dynamic> payload) async {
+    final callId = _callId;
+    final uid = supabase.auth.currentUser?.id;
+    if (callId == null || uid == null) return;
+
+    // Persist SDP and ICE signals so late subscribers and transient Realtime
+    // disconnects do not lose the negotiation state.
+    try {
+      await supabase.from('call_signals').insert({
+        'session_id': callId,
+        'sender_id': uid,
+        'kind': payload['type']?.toString() == 'reject' ? 'hangup' : (payload['type']?.toString() ?? 'unknown'),
+        'payload': payload,
+      });
+    } catch (error) {
+      debugPrint('Call signal persistence failed; using Realtime fallback: $error');
+    }
+
     final channel = _channel;
-    if (channel == null) return;
-    await channel.sendBroadcastMessage(event: 'signal', payload: payload);
+    if (channel != null) {
+      try {
+        await channel.sendBroadcastMessage(event: 'signal', payload: payload);
+      } catch (error) {
+        debugPrint('Call signal broadcast fallback failed: $error');
+      }
+    }
   }
 
   Future<void> _markConnected() async {
@@ -717,6 +884,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
     _statusPollTimer = null;
     _durationTimer?.cancel();
     _durationTimer = null;
+    _pendingRemoteCandidates.clear();
+    _pendingSignals.clear();
+    _seenSignalFingerprints.clear();
     try {
       for (final track in _localStream?.getTracks() ?? <MediaStreamTrack>[]) {
         await track.stop();
@@ -799,20 +969,70 @@ class _CallSessionPageState extends State<CallSessionPage> {
                 children: [
                   if (!widget.video)
                   Container(
-                    width: 164,
-                    height: 164,
+                    width: 184,
+                    height: 184,
+                    padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: scheme.primary.withValues(alpha: .12),
-                      border: Border.all(color: scheme.primary.withValues(alpha: .25)),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          scheme.primary.withValues(alpha: .24),
+                          scheme.tertiary.withValues(alpha: .10),
+                        ],
+                      ),
+                      border: Border.all(
+                        color: scheme.primary.withValues(alpha: _connected ? .62 : .28),
+                        width: _connected ? 2.4 : 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: scheme.primary.withValues(alpha: _connected ? .22 : .10),
+                          blurRadius: _connected ? 30 : 18,
+                          spreadRadius: _connected ? 3 : 0,
+                        ),
+                      ],
                     ),
-                    child: Icon(Icons.person_rounded, size: 86, color: scheme.primary),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: scheme.surface.withValues(alpha: .78),
+                      ),
+                      child: Icon(Icons.person_rounded, size: 86, color: scheme.primary),
+                    ),
                   ),
                   if (!widget.video) const SizedBox(height: 22),
                   if (widget.video && !_connected && _status.contains('در انتظار')) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('در حال برقراری تماس تصویری…')),
                   Text(widget.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 8),
-                  Text(_connected ? _formatDuration(_duration) : _status, style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
+                  Container(
+                    margin: const EdgeInsets.only(top: 2),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: scheme.surface.withValues(alpha: .72),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: scheme.outlineVariant.withValues(alpha: .55)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: _connected ? const Color(0xFF20B978) : (_starting ? Colors.orange : scheme.error),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _connected ? 'متصل • ${_formatDuration(_duration)}' : _status,
+                          style: TextStyle(color: scheme.onSurface, fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ),
 
                 ],
               ),

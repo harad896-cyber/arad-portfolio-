@@ -1,0 +1,122 @@
+name: Build Gapresan Android APK
+
+on:
+  push:
+    branches:
+      - feature/gapresan-dice-prototype
+    paths:
+      - 'lib/**'
+      - 'assets/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gapresan-android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build installable Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Gapresan
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+          cache: true
+
+      - name: Generate missing Android platform files
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --org com.gapresan --project-name arad_messenger .
+          fi
+
+      - name: Ensure Android Gradle plugin repositories
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/settings.gradle.kts")
+          if not path.exists():
+              raise SystemExit("Generated Android settings.gradle.kts is missing")
+          source = path.read_text()
+          match = re.search(r"(pluginManagement\s*\{[\s\S]*?repositories\s*\{)([\s\S]*?)(\n\s*\})", source)
+          if not match:
+              raise SystemExit("Could not locate pluginManagement.repositories in Android settings")
+          body = match.group(2)
+          required = ("google()", "mavenCentral()", "gradlePluginPortal()")
+          additions = [repo for repo in required if not re.search(r"(?m)^\s*" + re.escape(repo) + r"\s*$", body)]
+          if additions:
+              body = body.rstrip() + "\n        " + "\n        ".join(additions) + "\n      "
+              source = source[:match.start(2)] + body + source[match.end(2):]
+              path.write_text(source)
+          print("Android plugin repositories:", ", ".join(required))
+          PY
+
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Install Android NDK (retry transient SDK download failures)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          NDK_VERSION="28.2.13676358"
+          for attempt in 1 2 3; do
+            rm -rf "$SDK_ROOT/ndk/$NDK_VERSION" "$SDK_ROOT/.temp"/*
+            set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          if "$SDKMANAGER" --install "ndk;$NDK_VERSION"; then
+              test -x "$SDK_ROOT/ndk/$NDK_VERSION/ndk-build"
+              exit 0
+            fi
+            echo "NDK installation attempt $attempt failed; retrying..."
+            sleep $((attempt * 10))
+          done
+          echo "Unable to install Android NDK $NDK_VERSION after 3 attempts."
+          exit 1
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Build release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_VERSION="$(grep '^version:' pubspec.yaml | awk '{print $2}')"
+          flutter build apk --release --dart-define="APP_VERSION=$APP_VERSION" --dart-define="GOOGLE_SERVER_CLIENT_ID=${GOOGLE_SERVER_CLIENT_ID:-}"
+
+      - name: Verify APK
+        run: |
+          test -s build/app/outputs/flutter-apk/app-release.apk
+          ls -lh build/app/outputs/flutter-apk/app-release.apk
+          file build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14

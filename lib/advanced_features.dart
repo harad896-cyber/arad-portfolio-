@@ -12,67 +12,198 @@ class AdvancedFeaturesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final items = <({IconData icon, String title, String subtitle, Widget page})>[
-      (
-        icon: Icons.wallpaper_outlined,
-        title: 'پس‌زمینهٔ گفتگو',
-        subtitle: 'انتخاب رنگ، عکس و افکت‌های واقعی گفتگو',
-        page: const ChatBackgroundPage(),
-      ),
-      (
-        icon: Icons.folder_copy_outlined,
-        title: 'پوشه‌های گفتگو',
-        subtitle: 'ساخت و دسته‌بندی گفتگوها برای حساب شما',
-        page: const ChatFolderManagerPage(),
-      ),
-      (
-        icon: Icons.lock_rounded,
-        title: 'گفتگوی محرمانه',
-        subtitle: 'باز کردن گفتگوی دونفره در حالت محرمانه',
-        page: const _SecretChatEntryPage(),
-      ),
-      (
-        icon: Icons.timer_outlined,
-        title: 'حذف خودکار پیام‌ها',
-        subtitle: 'تنظیم زمان انقضای پیام‌های جدید',
-        page: const MessageAutoDeletePage(),
-      ),
+    final scheme = Theme.of(context).colorScheme;
+    final items = <({IconData icon, String title, String subtitle, String tag, Widget page, Color accent})>[
+      (icon: Icons.wallpaper_rounded, title: 'پس‌زمینه‌های زنده', subtitle: 'فضای گفتگو را با تصویر، رنگ و الگو شخصی کن.', tag: 'شخصی‌سازی', page: const ChatBackgroundPage(), accent: const Color(0xFF8B78E8)),
+      (icon: Icons.folder_special_rounded, title: 'پوشه‌های هوشمند', subtitle: 'گفتگوها را با دسته‌بندی دلخواه مرتب کن.', tag: 'نظم‌دهی', page: const ChatFolderManagerPage(), accent: const Color(0xFF36AFA0)),
+      (icon: Icons.lock_person_rounded, title: 'گفتگوی محرمانه', subtitle: 'برای گفتگوهای دونفره، فضای جداگانه باز کن.', tag: 'حریم خصوصی', page: const _SecretChatEntryPage(), accent: const Color(0xFFDBA64C)),
+      (icon: Icons.hourglass_bottom_rounded, title: 'پیام‌های زمان‌دار', subtitle: 'برای پیام‌های جدید، زمان انقضا تعیین کن.', tag: 'کنترل پیام', page: const MessageAutoDeletePage(), accent: const Color(0xFF4F9BDB)),
     ];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('قابلیت‌های فعال')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Card(
+      appBar: AppBar(
+        title: const Text('امکانات پیشرفته'),
+        centerTitle: false,
+        scrolledUnderElevation: 0,
+      ),
+      body: CustomScrollView(
+        physics: const BouncingScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Text(
-                'قابلیت‌هایی که از این بخش باز می‌شوند به صفحه و عملکرد واقعی متصل هستند.',
-                style: Theme.of(context).textTheme.bodyLarge,
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 22),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(26),
+                  gradient: LinearGradient(
+                    begin: Alignment.topRight,
+                    end: Alignment.bottomLeft,
+                    colors: [scheme.primary, Color.lerp(scheme.primary, scheme.tertiary, .55) ?? scheme.tertiary],
+                  ),
+                  boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: .20), blurRadius: 24, offset: const Offset(0, 10))],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Container(
+                        width: 46, height: 46,
+                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: .16), borderRadius: BorderRadius.circular(15), border: Border.all(color: Colors.white.withValues(alpha: .24))),
+                        child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 25),
+                      ),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), borderRadius: BorderRadius.circular(20)),
+                        child: const Text('GAPRESAN+', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1.1)),
+                      ),
+                    ]),
+                    const SizedBox(height: 17),
+                    const Text('پیام‌رسان، به سبک خودت', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+                    const SizedBox(height: 7),
+                    Text('ابزارهای کاربردی برای کنترل بهتر گفتگوها، امنیت بیشتر و تجربه‌ای شخصی‌تر.', style: TextStyle(color: Colors.white.withValues(alpha: .88), height: 1.65, fontSize: 13)),
+                    const SizedBox(height: 16),
+                    Row(children: [
+                      _FeatureMetric(label: 'قابلیت‌های آماده', value: '۴'),
+                      const SizedBox(width: 10),
+                      _FeatureMetric(label: 'دسته‌بندی', value: '۳'),
+                    ]),
+                  ],
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          ...items.map((item) => Card(
-            clipBehavior: Clip.antiAlias,
-            child: ListTile(
-              leading: CircleAvatar(child: Icon(item.icon)),
-              title: Text(item.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text(item.subtitle),
-              trailing: const Icon(Icons.chevron_left_rounded),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => item.page),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+              child: Row(children: [
+                Expanded(child: Text('ابزارهای شما', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900))),
+                Text('همه متصل به برنامه', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+                const SizedBox(width: 5),
+                Icon(Icons.verified_rounded, color: scheme.primary, size: 16),
+              ]),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 28),
+            sliver: SliverLayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.crossAxisExtent;
+                final columns = width >= 700 ? 3 : width >= 440 ? 2 : 1;
+                return SliverGrid(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final item = items[index];
+                      return _AdvancedFeatureCard(
+                        icon: item.icon,
+                        title: item.title,
+                        subtitle: item.subtitle,
+                        tag: item.tag,
+                        accent: item.accent,
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => item.page)),
+                      );
+                    },
+                    childCount: items.length,
+                  ),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    mainAxisExtent: columns == 1 ? 126 : 172,
+                  ),
+                );
+              },
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 26),
+              child: Container(
+                padding: const EdgeInsets.all(15),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: scheme.outlineVariant.withValues(alpha: .55)),
+                ),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(Icons.shield_outlined, color: scheme.primary),
+                  const SizedBox(width: 11),
+                  Expanded(child: Text('فقط قابلیت‌هایی نمایش داده می‌شوند که در نسخه فعلی به صفحه و عملکرد برنامه متصل‌اند؛ گزینه آزمایشی یا نمایشی با ابزار فعال اشتباه گرفته نمی‌شود.', style: TextStyle(color: scheme.onSurfaceVariant, height: 1.6, fontSize: 12))),
+                ]),
               ),
             ),
-          )),
-          const SizedBox(height: 8),
-          Text(
-            'قفل برنامه و گزینه‌های دیگری که هنوز کامل فعال نیستند عمداً نمایش داده نشده‌اند.',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _FeatureMetric extends StatelessWidget {
+  final String label;
+  final String value;
+  const _FeatureMetric({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+    decoration: BoxDecoration(color: Colors.white.withValues(alpha: .13), borderRadius: BorderRadius.circular(13), border: Border.all(color: Colors.white.withValues(alpha: .18))),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
+      const SizedBox(width: 7),
+      Text(label, style: TextStyle(color: Colors.white.withValues(alpha: .9), fontSize: 10, fontWeight: FontWeight.w600)),
+    ]),
+  );
+}
+
+class _AdvancedFeatureCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String tag;
+  final Color accent;
+  final VoidCallback onTap;
+  const _AdvancedFeatureCard({required this.icon, required this.title, required this.subtitle, required this.tag, required this.accent, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: scheme.outlineVariant.withValues(alpha: .55)),
+          ),
+          child: Row(children: [
+            Container(
+              width: 48, height: 48,
+              decoration: BoxDecoration(color: accent.withValues(alpha: .13), borderRadius: BorderRadius.circular(16)),
+              child: Icon(icon, color: accent, size: 25),
+            ),
+            const SizedBox(width: 13),
+            Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(tag, style: TextStyle(color: accent, fontSize: 10, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+                const SizedBox(height: 4),
+                Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11, height: 1.35)),
+              ],
+            )),
+            const SizedBox(width: 5),
+            Icon(Icons.arrow_forward_ios_rounded, size: 15, color: scheme.onSurfaceVariant),
+          ]),
+        ),
       ),
     );
   }

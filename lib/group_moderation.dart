@@ -13,6 +13,7 @@ class _GroupModerationPageState extends State<GroupModerationPage> {
   final db = Supabase.instance.client;
   bool loading = true, busy = false, isAdmin = false, isOwner = false, canDeleteMessages = false, canRemoveMembers = false;
   Map<String, dynamic>? group;
+  String? loadError;
   List<Map<String, dynamic>> messages = [], members = [], banned = [];
   Map<String, Map<String, dynamic>> profiles = {};
 
@@ -26,6 +27,7 @@ class _GroupModerationPageState extends State<GroupModerationPage> {
   }
 
   Future<void> load() async {
+    if (mounted && group == null) setState(() { loading = true; loadError = null; });
     try {
       final g = Map<String, dynamic>.from(await db.from('conversations').select('id,type,title,created_by').eq('id', widget.conversationId).single());
       final ms = List<Map<String, dynamic>>.from(await db.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id', widget.conversationId).order('joined_at'));
@@ -45,7 +47,7 @@ class _GroupModerationPageState extends State<GroupModerationPage> {
       }
       if (!mounted) return;
       setState(() {
-        group = g; members = ms; messages = List<Map<String, dynamic>>.from(rawMessages); banned = bans;
+        group = g; members = ms; messages = List<Map<String, dynamic>>.from(rawMessages); banned = bans; loadError = null;
         profiles = {for (final p in people) p['id'].toString(): p};
         isOwner = isOwnerNow; isAdmin = isAdminNow;
         canDeleteMessages = isOwnerNow || permissions['can_delete_messages'] == true;
@@ -53,7 +55,7 @@ class _GroupModerationPageState extends State<GroupModerationPage> {
         loading = false;
       });
     } catch (e) {
-      if (mounted) { setState(() => loading = false); toast('بارگذاری مدیریت گروه ناموفق بود: $e'); }
+      if (mounted) { setState(() { loading = false; loadError = e.toString(); }); toast('بارگذاری مدیریت گروه ناموفق بود؛ می‌توانید دوباره تلاش کنید.'); }
     }
   }
 
@@ -89,11 +91,29 @@ class _GroupModerationPageState extends State<GroupModerationPage> {
 
   @override Widget build(BuildContext context) {
     if (loading) return Scaffold(appBar: AppBar(title: const Text('مدیریت گروه')), body: const AppSkeletonList(count: 6));
-    if (!isAdmin) return Scaffold(appBar: AppBar(title: Text(widget.title)), body: const Center(child: Text('دسترسی مدیریت گروه ندارید.')));
+    if (group == null) return Scaffold(
+      appBar: AppBar(title: const Text('مدیریت گروه')),
+      body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.cloud_off_rounded, size: 46),
+        const SizedBox(height: 12),
+        const Text('اطلاعات مدیریت گروه بارگذاری نشد. اتصال اینترنت یا دسترسی را بررسی کنید.', textAlign: TextAlign.center),
+        if ((loadError ?? '').isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(loadError!, maxLines: 3, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant))),
+        const SizedBox(height: 16),
+        FilledButton.icon(onPressed: load, icon: const Icon(Icons.refresh_rounded), label: const Text('تلاش دوباره')),
+      ]))),
+    );
+    if (!isAdmin) return Scaffold(appBar: AppBar(title: Text(widget.title)), body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Icon(Icons.lock_outline_rounded, size: 46),
+      const SizedBox(height: 12),
+      const Text('دسترسی مدیریت گروه ندارید. فقط مدیران مجاز می‌توانند این بخش را ببینند.', textAlign: TextAlign.center),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(onPressed: load, icon: const Icon(Icons.refresh_rounded), label: const Text('بررسی دوباره')),
+    ]))));
     final active = messages.where((m) => m['deleted_at'] == null).toList();
     return Scaffold(
-      appBar: AppBar(title: Text('مدیریت ${(group?['title'] ?? widget.title).toString()}')),
+      appBar: AppBar(title: Text('مدیریت ${(group?['title'] ?? widget.title).toString()}'), actions: [IconButton(tooltip: 'تازه‌سازی', onPressed: busy ? null : load, icon: const Icon(Icons.refresh_rounded))]),
       body: RefreshIndicator(onRefresh: load, child: ListView(padding: const EdgeInsets.all(14), children: [
+        Card(child: ListTile(leading: const Icon(Icons.info_outline_rounded), title: const Text('راهنمای مدیریت'), subtitle: const Text('حذف پیام برای همه، اخراج عضو و محرومیت از عضویت دوباره سه کار متفاوت هستند. فقط گزینه‌های مجاز برای نقش شما فعال‌اند.'))),
         Card(child: ListTile(leading: Icon(Icons.admin_panel_settings_rounded, color: Theme.of(context).colorScheme.primary), title: Text(isOwner ? 'کنترل کامل مالک' : 'مدیریت گروه'), subtitle: const Text('حذف پیام برای همه و مدیریت اعضا'))),
         const SizedBox(height: 12), Text('پیام‌های اخیر (${active.length})', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
         ...active.map((m) => Card(child: ListTile(title: Text(nameOf(m['sender_id'].toString()), style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text((m['body'] ?? '').toString(), maxLines: 3, overflow: TextOverflow.ellipsis), trailing: canDeleteMessages ? IconButton(onPressed: busy ? null : () => deleteMessage(m['id'].toString()), icon: const Icon(Icons.delete_sweep_rounded)) : null))),

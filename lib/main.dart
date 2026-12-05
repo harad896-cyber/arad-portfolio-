@@ -1,9 +1,15 @@
 // Auth OTP flow: email code + owner authorization.
 import 'dart:async';
+import 'ludo_lobby.dart';
 
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui';
+
+import 'chat_core/chat_core_feature_flags.dart';
+import 'chat_core/chat_message_ordering.dart';
+import 'chat_core/phone_number_validation.dart';
 
 import 'package:app_links/app_links.dart';
 import 'package:cross_file/cross_file.dart';
@@ -26,18 +32,32 @@ import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'group_management.dart';
+import 'group_management.dart' as group_management;
+import 'account_security_page.dart';
 import 'group_advanced_admin.dart';
 import 'channel_management.dart';
 import 'invite.dart';
-import 'profile_page.dart';
+import 'conversation_security_service.dart';
+import 'conversation_action_bar.dart';
+import 'channel_post_comments_sheet.dart';
+import 'conversation_permission_matrix_page.dart';
+import 'conversation_add_members_page.dart';
+import 'profile_page.dart' hide PostgrestException;
+import 'profile_live_background.dart';
+import 'live_motion_backdrop.dart';
 import 'chat_background_page.dart';
+import 'chat_wallpaper_pattern.dart';
+import 'chat_ui/chat_theme.dart';
+import 'chat_ui/chat_empty_state.dart';
 import 'call_session.dart';
 import 'voice_message_player.dart';
 import 'polish_widgets.dart';
+import 'wallpaper_storage.dart';
 import 'advanced_features.dart';
 import 'stories.dart';
+import 'fun_zone.dart';
 
 /// Supplied by the build workflows from pubspec.yaml so release UI and APK share one version source.
 const String kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
@@ -70,6 +90,9 @@ String _friendlyError(String message) {
       lower.contains('timeout')) {
     return 'ارتباط با سرور برقرار نشد یا پاسخ سرور دیر رسید. چند لحظه بعد دوباره تلاش کنید.';
   }
+  if (lower.contains('535') || lower.contains('badcredentials') || lower.contains('gsmtp')) return 'سرویس ارسال ایمیل سرور اجازه ارسال نداد. تنظیمات SMTP ایمیل پروژه باید توسط مدیر اصلاح شود.';
+  if (lower.contains('refresh_token_not_found') || lower.contains('invalid refresh token')) return 'نشست ذخیره‌شده منقضی یا باطل شده است؛ دوباره با ایمیل و رمز عبور وارد شوید.';
+  if (lower.contains('invalid login credentials')) return 'ایمیل یا رمز عبور درست نیست. رمز را بررسی یا بازیابی کنید.';
   if (lower.contains('interaction_blocked')) return 'ارسال پیام یا درخواست دوستی ممکن نیست؛ یکی از دو طرف، دیگری را مسدود کرده است.';
   if (lower.contains('413') || lower.contains('payload too large') || lower.contains('file too large')) return 'این فایل خیلی بزرگ است.';
   if (lower.contains('permission denied') || lower.contains('not authorized') || lower.contains('unauthorized')) return 'دسترسی لازم برای انجام این کار را ندارید.';
@@ -770,11 +793,13 @@ String trUi(String source) {
   if (code == 'haz') return _hazaragiUi[source] ?? _hazaragiFallback(source);
   if (code == 'fa') {
     const persian = <String, String>{
-      'تنظیمات':'تنظیمات','جستجو در تنظیمات':'جستجو در تنظیمات','حساب شما':'حساب شما',
+      'تنظیمات':'تنظیمات','جستجو در تنظیمات':'جستجو در تنظیمات','جستجوی سراسری':'جستجوی سراسری','جستجوی سراسری آراد':'جستجوی سراسری گپ‌رسان','کاربر، گفتگو و پیام را یکجا پیدا کنید.':'کاربر، گفتگو و پیام را یکجا پیدا کنید.','استوری‌ها':'استوری‌ها','حساب شما':'حساب شما',
       'حساب واردشده':'حساب واردشده','افزودن یا تغییر حساب':'افزودن یا تغییر حساب',
       'مدیریت حساب‌های ذخیره‌شده و ورود به حساب دیگر':'مدیریت حساب‌های ذخیره‌شده و ورود به حساب دیگر',
       'خروج از حساب':'خروج از حساب','خروج امن از این دستگاه':'خروج امن از این دستگاه',
-      'حریم خصوصی':'حریم خصوصی','امنیت':'امنیت','اعلان‌ها':'اعلان‌ها','مصرف داده':'مصرف داده',
+      'حریم خصوصی':'حریم خصوصی','امنیت':'امنیت','رمز و ایمیل':'رمز و ایمیل','اعلان‌ها':'اعلان‌ها','مصرف داده':'مصرف داده',
+      'تجربه گفتگو':'تجربه گفتگو','نمای پیام، شیوه ارسال و رفتار رسانه را ساده و یکجا تنظیم کنید.':'نمای پیام، شیوه ارسال و رفتار رسانه را ساده و یکجا تنظیم کنید.','حریم و نمایش':'حریم و نمایش','مدیریت رسید خواندن و پیش‌نمایش لینک‌ها':'مدیریت رسید خواندن و پیش‌نمایش لینک‌ها','انتخاب رفتار کلید Enter هنگام نوشتن':'انتخاب رفتار کلید Enter هنگام نوشتن','رسانه و صدا':'رسانه و صدا','کنترل پخش و ذخیره فایل‌های دریافتی':'کنترل پخش و ذخیره فایل‌های دریافتی','نمایش خلاصه لینک‌ها پیش از بازکردن':'نمایش خلاصه لینک‌ها پیش از بازکردن','با خاموش‌بودن، Enter خط جدید ایجاد می‌کند.':'با خاموش‌بودن، Enter خط جدید ایجاد می‌کند.','پخش خودکار پیام‌های صوتی':'پخش خودکار پیام‌های صوتی','ذخیره فایل‌های رسانه‌ای در گالری دستگاه':'ذخیره فایل‌های رسانه‌ای در گالری دستگاه','این تنظیمات فقط برای حساب شما ذخیره می‌شوند.':'این تنظیمات فقط برای حساب شما ذخیره می‌شوند.','تنظیمات گفتگو بارگذاری نشد.':'تنظیمات گفتگو بارگذاری نشد.',
+      'تغییر امن ایمیل ورود و رمز عبور حساب':'تغییر امن ایمیل ورود و رمز عبور حساب','دسترسی سریع':'دسترسی سریع','مهم‌ترین کنترل‌های حساب را سریع پیدا کنید.':'مهم‌ترین کنترل‌های حساب را سریع پیدا کنید.','امنیت دستگاه‌ها':'امنیت دستگاه‌ها','ظاهر و رنگ‌ها':'ظاهر و رنگ‌ها','تغییر ایمیل و رمز عبور':'تغییر ایمیل و رمز عبور','برای تغییر اطلاعات ورود، رمز فعلی بررسی می‌شود.':'برای تغییر اطلاعات ورود، رمز فعلی بررسی می‌شود.',
       'دسترسی‌پذیری':'دسترسی‌پذیری','تماس‌ها':'تماس‌ها','ظاهر':'ظاهر','پس‌زمینه چت':'پس‌زمینه چت',
       'زبان':'زبان','تنظیمات گفتگو':'تنظیمات گفتگو','پوشه‌های گفتگو':'پوشه‌های گفتگو',
       'پیام‌های ذخیره‌شده':'پیام‌های ذخیره‌شده','پیام‌رسانی پیشرفته':'پیام‌رسانی پیشرفته',
@@ -869,7 +894,7 @@ String trUi(String source) {
     return persian[source] ?? source;
   }
   if (code == 'prs') {
-    final dari = <String, String>{'جستجو در تنظیمات':'جستجو در تنظیمات','حساب شما':'حساب شما',
+    final dari = <String, String>{'جستجو در تنظیمات':'جستجو در تنظیمات','جستجوی سراسری':'جستجوی عمومی','جستجوی سراسری آراد':'جستجوی عمومی گپ‌رسان','کاربر، گفتگو و پیام را یکجا پیدا کنید.':'کاربر، گپ و پیام ره یکجا جستجو کوین.','استوری‌ها':'استوری‌ها','حساب شما':'حساب شما',
       'حساب واردشده':'حساب واردشده','افزودن یا تغییر حساب':'افزودن یا تغییر حساب',
       'مدیریت حساب‌های ذخیره‌شده و ورود به حساب دیگر':'مدیریت حساب‌های ذخیره‌شده و ورود به حساب دیگر',
       'خروج از حساب':'خروج از حساب','خروج امن از این دستگاه':'خروج امن از این دستگاه','مصرف داده':'مصرف اینترنت',
@@ -912,7 +937,8 @@ String trUi(String source) {
       'پروفایل':'پروفایل','پروفایل شما':'پروفایل شما','نام':'نام','نام کاربری':'نام کاربری','شناسه':'شناسه',
       'توضیحات':'شرح','بیو':'معرفی کوتاه','ویرایش پروفایل':'ویرایش پروفایل','تنظیمات':'تنظیمات',
       'تنظیمات گفتگو':'تنظیمات گپ','پس‌زمینه چت':'پس‌زمینه گپ','ظاهر':'ظاهر','روشن':'روشن','تاریک':'تاریک',
-      'اعلان‌ها':'آگاهی‌ها','مرکز اعلان‌ها':'مرکز آگاهی‌ها','حریم خصوصی':'محرمیت','امنیت':'امنیت',
+      'اعلان‌ها':'آگاهی‌ها','مرکز اعلان‌ها':'مرکز آگاهی‌ها','حریم خصوصی':'محرمیت','امنیت':'امنیت','رمز و ایمیل':'رمز و ایمیل','تجربه گفتگو':'تجربه گپ','شیوه ارسال پیام و رسید خواندن را یکجا تنظیم کنید.':'روش فرستادن پیام و نشان خوانده‌شدن را یکجا تنظیم کنید.','حریم و نمایش':'محرمیت و نمایش','مدیریت وضعیت خوانده‌شدن پیام‌ها':'مدیریت حالت خوانده‌شدن پیام‌ها','انتخاب رفتار کلید Enter هنگام نوشتن':'انتخاب کار کلید Enter هنگام نوشتن','ارسال با Enter':'فرستادن با Enter','رسانه و صدا':'رسانه و صدا','کنترل پخش و ذخیره فایل‌های دریافتی':'کنترول پخش و ذخیره فایل‌های دریافتی','نمایش خلاصه لینک‌ها پیش از بازکردن':'نمایش خلاصه لینک‌ها پیش از بازکردن','با خاموش‌بودن، Enter خط جدید ایجاد می‌کند.':'وقتی خاموش باشد، Enter خط تازه می‌سازد.','پخش خودکار پیام‌های صوتی':'پخش خودکار پیام‌های صوتی','ذخیره فایل‌های رسانه‌ای در گالری دستگاه':'ذخیره فایل‌های رسانه‌ای در گالری دستگاه','این تنظیمات فقط برای حساب شما ذخیره می‌شوند.':'این تنظیمات تنها برای حساب شما ذخیره می‌شوند.','تنظیمات گفتگو بارگذاری نشد.':'تنظیمات گپ بارگذاری نشد.',
+      'تغییر امن ایمیل ورود و رمز عبور حساب':'تغییر امن ایمیل ورود و رمز عبور حساب','دسترسی سریع':'دسترسی سریع','مهم‌ترین کنترل‌های حساب را سریع پیدا کنید.':'مهم‌ترین کنترل‌های حساب را سریع پیدا کنید.','امنیت دستگاه‌ها':'امنیت دستگاه‌ها','ظاهر و رنگ‌ها':'ظاهر و رنگ‌ها','تغییر ایمیل و رمز عبور':'تغییر ایمیل و رمز عبور','برای تغییر اطلاعات ورود، رمز فعلی بررسی می‌شود.':'برای تغییر اطلاعات ورود، رمز فعلی بررسی می‌شود.',
       'چهره':'چهره‌ها',
       'دست‌ها':'دست‌ها',
       'عشق':'عشق',
@@ -921,7 +947,9 @@ String trUi(String source) {
       'سرگرمی':'سرگرمی',
       'طبیعت':'طبیعت',
       'پرمصرف':'پرکاربرد',
-      'همه':'همه','همه گفتگوها':'تمام گپ‌ها','گفتگوی جدید':'گپ نو','هنوز گفتگویی ندارید':'هنوز گپی ندارید',
+      'همه':'همه','فعال':'فعال','غیرفعال':'غیرفعال','لغوشده':'لغو شده',
+      'در این دسته دستگاهی وجود ندارد.':'در این دسته هیچ دستگاهی وجود ندارد.',
+      'همه گفتگوها':'تمام گپ‌ها','گفتگوی جدید':'گپ نو','هنوز گفتگویی ندارید':'هنوز گپی ندارید',
       'نتیجه‌ای پیدا نشد':'نتیجه‌ای پیدا نشد','نام یا عبارت دیگری را جستجو کنید.':'نام یا عبارت دیگری را جستجو کنید.',
       'پیوستن با لینک گروه':'پیوستن از راه لینک گروپ','کانال‌ها':'چنل‌ها','خوانده‌نشده':'خوانده‌نشده',
       'ارسال فایل':'فرستادن فایل','ارسال تصویر':'فرستادن تصویر','ارسال ویدیو':'فرستادن ویدیو','افزودن عضو':'افزودن عضو','مدیریت گروه':'مدیریت گروپ',
@@ -1018,12 +1046,14 @@ String trUi(String source) {
     const english = <String, String>{
       'ورود':'Login','ثبت‌نام':'Sign up','ایمیل':'Email','رمز عبور':'Password',
       'ورود با حساب Google':'Continue with Google','پروفایل شما':'Your profile','ادامه':'Continue',
-      'تنظیمات':'Settings','زبان':'Language','جستجو':'Search','جستجو در تنظیمات':'Search settings',
+      'تنظیمات':'Settings','زبان':'Language','جستجو':'Search','جستجو در تنظیمات':'Search settings','جستجوی سراسری':'Global search','جستجوی سراسری آراد':'GapResan global search','کاربر، گفتگو و پیام را یکجا پیدا کنید.':'Find people, chats and messages in one place.','استوری‌ها':'Stories',
       'حساب شما':'Your account','حساب واردشده':'Signed-in account',
       'افزودن یا تغییر حساب':'Add or switch account',
       'مدیریت حساب‌های ذخیره‌شده و ورود به حساب دیگر':'Manage saved accounts and sign in to another account',
       'خروج از حساب':'Log out','خروج امن از این دستگاه':'Securely sign out on this device',
-      'حریم خصوصی':'Privacy','امنیت':'Security','اعلان‌ها':'Notifications','مصرف داده':'Data usage',
+      'حریم خصوصی':'Privacy','امنیت':'Security','رمز و ایمیل':'Password & email','اعلان‌ها':'Notifications','مصرف داده':'Data usage',
+      'تجربه گفتگو':'Chat experience','نمای پیام، شیوه ارسال و رفتار رسانه را ساده و یکجا تنظیم کنید.':'Adjust message display, sending and media behavior in one place.','حریم و نمایش':'Privacy & display','مدیریت رسید خواندن و پیش‌نمایش لینک‌ها':'Control read receipts and link previews','انتخاب رفتار کلید Enter هنگام نوشتن':'Choose what Enter does while typing','رسانه و صدا':'Media & audio','کنترل پخش و ذخیره فایل‌های دریافتی':'Control playback and saving received media','نمایش خلاصه لینک‌ها پیش از بازکردن':'Show link previews before opening them','با خاموش‌بودن، Enter خط جدید ایجاد می‌کند.':'When off, Enter inserts a new line.','پخش خودکار پیام‌های صوتی':'Automatically play voice messages','ذخیره فایل‌های رسانه‌ای در گالری دستگاه':'Save received media to your device gallery','این تنظیمات فقط برای حساب شما ذخیره می‌شوند.':'These settings are saved only to your account.','تنظیمات گفتگو بارگذاری نشد.':'Chat settings could not be loaded.',
+      'تغییر امن ایمیل ورود و رمز عبور حساب':'Securely change your sign-in email and password','دسترسی سریع':'Quick access','مهم‌ترین کنترل‌های حساب را سریع پیدا کنید.':'Quickly access essential account controls.','امنیت دستگاه‌ها':'Device security','ظاهر و رنگ‌ها':'Appearance & colors','تغییر ایمیل و رمز عبور':'Change email and password','برای تغییر اطلاعات ورود، رمز فعلی بررسی می‌شود.':'Your current password is checked before sign-in details change.',
       'دسترسی‌پذیری':'Accessibility','تماس‌ها':'Calls','ظاهر':'Appearance','پس‌زمینه چت':'Chat background',
       'تنظیمات گفتگو':'Chat settings','پوشه‌های گفتگو':'Chat folders','پیام‌های ذخیره‌شده':'Saved messages',
       'پیام‌رسانی پیشرفته':'Advanced messaging','درباره برنامه':'About the app',
@@ -1046,7 +1076,8 @@ String trUi(String source) {
       'کنترل سریع برنامه':'Quick app controls','منوی اصلی':'Main menu',
       'جستجوی سراسری پیام‌ها و کاربران':'Search all messages and users',
       'جستجو در گفتگوهای فعلی':'Search current chats','پاک کردن':'Clear','کانال‌ها':'Channels',
-      'خوانده‌نشده':'Unread','آرشیو':'Archived','نتیجه‌ای پیدا نشد':'No results found',
+      'خوانده‌نشده':'Unread','سنجاق‌شده':'Pinned','بی‌صدا':'Muted','آرشیو':'Archived','نتیجه‌ای پیدا نشد':'No results found',
+      'پیام خوانده‌نشده‌ای ندارید':'No unread chats','بایگانی خالی است':'Archive is empty','گفتگوی سنجاق‌شده‌ای ندارید':'No pinned chats','گفتگوی بی‌صدا ندارید':'No muted chats','این پوشه خالی است':'This folder is empty','گفتگویی در این فیلتر پیدا نشد':'No chats match this filter','همه گفتگوهایتان خوانده شده‌اند.':'You are all caught up.','گفتگوهای بایگانی‌شده در این بخش نمایش داده می‌شوند.':'Archived chats will appear here.','برای دسترسی سریع، گفتگوهای مهم را سنجاق کنید.':'Pin important chats to reach them quickly.','گفتگوهایی که اعلانشان بی‌صدا شده اینجا نمایش داده می‌شوند.':'Chats with muted notifications appear here.','گفتگوهای دلخواهتان را به این پوشه اضافه کنید.':'Add your selected chats to this folder.','فیلتر دیگری را انتخاب کنید یا همه گفتگوها را ببینید.':'Choose another filter or view all chats.','نمایش همه گفتگوها':'Show all chats',
       'هنوز گفتگویی ندارید':'No chats yet','نام یا عبارت دیگری را جستجو کنید.':'Search for another name or phrase.',
       'یک گفتگوی جدید شروع کنید یا از مخاطبین انتخاب کنید.':'Start a new chat or choose someone from Contacts.',
       'پیام نو':'New message','پیام جدید':'New message','پیام':'Message','پیام‌ها':'Messages',
@@ -1238,7 +1269,8 @@ String trUi(String source) {
       'پیوستن با لینک گروه':'د ګروپ لینک له لارې یوځای کېدل','دیدن استوری‌ها':'سټورۍ کتل',
       'کنترل سریع برنامه':'د اپلېکېشن چټک کنټرول','منوی اصلی':'اصلي مېنو','جستجوی سراسری پیام‌ها و کاربران':'د پیغامونو او کاروونکو عمومي لټون',
       'جستجو در گفتگوهای فعلی':'په اوسنیو خبرو کې لټون','پاک کردن':'پاکول','کانال‌ها':'چینلونه',
-      'خوانده‌نشده':'نه لوستل شوي','آرشیو':'آرشیف','نتیجه‌ای پیدا نشد':'پایله ونه موندل شوه',
+      'خوانده‌نشده':'نه لوستل شوي','سنجاق‌شده':'پین شوي','بی‌صدا':'غلي شوي','آرشیو':'آرشیف','نتیجه‌ای پیدا نشد':'پایله ونه موندل شوه',
+      'پیام خوانده‌نشده‌ای ندارید':'نه لوستل شوي خبرې نشته','بایگانی خالی است':'آرشیف تش دی','گفتگوی سنجاق‌شده‌ای ندارید':'پین شوې خبرې نشته','گفتگوی بی‌صدا ندارید':'غلې خبرې نشته','این پوشه خالی است':'دا فولډر تش دی','گفتگویی در این فیلتر پیدا نشد':'په دې فلټر کې خبرې ونه موندل شوې','همه گفتگوهایتان خوانده شده‌اند.':'ټولې خبرې مو لوستلې دي.','گفتگوهای بایگانی‌شده در این بخش نمایش داده می‌شوند.':'آرشیف شوې خبرې به دلته ښکاره شي.','برای دسترسی سریع، گفتگوهای مهم را سنجاق کنید.':'مهمې خبرې پین کړئ چې ژر ورته ورسېږئ.','گفتگوهایی که اعلانشان بی‌صدا شده اینجا نمایش داده می‌شوند.':'هغه خبرې چې خبرتیاوې یې غلې دي دلته ښکاري.','گفتگوهای دلخواهتان را به این پوشه اضافه کنید.':'خپلې خوښې خبرې دې فولډر ته ورزیاتې کړئ.','فیلتر دیگری را انتخاب کنید یا همه گفتگوها را ببینید.':'بل فلټر وټاکئ یا ټولې خبرې وګورئ.','نمایش همه گفتگوها':'ټولې خبرې ښکاره کول',
       'هنوز گفتگویی ندارید':'تراوسه خبرې نه لرئ','نام یا عبارت دیگری را جستجو کنید.':'بل نوم یا عبارت ولټوئ.',
       'یک گفتگوی جدید شروع کنید یا از مخاطبین انتخاب کنید.':'نوې خبرې پیل کړئ یا له اړیکو څخه یو څوک وټاکئ.',
 
@@ -1486,9 +1518,13 @@ class AppThemeController extends ChangeNotifier {
   bool dark = true;
   int seed = 0xFF00C2A8;
   int backgroundSeed = 0xFF071A2D;
-  String? backgroundImageBase64;
+  String? backgroundImageBase64; // legacy SharedPreferences value; migrated on load.
+  String? backgroundImagePath;
+  Uint8List? backgroundImageBytes;
   bool backgroundEffects = true;
+  String backgroundStyle = 'aurora';
   static const int _themeRevision = 6;
+  int _loadGeneration = 0;
 
   String get _scope {
     final uid = Supabase.instance.client.auth.currentUser?.id;
@@ -1497,26 +1533,69 @@ class AppThemeController extends ChangeNotifier {
 
   Future<void> load() async => loadForUser();
   Future<void> loadForUser() async {
-    final p = await SharedPreferences.getInstance();
+    // Account switching can trigger overlapping preference loads. Apply only the
+    // newest result for the account that is still active, so an older read cannot
+    // replace the current wallpaper/theme after navigation.
+    final generation = ++_loadGeneration;
     final key = _scope;
-    final revision = p.getInt('theme_revision_$key') ?? 0;
-    if (revision < _themeRevision) {
+    final p = await SharedPreferences.getInstance();
+    if (generation != _loadGeneration || key != _scope) return;
+
+    var nextDark = p.getBool('dark_mode_$key') ?? true;
+    var nextSeed = p.getInt('accent_seed_$key') ?? 0xFF00C2A8;
+    var nextBackgroundSeed = p.getInt('chat_background_seed_$key') ?? 0xFF071A2D;
+    if ((p.getInt('theme_revision_$key') ?? 0) < _themeRevision) {
       // One-time migration to the polished dark neon visual system.
-      dark = true;
-      seed = 0xFF00C2A8;
-      backgroundSeed = 0xFF071A2D;
-      await p.setBool('dark_mode_$key', dark);
-      await p.setInt('accent_seed_$key', seed);
-      await p.setInt('chat_background_seed_$key', backgroundSeed);
+      nextDark = true;
+      nextSeed = 0xFF00C2A8;
+      nextBackgroundSeed = 0xFF071A2D;
+      await p.setBool('dark_mode_$key', nextDark);
+      await p.setInt('accent_seed_$key', nextSeed);
+      await p.setInt('chat_background_seed_$key', nextBackgroundSeed);
       await p.setInt('theme_revision_$key', _themeRevision);
-    } else {
-      dark = p.getBool('dark_mode_$key') ?? true;
-      seed = p.getInt('accent_seed_$key') ?? 0xFF00C2A8;
-      backgroundSeed = p.getInt('chat_background_seed_$key') ?? 0xFF071A2D;
     }
-    backgroundImageBase64 = p.getString('chat_background_image_$key');
-    backgroundEffects = p.getBool('chat_background_effects_$key') ?? true;
-    notifyListeners();
+    var nextImagePath = p.getString('chat_background_image_path_$key');
+    final legacyImage = p.getString('chat_background_image_$key');
+    var nextImageBytes = nextImagePath == null ? null : await loadWallpaperBytes(nextImagePath);
+    if (nextImagePath != null && nextImageBytes == null) {
+      // Remove stale file references so a deleted/corrupt wallpaper does not
+      // keep a broken image state across every app launch.
+      await p.remove('chat_background_image_path_$key');
+      nextImagePath = null;
+    }
+    if (nextImageBytes == null && legacyImage != null && legacyImage.isNotEmpty) {
+      try {
+        nextImageBytes = Uint8List.fromList(base64Decode(legacyImage));
+        nextImagePath = await saveWallpaperBytes(nextImageBytes, key);
+        await p.setString('chat_background_image_path_$key', nextImagePath);
+        await p.remove('chat_background_image_$key');
+      } catch (error) {
+        debugPrint('Legacy wallpaper migration failed: $error');
+        nextImagePath = null;
+        nextImageBytes = null;
+      }
+    }
+    if (nextImageBytes == null) nextImagePath = null;
+    final nextEffects = p.getBool('chat_background_effects_$key') ?? true;
+    final nextStyle = p.getString('chat_background_style_$key') ?? 'aurora';
+
+    if (generation != _loadGeneration || key != _scope) return;
+    final changed = dark != nextDark ||
+        seed != nextSeed ||
+        backgroundSeed != nextBackgroundSeed ||
+        backgroundImagePath != nextImagePath ||
+        !identical(backgroundImageBytes, nextImageBytes) ||
+        backgroundEffects != nextEffects ||
+        backgroundStyle != nextStyle;
+    dark = nextDark;
+    seed = nextSeed;
+    backgroundSeed = nextBackgroundSeed;
+    backgroundImageBase64 = null;
+    backgroundImagePath = nextImagePath;
+    backgroundImageBytes = nextImageBytes == null ? null : Uint8List.fromList(nextImageBytes);
+    backgroundEffects = nextEffects;
+    backgroundStyle = nextStyle;
+    if (changed) notifyListeners();
   }
   Future<void> setDark(bool value) async {
     dark = value;
@@ -1524,14 +1603,34 @@ class AppThemeController extends ChangeNotifier {
     await p.setBool('dark_mode_$_scope', value);
     notifyListeners();
   }
+  Future<void> setBackgroundImageBytes(List<int> bytes) async {
+    if (bytes.isEmpty) throw StateError('تصویر خالی است.');
+    final key = _scope;
+    final oldPath = backgroundImagePath;
+    final newPath = await saveWallpaperBytes(bytes, key);
+    final p = await SharedPreferences.getInstance();
+    await p.setString('chat_background_image_path_$key', newPath);
+    await p.remove('chat_background_image_$key');
+    if (oldPath != null && oldPath != newPath) await deleteWallpaperBytes(oldPath);
+    backgroundImageBase64 = null;
+    backgroundImagePath = newPath;
+    backgroundImageBytes = Uint8List.fromList(bytes);
+    notifyListeners();
+  }
   Future<void> setBackgroundImage(String? encoded) async {
-    backgroundImageBase64 = encoded;
+    final key = _scope;
     final p = await SharedPreferences.getInstance();
     if (encoded == null || encoded.isEmpty) {
-      await p.remove('chat_background_image_$_scope');
+      final oldPath = backgroundImagePath ?? p.getString('chat_background_image_path_$key');
+      await deleteWallpaperBytes(oldPath);
+      await p.remove('chat_background_image_path_$key');
+      await p.remove('chat_background_image_$key');
       backgroundImageBase64 = null;
+      backgroundImagePath = null;
+      backgroundImageBytes = null;
     } else {
-      await p.setString('chat_background_image_$_scope', encoded);
+      await setBackgroundImageBytes(base64Decode(encoded));
+      return;
     }
     notifyListeners();
   }
@@ -1545,6 +1644,12 @@ class AppThemeController extends ChangeNotifier {
     backgroundEffects = value;
     final p = await SharedPreferences.getInstance();
     await p.setBool('chat_background_effects_$_scope', value);
+    notifyListeners();
+  }
+  Future<void> setBackgroundStyle(String value) async {
+    backgroundStyle = value;
+    final p = await SharedPreferences.getInstance();
+    await p.setString('chat_background_style_$_scope', value);
     notifyListeners();
   }
   Future<void> setSeed(int value) async {
@@ -1693,10 +1798,22 @@ Future<void> main() async {
       ),
     ),
   );
+  // Restore saved appearance, language and accessibility before the first
+  // real application frame. This prevents the default theme/locale from
+  // flashing briefly on every launch. Preferences are local-only: if Android
+  // storage is slow, continue after two seconds and let the pending reads
+  // notify their controllers when they finish.
+  try {
+    await Future.wait<void>([
+      appTheme.load(),
+      aradLanguageController.load(),
+      appAccessibility.load(),
+    ]).timeout(const Duration(seconds: 2));
+  } catch (settingsError) {
+    debugPrint('گپ‌رسان local settings restore delayed: $settingsError');
+  }
+
   runApp(AradMessenger());
-  unawaited(appTheme.load().catchError((_) {}));
-  unawaited(aradLanguageController.load().catchError((_) {}));
-  unawaited(appAccessibility.load().catchError((_) {}));
 }
 
 class StartupLoadingApp extends StatelessWidget {
@@ -2277,6 +2394,7 @@ class _ProfessionalSettingsPageState extends State<ProfessionalSettingsPage>{
   List<Map<String,String>> get items=>[
     {'cat':'حریم خصوصی و امنیت','title':'حریم خصوصی','desc':'آخرین بازدید، وضعیت آنلاین، شماره تلفن و دیده‌شدن پروفایل'},
     {'cat':'حریم خصوصی و امنیت','title':'امنیت','desc':'نشست‌ها، خروج از دستگاه‌ها و کنترل‌های امنیتی'},
+    {'cat':'حریم خصوصی و امنیت','title':'رمز و ایمیل','desc':'تغییر امن ایمیل ورود و رمز عبور حساب'},
     {'cat':'اعلان‌ها','title':'اعلان‌ها','desc':'پیام‌های خوانده‌نشده و به‌روزرسانی گفتگوها'},
     {'cat':'کنترل برنامه','title':'مصرف داده','desc':'تنظیم حالت کم‌مصرف و دانلود خودکار'},
     {'cat':'کنترل برنامه','title':'دسترسی‌پذیری','desc':'تنظیم اندازه متن و کنتراست برای خوانایی بهتر'},
@@ -2307,6 +2425,44 @@ class _ProfessionalSettingsPageState extends State<ProfessionalSettingsPage>{
           subtitle:Text(supabase.auth.currentUser?.email??trUi('حساب واردشده')),
           trailing:Icon(Icons.chevron_left_rounded),onTap:()=>_open('حساب کاربری'),
         )),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(trUi('دسترسی سریع'), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                const SizedBox(height: 4),
+                Text(
+                  trUi('مهم‌ترین کنترل‌های حساب را سریع پیدا کنید.'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ActionChip(
+                      avatar: const Icon(Icons.lock_outline_rounded, size: 18),
+                      label: Text(trUi('حریم خصوصی')),
+                      onPressed: () => _open('حریم خصوصی'),
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.security_rounded, size: 18),
+                      label: Text(trUi('امنیت دستگاه‌ها')),
+                      onPressed: () => _open('امنیت'),
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.palette_outlined, size: 18),
+                      label: Text(trUi('ظاهر و رنگ‌ها')),
+                      onPressed: () => _open('ظاهر'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
         ...groups.entries.expand<Widget>((g)=><Widget>[
           Padding(padding:const EdgeInsets.fromLTRB(4,18,4,8),child:Text(trUi(g.key),style:TextStyle(fontSize:14,fontWeight:FontWeight.w900))),
           ...g.value.map<Widget>((x)=>Card(margin:const EdgeInsets.only(bottom:6),child:ListTile(
@@ -2330,7 +2486,7 @@ class _ProfessionalSettingsPageState extends State<ProfessionalSettingsPage>{
     );
   }
   IconData _iconForSetting(String s)=>switch(s){
-    'حساب کاربری'=>Icons.manage_accounts_rounded,'حریم خصوصی'=>Icons.lock_outline_rounded,'امنیت'=>Icons.security_rounded,
+    'حساب کاربری'=>Icons.manage_accounts_rounded,'حریم خصوصی'=>Icons.lock_outline_rounded,'امنیت'=>Icons.security_rounded,'رمز و ایمیل'=>Icons.password_rounded,
     'اعلان‌ها'=>Icons.notifications_none_rounded,'مصرف داده'=>Icons.data_saver_on_rounded,'دسترسی‌پذیری'=>Icons.accessibility_new_rounded,'دسترسی‌های برنامه'=>Icons.admin_panel_settings_rounded,
     'تماس‌ها'=>Icons.call_rounded,'ظاهر'=>Icons.palette_outlined,'پس‌زمینه چت'=>Icons.wallpaper_rounded,'زبان'=>Icons.language_rounded,
     'تنظیمات گفتگو'=>Icons.chat_bubble_outline_rounded,'پوشه‌های گفتگو'=>Icons.folder_copy_outlined,'پیام‌های ذخیره‌شده'=>Icons.bookmark_outline_rounded,
@@ -2341,11 +2497,12 @@ class _ProfessionalSettingsPageState extends State<ProfessionalSettingsPage>{
       case 'حساب کاربری': Navigator.push(context,MaterialPageRoute(builder:(_)=>ProfilePage())); break;
       case 'حریم خصوصی': Navigator.push(context,MaterialPageRoute(builder:(_)=>PrivacySettingsPage())); break;
       case 'امنیت': Navigator.push(context,MaterialPageRoute(builder:(_)=>SecurityCenterPage())); break;
+      case 'رمز و ایمیل': Navigator.push(context,MaterialPageRoute(builder:(_)=>const AccountSecurityPage())); break;
       case 'اعلان‌ها': Navigator.push(context,MaterialPageRoute(builder:(_)=>NotificationsCenterPage())); break;
       case 'مصرف داده': Navigator.push(context,MaterialPageRoute(builder:(_)=>DataSettingsPage())); break;
       case 'دسترسی‌پذیری': Navigator.push(context,MaterialPageRoute(builder:(_)=>AccessibilityPage())); break;
       case 'تماس‌ها': Navigator.push(context,MaterialPageRoute(builder:(_)=>CallHistoryPage())); break;
-      case 'ظاهر': _showThemeSheet(); break;
+      case 'ظاهر': Navigator.push(context,MaterialPageRoute(builder:(_)=>AppAppearancePage())); break;
       case 'پس‌زمینه چت': Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatBackgroundPage())); break;
       case 'زبان': _showLanguageSheet(); break;
       case 'تنظیمات گفتگو': Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatSettingsPage())); break;
@@ -2908,45 +3065,232 @@ class _BlockedUsersPageState extends State<BlockedUsersPage> {
 
 class ChatSettingsPage extends StatefulWidget {
   ChatSettingsPage({super.key});
-  @override State<ChatSettingsPage> createState()=>_ChatSettingsPageState();
+  @override
+  State<ChatSettingsPage> createState() => _ChatSettingsPageState();
 }
-class _ChatSettingsPageState extends State<ChatSettingsPage>{
-  bool receipts=true,preview=true,enterSend=false,autoplay=true,saveGallery=false,loading=true;
-  @override void initState(){super.initState();_load();}
-  Future<void> _load()async{
-    try{
-      final s=await loadUserSettings();
-      if(!mounted)return;
-      setState((){
-        receipts=s['read_receipts']??true;
-        preview=s['link_previews']??true;
-        enterSend=s['enter_to_send']??false;
-        autoplay=s['autoplay_voice']??true;
-        saveGallery=s['save_media_to_gallery']??false;
-        loading=false;
-      });
-    }catch(e){if(mounted){setState(()=>loading=false);showMsg(context,'تنظیمات گفتگو بارگذاری نشد: $e');}}
+
+class _ChatSettingsPageState extends State<ChatSettingsPage> {
+  bool receipts = true;
+  bool enterSend = false;
+  bool loading = true;
+  String? loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
   }
-  Future<void> _change(String key, bool value, bool previous, ValueChanged<bool> update) async {
+
+  Future<void> _load() async {
+    try {
+      final settings = await loadUserSettings();
+      if (!mounted) return;
+      setState(() {
+        receipts = settings['read_receipts'] ?? true;
+        enterSend = settings['enter_to_send'] ?? false;
+        loading = false;
+        loadError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        loadError = _friendlyError(error.toString());
+      });
+    }
+  }
+
+  Future<void> _change(
+    String key,
+    bool value,
+    bool previous,
+    ValueChanged<bool> update,
+  ) async {
     if (mounted) setState(() => update(value));
     try {
       await saveUserSettings({key: value});
-    } catch (e) {
+    } catch (error) {
       if (!mounted) return;
       setState(() => update(previous));
-      showMsg(context, 'تنظیم ذخیره نشد؛ مقدار قبلی برگشت. ${_friendlyError(e.toString())}');
+      showMsg(
+        context,
+        'ذخیره تنظیم انجام نشد؛ مقدار قبلی برگشت. ${_friendlyError(error.toString())}',
+      );
     }
   }
-  @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:Text(trUi('تنظیمات گفتگو'))),
-    body:loading?Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(12),children:[
-      Card(child:SwitchListTile(title:Text(trUi('رسید خواندن')),subtitle:Text(trUi('وضعیت خوانده‌شدن پیام‌ها')),value:receipts,onChanged:(v)=>_change('read_receipts',v,receipts,(n)=>receipts=n))),
-      Card(child:SwitchListTile(title:Text(trUi('پیش‌نمایش لینک')),value:preview,onChanged:(v)=>_change('link_previews',v,preview,(n)=>preview=n))),
-      Card(child:SwitchListTile(title:Text(trUi('ارسال با Enter')),value:enterSend,onChanged:(v)=>_change('enter_to_send',v,enterSend,(n)=>enterSend=n))),
-      Card(child:SwitchListTile(title:Text(trUi('پخش خودکار صدا')),value:autoplay,onChanged:(v)=>_change('autoplay_voice',v,autoplay,(n)=>autoplay=n))),
-      Card(child:SwitchListTile(title:Text(trUi('ذخیره رسانه در گالری')),value:saveGallery,onChanged:(v)=>_change('save_media_to_gallery',v,saveGallery,(n)=>saveGallery=n))),
-    ]),
-  );
+
+  Widget _section({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required List<Widget> children,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 15, 16, 8),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 19,
+                  backgroundColor: scheme.primaryContainer,
+                  foregroundColor: scheme.primary,
+                  child: Icon(icon, size: 20),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        trUi(title),
+                        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        trUi(subtitle),
+                        style: TextStyle(
+                          color: scheme.onSurfaceVariant,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _toggle({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+  }) {
+    return SwitchListTile(
+      secondary: Icon(icon, size: 20),
+      title: Text(trUi(title), style: const TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: subtitle.isEmpty ? null : Text(trUi(subtitle)),
+      value: value,
+      onChanged: loading ? null : onChanged,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: Text(trUi('تنظیمات گفتگو'))),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : loadError != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.cloud_off_rounded, size: 46, color: scheme.onSurfaceVariant),
+                        const SizedBox(height: 12),
+                        Text(trUi('تنظیمات گفتگو بارگذاری نشد.')),
+                        const SizedBox(height: 8),
+                        Text(loadError!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          onPressed: _load,
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: Text(trUi('تلاش دوباره')),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 28),
+                  children: [
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          children: [
+                            Icon(Icons.forum_rounded, size: 30, color: scheme.primary),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    trUi('تجربه گفتگو'),
+                                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    trUi('شیوه ارسال پیام و رسید خواندن را یکجا تنظیم کنید.'),
+                                    style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _section(
+                      title: 'حریم و نمایش',
+                      subtitle: 'مدیریت وضعیت خوانده‌شدن پیام‌ها',
+                      icon: Icons.visibility_outlined,
+                      children: [
+                        _toggle(
+                          title: 'رسید خواندن',
+                          subtitle: 'وضعیت خوانده‌شدن پیام‌ها',
+                          icon: Icons.done_all_rounded,
+                          value: receipts,
+                          onChanged: (value) => _change(
+                            'read_receipts', value, receipts, (next) => receipts = next,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    _section(
+                      title: 'ارسال پیام',
+                      subtitle: 'انتخاب رفتار کلید Enter هنگام نوشتن',
+                      icon: Icons.send_rounded,
+                      children: [
+                        _toggle(
+                          title: 'ارسال با Enter',
+                          subtitle: 'با خاموش‌بودن، Enter خط جدید ایجاد می‌کند.',
+                          icon: Icons.keyboard_return_rounded,
+                          value: enterSend,
+                          onChanged: (value) => _change(
+                            'enter_to_send', value, enterSend, (next) => enterSend = next,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        trUi('این تنظیمات فقط برای حساب شما ذخیره می‌شوند.'),
+                        style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+    );
+  }
 }
 
 class _ChoiceSheet extends StatelessWidget{
@@ -3016,7 +3360,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
   @override Widget build(BuildContext context) {
     final dark = appTheme.dark;
     final scheme = Theme.of(context).colorScheme;
-    final hasImage = appTheme.backgroundImageBase64 != null && appTheme.backgroundImageBase64!.isNotEmpty;
+    final hasImage = appTheme.backgroundImageBytes != null && appTheme.backgroundImageBytes!.isNotEmpty;
     return Scaffold(
       appBar: AppBar(title: Text(trUi('قالب و پس‌زمینهٔ چت'))),
       body: ListView(
@@ -3029,7 +3373,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
               decoration: BoxDecoration(
                 color: hasImage ? Color(appTheme.backgroundSeed) : null,
                 image: hasImage ? DecorationImage(
-                  image: MemoryImage(base64Decode(appTheme.backgroundImageBase64!)),
+                  image: MemoryImage(appTheme.backgroundImageBytes!),
                   fit: BoxFit.cover,
                 ) : null,
                 gradient: hasImage ? null : LinearGradient(
@@ -3188,7 +3532,14 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
             title: Text(trUi('تاریک')), secondary: Icon(Icons.dark_mode_rounded),
           )),
           SizedBox(height: 18),
-          Text(trUi('قالب‌های آمادهٔ پس‌زمینه'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+          Card(child: ListTile(
+            leading: Icon(Icons.image_search_rounded, color: scheme.primary),
+            title: Text(trUi('تصاویر واقعی چت')),
+            subtitle: Text(trUi('کهکشان، انیمه، گربه و موسیقی؛ ذخیره برای استفاده آفلاین')),
+            trailing: const Icon(Icons.chevron_left_rounded),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatBackgroundPage())),
+          )),
+                    Text(trUi('رنگ‌های پس‌زمینه گفتگو'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
           SizedBox(height: 10),
           GridView.builder(
             shrinkWrap: true,
@@ -3201,7 +3552,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
               return InkWell(
                 borderRadius: BorderRadius.circular(16),
                 onTap: () async {
-                  await appTheme.setBackgroundImage(null);
+                  // Changing the palette must not erase a downloaded wallpaper.
                   await appTheme.setSeed(p.accent);
                   await appTheme.setBackgroundSeed(p.color);
                   if (mounted) setState(() {});
@@ -3277,8 +3628,9 @@ class _CallHistoryPageState extends State<CallHistoryPage> {
       final uid = supabase.auth.currentUser?.id;
       if (uid == null) return;
       final rows = await supabase.from('call_sessions')
-          .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at')
+          .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at,deleted_at')
           .or('caller_id.eq.$uid,callee_id.eq.$uid')
+          .isFilter('deleted_at', null)
           .order('created_at', ascending: false).limit(100);
       if (!mounted) return;
       setState(() { calls = List<Map<String, dynamic>>.from(rows); loading = false; });
@@ -3560,13 +3912,19 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
                                             errorBuilder: (context, error, stackTrace) {
                                               final peerId = (peer['id'] ?? '').toString();
                                               if (peerId.isNotEmpty) {
+                                                if (type == 'direct') {
+                                                  return FutureBuilder<String>(
+                                                    future: supabase.storage.from('profile-avatars').createSignedUrl('${peerId}/avatar.jpg', 3600),
+                                                    builder: (context, snapshot) => snapshot.hasData
+                                                        ? Image.network(snapshot.data!, fit: BoxFit.cover,
+                                                            errorBuilder: (_, __, ___) => Icon(icon, color: scheme.primary))
+                                                        : Icon(icon, color: scheme.primary),
+                                                  );
+                                                }
                                                 final fallback = supabase.storage.from('avatars').getPublicUrl('${peerId}/avatar.jpg');
                                                 if (fallback != avatar) {
-                                                  return Image.network(
-                                                    fallback,
-                                                    fit: BoxFit.cover,
-                                                    errorBuilder: (_, __, ___) => Icon(icon, color: scheme.primary),
-                                                  );
+                                                  return Image.network(fallback, fit: BoxFit.cover,
+                                                    errorBuilder: (_, __, ___) => Icon(icon, color: scheme.primary));
                                                 }
                                               }
                                               return Icon(icon, color: scheme.primary);
@@ -3634,6 +3992,7 @@ class StickersGifsPage extends StatelessWidget {
             ('🌌', 'فضایی', '🚀✨   🪐🌟   👾💜   🛸👽   🌌💫'),
             ('💜', 'احساسات', '🥹🫶   😭💔   😍🌹   💌✨   🫶✨'),
             ('🎮', 'حال‌و‌هوا', '😎🕶️   😂⚡   🎧🎵   🏆🔥   😴🌙'),
+            ('🐱', 'گربه‌های بامزه', '🐱💗   😻✨   😹🎉   😿💔   🐈‍⬛🌙   🐾💖'),
           ])
             Card(
               elevation: 0,
@@ -3783,6 +4142,7 @@ class _SecurityCenterPageState extends State<SecurityCenterPage> {
   bool loading = true;
   bool busy = false;
   String? error;
+  String _deviceFilter = 'all';
 
   @override
   void initState() {
@@ -3928,6 +4288,23 @@ class _SecurityCenterPageState extends State<SecurityCenterPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final activeCount = devices.where(_isRecent).length;
+    final inactiveCount = devices
+        .where((row) => row['revoked_at'] == null && !_isRecent(row))
+        .length;
+    final revokedCount =
+        devices.where((row) => row['revoked_at'] != null).length;
+    final visibleDevices = devices.where((row) {
+      switch (_deviceFilter) {
+        case 'active':
+          return _isRecent(row);
+        case 'inactive':
+          return row['revoked_at'] == null && !_isRecent(row);
+        case 'revoked':
+          return row['revoked_at'] != null;
+        default:
+          return true;
+      }
+    }).toList();
     return Scaffold(
       appBar: AppBar(
         title: Text(trUi('امنیت و دستگاه‌ها')),
@@ -3963,6 +4340,23 @@ class _SecurityCenterPageState extends State<SecurityCenterPage> {
                         child: ListTile(
                           leading: CircleAvatar(
                             backgroundColor: scheme.primaryContainer,
+                            child: Icon(Icons.password_rounded, color: scheme.primary),
+                          ),
+                          title: Text(trUi('تغییر ایمیل و رمز عبور'), style: const TextStyle(fontWeight: FontWeight.w900)),
+                          subtitle: Text(trUi('برای تغییر اطلاعات ورود، رمز فعلی بررسی می‌شود.')),
+                          trailing: const Icon(Icons.chevron_left_rounded),
+                          onTap: busy
+                              ? null
+                              : () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(builder: (_) => const AccountSecurityPage()),
+                                  ),
+                        ),
+                      ),
+                      Card(
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: scheme.primaryContainer,
                             child: Icon(Icons.devices_rounded, color: scheme.primary),
                           ),
                           title: Text(trUi('$activeCount دستگاه فعال برای این حساب'), style: TextStyle(fontWeight: FontWeight.w900)),
@@ -3982,12 +4376,55 @@ class _SecurityCenterPageState extends State<SecurityCenterPage> {
                         padding: EdgeInsets.fromLTRB(4, 16, 4, 8),
                         child: Text(trUi('دستگاه‌های حساب'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
                       ),
+                      if (devices.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              ChoiceChip(
+                                selected: _deviceFilter == 'all',
+                                label: Text('${trUi('همه')} (${devices.length})'),
+                                onSelected: busy ? null : (_) => setState(() => _deviceFilter = 'all'),
+                              ),
+                              ChoiceChip(
+                                selected: _deviceFilter == 'active',
+                                label: Text('${trUi('فعال')} ($activeCount)'),
+                                onSelected: busy ? null : (_) => setState(() => _deviceFilter = 'active'),
+                              ),
+                              ChoiceChip(
+                                selected: _deviceFilter == 'inactive',
+                                label: Text('${trUi('غیرفعال')} ($inactiveCount)'),
+                                onSelected: busy ? null : (_) => setState(() => _deviceFilter = 'inactive'),
+                              ),
+                              ChoiceChip(
+                                selected: _deviceFilter == 'revoked',
+                                label: Text('${trUi('لغوشده')} ($revokedCount)'),
+                                onSelected: busy ? null : (_) => setState(() => _deviceFilter = 'revoked'),
+                              ),
+                            ],
+                          ),
+                        ),
                       if (devices.isEmpty)
                         Card(child: Padding(
                           padding: EdgeInsets.all(18),
                           child: Text(trUi('هنوز دستگاهی ثبت نشده است. این دستگاه پس از اتصال به سرویس در فهرست ثبت می‌شود.')),
                         )),
-                      ...devices.map((row) {
+                      if (devices.isNotEmpty && visibleDevices.isEmpty)
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(18),
+                            child: Row(
+                              children: [
+                                Icon(Icons.devices_other_rounded, color: scheme.onSurfaceVariant),
+                                const SizedBox(width: 10),
+                                Expanded(child: Text(trUi('در این دسته دستگاهی وجود ندارد.'))),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ...visibleDevices.map((row) {
                         final id = row['device_id']?.toString() ?? '';
                         final name = row['device_name']?.toString() ?? 'دستگاه';
                         final current = id.isNotEmpty && id == currentDeviceId;
@@ -4071,17 +4508,30 @@ String _avatarImageUrl(Map<String, dynamic> profile) {
 
 String _avatarFallbackUrl(Map<String, dynamic> profile, String currentUrl) {
   final id = (profile['id'] ?? '').toString().trim();
+  final raw = (profile['avatar_url'] ?? '').toString();
+  if (raw.contains('/profile-avatars/')) return '';
   if (id.isEmpty) return currentUrl;
   // Older profile rows can contain stale/cached URLs. Rebuild the canonical
   // public object URL from the stable user id as a second attempt.
   return supabase.storage.from('avatars').getPublicUrl('$id/avatar.jpg');
 }
 
-void _openAvatarPreview(BuildContext context, Map<String, dynamic> profile) {
+Future<void> _openAvatarPreview(BuildContext context, Map<String, dynamic> profile) async {
   final url = _avatarImageUrl(profile);
-  final fallbackUrl = _avatarFallbackUrl(profile, url);
+  var fallbackUrl = _avatarFallbackUrl(profile, url);
   final isCharacter = url.startsWith('emoji:');
-  final previewUrl = url.isNotEmpty && !isCharacter ? url : fallbackUrl;
+  var previewUrl = url.isNotEmpty && !isCharacter ? url : fallbackUrl;
+  final id = (profile['id'] ?? '').toString().trim();
+  if (!isCharacter && id.isNotEmpty && (url.contains('/profile-avatars/') || url.isEmpty)) {
+    try {
+      previewUrl = await supabase.storage.from('profile-avatars').createSignedUrl('$id/avatar.jpg', 3600);
+      fallbackUrl = previewUrl;
+    } catch (error) {
+      debugPrint('Private profile avatar preview failed: $error');
+      previewUrl = '';
+    }
+  }
+  if (!context.mounted) return;
   showDialog<void>(
     context: context,
     barrierColor: Colors.black87,
@@ -4178,10 +4628,15 @@ Widget avatar(Map<String, dynamic> profile, {double size = 44}) {
         url,
         width: size,
         height: size,
+        // Decode tiny avatars at their display size instead of allocating a
+        // full-resolution bitmap for every row in the conversation list.
+        cacheWidth: (size * 2).round(),
+        cacheHeight: (size * 2).round(),
+        filterQuality: FilterQuality.low,
         fit: BoxFit.cover,
         gaplessPlayback: true,
-        loadingBuilder: (context, child, progress) =>
-            progress == null ? child : fallback,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+            frame != null || wasSynchronouslyLoaded ? child : fallback,
         errorBuilder: (context, error, stackTrace) {
           if (fallbackUrl.isNotEmpty && fallbackUrl != url) {
             return Image.network(
@@ -4208,8 +4663,10 @@ Widget _signedAvatarFallback(
 ) {
   final id = (profile['id'] ?? '').toString().trim();
   if (id.isEmpty) return fallback;
+  final raw = (profile['avatar_url'] ?? '').toString();
+  final bucket = raw.contains('/profile-avatars/') ? 'profile-avatars' : 'avatars';
   return FutureBuilder<String>(
-    future: supabase.storage.from('avatars').createSignedUrl('$id/avatar.jpg', 3600),
+    future: supabase.storage.from(bucket).createSignedUrl('$id/avatar.jpg', 3600),
     builder: (context, snapshot) {
       final signedUrl = snapshot.data;
       if (signedUrl == null || signedUrl.isEmpty) return fallback;
@@ -4289,7 +4746,17 @@ class _AccountSwitcherPageState extends State<AccountSwitcherPage>{
     } on TimeoutException {
       if (mounted) showMsg(context, 'تغییر حساب بیش از حد طول کشید. اینترنت را بررسی و دوباره تلاش کنید.');
     } catch(e) {
-      if (mounted) showMsg(context, 'تغییر حساب ناموفق بود؛ ممکن است نشست ذخیره‌شده منقضی شده باشد. از «افزودن حساب» دوباره وارد شوید.');
+      final detail = e.toString().toLowerCase();
+      final staleSession = detail.contains('refresh_token_not_found') || detail.contains('invalid refresh token');
+      if (staleSession) {
+        // Do not keep retrying a refresh token that Supabase has revoked.
+        await _secureAccounts.delete(key:'account_refresh_${email.trim().toLowerCase()}');
+        await _removeSavedAccount(email);
+        if (mounted) await _load();
+      }
+      if (mounted) showMsg(context, staleSession
+          ? 'نشست این حساب منقضی یا باطل شده است. از «افزودن حساب» دوباره با ایمیل و رمز عبور وارد شوید.'
+          : 'تغییر حساب ناموفق بود؛ اتصال اینترنت را بررسی و دوباره تلاش کنید.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -4333,13 +4800,18 @@ class AuthGate extends StatelessWidget {
         final session = supabase.auth.currentSession;
         if (session == null) return LoginPage();
 
+        if (snapshot.data?.event == AuthChangeEvent.passwordRecovery) {
+          return PasswordSetupPage();
+        }
+
         final user = supabase.auth.currentUser;
         final meta = user?.appMetadata ?? const <String, dynamic>{};
         final role = meta['role']?.toString().toLowerCase();
         final privileged = role == 'owner' || role == 'admin' ||
             meta['owner'] == true ||
             meta['owner']?.toString().toLowerCase() == 'true';
-        final verified = user?.emailConfirmedAt != null || privileged;
+        final verified = user?.emailConfirmedAt != null ||
+            (user?.phone?.isNotEmpty ?? false) || privileged;
         if (!verified) {
           return EmailVerificationPage(
             email: user?.email ?? '',
@@ -4497,8 +4969,23 @@ class _ProfileGateState extends State<ProfileGate> {
     final privileged = role == 'owner' || role == 'admin' ||
         meta['owner'] == true ||
         meta['owner']?.toString().toLowerCase() == 'true';
-    if (user.emailConfirmedAt == null && !privileged) return false;
-    return true;
+    if (user.emailConfirmedAt == null &&
+        (user.phone == null || user.phone!.isEmpty) && !privileged) {
+      throw StateError('ایمیل حساب هنوز تأیید نشده است. ابتدا کد تأیید ایمیل را وارد کنید.');
+    }
+    try {
+      final profileRow = await supabase
+          .from('profiles')
+          .select('id,display_name')
+          .eq('id', user.id)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
+      final displayName = (profileRow?['display_name'] ?? '').toString().trim();
+      return profileRow != null && displayName.isNotEmpty;
+    } catch (error) {
+      debugPrint('ProfileGate profile lookup failed: $error');
+      throw StateError('بررسی پروفایل انجام نشد. اتصال و دسترسی حساب را بررسی کنید.');
+    }
   }
 
   void _retry() {
@@ -4578,9 +5065,15 @@ const _secureAccounts = FlutterSecureStorage();
 Future<void> rememberCurrentSession() async {
   final user=supabase.auth.currentUser, session=supabase.auth.currentSession;
   if(user==null||session==null||session.refreshToken==null)return;
-  final mail=(user.email??'').trim().toLowerCase(); if(mail.isEmpty)return;
-  await _secureAccounts.write(key:'account_refresh_${mail}',value:session.refreshToken);
-  await _rememberAccount(mail);
+  final mail=(user.email??'').trim().toLowerCase();
+  final phone=(user.phone??'').trim();
+  if(mail.isNotEmpty){
+    await _secureAccounts.write(key:'account_refresh_${mail}',value:session.refreshToken);
+    await _rememberAccount(mail);
+  }else if(phone.isNotEmpty){
+    // Phone-only accounts keep their refresh token in secure device storage.
+    await _secureAccounts.write(key:'account_refresh_phone_${phone}',value:session.refreshToken);
+  }
 }
 Future<List<String>> rememberedAccountEmails()=>_savedAccountEmails();
 
@@ -4622,7 +5115,7 @@ class _LoginPageState extends State<LoginPage>{
           ));
         }
       } on AuthException catch (e) {
-        if (mounted) showMsg(context, 'ارسال کد ثبت‌نام ناموفق بود: ${e.message}');
+        if (mounted) showMsg(context, 'ارسال کد ثبت‌نام ناموفق بود: ${_friendlyError(e.message)}');
       } catch (e) {
         if (mounted) showMsg(context,
           e is TimeoutException
@@ -4634,14 +5127,28 @@ class _LoginPageState extends State<LoginPage>{
     }else{
       setState(()=>busy=true);
       try{
-        // Keep a valid existing session; otherwise authenticate with email + password.
+        // Reuse an existing session only after Supabase validates it. A stale
+        // refresh token must not bypass the password form and trap the user at
+        // ProfileGate when they are trying to sign in again with this email.
         final current = supabase.auth.currentSession;
         final currentEmail = (supabase.auth.currentUser?.email ?? '').trim().toLowerCase();
-        if(current != null && currentEmail == mail){
-          await rememberCurrentSession();
-          if(mounted) Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder:(_)=>ProfileGate()), (route)=>false);
-          return;
+        if (current != null && currentEmail == mail) {
+          try {
+            final restored = await supabase.auth.getUser().timeout(const Duration(seconds: 8));
+            if (restored.user != null) {
+              await rememberCurrentSession();
+              if (mounted) Navigator.of(context).pushAndRemoveUntil(
+                MaterialPageRoute(builder: (_) => ProfileGate()), (route) => false);
+              return;
+            }
+          } on AuthException catch (error) {
+            final detail = error.message.toLowerCase();
+            final staleSession = detail.contains('refresh token') ||
+                detail.contains('invalid jwt') ||
+                detail.contains('session not found');
+            if (!staleSession) rethrow;
+            try { await supabase.auth.signOut().timeout(const Duration(seconds: 8)); } catch (_) {}
+          }
         }
         final secret = password.text;
         if(secret.isEmpty){showMsg(context,'رمز عبور را وارد کنید.');return;}
@@ -4735,11 +5242,13 @@ class _LoginPageState extends State<LoginPage>{
     if (busy) return;
     setState(() => busy = true);
     try {
-      await supabase.auth.resetPasswordForEmail(mail)
-          .timeout(Duration(seconds: 15));
+      await supabase.auth.resetPasswordForEmail(
+        mail,
+        redirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
+      ).timeout(Duration(seconds: 15));
       if (mounted) showMsg(context, 'اگر این ایمیل ثبت شده باشد، لینک بازیابی ارسال می‌شود. پوشه هرزنامه را هم بررسی کنید.');
     } on AuthException catch (e) {
-      if (mounted) showMsg(context, 'درخواست بازیابی ناموفق بود: ${e.message}');
+      if (mounted) showMsg(context, 'درخواست بازیابی ناموفق بود: ${_friendlyError(e.message)}');
     } catch (e) {
       if (mounted) showMsg(context,
         e is TimeoutException
@@ -4749,77 +5258,374 @@ class _LoginPageState extends State<LoginPage>{
       if (mounted) setState(() => busy = false);
     }
   }
-  @override Widget build(BuildContext context){final t=Theme.of(context);return Scaffold(body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(22),child:ConstrainedBox(constraints:BoxConstraints(maxWidth:520),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [t.colorScheme.primary, t.colorScheme.secondary],
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
+  @override
+  Widget build(BuildContext context) {
+    final localeCode = aradLanguageController.locale.languageCode;
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      backgroundColor: const Color(0xFF071A36),
+      body: SafeArea(
+        child: SizedBox.expand(
+          child: LiveMotionBackdrop(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(22, 10, 22, 28),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: PopupMenuButton<String>(
+                          tooltip: 'انتخاب زبان',
+                          onSelected: (value) => aradLanguageController.setLocale(value),
+                          itemBuilder: (context) => AppStrings.supported.map((code) =>
+                            PopupMenuItem<String>(
+                              value: code,
+                              child: Row(children: [
+                                if (localeCode == code) const Icon(Icons.check_rounded, size: 18),
+                                if (localeCode == code) const SizedBox(width: 8),
+                                Text(AppStrings.names[code] ?? code),
+                              ]),
+                            )).toList(),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: .13),
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: Colors.white.withValues(alpha: .25)),
+                            ),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              const Icon(Icons.language_rounded, color: Colors.white, size: 19),
+                              const SizedBox(width: 8),
+                              Text(AppStrings.names[localeCode] ?? 'فارسی',
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                              const SizedBox(width: 5),
+                              const Icon(Icons.expand_more_rounded, color: Colors.white),
+                            ]),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 28),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: .10),
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(color: Colors.white.withValues(alpha: .22)),
+                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .16), blurRadius: 28, offset: const Offset(0, 12))],
+                        ),
+                        child: Column(children: [
+                          Container(
+                            width: 76, height: 76,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: Colors.white.withValues(alpha: .55), width: 1.5),
+                              boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: .28), blurRadius: 24)],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(22),
+                              child: Image.asset('assets/app_icon.jpg', fit: BoxFit.cover),
+                            ),
+                          ),
+                          const SizedBox(height: 15),
+                          const Text('گپ‌رسان', textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 29, fontWeight: FontWeight.w900, color: Colors.white)),
+                          const SizedBox(height: 7),
+                          const Text('ارتباطی ساده، سریع و امن.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white70)),
+                        ]),
+                      ),
+                      const SizedBox(height: 18),
+                      Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF9FAFF).withValues(alpha: .96),
+                          borderRadius: BorderRadius.circular(26),
+                          border: Border.all(color: Colors.white.withValues(alpha: .65)),
+                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .18), blurRadius: 24, offset: const Offset(0, 10))],
+                        ),
+                        child: Column(children: [
+                          if (signup) ...[
+                            TextField(controller: first, decoration: InputDecoration(labelText: trUi('نام'), prefixIcon: const Icon(Icons.person_outline))),
+                            const SizedBox(height: 12),
+                            TextField(controller: last, decoration: InputDecoration(labelText: trUi('نام خانوادگی'), prefixIcon: const Icon(Icons.badge_outlined))),
+                            const SizedBox(height: 12),
+                          ],
+                          TextField(
+                            controller: email,
+                            keyboardType: TextInputType.emailAddress,
+                            onChanged: (v) => setState(() => emailError = validEmail(v) ? null : 'ایمیل معتبر نیست'),
+                            decoration: InputDecoration(labelText: trUi('ایمیل'), errorText: emailError, prefixIcon: const Icon(Icons.email_outlined)),
+                          ),
+                          if (!signup) ...[
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: password, obscureText: obscure,
+                              onChanged: (v) => setState(() => passwordError = passwordMessage(v)),
+                              decoration: InputDecoration(
+                                labelText: trUi('رمز عبور'), errorText: passwordError,
+                                prefixIcon: const Icon(Icons.lock_outline_rounded),
+                                suffixIcon: IconButton(onPressed: () => setState(() => obscure = !obscure),
+                                  icon: Icon(obscure ? Icons.visibility : Icons.visibility_off)),
+                              ),
+                            ),
+                            Align(alignment: Alignment.centerRight,
+                              child: TextButton(onPressed: busy ? null : forgotPassword, child: Text(trUi('رمز را فراموش کرده‌ام')))),
+                          ],
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 52, width: double.infinity,
+                            child: FilledButton(
+                              onPressed: busy ? null : submit,
+                              child: busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+                                : Text(signup ? trUi('ثبت‌نام و دریافت کد') : trUi('ورود به حساب')),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            height: 50, width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => PhoneOtpPage())),
+                              icon: const Icon(Icons.sms_outlined),
+                              label: Text(trUi('ورود یا ثبت‌نام با شماره موبایل')),
+                            ),
+                          ),
+                          if (!signup) ...[
+                            const SizedBox(height: 12),
+                            Row(children: [
+                              const Expanded(child: Divider()),
+                              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(trUi('یا'))),
+                              const Expanded(child: Divider()),
+                            ]),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              height: 50, width: double.infinity,
+                              child: OutlinedButton(
+                                onPressed: busy ? null : signInWithGoogle,
+                                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                  const Text('G', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF4285F4))),
+                                  const SizedBox(width: 10),
+                                  Text(trUi('ورود با گوگل')),
+                                ]),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          TextButton(onPressed: busy ? null : () => setState(() => signup = !signup),
+                            child: Text(signup ? trUi('حساب دارم؛ ورود') : trUi('حساب ندارم؛ ثبت‌نام'))),
+                        ]),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
-        borderRadius: BorderRadius.circular(24),
       ),
-      child: Column(
-        children: [
-          Text(
-            'گپ‌رسان',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 27,
-              fontWeight: FontWeight.w900,
-              color: t.colorScheme.onPrimary,
-              letterSpacing: .2,
-            ),
-          ),
-          SizedBox(height: 10),
-          Text(
-            'ارتباطی ساده، سریع و امن.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: t.colorScheme.onPrimary.withValues(alpha: .94),
-            ),
-          ),
-        ],
-      ),
-    ),
-    SizedBox(height:20),
-    Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(children:[
-      if(signup)...[TextField(controller:first,decoration:InputDecoration(labelText:'نام',prefixIcon:Icon(Icons.person_outline))),SizedBox(height:12),TextField(controller:last,decoration:InputDecoration(labelText:'نام خانوادگی',prefixIcon:Icon(Icons.badge_outlined))),SizedBox(height:12)],
-      TextField(controller:email,keyboardType:TextInputType.emailAddress,onChanged:(v)=>setState(()=>emailError=validEmail(v)?null:'ایمیل معتبر نیست'),decoration:InputDecoration(labelText:'ایمیل',errorText:emailError,prefixIcon:Icon(Icons.email_outlined))),
-      if(!signup)...[TextField(controller:password,obscureText:obscure,onChanged:(v)=>setState(()=>passwordError=passwordMessage(v)),decoration:InputDecoration(labelText:'رمز عبور',errorText:passwordError,prefixIcon:Icon(Icons.lock_outline_rounded),suffixIcon:IconButton(onPressed:()=>setState(()=>obscure=!obscure),icon:Icon(obscure?Icons.visibility:Icons.visibility_off)))),],
-      if(!signup)Align(alignment:Alignment.centerRight,child:TextButton(onPressed:busy?null:forgotPassword,child:Text(trUi('رمز را فراموش کرده‌ام')))),
-      SizedBox(height:8),SizedBox(height:52,width:double.infinity,child:FilledButton(onPressed:busy?null:submit,child:busy?CircularProgressIndicator():Text(signup?'ثبت‌نام و دریافت کد':'ورود به حساب'))),
-      if (!signup) ...[
-        SizedBox(height: 12),
-        Row(children: [
-          Expanded(child: Divider()),
-          Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text(trUi('یا'))),
-          Expanded(child: Divider()),
-        ]),
-        SizedBox(height: 12),
-        SizedBox(
-          height: 50,
-          width: double.infinity,
-          child: OutlinedButton(
-            onPressed: busy ? null : signInWithGoogle,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(trUi('G'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF4285F4))),
-                SizedBox(width: 10),
-                Text(trUi('ورود با گوگل')),
-              ],
-            ),
-          ),
-        ),
-      ],
-      SizedBox(height:8),TextButton(onPressed:busy?null:()=>setState(()=>signup=!signup),child:Text(signup?'حساب دارم؛ ورود':'حساب ندارم؛ ثبت‌نام'))
-    ])))
-  ]))))));}
+    );
+  }
   @override void dispose(){email.dispose();password.dispose();first.dispose();last.dispose();super.dispose();}
+}
+
+
+class PhoneOtpPage extends StatefulWidget {
+  PhoneOtpPage({super.key});
+  @override
+  State<PhoneOtpPage> createState() => _PhoneOtpPageState();
+}
+class _PhoneOtpPageState extends State<PhoneOtpPage> {
+  final phone = TextEditingController();
+  final firstName = TextEditingController();
+  final lastName = TextEditingController();
+  final code = TextEditingController();
+  bool signup = false, codeSent = false, busy = false;
+  int resendCount = 0, resendCooldown = 0;
+  Timer? cooldownTimer;
+  String get normalizedPhone => phone.text.trim().replaceAll(RegExp(r'\s+'), '');
+
+  void _startCooldown() {
+    cooldownTimer?.cancel();
+    setState(() => resendCooldown = 60);
+    cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) { timer.cancel(); return; }
+      if (resendCooldown <= 1) {
+        timer.cancel();
+        setState(() => resendCooldown = 0);
+      } else {
+        setState(() => resendCooldown--);
+      }
+    });
+  }
+
+  Future<void> sendCode({bool resend = false}) async {
+    if (busy || (resend && (resendCooldown > 0 || resendCount >= 3))) return;
+    if (!isValidE164PhoneNumber(normalizedPhone)) {
+      showMsg(context, 'شماره را با کد کشور و علامت + وارد کنید؛ نمونه: ‎+4915123456789');
+      return;
+    }
+    if (signup && (firstName.text.trim().isEmpty || lastName.text.trim().isEmpty)) {
+      showMsg(context, 'نام و نام خانوادگی را وارد کنید.');
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      if (supabase.auth.currentSession != null) {
+        await supabase.auth.signOut().timeout(const Duration(seconds: 8));
+      }
+      await supabase.auth.signInWithOtp(
+        phone: normalizedPhone,
+        shouldCreateUser: signup,
+        data: signup ? {
+          'first_name': firstName.text.trim(),
+          'last_name': lastName.text.trim(),
+          'full_name': firstName.text.trim() + ' ' + lastName.text.trim(),
+        } : null,
+      ).timeout(const Duration(seconds: 15));
+      if (!mounted) return;
+      setState(() { codeSent = true; if (resend) resendCount++; });
+      _startCooldown();
+      showMsg(context, 'کد تأیید به شماره موبایل ارسال شد.');
+    } on AuthException catch (error) {
+      if (mounted) showMsg(context,
+        'ارسال کد ناموفق بود: ' + _friendlyError(error.message) +
+        ' اگر ورود با شماره فعال نیست، مدیر باید Phone Auth و سرویس پیامک را در Supabase تنظیم کند.');
+    } catch (error) {
+      if (mounted) showMsg(context, 'ارسال کد ناموفق بود: ' + _friendlyError(error.toString()));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> verifyCode() async {
+    final token = normalizeOtpDigits(code.text).replaceAll(RegExp(r'\s+'), '');
+    if (token.length != 6 || !RegExp(r'^\d{6}$').hasMatch(token)) {
+      showMsg(context, 'کد تأیید باید دقیقاً ۶ رقم باشد.');
+      return;
+    }
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      final response = await supabase.auth.verifyOTP(
+        type: OtpType.sms, phone: normalizedPhone, token: token,
+      ).timeout(const Duration(seconds: 15));
+      if (response.session == null || supabase.auth.currentSession == null) {
+        throw AuthException('کد تأیید نشد؛ دوباره تلاش کنید.');
+      }
+      try { await rememberCurrentSession().timeout(const Duration(seconds: 5)); } catch (_) {}
+      try { await appTheme.loadForUser().timeout(const Duration(seconds: 5)); } catch (_) {}
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => ProfileGate()), (route) => false,
+      );
+    } on AuthException catch (error) {
+      if (mounted) {
+        showMsg(context, 'کد تأیید نامعتبر یا منقضی است: ' + _friendlyError(error.message));
+        code.clear();
+      }
+    } catch (error) {
+      if (mounted) {
+        showMsg(context, 'تأیید شماره انجام نشد: ' + _friendlyError(error.toString()));
+        code.clear();
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    cooldownTimer?.cancel();
+    phone.dispose(); firstName.dispose(); lastName.dispose(); code.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: Text(trUi('ورود با شماره موبایل'))),
+      body: SafeArea(child: Center(child: SingleChildScrollView(
+        padding: const EdgeInsets.all(22),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480),
+          child: Card(child: Padding(padding: const EdgeInsets.all(20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              CircleAvatar(radius: 34, backgroundColor: scheme.primaryContainer,
+                child: Icon(Icons.phonelink_lock_rounded, size: 32, color: scheme.primary)),
+              const SizedBox(height: 14),
+              Text(codeSent ? 'تأیید شماره موبایل' : 'ورود یا ثبت‌نام با موبایل',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 8),
+              Text(codeSent ? 'کد شش‌رقمی ارسال‌شده را وارد کنید.'
+                  : 'شماره را با کد کشور وارد کنید؛ مانند ‎+4915123456789',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: scheme.onSurfaceVariant)),
+              const SizedBox(height: 18),
+              if (!codeSent) ...[
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('ورود')),
+                    ButtonSegment(value: true, label: Text('ثبت‌نام')),
+                  ],
+                  selected: {signup},
+                  onSelectionChanged: busy ? null : (value) => setState(() => signup = value.first),
+                ),
+                const SizedBox(height: 14),
+                if (signup) ...[
+                  TextField(controller: firstName, textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(labelText: 'نام', prefixIcon: Icon(Icons.person_outline_rounded))),
+                  const SizedBox(height: 10),
+                  TextField(controller: lastName, textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(labelText: 'نام خانوادگی', prefixIcon: Icon(Icons.badge_outlined))),
+                  const SizedBox(height: 10),
+                ],
+                TextField(controller: phone, keyboardType: TextInputType.phone,
+                  textDirection: TextDirection.ltr,
+                  decoration: const InputDecoration(labelText: 'شماره موبایل با کد کشور',
+                    hintText: '+4915123456789', prefixIcon: Icon(Icons.phone_android_rounded))),
+                const SizedBox(height: 16),
+                FilledButton.icon(onPressed: busy ? null : () => sendCode(),
+                  icon: busy ? const SizedBox(width: 18, height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sms_outlined),
+                  label: Text(busy ? 'در حال ارسال کد…' : 'ارسال کد تأیید')),
+              ] else ...[
+                Text(normalizedPhone, textDirection: TextDirection.ltr, textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 12),
+                TextField(controller: code, keyboardType: TextInputType.number,
+                  textAlign: TextAlign.center, maxLength: 6, autofocus: true,
+                  decoration: const InputDecoration(labelText: 'کد شش‌رقمی',
+                    counterText: '', prefixIcon: Icon(Icons.password_rounded))),
+                const SizedBox(height: 14),
+                FilledButton(onPressed: busy ? null : verifyCode,
+                  child: Text(busy ? 'در حال بررسی…' : 'تأیید و ورود')),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: busy || resendCooldown > 0 || resendCount >= 3
+                      ? null : () => sendCode(resend: true),
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: Text(resendCooldown > 0 ? 'ارسال دوباره پس از $resendCooldown ثانیه'
+                    : resendCount >= 3 ? 'سقف ارسال مجدد تمام شد' : 'ارسال دوباره کد')),
+                TextButton(
+                  onPressed: busy ? null : () => setState(() {
+                    codeSent = false; code.clear(); resendCount = 0;
+                    cooldownTimer?.cancel(); resendCooldown = 0;
+                  }),
+                  child: const Text('تغییر شماره موبایل')),
+              ],
+              const SizedBox(height: 8),
+              Text('برای ارسال واقعی پیامک، Phone Auth و ارائه‌دهنده SMS باید در تنظیمات Supabase فعال باشند.',
+                textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+            ]),
+          )),
+        ),
+      ))),
+    );
+  }
 }
 
 class PasswordSetupPage extends StatefulWidget{PasswordSetupPage({super.key});@override State<PasswordSetupPage> createState()=>_PasswordSetupPageState();}
@@ -4853,6 +5659,8 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
   bool busy = false;
   bool resending = false;
   bool _verificationStarted = false;
+  bool _magicLinkHandling = false;
+  StreamSubscription<AuthState>? _authSubscription;
   int resendCount = 0;
   int resendCooldown = 60;
   Timer? resendTimer;
@@ -4960,9 +5768,51 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
       startResendCooldown();
       code.clear();
       showMsg(context, 'کد ۶ رقمی جدید ارسال شد.');
-    } on AuthException catch (e) {      if (mounted) showMsg(context, 'ارسال کد ناموفق بود: ${e.message}');
+    } on AuthException catch (e) {      if (mounted) showMsg(context, 'ارسال کد ناموفق بود: ${_friendlyError(e.message)}');
     } catch (e) {      if (mounted) showMsg(context, 'ارسال کد ناموفق بود: $e');
     } finally {      if (mounted) setState(() => resending = false);
+    }
+  }
+
+  Future<void> _finishMagicLinkVerification() async {
+    if (_magicLinkHandling || !mounted) return;
+    _magicLinkHandling = true;
+    try {
+      final user = supabase.auth.currentUser;
+      if (user == null) return;
+      if (widget.ownerOnly) {
+        final adminRow = await supabase
+            .from('admin_users')
+            .select('user_id')
+            .eq('user_id', user.id)
+            .maybeSingle();
+        if (adminRow == null) {
+          await supabase.auth.signOut();
+          if (mounted) showMsg(context, 'این ایمیل دسترسی مالک ندارد.');
+          return;
+        }
+      }
+      if (widget.allowCreateUser) {
+        if (mounted) {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => PasswordSetupPage()),
+          );
+        }
+        return;
+      }
+      await rememberCurrentSession();
+      try { await appTheme.loadForUser().timeout(const Duration(seconds: 5)); } catch (_) {}
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => ProfileGate()),
+        (route) => false,
+      );
+    } on AuthException catch (error) {
+      if (mounted) showMsg(context, 'تأیید لینک ایمیل ناموفق بود: ${error.message}');
+    } catch (error) {
+      if (mounted) showMsg(context, 'تأیید لینک ایمیل ناموفق بود: ${error.toString()}');
+    } finally {
+      _magicLinkHandling = false;
     }
   }
 
@@ -4970,11 +5820,20 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
   void initState() {
     super.initState();
     startResendCooldown();
+    _authSubscription = supabase.auth.onAuthStateChange.listen((state) {
+      // Email templates may deliver either a six-digit OTP or a magic link.
+      // Ignore the sign-in event produced by verifyOTP itself; verify() owns
+      // that navigation path.
+      if (state.event == AuthChangeEvent.signedIn && !_verificationStarted) {
+        unawaited(_finishMagicLinkVerification());
+      }
+    });
   }
 
   @override
   void dispose() {
     resendTimer?.cancel();
+    _authSubscription?.cancel();
     code.dispose();
     super.dispose();
   }
@@ -5014,7 +5873,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                   ),
                   SizedBox(height: 20),
                   Text(
-                    'کد تأیید ارسال شد',
+                    'تأیید ایمیل',
                     style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
                   ),
                   SizedBox(height: 8),
@@ -5024,7 +5883,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                       child: Column(
                         children: [
                           Text(
-                            'کد ۶ رقمی برای این ایمیل ارسال شده است:',
+                            'کد ۶ رقمی را وارد کنید یا لینک تأیید را از ایمیل باز کنید:',
                             textAlign: TextAlign.center,
                           ),
                           SizedBox(height: 8),
@@ -5038,7 +5897,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                           ),
                           SizedBox(height: 8),
                           Text(
-                            'کد فقط وقتی بررسی می‌شود که روی «تأیید و ورود» بزنید. کدهای قبلی یا منقضی‌شده قابل استفاده نیستند.',
+                            'اگر ایمیل حاوی لینک تأیید است، روی آن بزنید؛ اگر کد دریافت کردید، کد را وارد کنید.',
                             textAlign: TextAlign.center,
                           ),
                         ],
@@ -5086,19 +5945,19 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                     width: double.infinity,
                     child: FilledButton(
                       onPressed: busy ? null : verify,
-                      child: Text(busy ? 'در حال تأیید...' : 'تأیید و ورود'),
+                      child: Text(busy ? 'در حال تأیید...' : 'تأیید کد'),
                     ),
                   ),
                   TextButton(
                     onPressed: (resending || resendCount >= maxResends || resendCooldown > 0) ? null : resend,
                     child: Text(
                       resending
-                          ? 'در حال ارسال کد...'
+                          ? 'در حال ارسال ایمیل...'
                           : resendCount >= maxResends
                               ? 'سقف ارسال مجدد تمام شد'
                               : resendCooldown > 0
                                   ? 'ارسال مجدد تا $resendCooldown ثانیه دیگر'
-                                  : 'ارسال مجدد کد (${maxResends - resendCount})',
+                                  : 'ارسال مجدد ایمیل تأیید (${maxResends - resendCount})',
                     ),
                   ),
                 ],
@@ -5124,6 +5983,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   XFile? avatarImage;
   Uint8List? avatarBytes;
   String? existingAvatarUrl;
+  String existingUsername = '';
   String? selectedCharacter;
   String? nameError;
   String? usernameError;
@@ -5136,6 +5996,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       final row = await supabase.from('profiles').select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at').eq('id', user.id).maybeSingle();
       if (row != null) {
         existingAvatarUrl = '${row['avatar_url'] ?? ''}';
+        existingUsername = '${row['username'] ?? ''}'.trim().toLowerCase();
         if ((existingAvatarUrl ?? '').startsWith('emoji:')) selectedCharacter = existingAvatarUrl!.substring(6);
         name.text = '${row['display_name'] ?? ''}';
         username.text = '${row['username'] ?? ''}';
@@ -5179,8 +6040,8 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       setState(() => nameError = 'نام نمایشی را وارد کنید.');
       return;
     }
-    if (userName.isNotEmpty && !RegExp(r'^[A-Za-z0-9_]{3,32}$').hasMatch(userName)) {
-      setState(() => usernameError = 'نام کاربری باید ۳ تا ۳۲ کاراکتر و فقط شامل حروف انگلیسی، عدد یا _ باشد.');
+    if (userName.isNotEmpty && userName.toLowerCase() != existingUsername && !RegExp(r'^[A-Za-z0-9_]{5,32}$').hasMatch(userName)) {
+      setState(() => usernameError = 'نام کاربری جدید باید ۵ تا ۳۲ کاراکتر و فقط شامل حروف انگلیسی، عدد یا _ باشد.');
       return;
     }
     setState(() => busy = true);
@@ -5189,7 +6050,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       final data = <String, dynamic>{
         'id': uid,
         'display_name': displayName,
-        'username': userName,
+        'username': userName.isEmpty ? null : userName.toLowerCase(),
         'bio': bio.text.trim(),
         'is_online': true,
         'last_seen': DateTime.now().toIso8601String(),
@@ -5197,13 +6058,19 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       if (avatarImage != null) {
         final bytes = avatarBytes ?? await avatarImage!.readAsBytes();
         final path = '$uid/avatar.jpg';
-        await supabase.storage.from('avatars').uploadBinary(path, bytes, fileOptions: FileOptions(upsert: true, contentType: 'image/jpeg'));
-        data['avatar_url'] = '${supabase.storage.from('avatars').getPublicUrl(path)}?v=${DateTime.now().millisecondsSinceEpoch}';
+        await supabase.storage.from('profile-avatars').uploadBinary(path, bytes, fileOptions: FileOptions(upsert: true, contentType: 'image/jpeg'));
+        data['avatar_url'] = '${supabase.storage.from('profile-avatars').getPublicUrl(path)}?v=${DateTime.now().millisecondsSinceEpoch}';
       } else if (selectedCharacter != null) {
         data['avatar_url'] = 'emoji:$selectedCharacter';
       }
       await supabase.from('profiles').upsert(data);
-      if (mounted) { showMsg(context, 'پروفایل با موفقیت ذخیره شد.'); Navigator.pop(context); }
+      if (mounted) {
+        showMsg(context, 'پروفایل با موفقیت ذخیره شد.');
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => ProfileGate()),
+          (route) => false,
+        );
+      }
     } catch (e) {
       if (mounted) showMsg(context, 'ذخیره پروفایل ناموفق بود: $e');
     } finally {
@@ -5321,6 +6188,173 @@ String _homeTime(dynamic value) {
   if (dt.year == now.year && dt.month == now.month && dt.day == now.day) return dt.hour.toString().padLeft(2, '0') + ':' + dt.minute.toString().padLeft(2, '0');
   return dt.day.toString().padLeft(2, '0') + '/' + dt.month.toString().padLeft(2, '0');
 }
+
+Widget buildGapresanRichLinks(
+  BuildContext context,
+  String body, {
+  required Future<void> Function(String username) onUsername,
+  Color? linkColor,
+  Color? textColor,
+  TextStyle? style,
+}) {
+  // One renderer is shared by chat messages and profile bios. Keep the
+  // recognition rules broad enough for public handles and app invite links.
+  final pattern = RegExp(
+    r'(?<![@A-Za-z0-9_])(?:https?://|www\.|arad://|gapresan://|tg://|mailto:|tel:)[^\s<>]+'
+    r'|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::\d{2,5})?(?:/[^\s<>]*)?(?:\?[^\s<>]*)?(?:#[^\s<>]*)?'
+    r'|@[A-Za-z0-9_]{2,32}',
+    caseSensitive: false,
+  );
+  final matches = pattern.allMatches(body).toList();
+  if (matches.isEmpty) {
+    return Text(body, textDirection: TextDirection.rtl,
+      style: (style ?? const TextStyle()).copyWith(color: textColor));
+  }
+  const punctuation = ".,!?،؛)]}>»\"'";
+  final spans = <InlineSpan>[];
+  var cursor = 0;
+  for (final match in matches) {
+    if (match.start > cursor) {
+      spans.add(TextSpan(text: body.substring(cursor, match.start)));
+    }
+    final original = match.group(0)!;
+    final isUsername = original.startsWith('@');
+    var shown = original;
+    // Do not absorb sentence punctuation into the clickable target. This is
+    // important for @handles as well as URLs (for example: "سلام @ali،").
+    while (shown.isNotEmpty && punctuation.contains(shown[shown.length - 1])) {
+      shown = shown.substring(0, shown.length - 1);
+    }
+    if (shown.isEmpty) {
+      spans.add(TextSpan(text: original));
+      cursor = match.end;
+      continue;
+    }
+    spans.add(WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        onTap: () async {
+          if (isUsername) {
+            await onUsername(shown.substring(1));
+            return;
+          }
+          final normalizedLink = shown.startsWith('www.')
+              ? 'https://$shown'
+              : (RegExp(r'^[A-Za-z0-9-]+\.[A-Za-z]{2,}')
+                      .hasMatch(shown)
+                  ? 'https://$shown'
+                  : shown);
+          final uri = Uri.tryParse(normalizedLink);
+          if (uri == null) return;
+          final scheme = uri.scheme.toLowerCase();
+          final host = uri.host.toLowerCase();
+          final segments = uri.pathSegments
+              .where((segment) => segment.trim().isNotEmpty)
+              .toList();
+
+          // App-native user links open the matching profile; group and channel
+          // links share the same in-app conversation resolver.
+          if (scheme == 'arad' || scheme == 'gapresan') {
+            if (host == 'user' || host == 'profile') {
+              final handle = segments.isNotEmpty
+                  ? segments.first
+                  : (uri.queryParameters['username'] ?? '');
+              if (handle.trim().isNotEmpty) {
+                await onUsername(handle.replaceFirst(RegExp(r'^@'), ''));
+              }
+              return;
+            }
+            if (host == 'group' || host == 'channel') {
+              if (segments.isNotEmpty) {
+                await openAradLink(context, Uri(
+                  scheme: 'arad',
+                  host: 'group',
+                  pathSegments: [segments.first],
+                ));
+              }
+              return;
+            }
+            await openAradLink(context, uri);
+            return;
+          }
+
+          final inviteCode = uri.queryParameters['code'];
+          if ((uri.path.contains('invite-redirect') ||
+                  uri.path.contains('conversation-invite')) &&
+              inviteCode != null && inviteCode.isNotEmpty) {
+            await openAradLink(context, Uri(
+              scheme: 'arad',
+              host: 'invite',
+              queryParameters: {'code': inviteCode},
+            ));
+            return;
+          }
+
+          // Recognize explicit /group, /channel, /user and /profile routes on
+          // any public-link domain, not only GapResan's own domain.
+          final routeIndex = segments.indexWhere((value) {
+            final route = value.toLowerCase();
+            return route == 'group' || route == 'channel';
+          });
+          if (routeIndex >= 0 && routeIndex + 1 < segments.length) {
+            await openAradLink(context, Uri(
+              scheme: 'arad',
+              host: 'group',
+              pathSegments: [segments[routeIndex + 1]],
+            ));
+            return;
+          }
+          final profileIndex = segments.indexWhere((value) {
+            final route = value.toLowerCase();
+            return route == 'user' || route == 'profile';
+          });
+          if (profileIndex >= 0 && profileIndex + 1 < segments.length) {
+            await onUsername(
+              segments[profileIndex + 1].replaceFirst(RegExp(r'^@'), ''),
+            );
+            return;
+          }
+
+          // Telegram-style public handles: t.me/name and telegram.me/name.
+          if ((host == 't.me' || host == 'www.t.me' ||
+                  host == 'telegram.me' || host == 'www.telegram.me') &&
+              segments.isNotEmpty &&
+              !segments.first.startsWith('+') &&
+              segments.first.toLowerCase() != 'joinchat') {
+            await onUsername(segments.first.replaceFirst(RegExp(r'^@'), ''));
+            return;
+          }
+
+          // Also support links written as /@username on a profile or bio.
+          if (segments.isNotEmpty && segments.first.startsWith('@')) {
+            await onUsername(segments.first.substring(1));
+            return;
+          }
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        },
+        child: Text(shown, textDirection: TextDirection.ltr,
+          style: (style ?? const TextStyle()).copyWith(
+            color: linkColor ?? const Color(0xFF2196F3),
+            fontWeight: FontWeight.w800,
+            decoration: TextDecoration.underline,
+            decorationColor: linkColor ?? const Color(0xFF2196F3),
+          )),
+      ),
+    ));
+    cursor = match.start + shown.length;
+    if (shown.length < original.length) {
+      spans.add(TextSpan(text: original.substring(shown.length)));
+      cursor = match.end;
+    }
+  }
+  if (cursor < body.length) {
+    spans.add(TextSpan(text: body.substring(cursor)));
+  }
+  return Text.rich(TextSpan(children: spans), textDirection: TextDirection.rtl,
+    style: (style ?? const TextStyle()).copyWith(color: textColor));
+}
+
 Future<void> openAradLink(BuildContext context, Uri uri) async {
   if (uri.scheme.toLowerCase() != 'arad') return;
   final host = uri.host.toLowerCase();
@@ -5345,8 +6379,20 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
     if (host == 'invite') {
       final code = (uri.queryParameters['code'] ?? '').trim();
       if (code.isEmpty) return;
-      final result = await supabase.rpc('join_conversation_by_invite', params: {'p_code': code});
-      final id = result.toString();
+      String id;
+      if (RegExp(r'^[a-f0-9]{64}$', caseSensitive: false).hasMatch(code)) {
+        final secureRaw = await supabase.rpc('join_conversation_with_invite', params: {'p_token': code});
+        final secure = Map<String, dynamic>.from(secureRaw as Map);
+        id = secure['conversation_id']?.toString() ?? '';
+        if (secure['status'] == 'pending_approval') {
+          showMsg(context, 'درخواست عضویت ثبت شد؛ پس از تأیید مدیر می‌توانید وارد شوید.');
+          return;
+        }
+      } else {
+        final legacy = await supabase.rpc('join_conversation_by_invite', params: {'p_code': code});
+        id = legacy.toString();
+      }
+      if (id.isEmpty) throw StateError('شناسه گفتگو از سرور دریافت نشد.');
       final c = Map<String, dynamic>.from(await supabase.from('conversations')
           .select('id,type,title').eq('id', id).single());
       final member = await supabase.from('conversation_members').select('user_id')
@@ -5358,6 +6404,22 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
       if (!context.mounted) return;
       await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
         builder: (_) => ChatPage(id: id, title: (c['title'] ?? (c['type'] == 'channel' ? 'کانال' : 'گروه')).toString()),
+      ));
+      return;
+    }
+    if (host == 'ludo') {
+      final token = (uri.queryParameters['token'] ?? '').trim();
+      final code = (uri.queryParameters['code'] ?? '').trim();
+      if (token.isEmpty && code.isEmpty) {
+        showMsg(context, 'لینک دعوت منچ معتبر نیست.');
+        return;
+      }
+      if (!context.mounted) return;
+      await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
+        builder: (_) => LudoLobbyPage(
+          initialInviteToken: token.isEmpty ? null : token,
+          initialRoomCode: code.isEmpty ? null : code,
+        ),
       ));
       return;
     }
@@ -5446,6 +6508,7 @@ class _HomePageState extends State<HomePage> {
   Set<String> archivedChatIds = <String>{};
   Set<String> manuallyUnreadChatIds = <String>{};
   Set<String> pinnedChatIds = <String>{};
+  Set<String> mutedChatIds = <String>{};
   Future<List<Map<String, dynamic>>>? _contactsFuture;
   RealtimeChannel? _homeChannel;
   Timer? _homeRefreshTimer;
@@ -5467,18 +6530,37 @@ class _HomePageState extends State<HomePage> {
         ? ['direct', 'group', 'channel'][selectedFilter - 1]
         : null;
     final unreadOnly = selectedFilter == 4;
-    final folderId = selectedFolderId;
     final archivedOnly = selectedFilter == 5;
+    final pinnedOnly = selectedFilter == 6;
+    final mutedOnly = selectedFilter == 7;
+    final folderId = selectedFolderId;
     final folderSet = folderId == null ? null : (folderAssignments[folderId] ?? <String>{});
     return chats.where((c) {
+      final id = c['id'].toString();
       final matchesType = type == null || c['type'].toString() == type;
-      final matchesFolder = folderSet == null || folderSet.contains(c['id'].toString());
+      final matchesFolder = folderSet == null || folderSet.contains(id);
       final unreadCount = int.tryParse('${c['unread_count'] ?? c['unread'] ?? 0}') ?? 0;
-      final isUnread = unreadCount > 0 || c['unread'] == true;
-      final peer = c['_peer'] as Map<String,dynamic>?;
-      final isArchived = archivedChatIds.contains(c['id'].toString());
-      return matchesType && matchesFolder && (archivedOnly ? isArchived : !isArchived) && (!unreadOnly || isUnread);
-    }).toList()..sort((a,b) { final ap=pinnedChatIds.contains(a['id'].toString()); final bp=pinnedChatIds.contains(b['id'].toString()); if(ap!=bp) return ap?-1:1; final at=(a['_last']?['created_at']??'').toString(); final bt=(b['_last']?['created_at']??'').toString(); return bt.compareTo(at); });
+      final isUnread = unreadCount > 0 ||
+          c['unread'] == true ||
+          manuallyUnreadChatIds.contains(id);
+      final isArchived = archivedChatIds.contains(id);
+      final isPinned = pinnedChatIds.contains(id);
+      final isMuted = mutedChatIds.contains(id);
+      return matchesType &&
+          matchesFolder &&
+          (archivedOnly ? isArchived : !isArchived) &&
+          (!unreadOnly || isUnread) &&
+          (!pinnedOnly || isPinned) &&
+          (!mutedOnly || isMuted);
+    }).toList()
+      ..sort((a, b) {
+        final ap = pinnedChatIds.contains(a['id'].toString());
+        final bp = pinnedChatIds.contains(b['id'].toString());
+        if (ap != bp) return ap ? -1 : 1;
+        final at = (a['_last']?['created_at'] ?? '').toString();
+        final bt = (b['_last']?['created_at'] ?? '').toString();
+        return bt.compareTo(at);
+      });
   }
 
   String get _homeCacheKey {
@@ -5591,93 +6673,113 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
-      // 3) Get recent messages in one bounded request, then keep the newest
-      // non-deleted message per conversation. Missing previews are fetched
-      // individually below so older but active conversations still show their
-      // true latest message.
+      // 3) Load the latest preview and unread counters concurrently.
+      // Both requests are independent once the visible conversation IDs are known;
+      // running them together removes one full network round-trip from chat-list load.
       final latestByConversation = <String, Map<String, dynamic>>{};
       final unreadByConversation = <String, int>{};
-      // Preview queries are optional: if messages have an RLS/schema/network
-      // issue, still show the conversations instead of failing the whole page.
-      try {
-        final messageResponse = await supabase
-            .from('messages')
-            .select('id,conversation_id,sender_id,body,message_type,created_at,read_at,deleted_at')
-            .inFilter('conversation_id', visibleIds)
-            .isFilter('deleted_at', null)
-            .order('created_at', ascending: false)
-            .limit(1000)
-            .timeout(const Duration(seconds: 10));
-        for (final row in List<Map<String, dynamic>>.from(messageResponse as List)) {
-          final id = row['conversation_id']?.toString() ?? '';
-          if (id.isNotEmpty) latestByConversation.putIfAbsent(id, () => row);
+      var previewRpcSucceeded = false;
+
+      final previewFuture = () async {
+        try {
+          final response = await supabase.rpc(
+            'get_conversation_latest_messages',
+            params: {'p_conversation_ids': visibleIds},
+          ).timeout(const Duration(seconds: 10));
+          previewRpcSucceeded = true;
+          return List<Map<String, dynamic>>.from(response as List);
+        } catch (previewRpcError) {
+          debugPrint('Latest-message RPC unavailable; using compatible fallback: $previewRpcError');
+          return <Map<String, dynamic>>[];
         }
-      } catch (messageError) {
-        debugPrint('Latest-message preview query failed; keeping chat list: $messageError');
+      }();
+
+      final unreadFuture = () async {
+        try {
+          final response = await supabase.rpc('get_unread_counts')
+              .timeout(const Duration(seconds: 8));
+          return List<Map<String, dynamic>>.from(response as List);
+        } catch (unreadError) {
+          debugPrint('Per-account unread counts unavailable: $unreadError');
+          return <Map<String, dynamic>>[];
+        }
+      }();
+
+      // Peer membership is independent of previews and unread counters.
+      // Fetch it in the same round-trip window instead of waiting for both RPCs.
+      final memberFuture = () async {
+        try {
+          final response = await supabase
+              .from('conversation_members')
+              .select('conversation_id,user_id')
+              .inFilter('conversation_id', visibleIds)
+              .timeout(const Duration(seconds: 8));
+          return List<Map<String, dynamic>>.from(response as List);
+        } catch (memberError) {
+          debugPrint('Peer membership lookup failed; keeping chat list: $memberError');
+          return <Map<String, dynamic>>[];
+        }
+      }();
+
+      final rpcResults = await Future.wait<dynamic>([
+        previewFuture,
+        unreadFuture,
+        memberFuture,
+      ]);
+      for (final row in rpcResults[0] as List<Map<String, dynamic>>) {
+        final id = row['conversation_id']?.toString() ?? '';
+        if (id.isNotEmpty) latestByConversation[id] = row;
+      }
+      for (final row in rpcResults[1] as List<Map<String, dynamic>>) {
+        final conversationId = row['conversation_id']?.toString() ?? '';
+        final count = int.tryParse(row['unread_count']?.toString() ?? '0') ?? 0;
+        if (conversationId.isNotEmpty && count > 0) {
+          unreadByConversation[conversationId] = count;
+        }
       }
 
-      // The RPC counts messages against message_reads for auth.uid(), so
-      // unread badges remain private to the signed-in account and require one
-      // bounded request rather than fetching every message receipt.
-      try {
-        final unreadRows = await supabase.rpc('get_unread_counts')
-            .timeout(const Duration(seconds: 8));
-        for (final row in List<Map<String, dynamic>>.from(unreadRows as List)) {
-          final conversationId = row['conversation_id']?.toString() ?? '';
-          final count = int.tryParse(row['unread_count']?.toString() ?? '0') ?? 0;
-          if (conversationId.isNotEmpty && count > 0) {
-            unreadByConversation[conversationId] = count;
-          }
-        }
-      } catch (unreadError) {
-        // Keep the chat list visible if the unread-count RPC is unavailable.
-        debugPrint('Per-account unread counts unavailable: $unreadError');
-      }
+      // An empty preview result is valid and must not trigger per-chat queries.
+      // Only use the bounded legacy fallback when the new RPC itself failed.
+      // This preserves the current empty-chat behavior without an N+1 request storm.
 
-      // For chats without a preview, try one lightweight request per chat.
-      // Failure to read a preview must not hide that chat from the list.
-      final missingLatestIds = visibleIds.where((id) => !latestByConversation.containsKey(id)).toList();
-      for (var offset = 0; offset < missingLatestIds.length; offset += 8) {
-        final batch = missingLatestIds.skip(offset).take(8);
-        final results = await Future.wait(batch.map((id) async {
-          try {
-            final rows = await supabase.from('messages')
-                .select('id,conversation_id,sender_id,body,message_type,created_at,read_at,deleted_at')
-                .eq('conversation_id', id)
-                .isFilter('deleted_at', null)
-                .order('created_at', ascending: false)
-                .limit(1)
-                .timeout(const Duration(seconds: 4));
-            final list = List<Map<String, dynamic>>.from(rows as List);
-            return list.isEmpty ? null : list.first;
-          } catch (messageError) {
-            debugPrint('Latest message lookup failed for $id: $messageError');
-            return null;
+      // Older deployments retain the previous bounded fallback. Run it only
+      // when the new RPC is not installed, never after a successful empty result.
+      if (!previewRpcSucceeded) {
+        final missingLatestIds = visibleIds.where((id) => !latestByConversation.containsKey(id)).toList();
+        for (var offset = 0; offset < missingLatestIds.length; offset += 8) {
+          final batch = missingLatestIds.skip(offset).take(8);
+          final results = await Future.wait(batch.map((id) async {
+            try {
+              final rows = await supabase.from('messages')
+                  .select('id,conversation_id,sender_id,body,message_type,created_at,read_at,deleted_at')
+                  .eq('conversation_id', id)
+                  .isFilter('deleted_at', null)
+                  .order('created_at', ascending: false)
+                  .order('id', ascending: false)
+                  .limit(1)
+                  .timeout(const Duration(seconds: 4));
+              final list = List<Map<String, dynamic>>.from(rows as List);
+              return list.isEmpty ? null : list.first;
+            } catch (messageError) {
+              debugPrint('Latest message lookup failed for $id: $messageError');
+              return null;
+            }
+          }));
+          for (final row in results) {
+            if (row != null) latestByConversation[row['conversation_id'].toString()] = row;
           }
-        }));
-        for (final row in results) {
-          if (row != null) latestByConversation[row['conversation_id'].toString()] = row;
         }
       }
 
       // 4) Peer names are optional too. If membership/profile hydration fails,
       // keep each chat visible using the conversation's own title as fallback.
       final peerByConversation = <String, String>{};
-      try {
-        final memberResponse = await supabase
-            .from('conversation_members')
-            .select('conversation_id,user_id')
-            .inFilter('conversation_id', visibleIds)
-            .timeout(const Duration(seconds: 8));
-        for (final row in List<Map<String, dynamic>>.from(memberResponse as List)) {
-          final conversationId = row['conversation_id']?.toString() ?? '';
-          final memberId = row['user_id']?.toString() ?? '';
-          if (conversationId.isNotEmpty && memberId.isNotEmpty && memberId != uid) {
-            peerByConversation.putIfAbsent(conversationId, () => memberId);
-          }
+      for (final row in rpcResults[2] as List<Map<String, dynamic>>) {
+        final conversationId = row['conversation_id']?.toString() ?? '';
+        final memberId = row['user_id']?.toString() ?? '';
+        if (conversationId.isNotEmpty && memberId.isNotEmpty && memberId != uid) {
+          peerByConversation.putIfAbsent(conversationId, () => memberId);
         }
-      } catch (memberError) {
-        debugPrint('Peer membership lookup failed; keeping chat list: $memberError');
       }
       final peerIds = peerByConversation.values.toSet().toList();
       final profilesById = <String, Map<String, dynamic>>{};
@@ -5783,13 +6885,19 @@ class _HomePageState extends State<HomePage> {
         supabase.from('chat_unread_marks').select('conversation_id').eq('user_id', uid),
         supabase.from('chat_pins').select('conversation_id').eq('user_id', uid),
         supabase.from('chat_archives').select('conversation_id').eq('user_id', uid),
+        supabase.from('chat_mutes').select('conversation_id,muted_until').eq('user_id', uid),
         supabase.from('chat_folders').select('id,name,icon_name,sort_order')
             .eq('user_id', uid).order('sort_order').order('created_at'),
       ]).timeout(const Duration(seconds: 5));
       final manualUnread = (auxiliaryRows[0] as List).map((r) => r['conversation_id'].toString()).toSet();
       final pinned = (auxiliaryRows[1] as List).map((r) => r['conversation_id'].toString()).toSet();
       final archived = (auxiliaryRows[2] as List).map((r) => r['conversation_id'].toString()).toSet();
-      final folderRows = List<Map<String, dynamic>>.from(auxiliaryRows[3] as List);
+      final now = DateTime.now().toUtc();
+      final muted = (auxiliaryRows[3] as List).where((r) {
+        final until = DateTime.tryParse('${r['muted_until'] ?? ''}');
+        return until == null || until.isAfter(now);
+      }).map((r) => r['conversation_id'].toString()).toSet();
+      final folderRows = List<Map<String, dynamic>>.from(auxiliaryRows[4] as List);
       final assignmentMap = <String, Set<String>>{
         for (final folder in folderRows) folder['id'].toString(): <String>{},
       };
@@ -5811,6 +6919,7 @@ class _HomePageState extends State<HomePage> {
           archivedChatIds = archived;
           manuallyUnreadChatIds = manualUnread;
           pinnedChatIds = pinned;
+          mutedChatIds = muted;
         });
       }
     } catch (error) {
@@ -5882,6 +6991,84 @@ class _HomePageState extends State<HomePage> {
       showMsg(context, archived ? 'گفتگو از آرشیو خارج شد.' : 'گفتگو به آرشیو منتقل شد.');
     } catch(e) {
       if(mounted) showMsg(context, 'تغییر وضعیت آرشیو ناموفق بود: '+_friendlyError(e.toString()));
+    }
+  }
+
+  Future<void> _toggleMute(Map<String, dynamic> chat) async {
+    final uid = supabase.auth.currentUser?.id;
+    final id = chat['id']?.toString();
+    if (uid == null || id == null || id.isEmpty) return;
+    final muted = mutedChatIds.contains(id);
+    try {
+      if (muted) {
+        await supabase.from('chat_mutes').delete()
+            .eq('user_id', uid).eq('conversation_id', id);
+      } else {
+        await supabase.from('chat_mutes').upsert({
+          'user_id': uid,
+          'conversation_id': id,
+          'muted_until': null,
+        }, onConflict: 'user_id,conversation_id');
+      }
+      if (!mounted) return;
+      setState(() {
+        if (muted) { mutedChatIds.remove(id); } else { mutedChatIds.add(id); }
+      });
+      showMsg(context, muted ? 'اعلان‌های گفتگو دوباره فعال شد.' : 'اعلان‌های گفتگو برای همیشه بی‌صدا شد.');
+    } catch (e) {
+      if (mounted) showMsg(context, 'تغییر اعلان گفتگو ناموفق بود: ${_friendlyError(e.toString())}');
+    }
+  }
+
+  Future<void> _openGlobalSearch() async {
+    final result = await showSearch<Map<String, dynamic>?>(
+      context: context,
+      delegate: GlobalSearchDelegate(),
+    );
+    if (result == null || !mounted) return;
+
+    try {
+      final kind = result['_kind']?.toString() ?? '';
+      String conversationId = '';
+      String title = '';
+
+      if (kind == 'user') {
+        conversationId = await _ensureDirectConversationForUser(result) ?? '';
+        title = (result['display_name'] ?? result['username'] ?? 'گفتگوی شخصی').toString();
+      } else if (kind == 'chat') {
+        conversationId = (result['id'] ?? '').toString();
+        title = (result['title'] ?? 'گفتگو').toString();
+      } else if (kind == 'message') {
+        conversationId = (result['conversation_id'] ?? '').toString();
+        final row = await supabase
+            .from('conversations')
+            .select('id,type,title')
+            .eq('id', conversationId)
+            .maybeSingle();
+        final type = (row?['type'] ?? 'direct').toString();
+        title = (row?['title'] ?? (type == 'group'
+            ? 'گروه'
+            : type == 'channel'
+                ? 'کانال'
+                : 'گفتگوی خصوصی')).toString();
+      }
+
+      if (conversationId.isEmpty || conversationId == 'null') {
+        showMsg(context, 'گفتگو از نتیجهٔ جستجو باز نشد. دوباره تلاش کنید.');
+        return;
+      }
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ChatPage(id: conversationId, title: title),
+        ),
+      );
+      if (mounted) unawaited(load());
+    } catch (error) {
+      if (mounted) {
+        showMsg(context, 'بازکردن نتیجهٔ جستجو ناموفق بود: ${_friendlyError(error.toString())}');
+      }
     }
   }
 
@@ -5964,6 +7151,8 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _handleInviteUri(Uri uri) async {
     if (uri.scheme.toLowerCase() != 'arad' || !mounted) return;
+    // Supabase Flutter handles auth callback links; do not route them as chat invites.
+    if (uri.host.toLowerCase() == 'auth-callback') return;
     if (uri.host.toLowerCase() == 'invite') {
       final code = (uri.queryParameters['code'] ?? '').trim();
       if (code.isEmpty) return;
@@ -6020,8 +7209,25 @@ class _HomePageState extends State<HomePage> {
     final code = _extractInviteCode(rawCode);
     if (code.isEmpty || !mounted) return;
     try {
-      final result = await supabase.rpc('join_conversation_by_invite', params: {'p_code': code});
-      final conversationId = result.toString();
+      String conversationId;
+      if (RegExp(r'^[a-f0-9]{64}$', caseSensitive: false).hasMatch(code)) {
+        final secure = Map<String, dynamic>.from(await supabase.rpc(
+          'join_conversation_with_invite', params: {'p_token': code},
+        ) as Map);
+        conversationId = secure['conversation_id']?.toString() ?? '';
+        if (secure['status'] == 'pending_approval') {
+          if (mounted) showMsg(context, 'درخواست عضویت ثبت شد؛ پس از تأیید مدیر می‌توانید وارد شوید.');
+          await load();
+          return;
+        }
+        if (secure['status'] == 'already_member' && mounted) {
+          showMsg(context, 'شما از قبل عضو این گفتگو هستید.');
+        }
+      } else {
+        final legacy = await supabase.rpc('join_conversation_by_invite', params: {'p_code': code});
+        conversationId = legacy.toString();
+      }
+      if (conversationId.isEmpty) throw StateError('شناسه گفتگو از سرور دریافت نشد.');
       final conversation = Map<String, dynamic>.from(await supabase
           .from('conversations').select('id,type,title').eq('id', conversationId).single());
       final uid = supabase.auth.currentUser?.id;
@@ -6129,6 +7335,7 @@ class _HomePageState extends State<HomePage> {
       .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'conversation_members', callback: (_) => _scheduleHomeRefresh())
       .onPostgresChanges(event: PostgresChangeEvent.delete, schema: 'public', table: 'conversation_members', callback: (_) => _scheduleHomeRefresh())
       .onPostgresChanges(event: PostgresChangeEvent.update, schema: 'public', table: 'conversations', callback: (_) => _scheduleHomeRefresh())
+      .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'chat_mutes', callback: (_) => _scheduleHomeRefresh())
       .subscribe();
     _callChannel = supabase.channel('incoming-calls-' + (supabase.auth.currentUser?.id ?? 'guest'))
       .onPostgresChanges(
@@ -6228,6 +7435,42 @@ class _HomePageState extends State<HomePage> {
     final dark = theme.brightness == Brightness.dark;
     final glass = scheme.surface.withValues(alpha: dark ? .96 : .98);
     final filteredChats = visibleChats;
+    final isFirstRun = chats.isEmpty && selectedFilter == 0 && selectedFolderId == null;
+    final emptyTitle = selectedFilter == 4
+        ? 'پیام خوانده‌نشده‌ای ندارید'
+        : selectedFilter == 5
+            ? 'بایگانی خالی است'
+            : selectedFilter == 6
+                ? 'گفتگوی سنجاق‌شده‌ای ندارید'
+                : selectedFilter == 7
+                    ? 'گفتگوی بی‌صدا ندارید'
+                    : selectedFolderId != null
+                        ? 'این پوشه خالی است'
+                        : isFirstRun
+                            ? 'هنوز گفتگویی ندارید'
+                            : 'گفتگویی در این فیلتر پیدا نشد';
+    final emptyDescription = selectedFilter == 4
+        ? 'همه گفتگوهایتان خوانده شده‌اند.'
+        : selectedFilter == 5
+            ? 'گفتگوهای بایگانی‌شده در این بخش نمایش داده می‌شوند.'
+            : selectedFilter == 6
+                ? 'برای دسترسی سریع، گفتگوهای مهم را سنجاق کنید.'
+                : selectedFilter == 7
+                    ? 'گفتگوهایی که اعلانشان بی‌صدا شده اینجا نمایش داده می‌شوند.'
+                    : selectedFolderId != null
+                        ? 'گفتگوهای دلخواهتان را به این پوشه اضافه کنید.'
+                        : isFirstRun
+                            ? 'یک گفتگوی جدید شروع کنید یا از مخاطبین انتخاب کنید.'
+                            : 'فیلتر دیگری را انتخاب کنید یا همه گفتگوها را ببینید.';
+    final emptyIcon = selectedFilter == 4
+        ? Icons.mark_email_read_rounded
+        : selectedFilter == 5
+            ? Icons.archive_outlined
+            : selectedFilter == 6
+                ? Icons.push_pin_rounded
+                : selectedFilter == 7
+                    ? Icons.notifications_off_rounded
+                    : Icons.forum_rounded;
     Widget actionButton({required IconData icon, required VoidCallback onTap, String? tooltip}) => Tooltip(
       message: tooltip ?? '',
       child: Material(
@@ -6247,7 +7490,10 @@ class _HomePageState extends State<HomePage> {
         color: selected ? scheme.primary : scheme.surfaceContainerHighest.withValues(alpha: dark ? .62 : .86),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         child: InkWell(
-          onTap: onTap,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
           borderRadius: BorderRadius.circular(14),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -6292,14 +7538,29 @@ class _HomePageState extends State<HomePage> {
                 child: Align(
                   alignment: Alignment.topCenter,
                   heightFactor: _chatTopGlowVisible ? 1 : 0,
-                  child: SizedBox(height: 46, child: StoriesTray()),
+                  child: Container(
+                     height: 46,
+                     decoration: BoxDecoration(
+                       color: scheme.surfaceContainerLow,
+                       borderRadius: BorderRadius.circular(18),
+                       border: Border.all(color: scheme.outlineVariant.withValues(alpha: .48)),
+                     ),
+                     child: const StoriesTray(),
+                   ),
                 ),
               ),
             ),
           ),
         ),
       ),
-      Padding(
+      Container(
+        height: 64,
+        decoration: BoxDecoration(
+          color: glass,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: scheme.outlineVariant.withValues(alpha: .48)),
+        ),
+        child: Padding(
         padding: EdgeInsets.fromLTRB(16, _chatTopGlowVisible ? 8 : 5, 12, _chatTopGlowVisible ? 8 : 5),
         child: Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -6307,6 +7568,12 @@ class _HomePageState extends State<HomePage> {
             SizedBox(height: 2),
             Text(selectedFilter == 5 ? trUi('آرشیو گفتگوها') : '${filteredChats.length} ${trUi('گفتگو')}', style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
           ])),
+          actionButton(
+            icon: Icons.search_rounded,
+            tooltip: trUi('جستجوی سراسری'),
+            onTap: _openGlobalSearch,
+          ),
+          const SizedBox(width: 8),
           PopupMenuButton<String>(
             tooltip: trUi('منوی اصلی'),
             padding: EdgeInsets.zero,
@@ -6318,8 +7585,16 @@ class _HomePageState extends State<HomePage> {
               else if (value == 'folders') _openFolderManager();
               else if (value == 'all') setState(() { selectedFolderId = null; selectedFilter = 0; });
               else if (value == 'group') createGroup();
-              else if (value == 'join') _joinGroupByInviteCode();
-              else if (value == 'stories') Navigator.push(context, MaterialPageRoute(builder: (_) => StoriesPage()));
+              else if (value == 'channel') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => ChannelCreatePage()),
+                ).then((_) => load());
+              } else if (value == 'join') {
+                _joinGroupByInviteCode();
+              } else if (value == 'stories') {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => StoriesPage()));
+              }
             },
             itemBuilder: (_) => [
               PopupMenuItem(value: 'controls', child: ListTile(dense: true, leading: Icon(Icons.tune_rounded), title: Text(trUi('کنترل سریع برنامه')))),
@@ -6327,11 +7602,14 @@ class _HomePageState extends State<HomePage> {
               PopupMenuItem(value: 'folders', child: ListTile(dense: true, leading: Icon(Icons.folder_open_rounded), title: Text(trUi('مدیریت پوشه‌های گفتگو')))),
               PopupMenuItem(value: 'archive', child: ListTile(dense: true, leading: Icon(Icons.archive_outlined), title: Text(trUi('بایگانی')))),
               PopupMenuItem(value: 'group', child: ListTile(dense: true, leading: Icon(Icons.group_add_outlined), title: Text(trUi('ساخت گروه')))),
+              PopupMenuItem(value: 'channel', child: ListTile(dense: true, leading: Icon(Icons.campaign_outlined), title: Text(trUi('ساخت کانال')))),
+              PopupMenuItem(value: 'stories', child: ListTile(dense: true, leading: Icon(Icons.auto_awesome_outlined), title: Text(trUi('استوری‌ها')))),
               PopupMenuItem(value: 'join', child: ListTile(dense: true, leading: Icon(Icons.link_rounded), title: Text(trUi('پیوستن با لینک گروه')))),
             ],
           ),
           const SizedBox(width: 4),
         ]),
+        ),
       ),
       SizedBox(
         height: 40,
@@ -6340,11 +7618,21 @@ class _HomePageState extends State<HomePage> {
           reverse: true,
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 5),
           children: [
+            filterChip(label: trUi('مخاطبین'), icon: Icons.contacts_rounded, selected: false, onTap: () => setState(() {
+              showContacts = true;
+              selectedFolderId = null;
+              selectedFilter = 0;
+              _contactsFuture = null;
+              _homeChromeVisible = true;
+              _chatTopGlowVisible = true;
+            })),
             filterChip(label: trUi('همه'), icon: Icons.forum_rounded, selected: selectedFilter == 0 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 0; })),
-            filterChip(label: trUi('مخاطبین'), icon: Icons.person_rounded, selected: selectedFilter == 1 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 1; })),
+            filterChip(label: trUi('خصوصی'), icon: Icons.person_rounded, selected: selectedFilter == 1 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 1; })),
             filterChip(label: trUi('گروه‌ها'), icon: Icons.groups_rounded, selected: selectedFilter == 2 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 2; })),
             filterChip(label: trUi('کانال‌ها'), icon: Icons.campaign_rounded, selected: selectedFilter == 3 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 3; })),
             filterChip(label: trUi('خوانده‌نشده'), icon: Icons.mark_email_unread_rounded, selected: selectedFilter == 4 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 4; })),
+            filterChip(label: trUi('سنجاق‌شده'), icon: Icons.push_pin_rounded, selected: selectedFilter == 6 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 6; })),
+            filterChip(label: trUi('بی‌صدا'), icon: Icons.notifications_off_rounded, selected: selectedFilter == 7 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 7; })),
             filterChip(label: trUi('آرشیو'), icon: Icons.archive_rounded, selected: selectedFilter == 5 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 5; })),
             ...chatFolders.map((folder) => filterChip(label: folder['name'].toString(), icon: Icons.folder_rounded, selected: selectedFolderId == folder['id'].toString(), onTap: () => setState(() { selectedFolderId = folder['id'].toString(); selectedFilter = 0; }))),
           ],
@@ -6360,9 +7648,11 @@ class _HomePageState extends State<HomePage> {
           onNotification: (notification) {
             if (notification.metrics.axis == Axis.vertical) {
               bool? visible;
+              // Keep the main navigation and chat-list chrome available.
+              // Hiding it on a downward swipe made users think the page bars
+              // had disappeared, especially on smaller Android screens.
               if (notification is UserScrollNotification) {
-                if (notification.direction == ScrollDirection.reverse) visible = false;
-                if (notification.direction == ScrollDirection.forward) visible = true;
+                visible = true;
               } else if (notification is ScrollUpdateNotification &&
                   notification.metrics.pixels <= 8) {
                 visible = true;
@@ -6395,13 +7685,24 @@ class _HomePageState extends State<HomePage> {
                 ? Center(child: Padding(
                     padding: const EdgeInsets.all(28),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Container(width: 76, height: 76, decoration: BoxDecoration(color: scheme.primaryContainer, shape: BoxShape.circle), child: Icon(Icons.forum_rounded, size: 34, color: scheme.primary)),
+                      Container(
+                        width: 76,
+                        height: 76,
+                        decoration: BoxDecoration(color: scheme.primaryContainer, shape: BoxShape.circle),
+                        child: Icon(emptyIcon, size: 34, color: scheme.primary),
+                      ),
                       SizedBox(height: 17),
-                      Text(trUi('هنوز گفتگویی ندارید'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+                      Text(trUi(emptyTitle), textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
                       SizedBox(height: 7),
-                      Text(trUi('یک گفتگوی جدید شروع کنید یا از مخاطبین انتخاب کنید.'), textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, height: 1.45)),
+                      Text(trUi(emptyDescription), textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, height: 1.45)),
                       SizedBox(height: 17),
-                      FilledButton.icon(onPressed: createDirect, icon: Icon(Icons.add_comment_rounded), label: Text(trUi('گفتگوی جدید'))),
+                      FilledButton.icon(
+                        onPressed: isFirstRun
+                            ? createDirect
+                            : () => setState(() { selectedFolderId = null; selectedFilter = 0; }),
+                        icon: Icon(isFirstRun ? Icons.add_comment_rounded : Icons.forum_rounded),
+                        label: Text(trUi(isFirstRun ? 'گفتگوی جدید' : 'نمایش همه گفتگوها')),
+                      ),
                     ]),
                   ))
                 : ListView.separated(
@@ -6423,6 +7724,7 @@ class _HomePageState extends State<HomePage> {
                       final unread = unreadCount > 0 || manuallyUnreadChatIds.contains(id);
                       final isPinned = pinnedChatIds.contains(id);
                       final archived = archivedChatIds.contains(id);
+                      final muted = mutedChatIds.contains(id);
 
                       return Material(
                         color: unread
@@ -6472,6 +7774,9 @@ class _HomePageState extends State<HomePage> {
                                                   )
                                                 : Image.network(
                                                     avatarUrl,
+                                                    cacheWidth: 128,
+                                                    cacheHeight: 128,
+                                                    filterQuality: FilterQuality.low,
                                                     fit: BoxFit.cover,
                                                     gaplessPlayback: true,
                                                     errorBuilder: (context, error, stackTrace) => Container(
@@ -6509,6 +7814,7 @@ class _HomePageState extends State<HomePage> {
                                 SizedBox(height: 4),
                                 Row(children: [
                                   if (isPinned) ...[Icon(Icons.push_pin_rounded, size: 14, color: scheme.primary), SizedBox(width: 4)],
+                                  if (muted) ...[Icon(Icons.notifications_off_rounded, size: 13, color: scheme.onSurfaceVariant), SizedBox(width: 4)],
                                   if (archived) ...[Icon(Icons.archive_rounded, size: 13, color: scheme.onSurfaceVariant), SizedBox(width: 4)],
                                   Expanded(child: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: unread ? scheme.onSurface : scheme.onSurfaceVariant, fontWeight: unread ? FontWeight.w700 : FontWeight.w400, fontSize: 12))),
                                   if (unread) Container(constraints: BoxConstraints(minWidth: 21), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(10)), child: Text(unreadCount > 0 ? unreadCount.toString() : '•', textAlign: TextAlign.center, style: TextStyle(color: scheme.onPrimary, fontSize: 10, fontWeight: FontWeight.w900))),
@@ -6524,12 +7830,14 @@ class _HomePageState extends State<HomePage> {
                                   if (action == 'archive') _toggleArchive(c);
                                   if (action == 'unread') _toggleManualUnread(c);
                                   if (action == 'pin') _togglePin(c);
+                                  if (action == 'mute') _toggleMute(c);
                                 },
                                 itemBuilder: (_) => [
                                   PopupMenuItem(value: 'open', child: Text(trUi('باز کردن گفتگو'))),
                                   PopupMenuItem(value: 'info', child: Text(trUi('پروفایل و اطلاعات'))),
                                   PopupMenuItem(value: 'unread', child: Text(manuallyUnreadChatIds.contains(id) ? 'علامت خوانده‌شده' : 'علامت خوانده‌نشده')),
                                   PopupMenuItem(value: 'pin', child: Text(isPinned ? 'برداشتن سنجاق' : 'سنجاق کردن گفتگو')),
+                                  PopupMenuItem(value: 'mute', child: Text(muted ? 'فعال کردن اعلان‌ها' : 'بی‌صدا کردن اعلان‌ها')),
                                   PopupMenuItem(value: 'archive', child: Text(archived ? 'خارج کردن از آرشیو' : 'آرشیو گفتگو')),
                                 ],
                               ),
@@ -6899,7 +8207,9 @@ class _HomePageState extends State<HomePage> {
               ])
             : navIndex == 0
                 ? chatsView()
-                : ProfilePage(onOpenContacts: () => setState(() { showContacts = true; _contactsFuture = null; _homeChromeVisible = true; _chatTopGlowVisible = true; })),
+                : navIndex == 1
+                    ? ProfilePage(onOpenContacts: () => setState(() { showContacts = true; _contactsFuture = null; _homeChromeVisible = true; _chatTopGlowVisible = true; }))
+                    : const FunZonePage(),
       ))),
       floatingActionButton: navIndex == 0 ? IgnorePointer(ignoring: !_homeChromeVisible, child: AnimatedOpacity(duration: const Duration(milliseconds: 180), opacity: _homeChromeVisible ? 1 : 0, child: AnimatedScale(duration: const Duration(milliseconds: 180), scale: _homeChromeVisible ? 1 : .78, child: FloatingActionButton(tooltip: trUi('گفتگوی جدید'), onPressed: createDirect, child: Icon(Icons.edit_rounded))))) : null,
       bottomNavigationBar: AnimatedSize(
@@ -6909,7 +8219,7 @@ class _HomePageState extends State<HomePage> {
         child: ClipRect(
           child: Align(
             alignment: Alignment.bottomCenter,
-            heightFactor: _homeChromeVisible ? 1 : 0,
+            heightFactor: (_homeChromeVisible || navIndex == 2) ? 1 : 0,
             child: SafeArea(
               top: false,
               minimum: const EdgeInsets.fromLTRB(12, 0, 12, 7),
@@ -6919,9 +8229,9 @@ class _HomePageState extends State<HomePage> {
                   filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
                   child: Container(
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surface,
+                      color: Theme.of(context).colorScheme.surface.withValues(alpha: .94),
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .55)),
+                      border: Border.all(color: Colors.white.withValues(alpha: .16)),
                     ),
                     child: NavigationBar(
                       height: 62,
@@ -6947,6 +8257,7 @@ class _HomePageState extends State<HomePage> {
                       destinations: [
                         NavigationDestination(icon: Icon(Icons.forum_outlined), selectedIcon: Icon(Icons.forum_rounded), label: trUi('گفتگوها')),
                         NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: trUi('پروفایل')),
+                        NavigationDestination(icon: Icon(Icons.sports_esports_outlined), selectedIcon: Icon(Icons.sports_esports_rounded), label: trUi('سرگرمی')),
                       ],
                     ),
                   ),
@@ -7342,48 +8653,52 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                 ),
               ),
               SizedBox(height: 14),
-              Tooltip(
-                message: trUi('برای کپی نام لمس کنید'),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () async {
-                    final value = displayName.trim();
-                    if (value.isEmpty) return;
-                    try {
-                      await Clipboard.setData(ClipboardData(text: value));
-                      if (context.mounted) showMsg(context, 'نام کاربر کپی شد: $value');
-                    } catch (_) {
-                      if (context.mounted) showMsg(context, 'کپی نام ناموفق بود.');
-                    }
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
-                      Flexible(child: Text(displayName, textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900))),
-                      SizedBox(width: 6),
-                      Icon(Icons.copy_rounded, size: 15, color: s.onSurfaceVariant),
-                      if (verified) ...[SizedBox(width: 7), AnimatedVerifiedBadge(size: 19)],
-                    ]),
-                  ),
-                ),
-              ),
+              Text(displayName, textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+              if (verified) ...[SizedBox(height: 5), AnimatedVerifiedBadge(size: 19)],
               if (username.isNotEmpty) Padding(
                 padding: const EdgeInsets.only(top: 5),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () async {
-                    final value = '@$username';
-                    try {
-                      await Clipboard.setData(ClipboardData(text: value));
-                      if (context.mounted) showMsg(context, 'نام کاربری کپی شد: $value');
-                    } catch (_) {
-                      if (context.mounted) showMsg(context, 'کپی نام کاربری ناموفق بود.');
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('@$username', textDirection: TextDirection.ltr,
+                    style: TextStyle(color: s.primary, fontSize: 14, fontWeight: FontWeight.w800)),
+                  const SizedBox(width: 7),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                    padding: EdgeInsets.zero,
+                    tooltip: 'کپی آیدی کاربر',
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: '@$username'));
+                      if (context.mounted) showMsg(context, 'آیدی کاربر کپی شد.');
+                    },
+                    icon: Icon(Icons.copy_rounded, size: 15, color: s.onSurfaceVariant),
+                  ),
+                ]),
+              ),
+              if (bio.trim().isNotEmpty) Padding(
+                padding: const EdgeInsets.only(top: 5, left: 18, right: 18),
+                child: buildGapresanRichLinks(
+                  context, bio,
+                  onUsername: (value) async {
+                    final userRow = await supabase.from('profiles')
+                      .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+                      .eq('username', value.toLowerCase()).maybeSingle();
+                    if (userRow != null && context.mounted) {
+                      await Navigator.push(context, MaterialPageRoute(
+                        builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(userRow))));
+                      return;
+                    }
+                    final groupRow = await supabase.from('conversations')
+                      .select('id,type,title,username').eq('username', value.toLowerCase()).maybeSingle();
+                    if (groupRow != null && context.mounted && groupRow['type'] != 'direct') {
+                      await openAradLink(context, Uri(scheme: 'arad', host: 'group',
+                        pathSegments: [value.toLowerCase()]));
+                    } else if (context.mounted) {
+                      showMsg(context, 'این آیدی پیدا نشد.');
                     }
                   },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    child: Text(trUi('@$username'), style: TextStyle(color: s.primary, fontSize: 14, fontWeight: FontWeight.w800)),
-                  ),
+                  textColor: s.onSurfaceVariant,
+                  style: const TextStyle(fontSize: 13, height: 1.45),
                 ),
               ),
               SizedBox(height: 4),
@@ -7408,17 +8723,17 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                 busy || friendRequestPending ? null : () => _sendFriendRequest(),
               )),
           ]),
+          if (!isSelf && isFriend && !isBlocked) ...[
+            SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              onPressed: busy ? null : () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => const LudoLobbyPage(),
+              )),
+              icon: Icon(Icons.casino_rounded),
+              label: Text('دعوت به بازی منچ'),
+            )),
+          ],
           SizedBox(height: 18),
-          Card(child: Column(children: [
-            if (bio.isNotEmpty) ListTile(
-              leading: Icon(Icons.format_quote_rounded, color: s.primary),
-              title: Text(bio, textAlign: TextAlign.start, style: TextStyle(height: 1.5)),
-              subtitle: Text(trUi('بیوگرافی')),
-            ) else ListTile(leading: Icon(Icons.format_quote_rounded), title: Text(trUi('بیوگرافی ثبت نشده است'))),
-            if (username.isNotEmpty) Divider(height: 1),
-            if (username.isNotEmpty) ListTile(leading: Icon(Icons.alternate_email_rounded), title: Text(trUi('@$username')), subtitle: Text(trUi('نام کاربری'))),
-          ])),
-          SizedBox(height: 12),
           FutureBuilder<List<Map<String, dynamic>>>(
             future: _loadMutualGroups(profile['id']?.toString() ?? ''),
             builder: (context, snap) {
@@ -7503,6 +8818,8 @@ class FriendRequestsPage extends StatefulWidget {
 
 class _FriendRequestsPageState extends State<FriendRequestsPage> {
   bool loading = true;
+  bool _loadingRequests = false;
+  final Set<String> _respondingIds = <String>{};
   List<Map<String, dynamic>> requests = [];
 
   @override
@@ -7512,10 +8829,15 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
   }
 
   Future<void> loadRequests() async {
-    setState(() => loading = true);
+    if (_loadingRequests) return;
+    _loadingRequests = true;
+    if (mounted) setState(() => loading = true);
     try {
       final uid = supabase.auth.currentUser?.id;
-      if (uid == null) return;
+      if (uid == null) {
+        if (mounted) setState(() => requests = []);
+        return;
+      }
       final raw = await supabase.from('friend_requests').select('id,requester_id,created_at,status')
           .eq('recipient_id', uid).eq('status', 'pending').order('created_at', ascending: false);
       final rows = List<Map<String, dynamic>>.from(raw);
@@ -7529,11 +8851,16 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
     } catch (e) {
       if (mounted) showMsg(context, 'درخواست‌ها بارگذاری نشد: ${_friendlyError(e.toString())}');
     } finally {
+      _loadingRequests = false;
       if (mounted) setState(() => loading = false);
     }
   }
 
   Future<void> respond(Map<String, dynamic> request, bool accept) async {
+    final id = request['id']?.toString() ?? '';
+    if (id.isEmpty || _respondingIds.contains(id)) return;
+    setState(() => _respondingIds.add(id));
+    HapticFeedback.selectionClick();
     try {
       await supabase.rpc('respond_to_friend_request', params: {
         'p_request_id': request['id'], 'p_accept': accept,
@@ -7543,6 +8870,8 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
       await loadRequests();
     } catch (e) {
       if (mounted) showMsg(context, 'عملیات ناموفق بود: ${_friendlyError(e.toString())}');
+    } finally {
+      if (mounted) setState(() => _respondingIds.remove(id));
     }
   }
 
@@ -7551,12 +8880,12 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: Text(trUi('درخواست‌های دوستی')), actions: [
-        IconButton(onPressed: loadRequests, icon: Icon(Icons.refresh_rounded)),
+        IconButton(tooltip: 'تازه‌سازی', onPressed: loading ? null : loadRequests, icon: Icon(Icons.refresh_rounded)),
       ]),
       body: loading
           ? Center(child: CircularProgressIndicator())
           : requests.isEmpty
-              ? Center(child: Text(trUi('درخواست دوستی جدیدی ندارید.')))
+              ? AppEmptyState(icon: Icons.person_add_alt_1_rounded, title: 'درخواست دوستی جدیدی ندارید.')
               : ListView.separated(
                   padding: const EdgeInsets.all(12),
                   itemCount: requests.length,
@@ -7565,6 +8894,8 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
                     final r = requests[i];
                     final p = Map<String, dynamic>.from(r['_profile'] as Map);
                     final name = (p['display_name'] ?? p['username'] ?? 'کاربر').toString();
+                    final id = r['id']?.toString() ?? '';
+                    final busy = _respondingIds.contains(id);
                     return Card(
                       child: Padding(
                         padding: const EdgeInsets.all(10),
@@ -7574,18 +8905,23 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
                             leading: avatar(p, size: 48),
                             title: Text(name, style: TextStyle(fontWeight: FontWeight.w800)),
                             subtitle: Text(p['username'] == null ? 'درخواست دوستی' : '@${p['username']}'),
-                            onTap: () => Navigator.push(context, MaterialPageRoute(
-                              builder: (_) => PublicUserProfilePage(profile: p),
-                            )),
+                            trailing: Icon(Icons.chevron_left_rounded, color: scheme.onSurfaceVariant),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              Navigator.push(context, MaterialPageRoute(
+                                builder: (_) => PublicUserProfilePage(profile: p),
+                              ));
+                            },
                           ),
                           Row(children: [
                             Expanded(child: FilledButton.icon(
-                              onPressed: () => respond(r, true),
-                              icon: Icon(Icons.check_rounded), label: Text(trUi('پذیرفتن')),
+                              onPressed: busy ? null : () => respond(r, true),
+                              icon: busy ? SizedBox(width: 17,height: 17,child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.check_rounded),
+                              label: Text(trUi('پذیرفتن')),
                             )),
                             SizedBox(width: 8),
                             Expanded(child: OutlinedButton.icon(
-                              onPressed: () => respond(r, false),
+                              onPressed: busy ? null : () => respond(r, false),
                               icon: Icon(Icons.close_rounded, color: scheme.error),
                               label: Text(trUi('رد کردن')),
                             )),
@@ -7600,37 +8936,122 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
 }
 
 class UserSearchDelegate extends SearchDelegate<Map<String, dynamic>?> {
-  @override
-  List<Widget>? buildActions(BuildContext context) => [IconButton(onPressed: () => query = '', icon: Icon(Icons.clear))];
+  String _loadedQuery = '';
+  Future<List<Map<String, dynamic>>>? _resultsFuture;
+
+  Future<List<Map<String, dynamic>>> _loadResults(String value) {
+    final normalized = value.trim();
+    if (_resultsFuture == null || _loadedQuery != normalized) {
+      _loadedQuery = normalized;
+      _resultsFuture = supabase
+          .rpc('search_profiles', params: {'search_text': normalized})
+          .then((rows) => List<Map<String, dynamic>>.from(rows))
+          .timeout(const Duration(seconds: 12));
+    }
+    return _resultsFuture!;
+  }
+
+  void _clearQuery() {
+    query = '';
+    _loadedQuery = '';
+    _resultsFuture = null;
+  }
 
   @override
-  Widget? buildLeading(BuildContext context) => IconButton(onPressed: () => close(context, null), icon: Icon(Icons.arrow_back));
+  List<Widget>? buildActions(BuildContext context) => [
+    if (query.isNotEmpty)
+      IconButton(
+        tooltip: 'پاک کردن جستجو',
+        onPressed: _clearQuery,
+        icon: const Icon(Icons.clear_rounded),
+      ),
+  ];
 
   @override
-  Widget buildResults(BuildContext context) => resultsWidget();
+  Widget? buildLeading(BuildContext context) => IconButton(
+    tooltip: 'بازگشت',
+    onPressed: () => close(context, null),
+    icon: const Icon(Icons.arrow_back_rounded),
+  );
 
   @override
-  Widget buildSuggestions(BuildContext context) => resultsWidget();
+  Widget buildResults(BuildContext context) => resultsWidget(context);
 
-  Widget resultsWidget() {
+  @override
+  Widget buildSuggestions(BuildContext context) => resultsWidget(context);
+
+  Widget resultsWidget(BuildContext context) {
     final q = query.trim();
-    if (q.isEmpty) return Center(child: Text(trUi('نام یا نام کاربری را جستجو کنید')));
+    if (q.isEmpty) {
+      return AppEmptyState(
+        icon: Icons.person_search_rounded,
+        title: 'جستجوی کاربران',
+        subtitle: 'نام یا شناسهٔ کاربری را بنویسید.',
+      );
+    }
     return FutureBuilder<List<Map<String, dynamic>>>(
-      future: supabase.rpc('search_profiles', params: {'search_text': q}).then((v) => List<Map<String, dynamic>>.from(v)),
+      future: _loadResults(q),
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) return AppSkeletonList(count: 5);
-        if (snapshot.hasError) return AppEmptyState(icon: Icons.search_off_rounded, title: 'جستجو ناموفق بود', subtitle: _friendlyError('${snapshot.error}'));
-        final rows = snapshot.data ?? [];
-        if (rows.isEmpty) return AppEmptyState(icon: Icons.person_search_rounded, title: 'کاربری پیدا نشد', subtitle: 'نام یا نام کاربری دیگری را امتحان کنید.');
-        return ListView(
-          children: rows.map((p) {
-            return ListTile(
-              leading: avatar(p),
-              title: Text('${p['display_name'] ?? ''}'),
-              subtitle: Text('@${p['username'] ?? ''}'),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicUserProfilePage(profile: p))),
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return AppSkeletonList(count: 5);
+        }
+        if (snapshot.hasError) {
+          return Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AppEmptyState(
+                icon: Icons.search_off_rounded,
+                title: 'جستجو ناموفق بود',
+                subtitle: _friendlyError('${snapshot.error}'),
+              ),
+              TextButton.icon(
+                onPressed: () {
+                  _resultsFuture = null;
+                  showSuggestions(context);
+                },
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('تلاش دوباره'),
+              ),
+            ],
+          );
+        }
+        final rows = snapshot.data ?? <Map<String, dynamic>>[];
+        if (rows.isEmpty) {
+          return AppEmptyState(
+            icon: Icons.person_search_rounded,
+            title: 'کاربری پیدا نشد',
+            subtitle: 'نام یا نام کاربری دیگری را امتحان کنید.',
+          );
+        }
+        return ListView.separated(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          itemCount: rows.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 6),
+          itemBuilder: (context, index) {
+            final profile = rows[index];
+            final name = (profile['display_name'] ?? profile['username'] ?? 'کاربر').toString();
+            return Card(
+              child: ListTile(
+                leading: avatar(profile, size: 46),
+                title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(
+                  '@${profile['username'] ?? ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_left_rounded),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => PublicUserProfilePage(profile: profile),
+                    ),
+                  );
+                },
+              ),
             );
-          }).toList(),
+          },
         );
       },
     );
@@ -7712,14 +9133,19 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
     if (selected.isEmpty) { showMsg(context, 'حداقل یک مخاطب را انتخاب کنید.'); return; }
     setState(() => busy = true);
     try {
-      final uid = supabase.auth.currentUser!.id;
-      final c = await supabase.from('conversations').insert({'type': 'group', 'title': title.text.trim(), 'created_by': uid}).select().single();
-      final uniqueIds = <String>{uid, ...selected.map((p) => '${p['id']}')};
-      final members = uniqueIds.map((memberId) => {'conversation_id': c['id'], 'user_id': memberId}).toList();
-      await supabase.from('conversation_members').insert(members);
-      await supabase.from('conversation_admins').insert({'conversation_id':c['id'],'user_id':uid,'role':'owner'});
+      final memberIds = selected
+          .map((person) => person['id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList();
+      final conversationId = await supabase.rpc('create_group_with_members', params: {
+        'p_title': title.text.trim(),
+        'p_user_ids': memberIds,
+      });
       if (mounted) {
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatPage(id: '${c['id']}', title: title.text.trim())));
+        Navigator.pushReplacement(context, MaterialPageRoute(
+          builder: (_) => ChatPage(id: conversationId.toString(), title: title.text.trim()),
+        ));
       }
     } catch (e) {
       if (mounted) showMsg(context, 'ساخت گروه ناموفق بود: $e');
@@ -7792,14 +9218,25 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
                   leading: avatar(p),
                   title: Text('${p['display_name'] ?? ''}'),
                   subtitle: Text('@${p['username'] ?? ''}'),
-                  trailing: Icon(isSelected ? Icons.check_circle : Icons.add),
-                  onTap: () => setState(() {
-                    if (isSelected) {
-                      selected.removeWhere((x) => x['id'] == p['id']);
-                    } else {
-                      selected.add(p);
-                    }
-                  }),
+                  trailing: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 160),
+                    child: Icon(
+                      isSelected ? Icons.check_circle_rounded : Icons.add_circle_outline_rounded,
+                      key: ValueKey(isSelected),
+                      color: isSelected ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  selected: isSelected,
+                  onTap: busy ? null : () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      if (isSelected) {
+                        selected.removeWhere((x) => x['id'] == p['id']);
+                      } else if (!selected.any((x) => x['id'] == p['id'])) {
+                        selected.add(p);
+                      }
+                    });
+                  },
                 );
               }).toList(),
             ),
@@ -7815,30 +9252,117 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
 }
 
 class ContactSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
-  @override List<Widget>? buildActions(BuildContext context) => [IconButton(onPressed: () => query = '', icon: Icon(Icons.clear))];
-  @override Widget buildLeading(BuildContext context) => IconButton(onPressed: () => close(context, null), icon: Icon(Icons.arrow_back));
-  @override Widget buildResults(BuildContext context) => _build(context);
-  @override Widget buildSuggestions(BuildContext context) => _build(context);
-  Widget _build(BuildContext context) => FutureBuilder(
-    future: query.trim().isEmpty ? Future.value([]) : supabase.rpc('search_profiles', params: {'search_text': query.trim()}),
-    builder: (context, snap) {
-      if (query.trim().isEmpty) return Center(child: Text(trUi('نام یا آیدی کاربر را جستجو کنید.')));
-      if (!snap.hasData) return Center(child: CircularProgressIndicator());
-      final users = List<Map<String,dynamic>>.from(snap.data as List);
-      return ListView(children: users.map((p) => ListTile(
-        leading: avatar(p),
-        title: Text((p['display_name'] ?? p['username'] ?? 'کاربر').toString()),
-        subtitle: Text('@' + (p['username'] ?? '').toString()),
-        trailing: Icon(Icons.person_add_alt_1_rounded),
-        onTap: () async {
-          final uid = supabase.auth.currentUser!.id;
-          if (p['id'].toString() == uid) { showMsg(context, 'نمی‌توانید خودتان را اضافه کنید.'); return; }
-          await supabase.from('contacts').upsert({'user_id': uid, 'contact_id': p['id']}, onConflict: 'user_id,contact_id');
-          if (context.mounted) { showMsg(context, 'مخاطب اضافه شد.'); close(context, p); }
-        },
-      )).toList());
-    },
+  String _requestedQuery = '';
+  Future<List<Map<String, dynamic>>>? _searchFuture;
+
+  Future<List<Map<String, dynamic>>> _resultsFor(String value) {
+    final normalized = value.trim();
+    if (normalized.isEmpty) return Future.value(<Map<String, dynamic>>[]);
+    if (_requestedQuery != normalized || _searchFuture == null) {
+      _requestedQuery = normalized;
+      _searchFuture = supabase.rpc('search_profiles', params: {'search_text': normalized})
+          .then((rows) => List<Map<String, dynamic>>.from(rows));
+    }
+    return _searchFuture!;
+  }
+
+  @override
+  List<Widget>? buildActions(BuildContext context) => [
+    if (query.isNotEmpty)
+      IconButton(tooltip: 'پاک کردن جستجو', onPressed: () { query = ''; _searchFuture = null; _requestedQuery = ''; }, icon: Icon(Icons.clear_rounded)),
+  ];
+
+  @override
+  Widget buildLeading(BuildContext context) => IconButton(
+    tooltip: 'بازگشت',
+    onPressed: () => close(context, null),
+    icon: Icon(Icons.arrow_back_rounded),
   );
+
+  @override
+  Widget buildResults(BuildContext context) => _build(context);
+
+  @override
+  Widget buildSuggestions(BuildContext context) => _build(context);
+
+  Widget _build(BuildContext context) {
+    final normalized = query.trim();
+    if (normalized.isEmpty) {
+      return AppEmptyState(
+        icon: Icons.person_search_rounded,
+        title: 'جستجوی مخاطب',
+        subtitle: 'نام یا شناسهٔ کاربری را بنویسید؛ برای دیدن پروفایل روی نام فرد بزنید و برای افزودن، دکمهٔ کنار آن را لمس کنید.',
+      );
+    }
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _resultsFor(normalized),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return AppSkeletonList(count: 5);
+        if (snap.hasError) {
+          return AppEmptyState(icon: Icons.cloud_off_rounded, title: 'جستجو انجام نشد', subtitle: _friendlyError('${snap.error}'));
+        }
+        final users = snap.data ?? <Map<String, dynamic>>[];
+        if (users.isEmpty) return AppEmptyState(icon: Icons.person_off_outlined, title: 'کاربری پیدا نشد', subtitle: 'املای نام یا شناسه را بررسی کنید.');
+        final currentId = supabase.auth.currentUser?.id;
+        return ListView.separated(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          itemCount: users.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 6),
+          itemBuilder: (context, index) {
+            final p = users[index];
+            final id = p['id']?.toString() ?? '';
+            var adding = false;
+            final isSelf = id.isNotEmpty && id == currentId;
+            return StatefulBuilder(
+              builder: (rowContext, setRowState) => Card(
+                child: ListTile(
+                  leading: avatar(p, size: 48),
+                  title: Text((p['display_name'] ?? p['username'] ?? 'کاربر').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text('@${p['username'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => PublicUserProfilePage(profile: p),
+                    ));
+                  },
+                  trailing: isSelf
+                      ? Icon(Icons.person_rounded, color: Theme.of(context).colorScheme.outline)
+                      : IconButton(
+                          tooltip: 'افزودن به مخاطبین',
+                          onPressed: adding ? null : () async {
+                            final uid = supabase.auth.currentUser?.id;
+                            if (uid == null || id.isEmpty) {
+                              showMsg(context, 'ابتدا وارد حساب خود شوید.');
+                              return;
+                            }
+                            setRowState(() => adding = true);
+                            HapticFeedback.selectionClick();
+                            try {
+                              await supabase.from('contacts').upsert(
+                                {'user_id': uid, 'contact_id': id},
+                                onConflict: 'user_id,contact_id',
+                              );
+                              if (!context.mounted) return;
+                              showMsg(context, 'مخاطب اضافه شد.');
+                              close(context, p);
+                            } catch (e) {
+                              if (context.mounted) showMsg(context, 'افزودن مخاطب ناموفق بود: ${_friendlyError(e.toString())}');
+                            } finally {
+                              if (rowContext.mounted) setRowState(() => adding = false);
+                            }
+                          },
+                          icon: adding
+                              ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                              : Icon(Icons.person_add_alt_1_rounded),
+                        ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
 }
 
 class ChannelCreatePage extends StatefulWidget {
@@ -7846,17 +9370,33 @@ class ChannelCreatePage extends StatefulWidget {
   @override State<ChannelCreatePage> createState() => _ChannelCreatePageState();
 }
 class _ChannelCreatePageState extends State<ChannelCreatePage> {
-  final title = TextEditingController(); final about = TextEditingController(); bool busy = false;
+  final title = TextEditingController();
+  final about = TextEditingController();
+  final channelId = TextEditingController();
+  bool busy = false;
+  String channelMode = 'one_way';
   String? channelTitleError;
+  String? channelIdError;
   Future<void> create() async {
-    if (title.text.trim().isEmpty) { setState(() => channelTitleError = 'نام کانال را وارد کنید.'); return; }
+    final id = channelId.text.trim().toLowerCase();
+    final validId = RegExp(r'^[a-z0-9._]{6,64}$').hasMatch(id);
+    setState(() {
+      channelTitleError = title.text.trim().isEmpty ? 'نام کانال را وارد کنید.' : null;
+      channelIdError = validId ? null : 'شناسه باید ۶ تا ۶۴ کاراکتر و فقط شامل a-z، عدد، نقطه یا آندرلاین باشد.';
+    });
+    if (channelTitleError != null || channelIdError != null) return;
     setState(() => busy = true);
     try {
-      final uid = supabase.auth.currentUser!.id;
-      final c = await supabase.from('conversations').insert({'type':'channel','title':title.text.trim(),'created_by':uid}).select().single();
-      await supabase.from('conversation_members').insert({'conversation_id':c['id'],'user_id':uid});
-      await supabase.from('conversation_admins').insert({'conversation_id':c['id'],'user_id':uid,'role':'owner'});
-      if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatPage(id:c['id'].toString(),title:title.text.trim())));
+      final conversationId = await supabase.rpc('create_channel_with_owner', params: {
+        'p_title': title.text.trim(),
+        'p_description': about.text.trim(),
+        'p_channel_id': id,
+        'p_channel_mode': channelMode,
+        'p_external_mapping_enabled': false,
+      });
+      if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(
+        builder: (_) => ChatPage(id: conversationId.toString(), title: title.text.trim()),
+      ));
     } catch(e) { if(mounted) showMsg(context, 'ساخت کانال ناموفق بود: ' + e.toString()); }
     finally { if(mounted) setState(() => busy=false); }
   }
@@ -7871,6 +9411,31 @@ class _ChannelCreatePageState extends State<ChannelCreatePage> {
           Icon(Icons.campaign_rounded, size: 58), SizedBox(height: 12),
           TextField(controller:title, onChanged:(v)=>setState(()=>channelTitleError=v.trim().isEmpty?'نام کانال را وارد کنید.':null), decoration:InputDecoration(labelText:'نام کانال',errorText:channelTitleError,prefixIcon:Icon(Icons.campaign_outlined))),
           SizedBox(height:10),
+          TextField(
+            controller: channelId,
+            textDirection: TextDirection.ltr,
+            autocorrect: false,
+            onChanged: (value) => setState(() => channelIdError =
+              RegExp(r'^[a-z0-9._]{6,64}$').hasMatch(value.trim().toLowerCase())
+                ? null : 'شناسه ۶ تا ۶۴ کاراکتر؛ فقط حروف کوچک انگلیسی، عدد، نقطه و آندرلاین'),
+            decoration: InputDecoration(
+              labelText: 'شناسه (ID) اجباری',
+              hintText: 'gapresan.news',
+              errorText: channelIdError,
+              prefixIcon: Icon(Icons.tag_rounded),
+            ),
+          ),
+          SizedBox(height:10),
+          DropdownButtonFormField<String>(
+            value: channelMode,
+            decoration: InputDecoration(labelText: 'نوع کانال'),
+            items: const [
+              DropdownMenuItem(value: 'one_way', child: Text('یک‌طرفه • فقط سازنده کانال')),
+              DropdownMenuItem(value: 'two_way', child: Text('دوطرفه • دنبال‌کنندگان هم پیام می‌دهند')),
+            ],
+            onChanged: busy ? null : (value) { if (value != null) setState(() => channelMode = value); },
+          ),
+          SizedBox(height:10),
           TextField(controller:about,maxLines:3,decoration:InputDecoration(labelText:'توضیحات کانال')),
           SizedBox(height:16),
           SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:create,icon:Icon(Icons.add_circle_outline),label:Text(busy?'در حال ساخت...':'ساخت کانال'))),
@@ -7878,7 +9443,7 @@ class _ChannelCreatePageState extends State<ChannelCreatePage> {
       )),
     ))),
   );
-  @override void dispose(){title.dispose();about.dispose();super.dispose();}
+  @override void dispose(){title.dispose();about.dispose();channelId.dispose();super.dispose();}
 }
 
 
@@ -7889,7 +9454,9 @@ class ConversationToolsPage extends StatefulWidget {
 }
 
 class _ConversationToolsPageState extends State<ConversationToolsPage>{
-  bool loading=true, archived=false;
+  bool loading=true, busy=false, archived=false, muted=false;
+  DateTime? mutedUntil;
+  String? loadError;
 
   @override void initState(){super.initState();_load();}
 
@@ -7897,71 +9464,136 @@ class _ConversationToolsPageState extends State<ConversationToolsPage>{
     final uid=supabase.auth.currentUser?.id;
     if(uid==null){if(mounted)setState(()=>loading=false);return;}
     try{
-      final row=await supabase.from('chat_archives')
-        .select('id')
-        .eq('user_id',uid)
-        .eq('conversation_id',widget.conversationId)
-        .maybeSingle();
-      if(mounted)setState((){archived=row!=null;loading=false;});
+      final rows=await Future.wait<dynamic>([
+        supabase.from('chat_archives').select('conversation_id')
+          .eq('user_id',uid).eq('conversation_id',widget.conversationId).maybeSingle(),
+        supabase.from('chat_mutes').select('muted_until')
+          .eq('user_id',uid).eq('conversation_id',widget.conversationId).maybeSingle(),
+      ]).timeout(const Duration(seconds:8));
+      final muteRow=rows[1] as Map<String,dynamic>?;
+      final until=DateTime.tryParse('${muteRow?['muted_until']??''}')?.toLocal();
+      final active=muteRow!=null&&(until==null||until.isAfter(DateTime.now()));
+      if(mounted)setState((){
+        archived=rows[0]!=null;
+        muted=active;
+        mutedUntil=active?until:null;
+        loading=false;
+        loadError=null;
+      });
     }catch(e){
-      if(mounted){setState(()=>loading=false);showMsg(context,'وضعیت گفتگو بارگذاری نشد: '+_friendlyError(e.toString()));}
+      if(mounted)setState((){loading=false;loadError=_friendlyError(e.toString());});
     }
   }
 
   Future<void> _toggleArchive() async {
     final uid=supabase.auth.currentUser?.id;
-    if(uid==null)return;
-    setState(()=>loading=true);
+    if(uid==null||busy)return;
+    setState(()=>busy=true);
     try{
       if(archived){
         await supabase.from('chat_archives').delete()
           .eq('user_id',uid).eq('conversation_id',widget.conversationId);
       }else{
         await supabase.from('chat_archives').insert({
-          'user_id':uid,
-          'conversation_id':widget.conversationId,
+          'user_id':uid,'conversation_id':widget.conversationId,
         });
       }
-      if(mounted){
-        setState((){archived=!archived;loading=false;});
-        showMsg(context,archived?'گفتگو به آرشیو منتقل شد.':'گفتگو از آرشیو خارج شد.');
+      if(mounted){setState(()=>archived=!archived);showMsg(context,archived?'گفتگو به آرشیو منتقل شد.':'گفتگو از آرشیو خارج شد.');}
+    }catch(e){
+      if(mounted)showMsg(context,'تغییر آرشیو ناموفق بود: ${_friendlyError(e.toString())}');
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+
+  Future<void> _setMute(Duration? duration) async {
+    final uid=supabase.auth.currentUser?.id;
+    if(uid==null||busy)return;
+    setState(()=>busy=true);
+    try{
+      if(duration==null){
+        await supabase.from('chat_mutes').delete()
+          .eq('user_id',uid).eq('conversation_id',widget.conversationId);
+        if(mounted){setState((){muted=false;mutedUntil=null;});showMsg(context,'اعلان‌های گفتگو دوباره فعال شد.');}
+      }else{
+        final until=DateTime.now().toUtc().add(duration);
+        await supabase.from('chat_mutes').upsert({
+          'user_id':uid,
+          'conversation_id':widget.conversationId,
+          'muted_until':duration==Duration.zero?null:until.toIso8601String(),
+        },onConflict:'user_id,conversation_id');
+        if(mounted){
+          setState((){muted=true;mutedUntil=duration==Duration.zero?null:until.toLocal();});
+          showMsg(context,duration==Duration.zero?'اعلان‌ها برای همیشه بی‌صدا شد.':'اعلان‌ها تا ${mutedUntil!.toString().substring(0,16)} بی‌صدا شد.');
+        }
       }
     }catch(e){
-      if(mounted){setState(()=>loading=false);showMsg(context,'تغییر آرشیو ناموفق بود: '+_friendlyError(e.toString()));}
-    }
+      if(mounted)showMsg(context,'ذخیره وضعیت اعلان ناموفق بود: ${_friendlyError(e.toString())}');
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+
+  Future<void> _chooseMuteDuration() async {
+    final choice=await showModalBottomSheet<String>(
+      context:context,showDragHandle:true,
+      builder:(sheet)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        const ListTile(title:Text('مدت بی‌صدا بودن اعلان‌ها',style:TextStyle(fontWeight:FontWeight.w900))),
+        ListTile(leading:const Icon(Icons.hourglass_bottom_rounded),title:const Text('۱ ساعت'),onTap:()=>Navigator.pop(sheet,'1h')),
+        ListTile(leading:const Icon(Icons.nights_stay_rounded),title:const Text('۸ ساعت'),onTap:()=>Navigator.pop(sheet,'8h')),
+        ListTile(leading:const Icon(Icons.calendar_month_rounded),title:const Text('۲ روز'),onTap:()=>Navigator.pop(sheet,'2d')),
+        ListTile(leading:const Icon(Icons.notifications_off_rounded),title:const Text('برای همیشه'),onTap:()=>Navigator.pop(sheet,'forever')),
+      ])),
+    );
+    if(choice==null)return;
+    final duration=switch(choice){'1h'=>const Duration(hours:1),'8h'=>const Duration(hours:8),'2d'=>const Duration(days:2),_=>Duration.zero};
+    await _setMute(duration);
   }
 
   @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:Text(trUi('مدیریت گفتگو'))),
+    appBar:AppBar(title:Text(trUi('مدیریت گفتگو')),actions:[
+      IconButton(tooltip:'تازه‌سازی',onPressed:busy?null:_load,icon:const Icon(Icons.refresh_rounded)),
+    ]),
     body:loading
-      ? Center(child:CircularProgressIndicator())
-      : ListView(padding:const EdgeInsets.all(16),children:[
-        Card(child:SwitchListTile(
-          value:archived,
-          onChanged:(_)=>_toggleArchive(),
-          title:Text(trUi('آرشیو گفتگو')),
-          subtitle:Text(archived?'این گفتگو در آرشیو است':'این گفتگو در فهرست اصلی است'),
-          secondary:Icon(Icons.archive_rounded),
-        )),
-        Card(child:ListTile(
-          title:Text(trUi('پوشه گفتگو')),
-          subtitle:Text(trUi('ساخت و مدیریت پوشه‌های واقعی گفتگو')),
-          leading:Icon(Icons.folder_rounded),
-          onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatFoldersPage())),
-        )),
-        Card(child:ListTile(
-          title:Text(trUi('پس‌زمینه گفتگو')),
-          subtitle:Text(trUi('تغییر پس‌زمینه همین گفتگو')),
-          leading:Icon(Icons.wallpaper_rounded),
-          onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatBackgroundPage())),
-        )),
-        SizedBox(height:8),
-        AppEmptyState(
-          icon:Icons.tune_rounded,
-          title:'گزینه‌های پین و بی‌صدا فعلاً نمایش داده نمی‌شوند',
-          subtitle:'تا زمانی که ذخیره‌سازی واقعی این وضعیت‌ها به حساب کاربر متصل نشود، گزینه نمایشی در برنامه وجود ندارد.',
-        ),
-      ]),
+      ? const Center(child:CircularProgressIndicator())
+      : loadError!=null
+        ? Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
+            const Icon(Icons.cloud_off_rounded,size:42),const SizedBox(height:10),
+            Text(loadError!,textAlign:TextAlign.center),
+            const SizedBox(height:12),FilledButton.icon(onPressed:_load,icon:const Icon(Icons.refresh),label:const Text('تلاش دوباره')),
+          ])))
+        : Stack(children:[
+          ListView(padding:const EdgeInsets.all(16),children:[
+            Card(child:SwitchListTile(
+              value:archived,onChanged:busy?null:(_)=>_toggleArchive(),
+              title:Text(trUi('آرشیو گفتگو')),
+              subtitle:Text(archived?'این گفتگو در آرشیو است':'این گفتگو در فهرست اصلی است'),
+              secondary:const Icon(Icons.archive_rounded),
+            )),
+            Card(child:SwitchListTile(
+              value:muted,onChanged:busy?null:(v)=>v?_chooseMuteDuration():_setMute(null),
+              title:const Text('بی‌صدا کردن اعلان‌ها'),
+              subtitle:Text(!muted?'اعلان‌های این گفتگو فعال است':mutedUntil==null?'برای همیشه بی‌صدا است':'تا ${mutedUntil!.toString().substring(0,16)} بی‌صدا است'),
+              secondary:Icon(muted?Icons.notifications_off_rounded:Icons.notifications_active_rounded),
+            )),
+            if(muted)Card(child:ListTile(
+              leading:const Icon(Icons.schedule_rounded),
+              title:const Text('تغییر مدت بی‌صدا بودن'),
+              subtitle:const Text('۱ ساعت، ۸ ساعت، ۲ روز یا همیشه'),
+              trailing:const Icon(Icons.chevron_left_rounded),
+              onTap:busy?null:_chooseMuteDuration,
+            )),
+            Card(child:ListTile(
+              title:Text(trUi('پوشه گفتگو')),
+              subtitle:Text(trUi('ساخت و مدیریت پوشه‌های واقعی گفتگو')),
+              leading:const Icon(Icons.folder_rounded),
+              onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatFoldersPage())),
+            )),
+            Card(child:ListTile(
+              title:Text(trUi('پس‌زمینه گفتگو')),
+              subtitle:Text(trUi('تغییر پس‌زمینه همین گفتگو')),
+              leading:const Icon(Icons.wallpaper_rounded),
+              onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatBackgroundPage())),
+            )),
+          ]),
+          if(busy)const Positioned(top:0,left:0,right:0,child:LinearProgressIndicator()),
+        ]),
   );
 }
 
@@ -8271,6 +9903,23 @@ class NotificationsPage extends StatelessWidget {
   Widget build(BuildContext context) => NotificationsCenterPage();
 }
 
+Widget _profileMediaChip(IconData icon, String label, int count, ColorScheme scheme) {
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+    decoration: BoxDecoration(
+      color: scheme.primaryContainer.withValues(alpha: .42),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, size: 15, color: scheme.primary),
+      const SizedBox(width: 5),
+      Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+      const SizedBox(width: 5),
+      Text('$count', style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant)),
+    ]),
+  );
+}
+
 class SharedMediaPage extends StatefulWidget {
   final String conversationId;
   SharedMediaPage({super.key, this.conversationId=''});
@@ -8486,18 +10135,20 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   Map<String,dynamic> group = {};
   List<Map<String,dynamic>> members = [];
   String myRole = 'member';
-  bool canEditRules = false, canManageMembers = false, canAddMembers = false, canRemoveMembers = false;
+  bool canEditRules = false, canManageMembers = false, canAddMembers = false, canRemoveMembers = false, canModerateMembers = false;
   bool get isCreator => group['created_by']?.toString() == supabase.auth.currentUser?.id;
 
   @override void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
-    if (mounted) setState(() { loading = true; loadError = null; });
+    // Keep the last confirmed group details on screen while refreshing after
+    // an edit. Replacing the whole page with a spinner made successful saves
+    // look like the group had reset or the screen had jumped.
+    if (mounted && group.isEmpty) setState(() { loading = true; loadError = null; });
     try {
-      final uid = supabase.auth.currentUser!.id;
       final groupRows = await Future.wait<dynamic>([
         supabase.from('conversations').select().eq('id', widget.conversationId).single(),
-        supabase.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id', widget.conversationId),
+        supabase.from('conversation_members').select('user_id,role,joined_at,added_by').eq('conversation_id', widget.conversationId),
       ]);
       final c = Map<String,dynamic>.from(groupRows[0] as Map);
       final rows = List<Map<String,dynamic>>.from(groupRows[1] as List);
@@ -8516,25 +10167,16 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       final byId = {for(final p in profiles) p['id'].toString():p};
       final enriched = rows.map((m)=>{...m,'_profile':byId[m['user_id'].toString()] ?? <String,dynamic>{}}).toList()
         ..sort((a,b) => (a['role']=='owner' ? 0 : a['role']=='admin' ? 1 : 2).compareTo(b['role']=='owner' ? 0 : b['role']=='admin' ? 1 : 2));
-      final mine = rows.where((m)=>m['user_id'].toString()==uid).toList();
-      final resolvedRole = mine.isEmpty ? 'member' : (mine.first['role'] ?? 'member').toString();
-      final creatorNow = c['created_by']?.toString() == uid;
-      Map<String, dynamic> adminPermissions = {};
-      if (!creatorNow && resolvedRole == 'admin') {
-        try {
-          final permissionRow = await supabase.from('group_admin_permissions')
-              .select('can_add_members,can_remove_members,can_edit_group')
-              .eq('conversation_id', widget.conversationId).eq('user_id', uid).maybeSingle();
-          if (permissionRow != null) adminPermissions = Map<String, dynamic>.from(permissionRow);
-        } catch (_) {}
-      }
-      if(!mounted)return;
+      final access = await ConversationSecurityService(supabase).loadAccess(widget.conversationId);
+      final resolvedRole = access.role;
+            if(!mounted)return;
       setState(() {
         group=Map<String,dynamic>.from(c); members=enriched; myRole=resolvedRole; loadError=null;
-        canAddMembers=creatorNow || resolvedRole=='owner' || adminPermissions['can_add_members']==true;
-        canRemoveMembers=creatorNow || resolvedRole=='owner' || adminPermissions['can_remove_members']==true;
+        canAddMembers=access.can('add_members');
+        canModerateMembers=access.can('remove_members') && resolvedRole != 'member';
+        canRemoveMembers=canModerateMembers || enriched.any((m) => m['added_by']?.toString() == supabase.auth.currentUser?.id);
         canManageMembers=canAddMembers || canRemoveMembers;
-        canEditRules=creatorNow || resolvedRole=='owner' || adminPermissions['can_edit_group']==true;
+        canEditRules=access.can('edit_group_info');
         loading=false;
       });
     } catch(e) {
@@ -8585,17 +10227,22 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     if (!canEditRules || saving) return;
     var publicGroup = group['is_public'] == true;
     var approval = group['join_approval'] == true;
-    var adminsPost = group['only_admins_can_post'] == true;
+    var allowText = group['group_allow_member_text'] != false;
+    var allowMedia = group['group_allow_member_media'] != false;
+    var allowStickers = group['group_allow_member_stickers_gifs'] != false;
     var adminsAdd = group['only_admins_can_add'] == true;
     var reactions = group['allow_reactions'] != false;
     var ttl = (group['auto_delete_seconds'] as num?)?.toInt() ?? 0;
     final result = await showDialog<Map<String, dynamic>>(context: context, builder: (dialog) =>
       StatefulBuilder(builder: (dialog, setDialog) => AlertDialog(
-        title: Text(trUi('تنظیمات کامل گروه')),
+        title: Text(trUi('تنظیمات گروه')) ,
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('گروه عمومی')), subtitle: Text(trUi('امکان پیدا کردن گروه با نام کاربری')), value: publicGroup, onChanged: (v) => setDialog(() => publicGroup = v)),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('تأیید درخواست عضویت')), value: approval, onChanged: (v) => setDialog(() => approval = v)),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('فقط مدیران پیام بفرستند')), value: adminsPost, onChanged: (v) => setDialog(() => adminsPost = v)),
+          const Divider(),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('ارسال پیام (send_messages)'), subtitle: const Text('خاموش: فقط مالک و مدیران می‌توانند پیام متنی بفرستند.'), value: allowText, onChanged: (v) => setDialog(() => allowText = v)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('ارسال رسانه (send_media) و فایل'), subtitle: const Text('خاموش: فقط مالک و مدیران می‌توانند رسانه بفرستند.'), value: allowMedia, onChanged: (v) => setDialog(() => allowMedia = v)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('ارسال استیکر (send_stickers) و GIF'), subtitle: const Text('خاموش: فقط مالک و مدیران می‌توانند استیکر بفرستند.'), value: allowStickers, onChanged: (v) => setDialog(() => allowStickers = v)),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('فقط مدیران عضو اضافه کنند')), value: adminsAdd, onChanged: (v) => setDialog(() => adminsAdd = v)),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('واکنش‌های ایموجی')), value: reactions, onChanged: (v) => setDialog(() => reactions = v)),
           SizedBox(height: 8),
@@ -8603,7 +10250,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             items: [DropdownMenuItem(value: 0, child: Text(trUi('خاموش'))), DropdownMenuItem(value: 86400, child: Text(trUi('پس از ۱ روز'))), DropdownMenuItem(value: 604800, child: Text(trUi('پس از ۱ هفته'))), DropdownMenuItem(value: 2592000, child: Text(trUi('پس از ۱ ماه')))],
             onChanged: (v) => setDialog(() => ttl = v ?? 0)),
         ])),
-        actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: Text(trUi('لغو'))), FilledButton(onPressed: () => Navigator.pop(dialog, {'public':publicGroup,'approval':approval,'post':adminsPost,'add':adminsAdd,'reactions':reactions,'ttl':ttl}), child: Text(trUi('ذخیره همه تنظیمات')))],
+        actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: Text(trUi('لغو'))),
+          FilledButton(onPressed: () => Navigator.pop(dialog, {'public':publicGroup,'approval':approval,'text':allowText,'media':allowMedia,'stickers':allowStickers,'add':adminsAdd,'reactions':reactions,'ttl':ttl}), child: Text(trUi('ذخیره همه تنظیمات')))],
       )));
     if (result == null) return;
     setState(() => saving = true);
@@ -8616,18 +10264,36 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         'p_is_public': result['public'],
         'p_username': group['username'],
         'p_join_approval': result['approval'],
-        'p_only_admins_can_post': result['post'],
+        'p_only_admins_can_post': group['only_admins_can_post'] ?? false,
         'p_only_admins_can_add': result['add'],
         'p_auto_delete_seconds': result['ttl'],
         'p_allow_reactions': result['reactions'],
       });
+      await supabase.rpc('set_group_posting_rules', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_allow_member_text': result['text'],
+        'p_allow_member_media': result['media'],
+        'p_allow_member_stickers_gifs': result['stickers'],
+      });
+      final persisted = await supabase.from('conversations')
+          .select('is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs')
+          .eq('id', widget.conversationId).single();
+      final verified = persisted['is_public'] == result['public'] &&
+          persisted['join_approval'] == result['approval'] &&
+          persisted['only_admins_can_add'] == result['add'] &&
+          persisted['allow_reactions'] == result['reactions'] &&
+          persisted['group_allow_member_text'] == result['text'] &&
+          persisted['group_allow_member_media'] == result['media'] &&
+          persisted['group_allow_member_stickers_gifs'] == result['stickers'] &&
+          (persisted['auto_delete_seconds'] as num?)?.toInt() == (result['ttl'] as num?)?.toInt();
+      if (!verified) throw StateError('تنظیمات جدید گروه از سرور تأیید نشد.');
+      if (mounted) setState(() => group = {...group, ...persisted});
       await _load();
-      if (mounted) showMsg(context, 'تنظیمات گروه ذخیره شد.');
+      if (mounted) showMsg(context, 'تنظیمات گروه ذخیره شد و از سرور تأیید شد.');
     } catch (e) {
       if (mounted) showMsg(context, 'ذخیره تنظیمات ناموفق بود: ${_friendlyError(e.toString())}');
     } finally { if (mounted) setState(() => saving = false); }
   }
-
   Future<void> _editRules() async {
     if (!canEditRules || saving) return;
     final titleController = TextEditingController(text: (group['title'] ?? widget.title).toString());
@@ -8667,18 +10333,71 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         'p_auto_delete_seconds': group['auto_delete_seconds'] ?? 0,
         'p_allow_reactions': group['allow_reactions'] ?? true,
       });
+      // RPC success is not enough: read the row back and verify the values
+      // before telling the user that the edit has been saved.
+      final persisted = await supabase.from('conversations')
+          .select('title,description')
+          .eq('id', widget.conversationId)
+          .single();
+      if (persisted['title']?.toString() != value['title'] ||
+          (persisted['description'] ?? '').toString() != (value['description'] ?? '')) {
+        throw StateError('اطلاعات جدید گروه از سرور تأیید نشد.');
+      }
+      if (mounted) setState(() {
+        group = {...group, 'title': persisted['title'], 'description': persisted['description']};
+      });
       await _load();
-      if (mounted) showMsg(context, 'نام و بیو گروه ذخیره شد.');
+      if (mounted) showMsg(context, 'نام و بیو گروه ذخیره شد و از سرور تأیید شد.');
     } catch (e) {
       if (mounted) showMsg(context, 'ذخیره نام یا بیو ناموفق بود: ${_friendlyError(e.toString())}');
     } finally { if (mounted) setState(() => saving = false); }
   }
 
+  Future<void> _manageAdminPermissions(String id) async {
+    if (!isCreator || saving) return;
+    try {
+      final rows = List<Map<String, dynamic>>.from(await supabase.rpc('get_group_admin_permissions', params: {
+        'p_conversation_id': widget.conversationId, 'p_user_id': id,
+      }));
+      final values = <String, bool>{for (final row in rows) row['permission_key'].toString(): row['enabled'] == true};
+      const labels = <String, String>{
+        'SEND_MESSAGE': 'ارسال پیام', 'SEND_MEDIA': 'ارسال رسانه', 'ADD_MEMBER': 'افزودن عضو',
+        'CREATE_INVITE_LINK': 'ساخت لینک دعوت', 'REVOKE_INVITE_LINK': 'ابطال لینک دعوت',
+        'PIN_MESSAGE': 'سنجاق پیام', 'DELETE_ANY_MESSAGE': 'حذف پیام دیگران',
+        'EDIT_GROUP_INFO': 'ویرایش اطلاعات گروه', 'MUTE_MEMBER': 'بی‌صداکردن اعضا',
+        'BAN_MEMBER': 'حذف و محروم‌سازی عضو', 'VIEW_MEMBERS': 'مشاهده اعضا', 'REACT': 'مدیریت واکنش‌ها',
+      };
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (dialog) => StatefulBuilder(builder: (dialog, setDialog) => AlertDialog(
+        title: Text('اختیارات مدیر • ${members.firstWhere((m) => m['user_id']?.toString() == id, orElse: () => <String,dynamic>{})['_profile']?['display_name'] ?? 'مدیر'}'),
+        content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final entry in labels.entries)
+            CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text(entry.value),
+              value: values[entry.key] ?? false,
+              onChanged: saving ? null : (value) async {
+                try {
+                  await supabase.rpc('set_group_admin_permission', params: {
+                    'p_conversation_id': widget.conversationId, 'p_user_id': id,
+                    'p_permission': entry.key, 'p_allowed': value == true,
+                  });
+                  setDialog(() => values[entry.key] = value == true);
+                } catch (e) {
+                  if (dialog.mounted) ScaffoldMessenger.of(dialog).showSnackBar(SnackBar(content: Text('ذخیره اختیار ناموفق بود: $e')));
+                }
+              }),
+        ]))),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('بستن'))],
+      )));
+    } catch (e) {
+      if (mounted) showMsg(context, 'بارگذاری اختیارات مدیر ناموفق بود: ${_friendlyError(e.toString())}');
+    }
+  }
   Future<void> _manageMember(Map<String, dynamic> member) async {
     if ((!canRemoveMembers && !isCreator) || saving) return;
     final targetId = (member['user_id'] ?? '').toString();
     final targetRole = (member['role'] ?? 'member').toString();
     final uid = supabase.auth.currentUser?.id;
+    final canRemoveTarget = canModerateMembers || member['added_by']?.toString() == uid;
     if (targetId.isEmpty || targetId == uid || targetId == group['created_by']?.toString() || targetRole == 'owner') {
       showMsg(context, 'حساب خودت یا مالک اصلی گروه قابل اخراج نیست.');
       return;
@@ -8691,13 +10410,15 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         ListTile(leading: avatar(profile), title: Text(name, style: TextStyle(fontWeight: FontWeight.w800)), subtitle: Text('@${profile['username'] ?? ''}')),
         ListTile(leading: Icon(Icons.person_outline_rounded), title: Text(trUi('مشاهده پروفایل')), onTap: () => Navigator.pop(sheet, 'profile')),
         if (isCreator) ListTile(leading: Icon(targetRole == 'admin' ? Icons.person_rounded : Icons.admin_panel_settings_rounded), title: Text(targetRole == 'admin' ? 'عزل از مدیریت' : 'تعیین به‌عنوان مدیر'), onTap: () => Navigator.pop(sheet, 'role')),
-        if (canRemoveMembers) ...[
+        if (isCreator && targetRole == 'admin') ListTile(leading: Icon(Icons.tune_rounded), title: Text('اختیارات این مدیر'), onTap: () => Navigator.pop(sheet, 'permissions')),
+        if (canRemoveTarget)
           ListTile(leading: Icon(Icons.person_remove_alt_1_rounded), title: Text(trUi('اخراج از گروه')), onTap: () => Navigator.pop(sheet, 'remove')),
+        if (canModerateMembers)
           ListTile(leading: Icon(Icons.block_rounded, color: Theme.of(sheet).colorScheme.error), title: Text(trUi('محروم کردن از گروه'), style: TextStyle(color: Theme.of(sheet).colorScheme.error)), onTap: () => Navigator.pop(sheet, 'ban')),
-        ],
       ])),
     );
     if (!mounted || action == null) return;
+    if (action == 'permissions') { await _manageAdminPermissions(targetId); return; }
     if (action == 'profile') {
       await Navigator.push(context, MaterialPageRoute(builder: (_) => PublicUserProfilePage(profile: {...profile, 'id': targetId})));
       return;
@@ -8726,7 +10447,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       }
       return;
     }
-    if (!canRemoveMembers) return;
+    if ((action == 'remove' && !canRemoveTarget) || (action == 'ban' && !canModerateMembers)) return;
     final reasonController = TextEditingController();
     final confirmed = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
       title: Text(action == 'ban' ? 'محروم کردن $name' : 'اخراج $name'),
@@ -8837,44 +10558,20 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             icon:Icon(Icons.person_add_alt_1_rounded,size:18),
             label:Text(trUi('افزودن عضو')),
           ),
-          PopupMenuButton<String>(
-            enabled:!saving && (canEditRules || canManageMembers || isCreator),
-            tooltip:'گزینه‌های گروه',
-            onSelected:(action) async {
-              switch(action) {
-                case 'edit':
-                  await _editRules();
-                  break;
-                case 'settings':
-                  await _openGroupSettings();
-                  break;
-                case 'members':
-                  await Navigator.push(context,MaterialPageRoute(builder:(_)=>GroupManagementPage(conversationId:widget.conversationId,title:title)));
-                  if(mounted) await _load();
-                  break;
-                case 'advanced':
-                  await Navigator.push(context,MaterialPageRoute(builder:(_)=>GroupAdvancedAdminPage(conversationId:widget.conversationId,title:title)));
-                  if(mounted) await _load();
-                  break;
-              }
-            },
-            itemBuilder:(_)=>[
-              if(canEditRules) PopupMenuItem(value:'edit',child:Row(children:[Icon(Icons.edit_note_rounded),SizedBox(width:10),Text(trUi('ویرایش نام و توضیحات'))])),
-              if(canEditRules) PopupMenuItem(value:'settings',child:Row(children:[Icon(Icons.tune_rounded),SizedBox(width:10),Text(trUi('تنظیمات و اختیارات'))])),
-              if(canManageMembers) PopupMenuItem(value:'members',child:Row(children:[Icon(Icons.people_alt_rounded),SizedBox(width:10),Text(trUi('مدیریت اعضا'))])),
-              if(isCreator) PopupMenuItem(value:'advanced',child:Row(children:[Icon(Icons.shield_rounded),SizedBox(width:10),Text(trUi('مدیریت پیشرفته'))])),
-            ],
-            child:Container(
-              padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),
-              decoration:BoxDecoration(
-                border:Border.all(color:scheme.outlineVariant),
-                borderRadius:BorderRadius.circular(14),
-              ),
-              child:Row(mainAxisSize:MainAxisSize.min,children:[
-                Icon(Icons.more_horiz_rounded,size:20),SizedBox(width:7),Text(trUi('مدیریت گروه')),
-              ]),
+          if (canEditRules || canManageMembers || isCreator)
+            FilledButton.tonalIcon(
+              onPressed: saving ? null : () async {
+                await Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => group_management.GroupManagementPage(
+                    conversationId: widget.conversationId,
+                    title: title,
+                  ),
+                ));
+                if (mounted) await _load();
+              },
+              icon: const Icon(Icons.settings_rounded, size: 18),
+              label: Text(trUi('مدیریت گروه')),
             ),
-          ),
         ]),
       ])),
       SizedBox(height:20),
@@ -8894,12 +10591,13 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             final roleLabel = role == 'owner' ? 'مالک' : role == 'admin' ? 'مدیر' : 'عضو';
             final memberId = m['user_id']?.toString();
             final currentId = supabase.auth.currentUser?.id;
-            final canModerate = canRemoveMembers &&
+            final canModerate = (canModerateMembers || m['added_by']?.toString() == currentId) &&
                 memberId != currentId &&
                 memberId != group['created_by']?.toString() &&
                 role != 'owner';
             return ListTile(
               dense: true,
+              onLongPress: canModerate ? () => _manageMember(m) : null,
               visualDensity: VisualDensity.compact,
               minVerticalPadding: 4,
               leading: avatar(p),
@@ -8974,6 +10672,8 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
   Map<String,dynamic> conversation = {};
   Map<String,dynamic> peer = {};
   List<Map<String,dynamic>> members = [];
+  List<Map<String,dynamic>> sharedMessages = [];
+  bool canManageConversation = false;
 
   @override void initState() { super.initState(); _load(); }
 
@@ -8983,6 +10683,25 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
       final c = await supabase.from('conversations').select().eq('id', widget.conversationId).single();
       final type = '${c['type'] ?? 'direct'}';
       final memberRows = List<Map<String,dynamic>>.from(await supabase.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id', widget.conversationId));
+      final myMembership = memberRows.firstWhere(
+        (m) => '${m['user_id']}' == uid,
+        orElse: () => <String, dynamic>{},
+      );
+      var canManage = c['created_by']?.toString() == uid ||
+          ['owner', 'admin'].contains(myMembership['role']?.toString());
+      if (!canManage) {
+        try {
+          final adminRow = await supabase
+              .from('conversation_admins')
+              .select('role')
+              .eq('conversation_id', widget.conversationId)
+              .eq('user_id', uid)
+              .maybeSingle();
+          canManage = adminRow != null;
+        } catch (_) {
+          // Older deployments may not have the optional admin registry table.
+        }
+      }
       final ids = memberRows.map((m) => m['user_id']).toList();
       Map<String,dynamic> p = {};
       var ms = <Map<String,dynamic>>[];
@@ -8995,13 +10714,133 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
           p = Map<String,dynamic>.from(other['_profile'] as Map);
         }
       }
+      var shared = <Map<String, dynamic>>[];
+      try {
+        shared = List<Map<String, dynamic>>.from(await supabase
+            .from('messages')
+            .select('id,body,message_type,created_at')
+            .eq('conversation_id', widget.conversationId)
+            .isFilter('deleted_at', null)
+            .order('created_at', ascending: false)
+            .limit(120));
+        final currentUid = supabase.auth.currentUser?.id;
+        if (currentUid != null && shared.isNotEmpty) {
+          try {
+            final hidden = await supabase.from('message_user_deletions')
+                .select('message_id').eq('user_id', currentUid)
+                .inFilter('message_id', shared.map((m) => '${m['id']}').toList());
+            final hiddenIds = (hidden as List).map((r) => '${r['message_id']}').toSet();
+            shared.removeWhere((m) => hiddenIds.contains('${m['id']}'));
+          } catch (_) {}
+        }
+      } catch (e) {
+        debugPrint('Conversation profile media summary unavailable: $e');
+      }
       if (!mounted) return;
-      setState(() { conversation = Map<String,dynamic>.from(c); peer = p; members = ms; loading = false; });
+      setState(() {
+        conversation = Map<String,dynamic>.from(c);
+        peer = p;
+        members = ms;
+        sharedMessages = shared;
+        canManageConversation = canManage;
+        loading = false;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() => loading = false);
       showMsg(context, 'اطلاعات گفتگو بارگذاری نشد: ' + _friendlyError(e.toString()));
     }
+  }
+
+  Future<void> _openConversationManagement() async {
+    if (!canManageConversation) {
+      showMsg(context, 'فقط مالک یا مدیر می‌تواند این بخش را مدیریت کند.');
+      return;
+    }
+    final type = conversation['type']?.toString();
+    if (type != 'group' && type != 'channel') return;
+    final page = type == 'channel'
+        ? ChannelManagementPage(
+            conversationId: widget.conversationId,
+            title: (conversation['title'] ?? widget.fallbackTitle).toString(),
+          )
+        : group_management.GroupManagementPage(
+            conversationId: widget.conversationId,
+            title: (conversation['title'] ?? widget.fallbackTitle).toString(),
+          );
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+    if (mounted) await _load();
+  }
+
+  Future<void> _showChannelSubscribers() async {
+    if (!mounted) return;
+    final type = conversation['type']?.toString() ?? 'direct';
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheet).height * .72,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 6, 18, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        type == 'group'
+                            ? 'اعضای گروه • ${members.length} نفر'
+                            : 'مشترکین کانال • ${members.length} نفر',
+                        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: members.isEmpty
+                    ? const Center(child: Text('فهرست مشترکین خالی است.'))
+                    : ListView.separated(
+                        itemCount: members.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final member = members[index];
+                          final profile = (member['_profile'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+                          final id = (member['user_id'] ?? '').toString();
+                          final role = (member['role'] ?? 'member').toString();
+                          return ListTile(
+                            leading: avatar(profile, size: 42),
+                            title: Text(
+                              (profile['display_name'] ?? profile['username'] ?? 'کاربر').toString(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              role == 'owner' ? (type == 'group' ? 'مالک گروه' : 'مالک کانال') :
+                              role == 'admin' ? (type == 'group' ? 'مدیر گروه' : 'مدیر کانال') :
+                              role == 'moderator' ? 'ناظر' : (type == 'group' ? 'عضو گروه' : 'مشترک کانال'),
+                            ),
+                            trailing: const Icon(Icons.chevron_left_rounded),
+                            onTap: id.isEmpty ? null : () {
+                              Navigator.pop(sheet);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => PublicUserProfilePage(profile: {...profile, 'id': id}),
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override Widget build(BuildContext context) {
@@ -9015,10 +10854,19 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
       body: loading ? Center(child: CircularProgressIndicator()) : ListView(
         padding: const EdgeInsets.fromLTRB(16,12,16,32),
         children: [
+          if (type == 'direct' && '${peer['id'] ?? ''}'.isNotEmpty)
+            ProfileLiveBackground(profileId: '${peer['id']}', editable: false),
           Center(child: Column(children: [
-            CircleAvatar(radius:54,backgroundColor:scheme.primaryContainer,backgroundImage:avatarUrl.isNotEmpty?NetworkImage(avatarUrl):null,child:avatarUrl.isEmpty?Icon(type=='group'?Icons.groups_rounded:type=='channel'?Icons.campaign_rounded:Icons.person_rounded,size:46,color:scheme.primary):null),
+            type == 'direct' ? avatar(peer, size: 108) : CircleAvatar(radius:54,backgroundColor:scheme.primaryContainer,backgroundImage:avatarUrl.isNotEmpty?NetworkImage(avatarUrl):null,child:avatarUrl.isEmpty?Icon(type=='group'?Icons.groups_rounded:Icons.campaign_rounded,size:46,color:scheme.primary):null),
             SizedBox(height:12),
-            Row(mainAxisAlignment:MainAxisAlignment.center,children:[Flexible(child:Text(title,textAlign:TextAlign.center,style:TextStyle(fontSize:23,fontWeight:FontWeight.w900))),if(type=='direct'&&peer['is_verified']==true) Padding(padding:EdgeInsets.only(right:5),child:Icon(Icons.verified_rounded,color:Color(0xFF2F9BFF)))]),
+            Row(mainAxisAlignment:MainAxisAlignment.center, children: [
+              Flexible(child: Text(title, textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900))),
+              if (type == 'direct' && peer['is_verified'] == true) ...[
+                const SizedBox(width: 7),
+                const AnimatedVerifiedBadge(size: 23),
+              ],
+            ]),
             if(type=='direct'&&'${peer['username'] ?? ''}'.isNotEmpty) Text('@'+'${peer['username']}',style:TextStyle(color:scheme.primary,fontWeight:FontWeight.w700)),
             if(type=='direct') Text(peer['is_online']==true?'آنلاین':'آخرین بازدید: '+_homeTime(peer['last_seen']),style:TextStyle(color:scheme.onSurfaceVariant)),
             if(bio.trim().isNotEmpty) Padding(padding:const EdgeInsets.only(top:10),child:Text(bio,textAlign:TextAlign.center,style:TextStyle(height:1.45,color:scheme.onSurfaceVariant))),
@@ -9061,38 +10909,122 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             ],
           ])),
           SizedBox(height:22),
-          if(type=='group'||type=='channel') Card(child:ListTile(leading:Icon(type=='group'?Icons.groups_rounded:Icons.campaign_rounded),title:Text(type=='group'?'اعضای گروه':'اعضای کانال'),subtitle:Text(members.length.toString()+' نفر'),trailing:Icon(Icons.chevron_left_rounded),onTap:type=='group'?()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>GroupProfilePage(conversationId:widget.conversationId,title:title))):null)),
-          Card(child:Column(children:[
-            ListTile(leading:Icon(Icons.search_rounded),title:Text(trUi('جستجوی داخل گفتگو')),onTap:()=>showSearch(context:context,delegate:MessageSearchDelegate(widget.conversationId))),
-            ListTile(leading:Icon(Icons.photo_library_outlined),title:Text(trUi('رسانه‌ها و فایل‌های مشترک')),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>SharedMediaPage(conversationId:widget.conversationId)))),
-            
-          ])),
-          if (type == 'group')
+          if (type == 'group' || type == 'channel') ...[
             Card(
-              child: ExpansionTile(
-                leading: Icon(Icons.people_alt_outlined),
-                title: Text(trUi('اعضای گروه')),
-                subtitle: Text(trUi('برای دیدن پروفایل هر عضو روی نام او بزنید')),
-                children: members.take(50).map((m) {
-                  final p = (m['_profile'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
-                  final id = (m['user_id'] ?? p['id'] ?? '').toString();
-                  return ListTile(
-                    leading: avatar(p),
-                    title: Text('${p['display_name'] ?? p['username'] ?? 'کاربر'}'),
-                    subtitle: Text('${m['role'] ?? 'member'}'),
-                    trailing: Icon(Icons.chevron_left_rounded),
-                    onTap: id.isEmpty
-                        ? null
-                        : () => Navigator.push(
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Icon(type == 'group' ? Icons.groups_rounded : Icons.campaign_rounded, color: scheme.primary),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(type == 'group' ? 'اعضای گروه' : 'مشترکین کانال',
+                      style: const TextStyle(fontWeight: FontWeight.w900))),
+                    Text('${members.length}', style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w800)),
+                  ]),
+                  if (members.isEmpty)
+                    Padding(padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Text(type == 'group' ? 'هنوز عضوی نمایش داده نمی‌شود.' : 'هنوز مشترکی نمایش داده نمی‌شود.',
+                        style: TextStyle(color: scheme.onSurfaceVariant)))
+                  else ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 12,
+                      children: members.map((m) {
+                        final p = (m['_profile'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+                        final id = (m['user_id'] ?? '').toString();
+                        final label = (p['display_name'] ?? p['username'] ?? 'کاربر').toString();
+                        final role = (m['role'] ?? 'member').toString();
+                        final roleLabel = role == 'owner'
+                            ? (type == 'group' ? 'مالک' : 'مالک کانال')
+                            : role == 'admin'
+                                ? 'مدیر'
+                                : role == 'moderator' ? 'ناظر' : (type == 'group' ? 'عضو' : 'مشترک');
+                        return SizedBox(
+                          width: 76,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: id.isEmpty ? null : () => Navigator.push(
                               context,
                               MaterialPageRoute(
                                 builder: (_) => PublicUserProfilePage(profile: {...p, 'id': id}),
                               ),
                             ),
-                  );
-                }).toList(),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Column(children: [
+                                avatar(p, size: 42),
+                                const SizedBox(height: 4),
+                                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                                Text(roleLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 9, color: scheme.onSurfaceVariant)),
+                              ]),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                  if (canManageConversation)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        onPressed: _openConversationManagement,
+                        icon: const Icon(Icons.tune_rounded, size: 18),
+                        label: Text(type == 'group' ? 'مدیریت گروه' : 'مدیریت کانال'),
+                      ),
+                    ),
+                ]),
               ),
             ),
+          ],
+          Card(child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Icon(Icons.perm_media_outlined),
+                const SizedBox(width: 8),
+                Expanded(child: Text('رسانه‌ها و فایل‌های مشترک', style: const TextStyle(fontWeight: FontWeight.w900))),
+                IconButton(tooltip: 'جستجو در گفتگو', onPressed: () => showSearch(
+                  context: context, delegate: MessageSearchDelegate(widget.conversationId)),
+                  icon: const Icon(Icons.search_rounded)),
+              ]),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                _profileMediaChip(Icons.photo_library_rounded, 'عکس و ویدیو',
+                  sharedMessages.where((m) => ['image','video','gif'].contains('${m['message_type']}')).length, scheme),
+                _profileMediaChip(Icons.insert_drive_file_rounded, 'فایل‌ها',
+                  sharedMessages.where((m) => '${m['message_type']}' == 'file').length, scheme),
+                _profileMediaChip(Icons.graphic_eq_rounded, 'صدا و ویس',
+                  sharedMessages.where((m) => ['audio','voice'].contains('${m['message_type']}')).length, scheme),
+                _profileMediaChip(Icons.gif_box_rounded, 'گیف',
+                  sharedMessages.where((m) => '${m['message_type']}' == 'gif').length, scheme),
+                _profileMediaChip(Icons.link_rounded, 'لینک‌ها',
+                  sharedMessages.where((m) => RegExp(r'https?://|t\.me/|@[A-Za-z0-9_]{5,}').hasMatch('${m['body'] ?? ''}')).length, scheme),
+              ]),
+              const SizedBox(height: 10),
+              if (sharedMessages.isEmpty)
+                Text('هنوز رسانه یا فایلی در این گفتگو نیست.',
+                  style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12))
+              else ...sharedMessages.take(4).map((m) {
+                final type = '${m['message_type'] ?? 'text'}';
+                final body = '${m['body'] ?? ''}'.trim();
+                final icon = type == 'image' ? Icons.image_rounded :
+                    type == 'video' ? Icons.video_file_rounded :
+                    type == 'file' ? Icons.insert_drive_file_rounded :
+                    (type == 'audio' || type == 'voice') ? Icons.graphic_eq_rounded :
+                    type == 'gif' ? Icons.gif_box_rounded : Icons.link_rounded;
+                return ListTile(dense: true, contentPadding: EdgeInsets.zero,
+                  leading: Icon(icon, color: scheme.primary),
+                  title: Text(body.isEmpty ? (type == 'voice' ? 'پیام صوتی' : 'رسانه') : body,
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(type == 'text' ? 'پیام متنی' : type),
+                );
+              }),
+            ]),
+          )),
         ],
       ),
     );
@@ -9112,7 +11044,15 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
   Widget buildSuggestions(BuildContext context) => _results(context);
 
   Future<Map<String,dynamic>> _search(String value) async {
-    final q = value.trim();
+    // Remove PostgREST filter grammar characters before interpolating the
+    // value into the profile OR filter. Keep Persian/Arabic letters and
+    // normal username characters supported by GapResan.
+    var q = value
+        .trim()
+        .replaceAll(RegExp(r'[^A-Za-z0-9_\u0600-\u06FF\s-]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (q.length > 80) q = q.substring(0, 80);
     if (q.isEmpty) return {'messages': <Map<String,dynamic>>[], 'users': <Map<String,dynamic>>[], 'chats': <Map<String,dynamic>>[], 'public_chats': <Map<String,dynamic>>[]};
     final uid = supabase.auth.currentUser?.id;
     if (uid == null) return {'messages': <Map<String,dynamic>>[], 'users': <Map<String,dynamic>>[], 'chats': <Map<String,dynamic>>[], 'public_chats': <Map<String,dynamic>>[]};
@@ -9126,7 +11066,8 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
         'messages': <Map<String,dynamic>>[],
         'users': List<Map<String,dynamic>>.from(results[0] as List),
         'chats': <Map<String,dynamic>>[],
-        'public_chats': List<Map<String,dynamic>>.from(results[1] as List),
+        'public_chats': List<Map<String,dynamic>>.from(results[1] as List)
+            .map((c) => {...c, '_is_member': false}).toList(),
       };
     }
     final chatsFuture = supabase.from('conversations').select('id,type,title,avatar_url,created_at').inFilter('id', ids.toList()).or('title.ilike.%$q%,username.ilike.%$q%').limit(30).then((value) => value);
@@ -9140,7 +11081,9 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
         .then((value) => value);
     final results = await Future.wait<dynamic>([usersFuture, chatsFuture, messagesFuture, publicFuture]);
     final publicChats = List<Map<String,dynamic>>.from(results[3] as List)
-        .where((c) => !ids.contains(c['id'].toString())).toList();
+        .where((c) => !ids.contains(c['id'].toString()))
+        .map((c) => {...c, '_is_member': false})
+        .toList();
 
     // Search must follow the same deletion rules as the chat timeline. Without
     // this filter, messages removed "for me" could still appear in global search.
@@ -9185,22 +11128,65 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
   Future<void> _openPublicConversation(BuildContext context, Map<String,dynamic> row) async {
     final navigator = Navigator.of(context, rootNavigator: true);
     final messenger = ScaffoldMessenger.of(context);
+    final type = (row['type'] ?? 'group').toString();
+    final uid = supabase.auth.currentUser?.id;
     try {
-      final rawId = await supabase.rpc('join_public_conversation', params: {'p_username': row['username']});
+      // Make channel subscription an explicit action. A visitor must know that
+      // channel subscribers are read-only before they join.
+      if (type == 'channel' && uid != null && row['id'] != null) {
+        final existing = await supabase.from('conversation_members')
+            .select('user_id')
+            .eq('conversation_id', row['id'])
+            .eq('user_id', uid)
+            .maybeSingle();
+        if (existing == null) {
+          if (!context.mounted) return;
+          final accepted = await showDialog<bool>(
+            context: context,
+            builder: (dialog) => AlertDialog(
+              title: const Text('عضویت در کانال'),
+              content: const Text(
+                'شما هنوز مشترک این کانال نیستید. پس از عضویت می‌توانید پست‌ها را ببینید؛ انتشار پیام فقط برای مالک و مدیران کانال است.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialog, false),
+                  child: const Text('فعلاً نه'),
+                ),
+                FilledButton.icon(
+                  onPressed: () => Navigator.pop(dialog, true),
+                  icon: const Icon(Icons.notifications_active_outlined),
+                  label: const Text('عضویت در کانال'),
+                ),
+              ],
+            ),
+          ) ?? false;
+          if (!accepted || !context.mounted) return;
+        }
+      }
+
+      final rawId = await supabase.rpc('join_public_conversation', params: {
+        'p_username': row['username'],
+      });
       final id = rawId.toString();
-      final uid = supabase.auth.currentUser?.id;
       final membership = uid == null ? null : await supabase.from('conversation_members')
-          .select('user_id').eq('conversation_id', id).eq('user_id', uid).maybeSingle();
+          .select('user_id,role').eq('conversation_id', id).eq('user_id', uid).maybeSingle();
       if (membership == null) {
         close(context, null);
-        messenger.showSnackBar(SnackBar(content: Text(trUi('درخواست عضویت ثبت شد؛ پس از تأیید مدیر می‌توانید وارد شوید.'))));
+        messenger.showSnackBar(SnackBar(content: Text(
+          type == 'channel'
+              ? 'درخواست عضویت کانال ثبت شد؛ تا تأیید مدیریت فقط مشترک محسوب نمی‌شوید.'
+              : 'درخواست عضویت ثبت شد؛ پس از تأیید مدیر می‌توانید وارد شوید.',
+        )));
         return;
       }
-      final title = (row['title'] ?? row['username'] ?? 'گروه عمومی').toString();
+      final title = (row['title'] ?? row['username'] ?? 'گفتگو').toString();
       close(context, null);
       await navigator.push(MaterialPageRoute(builder: (_) => ChatPage(id: id, title: title)));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(trUi('باز کردن گروه عمومی ناموفق بود: ${_friendlyError(e.toString())}'))));
+      messenger.showSnackBar(SnackBar(content: Text(
+        trUi('باز کردن گفتگوی عمومی ناموفق بود: ${_friendlyError(e.toString())}'),
+      )));
     }
   }
 
@@ -9226,7 +11212,7 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
         return ListView(padding: const EdgeInsets.fromLTRB(8, 8, 8, 24), children: [
           if (users.isNotEmpty) ...[
             const _SearchSectionHeader(title: 'کاربران', icon: Icons.people_alt_rounded),
-            ...users.map((p) => ListTile(leading: _avatar(p), title: Row(children: [Flexible(child: Text((p['display_name'] ?? p['username'] ?? 'کاربر').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800))), if (p['is_verified'] == true) Padding(padding: EdgeInsets.only(right: 5), child: Icon(Icons.verified_rounded, size: 16, color: Color(0xFF2F9BFF))) ]), subtitle: Text((p['username'] ?? '').toString().isEmpty ? (p['bio'] ?? '').toString() : '@' + p['username'].toString()), onTap: () => close(context, {...p, '_kind': 'user'}))),
+            ...users.map((p) => ListTile(leading: _avatar(p), title: Row(children: [Flexible(child: Text((p['display_name'] ?? p['username'] ?? 'کاربر').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800))), if (p['is_verified'] == true) Padding(padding: const EdgeInsets.only(right: 5), child: AnimatedVerifiedBadge(size: 17)) ]), subtitle: Text((p['username'] ?? '').toString().isEmpty ? (p['bio'] ?? '').toString() : '@' + p['username'].toString()), onTap: () => close(context, {...p, '_kind': 'user'}))),
           ],
           if (chats.isNotEmpty) ...[
             const _SearchSectionHeader(title: 'گفتگوها', icon: Icons.forum_rounded),
@@ -9234,7 +11220,9 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
           ],
           if (publicChats.isNotEmpty) ...[
             const _SearchSectionHeader(title: 'گروه‌ها و کانال‌های عمومی', icon: Icons.public_rounded),
-            ...publicChats.map((c) { final type = (c['type'] ?? 'group').toString(); final url = (c['avatar_url'] ?? '').toString(); return ListTile(leading: CircleAvatar(backgroundImage: url.isNotEmpty ? NetworkImage(url) : null, child: url.isEmpty ? Icon(type == 'channel' ? Icons.campaign_rounded : Icons.groups_rounded) : null), title: Text((c['title'] ?? c['username'] ?? 'گروه عمومی').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800)), subtitle: Text('@${c['username'] ?? ''} • ${type == 'channel' ? 'کانال عمومی' : 'گروه عمومی'}'), trailing: Icon(Icons.arrow_forward_rounded), onTap: () => _openPublicConversation(context, c)); }),
+            ...publicChats.map((c) { final type = (c['type'] ?? 'group').toString(); final url = (c['avatar_url'] ?? '').toString(); return ListTile(leading: CircleAvatar(backgroundImage: url.isNotEmpty ? NetworkImage(url) : null, child: url.isEmpty ? Icon(type == 'channel' ? Icons.campaign_rounded : Icons.groups_rounded) : null), title: Text((c['title'] ?? c['username'] ?? 'گروه عمومی').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(type == 'channel'
+              ? '@${c['username'] ?? ''} • کانال عمومی • هنوز مشترک نیستید'
+              : '@${c['username'] ?? ''} • گروه عمومی'), trailing: Icon(Icons.arrow_forward_rounded), onTap: () => _openPublicConversation(context, c)); }),
           ],
           if (messages.isNotEmpty) ...[
             const _SearchSectionHeader(title: 'پیام‌ها', icon: Icons.chat_bubble_outline_rounded),
@@ -9246,92 +11234,36 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
   }
 }
 
-class _AmbientChatGlow extends StatefulWidget {
-  final bool enabled;
-  final Color primary;
-  const _AmbientChatGlow({required this.enabled, required this.primary});
+class _KeyboardInsetPadding extends StatefulWidget {
+  final Widget child;
+  final ValueChanged<double> onChanged;
+  const _KeyboardInsetPadding({required this.child, required this.onChanged});
 
   @override
-  State<_AmbientChatGlow> createState() => _AmbientChatGlowState();
+  State<_KeyboardInsetPadding> createState() => _KeyboardInsetPaddingState();
 }
 
-class _AmbientChatGlowState extends State<_AmbientChatGlow> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+class _KeyboardInsetPaddingState extends State<_KeyboardInsetPadding> {
+  double _bottomInset = 0;
 
   @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: Duration(seconds: 12),
-    );
-    if (widget.enabled) _controller.repeat(reverse: true);
-  }
-
-  @override
-  void didUpdateWidget(covariant _AmbientChatGlow oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.enabled && !_controller.isAnimating) {
-      _controller.repeat(reverse: true);
-    } else if (!widget.enabled && _controller.isAnimating) {
-      _controller.stop();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = MediaQuery.viewInsetsOf(context).bottom;
+    if ((next - _bottomInset).abs() > 1) {
+      _bottomInset = next;
+      widget.onChanged(next);
     }
   }
 
   @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    if (!widget.enabled) return const SizedBox.shrink();
-    return Positioned.fill(
-      child: IgnorePointer(
-        child: RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: _controller,
-            builder: (context, _) {
-              final t = Curves.easeInOutSine.transform(_controller.value);
-              return Stack(children: [
-                Positioned(
-                  top: -92 + (t * 38),
-                  right: -76 + (t * 28),
-                  width: 285,
-                  height: 285,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(colors: [
-                        widget.primary.withValues(alpha: .17),
-                        widget.primary.withValues(alpha: .055),
-                        Colors.transparent,
-                      ]),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  bottom: 54 + (t * 34),
-                  left: -96 + (t * 22),
-                  width: 300,
-                  height: 300,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(colors: [
-                        Color(0xFF36B8FF).withValues(alpha: .105),
-                        Color(0xFF36B8FF).withValues(alpha: .025),
-                        Colors.transparent,
-                      ]),
-                    ),
-                  ),
-                ),
-              ]);
-            },
-          ),
-        ),
-      ),
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return AnimatedPadding(
+      duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      padding: EdgeInsets.only(bottom: _bottomInset),
+      child: widget.child,
     );
   }
 }
@@ -9348,6 +11280,10 @@ class ChatPage extends StatefulWidget {
 }
 
 class _ChatPageState extends State<ChatPage> {
+  // Keep signed media URLs stable across rebuilds. Creating a new signed URL
+  // inside every FutureBuilder build caused repeated storage requests and
+  // made photos appear to reload while scrolling the chat.
+  final Map<String, ({Future<String?> future, DateTime expiresAt})> _attachmentUrlCache = {};
   List<Map<String, dynamic>> get _displayTimelineItems {
     final output = <Map<String, dynamic>>[];
     DateTime? previousDay;
@@ -9403,6 +11339,28 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  bool get _directPeerIsOnline {
+    final peer = profiles[_directPeerId];
+    final value = peer?['is_online'];
+    return value == true || value?.toString().toLowerCase() == 'true';
+  }
+
+  String get _directPeerPresenceLabel {
+    final peer = profiles[_directPeerId];
+    if (peer == null) return 'گفتگوی خصوصی';
+    if (_directPeerIsOnline) return 'آنلاین';
+    final rawLastSeen = peer['last_seen'];
+    final lastSeen = rawLastSeen == null
+        ? null
+        : DateTime.tryParse(rawLastSeen.toString())?.toLocal();
+    if (lastSeen == null) return 'گفتگوی خصوصی';
+    final elapsed = DateTime.now().difference(lastSeen);
+    if (elapsed.isNegative || elapsed.inMinutes < 1) return 'آخرین بازدید: به‌تازگی';
+    if (elapsed.inMinutes < 60) return 'آخرین بازدید: ${elapsed.inMinutes} دقیقه پیش';
+    if (elapsed.inHours < 24) return 'آخرین بازدید: ${elapsed.inHours} ساعت پیش';
+    return 'آخرین بازدید: ${_dateLabel(lastSeen.toIso8601String())}';
+  }
+
   Widget _dateSeparator(String label) {
     final scheme = Theme.of(context).colorScheme;
     return Center(
@@ -9419,6 +11377,50 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
   final text = TextEditingController();
+  Timer? _draftSaveTimer;
+  bool _restoringComposerDraft = false;
+
+  // پیش‌نویس هر گفتگو جداگانه روی همین دستگاه ذخیره می‌شود.
+  String get _composerDraftKey {
+    final uid = supabase.auth.currentUser?.id ?? 'guest';
+    return 'arad_chat_draft_v1_${uid}_${widget.id}';
+  }
+
+  void _scheduleComposerDraftSave() {
+    if (_restoringComposerDraft || _chatDisposed) return;
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = Timer(const Duration(milliseconds: 450), () async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final value = text.text;
+        if (value.trim().isEmpty) {
+          await prefs.remove(_composerDraftKey);
+        } else {
+          await prefs.setString(_composerDraftKey, value);
+        }
+      } catch (error) {
+        debugPrint('Composer draft save failed: $error');
+      }
+    });
+  }
+
+  Future<void> _restoreComposerDraft() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final draft = prefs.getString(_composerDraftKey);
+      if (!mounted || draft == null || draft.isEmpty || text.text.isNotEmpty) return;
+      _restoringComposerDraft = true;
+      text.value = TextEditingValue(
+        text: draft,
+        selection: TextSelection.collapsed(offset: draft.length),
+      );
+      _restoringComposerDraft = false;
+    } catch (error) {
+      _restoringComposerDraft = false;
+      debugPrint('Composer draft restore failed: $error');
+    }
+  }
+
   List<Map<String, dynamic>> messages = [];
   List<Map<String, dynamic>> callSessions = [];
   List<Map<String, dynamic>> timelineItems = [];
@@ -9429,24 +11431,106 @@ class _ChatPageState extends State<ChatPage> {
   RealtimeChannel? channel;
   final ScrollController _messagesScroll = ScrollController();
   final FocusNode _composerFocus = FocusNode();
-  final GlobalKey _latestMessageKey = GlobalKey();
   final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
+  static const int _chatPageSize = 120;
+  String? _olderCursorCreatedAt;
+  String? _olderCursorId;
+  int? _olderCursorSeq;
+  bool _historyExhausted = false;
+  bool _hasLoadedOlderPage = false;
+  bool _loadingOlderMessages = false;
   bool _didJumpToTargetMessage = false;
   bool _chatLoadInProgress = false;
   bool _chatLoadQueued = false;
   bool loading = true;
   bool _isSyncing = true;
+  bool _offlineMode = false;
   bool sending = false;
   bool _chatNotificationsMuted = false;
+  bool _enterToSend = false;
   Map<String, dynamic>? replyMessage;
   final AudioRecorder _voiceRecorder = AudioRecorder();
   final AudioPlayer _voicePlayer = AudioPlayer();
   bool recordingVoice = false;
   bool _voiceStarting = false;
   bool _voiceFinishing = false;
+  bool _chatDisposed = false;
   bool voiceLocked = false;
   bool voiceCancelArmed = false;
   String _chatType = 'direct';
+  bool _canManageConversation = false;
+  bool _canModerateConversation = false;
+  bool _chatTypeReady = false;
+  bool _groupOnlyAdminsCanPost = false;
+  String _channelMode = 'one_way';
+  ConversationAccess? _conversationAccess;
+  String? _lastSecureInviteUrl;
+  String? _lastSecureInviteId;
+  bool get _canReactInConversation => _chatType == 'direct' || _conversationAccess?.can('react') == true;
+  bool get _isConversationManager =>
+      _conversationAccess?.role == 'owner' || _conversationAccess?.role == 'admin';
+
+  bool get _canPostToConversation {
+    if (!_chatTypeReady) return false;
+    if (_chatType != 'group' && _chatType != 'channel') return true;
+    final access = _conversationAccess;
+    if (access == null) return false;
+    if (_isConversationManager) return true;
+
+    // Channel publishing is role-based, never inferred from two-way comments.
+    if (_chatType == 'channel') {
+      if (access.role != 'publisher') return false;
+      return access.can('send_messages') ||
+          access.can('send_media') ||
+          access.can('send_stickers_gifs');
+    }
+
+    return !_groupOnlyAdminsCanPost &&
+        (access.can('send_messages') || access.can('send_media') ||
+         access.can('send_stickers_gifs'));
+  }
+
+  bool get _canSendText {
+    if (!_chatTypeReady) return false;
+    if (_chatType != 'group' && _chatType != 'channel') return true;
+    final access = _conversationAccess;
+    if (access == null) return false;
+    if (_isConversationManager) return true;
+
+    if (_chatType == 'channel') {
+      return access.role == 'publisher' && access.can('send_messages');
+    }
+    if (_groupOnlyAdminsCanPost) return false;
+    return access.can('send_messages');
+  }
+
+  bool get _canSendMedia {
+    if (!_chatTypeReady) return false;
+    if (_chatType != 'group' && _chatType != 'channel') return true;
+    final access = _conversationAccess;
+    if (access == null) return false;
+    if (_isConversationManager) return true;
+
+    if (_chatType == 'channel') {
+      return access.role == 'publisher' && access.can('send_media');
+    }
+    if (_groupOnlyAdminsCanPost) return false;
+    return access.can('send_media');
+  }
+
+  bool get _canSendStickersGifs {
+    if (!_chatTypeReady) return false;
+    if (_chatType != 'group' && _chatType != 'channel') return true;
+    final access = _conversationAccess;
+    if (access == null) return false;
+    if (_isConversationManager) return true;
+
+    if (_chatType == 'channel') {
+      return access.role == 'publisher' && access.can('send_media');
+    }
+    if (_groupOnlyAdminsCanPost) return false;
+    return access.can('send_stickers_gifs');
+  }
   String? _localChatTitle;
   String _groupAvatarUrl = '';
   String _directPeerId = '';
@@ -9466,23 +11550,550 @@ class _ChatPageState extends State<ChatPage> {
   bool _keepLatestVisibleOnKeyboard = false;
   final Set<String> _locallyHiddenMessageIds = <String>{};
   bool _localHiddenIdsLoaded = false;
+  final List<Map<String, dynamic>> _offlineOutbox = <Map<String, dynamic>>[];
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  bool _flushingOutbox = false;
+  bool _peerTyping = false;
+  bool _localTypingActive = false;
+  Timer? _typingStopTimer;
+  Timer? _typingExpiryTimer;
+  String? _chatBackgroundImageData;
+  Uint8List? _chatBackgroundImageBytes;
+  ImageProvider? _chatBackgroundImage;
+
+  ImageProvider? _resolvedChatBackgroundImage() {
+    final path = appTheme.backgroundImagePath;
+    final bytes = appTheme.backgroundImageBytes;
+    if (path == null || path.isEmpty || bytes == null || bytes.isEmpty) {
+      _chatBackgroundImageData = null;
+      _chatBackgroundImageBytes = null;
+      _chatBackgroundImage = null;
+      return null;
+    }
+
+    // The local wallpaper file can finish loading after the chat route has
+    // already built. Cache by both path AND byte-buffer identity, otherwise a
+    // null provider cached for the same path hides the image until navigation.
+    if (path != _chatBackgroundImageData ||
+        !identical(bytes, _chatBackgroundImageBytes)) {
+      try {
+        _chatBackgroundImageData = path;
+        _chatBackgroundImageBytes = bytes;
+        _chatBackgroundImage = MemoryImage(bytes);
+      } catch (error) {
+        debugPrint('Chat wallpaper load failed: $error');
+        _chatBackgroundImageData = path;
+        _chatBackgroundImageBytes = bytes;
+        _chatBackgroundImage = null;
+      }
+    }
+    return _chatBackgroundImage;
+  }
+
+  String get _offlineOutboxKey {
+    final uid = supabase.auth.currentUser?.id ?? 'guest';
+    return 'arad_message_outbox_v1_${uid}_${widget.id}';
+  }
+
+  String _newClientMessageId() {
+    final random = math.Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  Future<void> _persistOfflineOutbox() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_offlineOutboxKey, jsonEncode(_offlineOutbox));
+    } catch (error) {
+      debugPrint('Offline message queue persistence failed: $error');
+    }
+  }
+
+  Future<void> _restoreOfflineOutbox() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_offlineOutboxKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      _offlineOutbox
+        ..clear()
+        ..addAll(decoded.whereType<Map>().map((row) => Map<String, dynamic>.from(row)));
+      if (!mounted || _offlineOutbox.isEmpty) return;
+      final knownIds = messages.map((m) => '${m['id']}').toSet();
+      final knownClientIds = messages
+          .map((m) => m['client_message_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      final pending = _offlineOutbox.where((item) {
+        final clientId = item['client_message_id']?.toString() ?? '';
+        return !knownIds.contains('pending-$clientId') &&
+            !knownClientIds.contains(clientId);
+      }).map((item) {
+        return <String, dynamic>{
+          'id': 'pending-${item['client_message_id']}',
+          'conversation_id': widget.id,
+          'sender_id': item['sender_id'],
+          'body': item['body'],
+          'message_type': 'text',
+          'reply_to': item['reply_to'],
+          'created_at': item['created_at'],
+          'client_message_id': item['client_message_id'],
+          '__pending': true,
+          '__queued': true,
+        };
+      }).toList();
+      if (pending.isNotEmpty) {
+        setState(() {
+          messages = [...messages, ...pending];
+          timelineItems = [...timelineItems, ...pending.map((m) => <String, dynamic>{...m, '__kind': 'message'})]
+            ..sort((a, b) {
+              final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+              final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+              return ad.compareTo(bd);
+            });
+          loading = false;
+        });
+      }
+    } catch (error) {
+      debugPrint('Offline message queue restore failed: $error');
+    }
+  }
+
+  Future<void> _deliverOfflineMessage(Map<String, dynamic> item) async {
+    if (!_canSendText) throw StateError('مجوز ارسال پیام متنی در این گفتگو فعال نیست.');
+    final clientId = item['client_message_id']?.toString() ?? '';
+    if (clientId.isEmpty) return;
+    final payload = <String, dynamic>{
+      'conversation_id': widget.id,
+      'sender_id': item['sender_id'],
+      'body': item['body'],
+      'message_type': 'text',
+      'reply_to': item['reply_to'],
+      'client_message_id': clientId,
+    };
+    Map<String, dynamic> saved;
+    try {
+      saved = Map<String, dynamic>.from(await supabase.from('messages')
+          .insert(payload).select().single().timeout(const Duration(seconds: 15)));
+    } catch (_) {
+      // A timed-out insert may already have committed. Resolve by the unique
+      // client ID instead of retrying with a second server-side message.
+      final existing = await supabase.from('messages')
+          .select()
+          .eq('conversation_id', widget.id)
+          .eq('sender_id', item['sender_id'])
+          .eq('client_message_id', clientId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
+      if (existing == null) rethrow;
+      saved = Map<String, dynamic>.from(existing);
+    }
+    _offlineOutbox.removeWhere((entry) => entry['client_message_id'] == clientId);
+    await _persistOfflineOutbox();
+    if (!mounted) return;
+    setState(() {
+      messages = [
+        ...messages.where((m) => '${m['id']}' != 'pending-$clientId' && '${m['id']}' != '${saved['id']}'),
+        saved,
+      ];
+      timelineItems = [
+        ...timelineItems.where((m) => '${m['id']}' != 'pending-$clientId' && '${m['id']}' != '${saved['id']}'),
+        {...saved, '__kind': 'message'},
+      ]..sort(_compareTimelineItems);
+      messages.sort(_compareChatMessages);
+    });
+    unawaited(_saveCachedChat(messages));
+  }
+
+  /// Inserts a non-text message with the same idempotency contract as the
+  /// offline text outbox. If the response is lost after the database commits,
+  /// resolve the original row by client_message_id instead of creating a copy.
+  Future<Map<String, dynamic>> _insertChatMessage({
+    required String body,
+    required String messageType,
+    String? replyTo,
+    String? conversationId,
+    String? clientMessageId,
+  }) async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) throw StateError('برای ارسال پیام باید وارد حساب شوید.');
+    final targetConversationId = conversationId ?? widget.id;
+    if (targetConversationId == widget.id &&
+        (!_canPostToConversation ||
+         ((messageType.toLowerCase() == 'text' || messageType.toLowerCase() == 'system') && !_canSendText) ||
+         (const {'sticker','stickers','gif','giphy','animation'}.contains(messageType.toLowerCase()) && !_canSendStickersGifs) ||
+         (!const {'text','system','sticker','stickers','gif','giphy','animation'}.contains(messageType.toLowerCase()) && !_canSendMedia))) {
+      throw StateError('مجوز ارسال این نوع پیام در این گفتگو فعال نیست.');
+    }
+    final clientId = clientMessageId ?? _newClientMessageId();
+    final payload = <String, dynamic>{
+      'conversation_id': targetConversationId,
+      'sender_id': uid,
+      'body': body,
+      'message_type': messageType,
+      'reply_to': replyTo,
+      'client_message_id': clientId,
+    };
+    try {
+      return Map<String, dynamic>.from(
+        await supabase.from('messages').insert(payload).select().single()
+            .timeout(const Duration(seconds: 15)),
+      );
+    } catch (error, stackTrace) {
+      try {
+        final existing = await supabase.from('messages')
+            .select()
+            .eq('conversation_id', targetConversationId)
+            .eq('sender_id', uid)
+            .eq('client_message_id', clientId)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 8));
+        if (existing != null) return Map<String, dynamic>.from(existing);
+      } catch (_) {
+        // Preserve the original insert error if the reconciliation read fails.
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  Future<void> _flushOfflineOutbox() async {
+    if (_flushingOutbox || _offlineOutbox.isEmpty || !mounted) return;
+    _flushingOutbox = true;
+    try {
+      final connectivity = await Connectivity().checkConnectivity();
+      if (connectivity.contains(ConnectivityResult.none)) return;
+      for (final item in List<Map<String, dynamic>>.from(_offlineOutbox)) {
+        if (!mounted) break;
+        try {
+          await _deliverOfflineMessage(item);
+        } catch (error) {
+          if (_isPermanentMessageWriteError(error)) {
+            final clientId = item['client_message_id']?.toString() ?? '';
+            _offlineOutbox.removeWhere((entry) => entry['client_message_id'] == clientId);
+            try { await _persistOfflineOutbox(); } catch (_) {}
+            if (mounted && clientId.isNotEmpty) {
+              setState(() {
+                messages = messages.where((m) => '${m['id']}' != 'pending-$clientId').toList();
+                timelineItems = timelineItems.where((m) => '${m['id']}' != 'pending-$clientId').toList();
+              });
+              showMsg(context, 'ارسال پیام رد شد: ${_messageWriteErrorText(error)}');
+            }
+          } else {
+            debugPrint('Queued message remains pending for retry: $error');
+          }
+          break;
+        }
+      }
+    } catch (error) {
+      debugPrint('Offline outbox sync deferred: $error');
+    } finally {
+      _flushingOutbox = false;
+    }
+  }
+
+
+  Widget _offlineModeBanner() {
+    final scheme = Theme.of(context).colorScheme;
+    final hasCachedHistory = messages.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+      child: Material(
+        color: scheme.surface.withValues(alpha: .88),
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
+            children: [
+              Icon(Icons.cloud_off_rounded, size: 18, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  hasCachedHistory
+                      ? 'حالت آفلاین؛ پیام‌های ذخیره‌شده نمایش داده می‌شوند.'
+                      : 'آفلاین هستید؛ سابقهٔ این گفتگو هنوز روی این دستگاه ذخیره نشده است.',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _offlineQueueBanner() {
+    final count = _offlineOutbox.length;
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      child: Material(
+        color: scheme.tertiaryContainer.withValues(alpha: .72),
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 6, 5),
+          child: Row(
+            children: [
+              Icon(Icons.cloud_upload_outlined, size: 19, color: scheme.onTertiaryContainer),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  count == 1
+                      ? '۱ پیام در صف ارسال است؛ پس از اتصال ارسال می‌شود.'
+                      : '$count پیام در صف ارسال است؛ پس از اتصال ارسال می‌شوند.',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: scheme.onTertiaryContainer, fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _flushingOutbox ? null : _flushOfflineOutbox,
+                icon: _flushingOutbox
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.sync_rounded, size: 17),
+                label: const Text('تلاش دوباره'),
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: scheme.onTertiaryContainer, padding: const EdgeInsets.symmetric(horizontal: 8)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
 
   void _onMessagesScroll() {
     if (!_messagesScroll.hasClients || !mounted) return;
-    final distance = _messagesScroll.position.maxScrollExtent - _messagesScroll.position.pixels;
+    final position = _messagesScroll.position;
+    final distance = position.maxScrollExtent - position.pixels;
     final show = distance > 220;
     if (show != _showJumpToLatest) setState(() => _showJumpToLatest = show);
+    // Once the user deliberately scrolls away from the latest message, never
+    // let a keyboard-inset correction drag the timeline back to the bottom.
+    if (_lastKeyboardInset > 0 && distance > 120 &&
+        _keepLatestVisibleOnKeyboard) {
+      _keepLatestVisibleOnKeyboard = false;
+      _keyboardScrollTimer?.cancel();
+    }
+    if (position.pixels <= 72 &&
+        !_historyExhausted &&
+        !_loadingOlderMessages &&
+        (ChatCoreFeatureFlags.messageSequenceV1
+            ? _olderCursorSeq != null
+            : _olderCursorCreatedAt != null && _olderCursorId != null)) {
+      unawaited(_loadOlderMessages());
+    }
   }
 
+  Future<void> _loadOlderMessages() async {
+    if (!mounted || _loadingOlderMessages || _historyExhausted ||
+        (ChatCoreFeatureFlags.messageSequenceV1
+            ? _olderCursorSeq == null
+            : _olderCursorCreatedAt == null || _olderCursorId == null) ||
+        messages.isEmpty) return;
+    final cursorTime = _olderCursorCreatedAt;
+    final cursorId = _olderCursorId;
+    final cursorSeq = _olderCursorSeq;
+    final previousMaxExtent = _messagesScroll.hasClients
+        ? _messagesScroll.position.maxScrollExtent : 0.0;
+    setState(() => _loadingOlderMessages = true);
+    var rawRows = <Map<String, dynamic>>[];
+    try {
+      final dynamic baseQuery = supabase.from('messages')
+          .select()
+          .eq('conversation_id', widget.id)
+          .isFilter('deleted_at', null);
+      final dynamic pageQuery = ChatCoreFeatureFlags.messageSequenceV1 && cursorSeq != null
+          ? baseQuery.lt('seq', cursorSeq).order('seq', ascending: false)
+          : baseQuery
+              .or('created_at.lt.$cursorTime,and(created_at.eq.$cursorTime,id.lt.$cursorId)')
+              .order('created_at', ascending: false)
+              .order('id', ascending: false);
+      final response = await pageQuery
+          .limit(_chatPageSize)
+          .timeout(const Duration(seconds: 12));
+      rawRows = List<Map<String, dynamic>>.from(response as List);
+      if (rawRows.isNotEmpty) {
+        _olderCursorCreatedAt = rawRows.last['created_at']?.toString();
+        _olderCursorId = rawRows.last['id']?.toString();
+        _olderCursorSeq = (rawRows.last['seq'] as num?)?.toInt();
+      }
+      _historyExhausted = rawRows.length < _chatPageSize;
+      final knownIds = messages.map((row) => '${row['id']}').toSet();
+      var older = rawRows.reversed.where((row) =>
+          row['id'] != null &&
+          !knownIds.contains('${row['id']}') &&
+          !_locallyHiddenMessageIds.contains('${row['id']}') &&
+          row['deleted_at'] == null).toList();
+
+      final uid = supabase.auth.currentUser?.id;
+      if (uid != null && older.isNotEmpty) {
+        try {
+          final deletedRows = await supabase.from('message_user_deletions')
+              .select('message_id')
+              .eq('user_id', uid)
+              .inFilter('message_id', older.map((row) => row['id']).toList())
+              .timeout(const Duration(seconds: 5));
+          final hiddenIds = {
+            for (final row in List<Map<String, dynamic>>.from(deletedRows))
+              '${row['message_id']}'
+          };
+          if (hiddenIds.isNotEmpty) {
+            _locallyHiddenMessageIds.addAll(hiddenIds);
+            older.removeWhere((row) => hiddenIds.contains('${row['id']}'));
+            try {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setStringList(_hiddenMessageIdsKey, _locallyHiddenMessageIds.toList());
+            } catch (_) {}
+          }
+        } catch (error) {
+          debugPrint('Older message deletion markers unavailable: $error');
+        }
+      }
+
+      if (older.isNotEmpty) {
+        final ids = older.map((row) => '${row['id']}').toList();
+        final senderIds = older.map((row) => '${row['sender_id'] ?? ''}')
+            .where((id) => id.isNotEmpty).toSet().toList();
+        final metadata = await Future.wait<dynamic>([
+          supabase.from('message_attachments')
+              .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms')
+              .inFilter('message_id', ids).timeout(const Duration(seconds: 5))
+              .then<dynamic>((value) => value).catchError((_) => <Map<String, dynamic>>[]),
+          supabase.from('message_reactions')
+              .select('message_id,user_id,reaction,created_at')
+              .inFilter('message_id', ids).timeout(const Duration(seconds: 5))
+              .then<dynamic>((value) => value).catchError((_) => <Map<String, dynamic>>[]),
+          supabase.from('message_read_receipts')
+              .select('message_id,reader_id,read_at')
+              .inFilter('message_id', ids).timeout(const Duration(seconds: 5))
+              .then<dynamic>((value) => value).catchError((_) => <Map<String, dynamic>>[]),
+          if (senderIds.isNotEmpty)
+            supabase.from('profiles')
+                .select('id,display_name,username,avatar_url,is_online,last_seen')
+                .inFilter('id', senderIds).timeout(const Duration(seconds: 5))
+                .then<dynamic>((value) => value).catchError((_) => <Map<String, dynamic>>[])
+          else
+            Future<dynamic>.value(<Map<String, dynamic>>[]),
+        ]);
+        final nextAttachments = <String, Map<String, dynamic>>{};
+        for (final row in List<Map<String, dynamic>>.from(metadata[0] as List)) {
+          nextAttachments['${row['message_id']}'] = row;
+        }
+        final nextReactions = <String, List<Map<String, dynamic>>>{};
+        for (final row in List<Map<String, dynamic>>.from(metadata[1] as List)) {
+          nextReactions.putIfAbsent('${row['message_id']}', () => []).add(row);
+        }
+        final nextReceipts = <String, List<Map<String, dynamic>>>{};
+        for (final row in List<Map<String, dynamic>>.from(metadata[2] as List)) {
+          nextReceipts.putIfAbsent('${row['message_id']}', () => []).add(row);
+        }
+        final nextProfiles = <String, Map<String, dynamic>>{
+          for (final row in List<Map<String, dynamic>>.from(metadata[3] as List))
+            '${row['id']}': row,
+        };
+        if (!mounted) return;
+        setState(() {
+          messages = [...older, ...messages]..sort(_compareChatMessages);
+          timelineItems = [
+            ...older.map((row) => <String, dynamic>{...row, '__kind': 'message'}),
+            ...timelineItems,
+          ]..sort(_compareTimelineItems);
+          attachments.addAll(nextAttachments);
+          reactions.addAll(nextReactions);
+          readReceipts.addAll(nextReceipts);
+          profiles = {...profiles, ...nextProfiles};
+          _hasLoadedOlderPage = true;
+          _loadingOlderMessages = false;
+        });
+        unawaited(_saveCachedChat(messages));
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_messagesScroll.hasClients) return;
+          final position = _messagesScroll.position;
+          final addedExtent = position.maxScrollExtent - previousMaxExtent;
+          final target = (position.pixels + addedExtent)
+              .clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
+          if ((position.pixels - target).abs() > 1) _messagesScroll.jumpTo(target);
+        });
+      } else if (mounted) {
+        setState(() => _loadingOlderMessages = false);
+        if (rawRows.length >= _chatPageSize && !_historyExhausted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _messagesScroll.hasClients &&
+                _messagesScroll.position.pixels <= 72) {
+              unawaited(_loadOlderMessages());
+            }
+          });
+        }
+      }
+    } catch (error) {
+      debugPrint('Loading older chat messages failed: $error');
+      if (mounted) {
+        setState(() => _loadingOlderMessages = false);
+        showMsg(context, 'پیام‌های قدیمی‌تر بارگذاری نشدند؛ دوباره کمی بعد تلاش کنید.');
+      }
+    }
+  }
+
+  int _compareChatMessages(Map<String, dynamic> a, Map<String, dynamic> b) =>
+      ChatMessageOrdering.compareMessages(
+        a,
+        b,
+        preferSequence: ChatCoreFeatureFlags.messageSequenceV1,
+      );
+
+  int _compareTimelineItems(Map<String, dynamic> a, Map<String, dynamic> b) =>
+      ChatMessageOrdering.compareTimelineItems(
+        a,
+        b,
+        preferSequence: ChatCoreFeatureFlags.messageSequenceV1,
+      );
+
   void _onComposerFocus() {
-    // Preserve the current reading position when the keyboard opens.
+    // Focus changes are discrete; let only these events rebuild the chat shell.
+    // Keyboard animation frames are handled by _KeyboardInsetPadding below.
+    if (mounted) setState(() {});
+  }
+
+  void _onKeyboardInsetChanged(double keyboardInset) {
+    if ((keyboardInset - _lastKeyboardInset).abs() <= 1) return;
+    final keyboardJustOpened = _lastKeyboardInset <= 0 && keyboardInset > 0;
+    if (keyboardJustOpened && _messagesScroll.hasClients) {
+      final position = _messagesScroll.position;
+      _keepLatestVisibleOnKeyboard = position.maxScrollExtent - position.pixels < 110;
+    }
+    _lastKeyboardInset = keyboardInset;
+    if (keyboardInset <= 0) {
+      _keyboardScrollTimer?.cancel();
+      _keepLatestVisibleOnKeyboard = false;
+    } else if (_keepLatestVisibleOnKeyboard) {
+      _scheduleKeyboardScroll();
+    }
   }
 
   void _scheduleKeyboardScroll() {
     if (!_keepLatestVisibleOnKeyboard) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    // Android animates the IME inset over several frames. Debounce until the
+    // viewport has settled, then make one short animated correction. Repeated
+    // jumpTo calls during every inset frame were causing the timeline to snap.
+    _keyboardScrollTimer?.cancel();
+    _keyboardScrollTimer = Timer(const Duration(milliseconds: 90), () {
       if (!mounted || !_composerFocus.hasFocus || !_messagesScroll.hasClients) return;
-      _messagesScroll.jumpTo(_messagesScroll.position.maxScrollExtent);
+      final position = _messagesScroll.position;
+      if (!position.hasContentDimensions) return;
+      final target = position.maxScrollExtent;
+      if ((position.pixels - target).abs() < 2) return;
+      _messagesScroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOutCubic,
+      );
     });
   }
 
@@ -9494,44 +12105,38 @@ class _ChatPageState extends State<ChatPage> {
 
   void _scrollToLatestForKeyboard() {
     if (!mounted || !_messagesScroll.hasClients) return;
-    final position = _messagesScroll.position;
-    if (!position.hasContentDimensions) return;
-
-    // First make the actual last bubble visible. This is more reliable than
-    // relying only on maxScrollExtent while Android is animating the IME.
-    final latestContext = _latestMessageKey.currentContext;
-    if (_lastKeyboardInset > 0 && latestContext != null) {
-      Scrollable.ensureVisible(
-        latestContext,
-        alignment: 1.0,
-        duration: Duration(milliseconds: 120),
-        curve: Curves.easeOutCubic,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-      );
-    }
-
-    final target = position.maxScrollExtent;
-    if ((position.pixels - target).abs() < 2) return;
-    // After the keyboard resize settles, force the list to its real bottom.
-    // The extra bottom padding keeps the final bubble above the composer/IME.
-    if (_lastKeyboardInset > 0) {
-      position.jumpTo(target);
-    } else {
-      position.animateTo(
-        target,
-        duration: Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-      );
+    // Only follow the latest message if the user was already near the bottom
+    // when the keyboard opened. Never pull someone back down while they read
+    // older messages.
+    if (_lastKeyboardInset > 0 && _keepLatestVisibleOnKeyboard) {
+      _scheduleKeyboardScroll();
     }
   }
 
-  Future<String?> _attachmentUrl(String path) async {
-    if (path.isEmpty) return null;
-    try {
-      return await supabase.storage.from('chat-media').createSignedUrl(path, 3600);
-    } catch (_) {
-      return null;
-    }
+  Future<String?> _attachmentUrl(String path) {
+    if (path.isEmpty) return Future<String?>.value(null);
+    final now = DateTime.now();
+    final cached = _attachmentUrlCache[path];
+    if (cached != null && cached.expiresAt.isAfter(now)) return cached.future;
+
+    late final Future<String?> future;
+    future = () async {
+      try {
+        return await supabase.storage.from('chat-media')
+            .createSignedUrl(path, 3600)
+            .timeout(const Duration(seconds: 12));
+      } catch (error) {
+        debugPrint('Chat attachment URL failed: $error');
+        _attachmentUrlCache.remove(path);
+        return null;
+      }
+    }();
+    // Refresh before the signed URL's one-hour expiry.
+    _attachmentUrlCache[path] = (
+      future: future,
+      expiresAt: now.add(const Duration(minutes: 50)),
+    );
+    return future;
   }
 
   Future<void> _playAttachment(String messageId) async {
@@ -9563,13 +12168,21 @@ class _ChatPageState extends State<ChatPage> {
         insetPadding: const EdgeInsets.all(12),
         child: GestureDetector(
           onTap: () => Navigator.pop(dialogContext),
-          child: InteractiveViewer(minScale: .8, maxScale: 4, child: ClipRRect(borderRadius: BorderRadius.circular(18), child: Image.network(url, fit: BoxFit.contain))),
+          child: InteractiveViewer(minScale: .8, maxScale: 4, child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: Image.network(url, cacheWidth: 1400, filterQuality: FilterQuality.medium,
+              fit: BoxFit.contain, gaplessPlayback: true,
+              errorBuilder: (_, __, ___) => const Center(
+                child: Icon(Icons.broken_image_rounded, size: 64, color: Colors.white70),
+              ),
+            ),
+          )),
         ),
       ),
     );
   }
 
-  Widget _voicePlayButton(String messageId) {
+  Widget _voicePlayButton(String messageId, {required bool mine}) {
     final a = attachments[messageId];
     final durationMs = (a?['duration_ms'] as num?)?.toInt() ?? 0;
     final path = a?['storage_path']?.toString() ?? '';
@@ -9578,7 +12191,7 @@ class _ChatPageState extends State<ChatPage> {
     }
     return VoiceMessagePlayer(
       initialDurationMs: durationMs,
-      mine: false,
+      mine: mine,
       mimeType: (a?['mime_type'] ?? 'audio/mp4').toString(),
       loadAudio: () async {
         final bytes = await supabase.storage.from('chat-media').download(path);
@@ -9713,25 +12326,59 @@ class _ChatPageState extends State<ChatPage> {
     });
   }
 
-  String get _notificationPreferenceKey {
-    final uid = supabase.auth.currentUser?.id ?? 'guest';
-    return 'chat_notifications_muted_${uid}_${widget.id}';
+  Future<void> _loadChatNotificationPreference() async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    try {
+      final row = await supabase.from('chat_mutes')
+          .select('muted_until')
+          .eq('user_id', uid)
+          .eq('conversation_id', widget.id)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 5));
+      final until = DateTime.tryParse('${row?['muted_until'] ?? ''}');
+      final muted = row != null && (until == null || until.isAfter(DateTime.now().toUtc()));
+      if (mounted) setState(() => _chatNotificationsMuted = muted);
+    } catch (e) {
+      debugPrint('Chat notification preference load failed: $e');
+    }
   }
 
-  Future<void> _loadChatNotificationPreference() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (mounted) setState(() => _chatNotificationsMuted = prefs.getBool(_notificationPreferenceKey) ?? false);
+  Future<void> _loadChatComposerPreference() async {
+    try {
+      final settings = await loadUserSettings().timeout(const Duration(seconds: 5));
+      if (!mounted) return;
+      setState(() => _enterToSend = settings['enter_to_send'] == true);
+    } catch (error) {
+      // A settings fetch failure must not block chat entry or message sending.
+      debugPrint('Chat composer preference load failed: $error');
+    }
   }
 
   Future<void> _toggleChatNotifications() async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
     final next = !_chatNotificationsMuted;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_notificationPreferenceKey, next);
-    if (!mounted) return;
-    setState(() => _chatNotificationsMuted = next);
-    showMsg(context, next
-        ? 'اعلان‌های این گفتگو در این دستگاه بی‌صدا شد.'
-        : 'اعلان‌های این گفتگو دوباره روشن شد.');
+    try {
+      if (next) {
+        await supabase.from('chat_mutes').upsert({
+          'user_id': uid,
+          'conversation_id': widget.id,
+          'muted_until': null,
+        }, onConflict: 'user_id,conversation_id');
+      } else {
+        await supabase.from('chat_mutes').delete()
+            .eq('user_id', uid)
+            .eq('conversation_id', widget.id);
+      }
+      if (!mounted) return;
+      setState(() => _chatNotificationsMuted = next);
+      showMsg(context, next
+          ? 'اعلان‌های این گفتگو در همه دستگاه‌های حساب بی‌صدا شد.'
+          : 'اعلان‌های این گفتگو دوباره فعال شد.');
+    } catch (e) {
+      if (mounted) showMsg(context, 'ذخیره تنظیم اعلان ناموفق بود: ${_friendlyError(e.toString())}');
+    }
   }
 
   Future<void> _copyChatUsername() async {
@@ -9766,9 +12413,43 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _loadChatType() async {
     try {
-      final r = await supabase.from('conversations').select('type').eq('id', widget.id).maybeSingle();
-      if (mounted) setState(() { _chatType = (r?['type'] ?? 'direct').toString(); });
-    } catch (_) {}
+      final r = await supabase.from('conversations')
+          .select('type,only_admins_can_post,channel_mode').eq('id', widget.id).maybeSingle()
+          .timeout(const Duration(seconds: 6));
+      if (!mounted || r == null) return;
+      final resolvedType = (r['type'] ?? 'direct').toString();
+      setState(() {
+        _chatType = resolvedType;
+        _groupOnlyAdminsCanPost = resolvedType == 'group' && r['only_admins_can_post'] == true;
+        _channelMode = resolvedType == 'channel' ? (r['channel_mode'] ?? 'one_way').toString() : 'one_way';
+        _canManageConversation = false;
+        _canModerateConversation = false;
+        _conversationAccess = null;
+        _chatTypeReady = false;
+      });
+      if (resolvedType != 'group' && resolvedType != 'channel') {
+        if (mounted) setState(() { _groupOnlyAdminsCanPost = false; _chatTypeReady = true; });
+        return;
+      }
+      final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
+      if (mounted) setState(() {
+        _conversationAccess = access;
+        _chatType = access.type;
+        _canManageConversation = access.isManager;
+        _canModerateConversation = access.can('add_members') || access.can('remove_members') || access.can('ban_members') || access.can('mute_members');
+        _chatTypeReady = true;
+      });
+    } catch (error) {
+      debugPrint('Chat type/management access could not be resolved: $error');
+      if (mounted) setState(() {
+        _canManageConversation = false;
+        _canModerateConversation = false;
+        _conversationAccess = null;
+        _groupOnlyAdminsCanPost = false;
+        _channelMode = 'one_way';
+        _chatTypeReady = false;
+      });
+    }
   }
 
   String get _chatCacheKey {
@@ -9841,13 +12522,17 @@ class _ChatPageState extends State<ChatPage> {
           m['deleted_at'] == null &&
           m['__kind'] != 'system' &&
           m['__kind'] != 'call').toList();
-      await prefs.setString(_chatCacheKey, jsonEncode(cacheable.take(120).toList()));
+      final recentCache = cacheable.length > _chatPageSize
+          ? cacheable.sublist(cacheable.length - _chatPageSize)
+          : cacheable;
+      await prefs.setString(_chatCacheKey, jsonEncode(recentCache));
     } catch (_) {
       // Cache is an optimization; the server remains the source of truth.
     }
   }
 
   Future<void> load() async {
+    final previouslyLoadedMessages = List<Map<String, dynamic>>.from(messages);
     // Serialize refreshes triggered by sends, Realtime and screen lifecycle.
     // A burst queues at most one follow-up refresh instead of racing state writes.
     if (_chatLoadInProgress) {
@@ -9858,6 +12543,29 @@ class _ChatPageState extends State<ChatPage> {
     final stickToBottom = !_messagesScroll.hasClients || (_messagesScroll.position.maxScrollExtent - _messagesScroll.position.pixels < 80);
     await _ensureLocalHiddenIds();
     await _restoreCachedChat();
+    await _restoreOfflineOutbox();
+    try {
+      final connectivityState = await Connectivity().checkConnectivity();
+      final offline = connectivityState.contains(ConnectivityResult.none);
+      if (mounted && _offlineMode != offline) setState(() => _offlineMode = offline);
+      if (offline) {
+        if (mounted) {
+          setState(() { loading = false; _isSyncing = false; });
+          if (messages.isEmpty) {
+            showMsg(context, 'برای دریافت سابقهٔ این گفتگو، اتصال اینترنت لازم است؛ گفتگوهای ذخیره‌شده در حالت آفلاین باز می‌شوند.');
+          }
+        }
+        // This offline exit happens before the network-sync try/finally below.
+        // Release the serialized-load guard here so reconnecting can start a
+        // fresh sync instead of leaving every later load queued forever.
+        _chatLoadInProgress = false;
+        _chatLoadQueued = false;
+        return;
+      }
+    } catch (connectivityError) {
+      // A connectivity plugin error must not block a normal server refresh.
+      debugPrint('Connectivity preflight unavailable; continuing chat sync: $connectivityError');
+    }
     if (mounted) setState(() { _isSyncing = true; loading = messages.isEmpty; });
     try {
       // Conversation metadata and recent messages are independent reads.
@@ -9867,13 +12575,20 @@ class _ChatPageState extends State<ChatPage> {
       // still load instead of the whole chat failing before its bubbles render.
       // Start history and metadata together. The first visible messages should
       // never wait for a slower optional conversation-header request.
-      final messageRowsFuture = supabase.from('messages')
-          .select()
-          .eq('conversation_id', widget.id)
-          .isFilter('deleted_at', null)
-          .order('created_at', ascending: false)
-          .limit(120)
-          .timeout(Duration(seconds: 10));
+      final messageRowsFuture = (ChatCoreFeatureFlags.messageSequenceV1
+          ? supabase.from('messages')
+              .select()
+              .eq('conversation_id', widget.id)
+              .isFilter('deleted_at', null)
+              .order('seq', ascending: false)
+          : supabase.from('messages')
+              .select()
+              .eq('conversation_id', widget.id)
+              .isFilter('deleted_at', null)
+              .order('created_at', ascending: false)
+              .order('id', ascending: false))
+          .limit(_chatPageSize)
+          .timeout(const Duration(seconds: 10));
 
       final conversationFuture = (() async {
         var conversation = <String, dynamic>{
@@ -9906,10 +12621,20 @@ class _ChatPageState extends State<ChatPage> {
       })();
 
       final messageRows = await messageRowsFuture;
+      final rawMessageRows = List<Map<String, dynamic>>.from(messageRows as List);
+      if (!_hasLoadedOlderPage) {
+        if (rawMessageRows.isNotEmpty) {
+          final oldest = rawMessageRows.last;
+          _olderCursorCreatedAt = oldest['created_at']?.toString();
+          _olderCursorId = oldest['id']?.toString();
+          _olderCursorSeq = (oldest['seq'] as num?)?.toInt();
+        }
+        _historyExhausted = rawMessageRows.length < _chatPageSize;
+      }
       // Deduplicate by server ID before composing the timeline. This guards
       // against repeated rows returned during reconnects or overlapping writes.
       final loadedById = <String, Map<String, dynamic>>{};
-      for (final row in List<Map<String, dynamic>>.from(messageRows as List).reversed) {
+      for (final row in rawMessageRows.reversed) {
         final id = row['id']?.toString() ?? '';
         if (id.isNotEmpty) loadedById[id] = row;
       }
@@ -9917,7 +12642,7 @@ class _ChatPageState extends State<ChatPage> {
       // Call history is independent of messages/profiles; start it immediately
       // so it overlaps the rest of the chat hydration instead of adding latency.
       final callRowsFuture = supabase.from('call_sessions')
-          .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at')
+          .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at,deleted_at')
           .eq('conversation_id', widget.id)
           .order('created_at', ascending: true)
           .limit(80)
@@ -9956,11 +12681,7 @@ class _ChatPageState extends State<ChatPage> {
               !_locallyHiddenMessageIds.contains(widget.targetMessageId)) {
             loaded.add(Map<String, dynamic>.from(target));
           }
-          loaded.sort((a, b) {
-            final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-            final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-            return ad.compareTo(bd);
-          });
+          loaded.sort(_compareChatMessages);
         } catch (_) {}
       }
       final uid = supabase.auth.currentUser?.id;
@@ -10001,6 +12722,72 @@ class _ChatPageState extends State<ChatPage> {
           }
         }
       }
+      // Realtime refreshes fetch the newest page again. Keep older pages already
+      // loaded in this screen so incoming messages do not collapse the history.
+      final loadedIds = loaded.map((row) => '${row['id']}').toSet();
+      final previousOlderIds = previouslyLoadedMessages
+          .where((row) {
+            final id = '${row['id']}';
+            return id.isNotEmpty && !id.startsWith('pending-') &&
+                !loadedIds.contains(id) && row['deleted_at'] == null;
+          })
+          .map((row) => '${row['id']}')
+          .toList();
+      Set<String>? stillExistingPreviousIds;
+      if (previousOlderIds.isNotEmpty) {
+        try {
+          final existingRows = await supabase.from('messages')
+              .select('id')
+              .eq('conversation_id', widget.id)
+              .isFilter('deleted_at', null)
+              .inFilter('id', previousOlderIds)
+              .timeout(const Duration(seconds: 6));
+          stillExistingPreviousIds = {
+            for (final row in List<Map<String, dynamic>>.from(existingRows))
+              '${row['id']}'
+          };
+        } catch (historyCheckError) {
+          // Keep the already-rendered history if this optional consistency
+          // check is temporarily unavailable; local delete tombstones still win.
+          debugPrint('Older message refresh check deferred: $historyCheckError');
+        }
+      }
+      for (final previous in previouslyLoadedMessages) {
+        final id = '${previous['id']}';
+        if (id.isEmpty || id.startsWith('pending-') ||
+            loadedIds.contains(id) || previous['deleted_at'] != null ||
+            _locallyHiddenMessageIds.contains(id) ||
+            (stillExistingPreviousIds != null &&
+                !stillExistingPreviousIds.contains(id))) continue;
+        loaded.add(previous);
+        loadedIds.add(id);
+      }
+      loaded.sort(_compareChatMessages);
+      final hydratedMessages = loaded.length > _chatPageSize
+          ? loaded.sublist(loaded.length - _chatPageSize)
+          : loaded;
+
+      if (uid != null && hydratedMessages.isNotEmpty) {
+        final incomingIds = hydratedMessages
+            .where((m) => '${m['sender_id']}' != uid && m['delivered_at'] == null)
+            .map((m) => '${m['id']}')
+            .where((id) => id.isNotEmpty)
+            .toList();
+        if (incomingIds.isNotEmpty) {
+          // Delivery is a server-side receipt. It is best-effort so an older
+          // database or temporary RPC failure never blocks opening the chat.
+          unawaited(() async {
+            try {
+              await supabase.rpc('mark_conversation_messages_delivered', params: {
+                'p_conversation_id': widget.id,
+                'p_message_ids': incomingIds,
+              }).timeout(const Duration(seconds: 4));
+            } catch (deliveryError) {
+              debugPrint('Message delivery receipt deferred: $deliveryError');
+            }
+          }());
+        }
+      }
       // Publish the actual message history before loading optional profiles,
       // receipts, reactions, attachments, call records, or group audit data.
       // A failure in any of those secondary requests must never leave a chat
@@ -10017,7 +12804,7 @@ class _ChatPageState extends State<ChatPage> {
         unawaited(_saveCachedChat(loaded));
       }
       final conversation = await conversationFuture;
-      final senderIds = loaded.map((m) => '${m['sender_id']}').toSet();
+      final senderIds = hydratedMessages.map((m) => '${m['sender_id']}').toSet();
       List<Map<String, dynamic>> groupMembers = [];
       List<Map<String, dynamic>> groupEvents = [];
       if (conversation['type'] == 'group') {
@@ -10069,16 +12856,19 @@ class _ChatPageState extends State<ChatPage> {
               .select('id,display_name,username,avatar_url,is_online,last_seen')
               .inFilter('id', senderIdList)
               .timeout(Duration(seconds: 6));
-          profiles = {for (final p in List<Map<String, dynamic>>.from(people)) '${p['id']}': p};
+          profiles = {
+            ...profiles,
+            for (final p in List<Map<String, dynamic>>.from(people)) '${p['id']}': p,
+          };
         } catch (profileError) {
           debugPrint('Chat profiles unavailable; keeping message history visible: $profileError');
           profiles = {};
         }
       }
-      final ids = loaded.map((m) => '${m['id']}').toList();
-      final loadedReactions = <String, List<Map<String, dynamic>>>{};
-      final loadedReadReceipts = <String, List<Map<String, dynamic>>>{};
-      final loadedAttachments = <String, Map<String, dynamic>>{};
+      final ids = hydratedMessages.map((m) => '${m['id']}').toList();
+      final loadedReactions = <String, List<Map<String, dynamic>>>{...reactions};
+      final loadedReadReceipts = <String, List<Map<String, dynamic>>>{...readReceipts};
+      final loadedAttachments = <String, Map<String, dynamic>>{...attachments};
       if (ids.isNotEmpty) {
         // Receipts, reactions and attachment metadata are independent lookups
         // for the same page of messages. Fetch together to shorten chat refreshes.
@@ -10130,11 +12920,7 @@ class _ChatPageState extends State<ChatPage> {
           'created_at': event['created_at'],
         }),
       ];
-      merged.sort((a, b) {
-        final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return ad.compareTo(bd);
-      });
+      merged.sort(_compareTimelineItems);
       if (mounted) {
         setState(() {
           messages = loaded;
@@ -10153,6 +12939,8 @@ class _ChatPageState extends State<ChatPage> {
         });
         // Persist the latest server-confirmed messages for quick/offline reopening.
         await _saveCachedChat(loaded);
+        await _restoreOfflineOutbox();
+        if (_offlineOutbox.isNotEmpty) unawaited(_flushOfflineOutbox());
         if (widget.targetMessageId != null && !_didJumpToTargetMessage) {
           _didJumpToTargetMessage = true;
           WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToTargetMessage());
@@ -10221,6 +13009,7 @@ class _ChatPageState extends State<ChatPage> {
 
   final List<String> quickReactions = const ['❤️','👍','😂','🔥','🥰','👏','😮','😢','🙏','🎉','💯','🤔'];
   Future<void> _toggleReaction(String messageId, String emoji) async {
+    if (!_canReactInConversation) return;
     final message = messages.cast<Map<String, dynamic>>().firstWhere(
       (item) => '${item['id']}' == messageId,
       orElse: () => <String, dynamic>{},
@@ -10229,6 +13018,7 @@ class _ChatPageState extends State<ChatPage> {
     await reactTo(message, emoji);
   }
   Future<void> _showReactionPicker(Map<String,dynamic> m) async {
+    if (!_canReactInConversation) return;
     final id = m['id'].toString();
     const categories = <String, List<String>>{
       'محبوب': ['❤️','👍','😂','🔥','🥰','👏','😮','😢','🙏','🎉','💯','🤔'],
@@ -10404,40 +13194,143 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Future<void> _sendTypingStatus(bool typing) async {
+    final activeChannel = channel;
+    final uid = supabase.auth.currentUser?.id;
+    if (activeChannel == null || uid == null) return;
+    try {
+      await activeChannel.sendBroadcastMessage(
+        event: 'typing',
+        payload: {'user_id': uid, 'typing': typing},
+      );
+    } catch (error) {
+      // Typing is ephemeral UI feedback; it must never block message sending.
+      debugPrint('Typing status broadcast skipped: $error');
+    }
+  }
+
+  void _broadcastTyping(String value) {
+    _typingStopTimer?.cancel();
+    if (value.trim().isEmpty) {
+      if (_localTypingActive) {
+        _localTypingActive = false;
+        unawaited(_sendTypingStatus(false));
+      }
+      return;
+    }
+    if (!_localTypingActive) {
+      _localTypingActive = true;
+      unawaited(_sendTypingStatus(true));
+    }
+    _typingStopTimer = Timer(const Duration(seconds: 3), () {
+      _localTypingActive = false;
+      unawaited(_sendTypingStatus(false));
+    });
+  }
+
+  void _handleTypingBroadcast(Map<String, dynamic> payload) {
+    final senderId = payload['user_id']?.toString() ?? '';
+    final uid = supabase.auth.currentUser?.id ?? '';
+    if (senderId.isEmpty || senderId == uid || _chatType != 'direct') return;
+    final typing = payload['typing'] == true;
+    _typingExpiryTimer?.cancel();
+    if (mounted && _peerTyping != typing) setState(() => _peerTyping = typing);
+    if (typing) {
+      _typingExpiryTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted && _peerTyping) setState(() => _peerTyping = false);
+      });
+    }
+  }
+
+  Future<void> _retryQueuedMessage(String clientMessageId) async {
+    if (_flushingOutbox || !mounted) return;
+    final index = _offlineOutbox.indexWhere(
+      (item) => item['client_message_id']?.toString() == clientMessageId,
+    );
+    if (index < 0) {
+      await load();
+      return;
+    }
+    setState(() => _flushingOutbox = true);
+    try {
+      final connectivity = await Connectivity().checkConnectivity();
+      if (connectivity.contains(ConnectivityResult.none)) {
+        if (mounted) showMsg(context, 'اتصال اینترنت برقرار نیست؛ پیام در صف باقی می‌ماند.');
+        return;
+      }
+      await _deliverOfflineMessage(_offlineOutbox[index]);
+    } catch (error) {
+      debugPrint('Single queued message retry failed: $error');
+      if (mounted) showMsg(context, 'ارسال دوباره ناموفق بود؛ پیام در صف باقی ماند.');
+    } finally {
+      if (mounted) setState(() => _flushingOutbox = false);
+    }
+  }
+
+  bool _isPermanentMessageWriteError(Object error) {
+    if (error is StateError || error is ArgumentError) return true;
+    if (error is! PostgrestException) return false;
+    return const {'42501', '23503', '23514', '23502', '22023'}
+        .contains(error.code);
+  }
+
+  String _messageWriteErrorText(Object error) {
+    if (error is PostgrestException) {
+      return '[${error.code}] ${error.message}';
+    }
+    return error.toString();
+  }
+
   Future<void> sendText({bool keepKeyboardOpen = true}) async {
     final value = text.text.trim();
     final uid = supabase.auth.currentUser?.id;
     if (value.isEmpty || sending || uid == null) return;
+    if (!_canSendText) {
+      showMsg(context, 'مجوز ارسال پیام متنی در این گفتگو فعال نیست.');
+      return;
+    }
 
-    // Render the bubble immediately; don't wait for the full chat history,
-    // profile, reactions, attachments and call-session queries to finish.
-    final tempId = 'pending-${DateTime.now().microsecondsSinceEpoch}';
+    final clientId = _newClientMessageId();
     final replyId = replyMessage?['id'];
+    final createdAt = DateTime.now().toUtc().toIso8601String();
+    final queuedItem = <String, dynamic>{
+      'client_message_id': clientId,
+      'sender_id': uid,
+      'body': value,
+      'reply_to': replyId,
+      'created_at': createdAt,
+    };
     final optimistic = <String, dynamic>{
-      'id': tempId,
+      'id': 'pending-$clientId',
       'conversation_id': widget.id,
       'sender_id': uid,
       'body': value,
       'message_type': 'text',
       'reply_to': replyId,
-      'created_at': DateTime.now().toUtc().toIso8601String(),
+      'created_at': createdAt,
+      'client_message_id': clientId,
       '__pending': true,
+      '__queued': true,
     };
 
     text.clear();
-    setState(() {
-      replyMessage = null;
-      sending = true;
-      messages = [...messages, optimistic];
-      timelineItems = [...timelineItems, {...optimistic, '__kind': 'message'}]
-        ..sort((a, b) {
-          final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-          final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-          return ad.compareTo(bd);
-        });
-    });
-    // Normal sends keep the keyboard open; one-tap quick replies deliberately
-    // dismiss it so tapping a suggestion never unexpectedly opens the IME.
+    _offlineOutbox.add(queuedItem);
+
+    // Render the optimistic bubble immediately. Local persistence still
+    // completes before any network write, so a fast tap feels instant without
+    // sacrificing the durable offline retry guarantee.
+    if (mounted) {
+      setState(() {
+        replyMessage = null;
+        sending = true;
+        messages = [...messages, optimistic];
+        timelineItems = [...timelineItems, {...optimistic, '__kind': 'message'}]
+          ..sort(_compareTimelineItems);
+        messages.sort(_compareChatMessages);
+      });
+    }
+    await _persistOfflineOutbox();
+    if (!mounted) return;
     if (keepKeyboardOpen) {
       _composerFocus.requestFocus();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -10451,38 +13344,48 @@ class _ChatPageState extends State<ChatPage> {
     }
 
     try {
-      final saved = Map<String, dynamic>.from(await supabase.from('messages').insert({
-        'conversation_id': widget.id,
-        'sender_id': uid,
-        'body': value,
-        'message_type': 'text',
-        'reply_to': replyId,
-      }).select().single().timeout(Duration(seconds: 15)));
-
-      if (!mounted) return;
-      setState(() {
-        messages = [
-          ...messages.where((m) => '${m['id']}' != tempId && '${m['id']}' != '${saved['id']}'),
-          saved,
-        ];
-        timelineItems = [
-          ...timelineItems.where((m) => '${m['id']}' != tempId && '${m['id']}' != '${saved['id']}'),
-          {...saved, '__kind': 'message'},
-        ]..sort((a, b) {
-          final ad = DateTime.tryParse('${a['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-          final bd = DateTime.tryParse('${b['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
-          return ad.compareTo(bd);
-        });
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        messages = messages.where((m) => '${m['id']}' != tempId).toList();
-        timelineItems = timelineItems.where((m) => '${m['id']}' != tempId).toList();
-        if (text.text.trim().isEmpty) text.text = value;
-      });
-      if (keepKeyboardOpen) _composerFocus.requestFocus();
-      showMsg(context, 'ارسال نشد: ${_friendlyError(e.toString())}');
+      final networkState = await Connectivity().checkConnectivity();
+      if (networkState.contains(ConnectivityResult.none)) {
+        throw Exception('offline');
+      }
+      await _deliverOfflineMessage(queuedItem);
+    } catch (error) {
+      if (_isPermanentMessageWriteError(error)) {
+        // Permission/schema failures are not network outages. Do not leave a
+        // message falsely marked as queued forever when the server rejected it.
+        debugPrint('Message rejected by backend: ${_messageWriteErrorText(error)}');
+        _offlineOutbox.removeWhere((entry) => entry['client_message_id'] == clientId);
+        try { await _persistOfflineOutbox(); } catch (_) {}
+        if (mounted) {
+          if (text.text.trim().isEmpty) {
+            text.value = TextEditingValue(
+              text: value,
+              selection: TextSelection.collapsed(offset: value.length),
+            );
+          }
+          setState(() {
+            messages = messages.where((m) => '${m['id']}' != 'pending-$clientId').toList();
+            timelineItems = timelineItems.where((m) => '${m['id']}' != 'pending-$clientId').toList();
+          });
+          showMsg(context, 'سرور پیام را نپذیرفت: ${_messageWriteErrorText(error)}');
+        }
+      } else {
+        // Keep the durable local copy visible for genuine offline/time-out
+        // failures. It will be retried on reconnect and when the chat reopens.
+        debugPrint('Message queued for later delivery: $error');
+        if (mounted) {
+          setState(() {
+            messages = messages.map((m) => '${m['id']}' == 'pending-$clientId'
+                ? <String, dynamic>{...m, '__queued': true}
+                : m).toList();
+            timelineItems = timelineItems.map((m) => '${m['id']}' == 'pending-$clientId'
+                ? <String, dynamic>{...m, '__queued': true}
+                : m).toList();
+          });
+          // The persistent offline banner and pending bubble already communicate
+          // this state; avoid interrupting every offline send with a toast.
+        }
+      }
     } finally {
       if (mounted) setState(() => sending = false);
       if (mounted) {
@@ -10492,7 +13395,6 @@ class _ChatPageState extends State<ChatPage> {
             _composerFocus.requestFocus();
             _scrollToLatestForKeyboard();
           } else {
-            // Quick replies must remain keyboard-free even after the network send completes.
             _composerFocus.unfocus();
             FocusManager.instance.primaryFocus?.unfocus();
             _scrollToLatestForKeyboard();
@@ -10521,6 +13423,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> sendFile() async {
+    if (!_canSendMedia) { showMsg(context, 'مجوز ارسال فایل و رسانه در این گفتگو فعال نیست.'); return; }
     if (sending) return;
     String? uploadedPath;
     String? createdMessageId;
@@ -10545,13 +13448,11 @@ class _ChatPageState extends State<ChatPage> {
       await supabase.storage.from('chat-media').uploadBinary(
         path, bytes, fileOptions: FileOptions(contentType: mime, upsert: false));
       if (!mounted) return;
-      final msg = await supabase.from('messages').insert({
-        'conversation_id': widget.id,
-        'sender_id': supabase.auth.currentUser!.id,
-        'body': f.name,
-        'message_type': isAudio ? 'audio' : (isImage ? 'image' : 'file'),
-        'reply_to': replyMessage?['id'],
-      }).select().single();
+      final msg = await _insertChatMessage(
+        body: f.name,
+        messageType: isAudio ? 'audio' : (isImage ? 'image' : 'file'),
+        replyTo: replyMessage?['id']?.toString(),
+      );
       createdMessageId = msg['id']?.toString();
       await supabase.from('message_attachments').insert({
         'message_id': msg['id'],
@@ -10578,16 +13479,23 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _startVoiceRecording() async {
-    if (sending || recordingVoice || _voiceStarting || _voiceFinishing) return;
+    if (!_canSendMedia) { showMsg(context, 'مجوز ارسال پیام صوتی در این گفتگو فعال نیست.'); return; }
+    if (_chatDisposed || !mounted || sending || recordingVoice || _voiceStarting || _voiceFinishing) return;
     _voiceStarting = true;
     try {
-      if (!await _voiceRecorder.hasPermission()) {
-        if (mounted) showMsg(context, 'دسترسی میکروفون فعال نیست.');
+      final hasPermission = await _voiceRecorder.hasPermission();
+      // Permission prompts can outlive the chat route. Do not start a recorder
+      // after the user has already left this conversation.
+      if (_chatDisposed || !mounted) return;
+      if (!hasPermission) {
+        showMsg(context, 'دسترسی میکروفون فعال نیست.');
         return;
       }
+      final tempDirectory = kIsWeb ? null : await getTemporaryDirectory();
+      if (_chatDisposed || !mounted) return;
       final voicePath = kIsWeb
           ? 'arad_voice_${DateTime.now().millisecondsSinceEpoch}.webm'
-          : '${(await getTemporaryDirectory()).path}/arad_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+          : '${tempDirectory!.path}/arad_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
       // Browser MediaRecorder commonly emits Opus/WebM; requesting AAC here
       // can create a file whose extension/MIME disagree with the actual codec.
       await _voiceRecorder.start(
@@ -10599,6 +13507,16 @@ class _ChatPageState extends State<ChatPage> {
         ),
         path: voicePath,
       );
+      // The route may close while the native recorder is starting. Release
+      // the just-started capture instead of creating timers/listeners for a
+      // screen that no longer exists.
+      if (_chatDisposed || !mounted) {
+        try { await _voiceRecorder.stop(); } catch (_) {}
+        return;
+      }
+      // Short native feedback confirms that voice recording has actually started.
+      unawaited(SystemSound.play(SystemSoundType.click));
+      unawaited(HapticFeedback.selectionClick());
       _voiceStartedAt = DateTime.now();
       if (mounted) {
         setState(() {
@@ -10617,8 +13535,14 @@ class _ChatPageState extends State<ChatPage> {
         if (elapsed != voiceSeconds) setState(() => voiceSeconds = elapsed);
       });
       await _voiceAmplitudeSub?.cancel();
+      if (_chatDisposed || !mounted) {
+        _voiceTimer?.cancel();
+        _voiceTimer = null;
+        try { await _voiceRecorder.stop(); } catch (_) {}
+        return;
+      }
       _voiceAmplitudeSub = _voiceRecorder.onAmplitudeChanged(Duration(milliseconds: 120)).listen((a) {
-        if (!mounted) return;
+        if (_chatDisposed || !mounted) return;
         final normalized = ((a.current + 60) / 60).clamp(0.06, 1.0).toDouble();
         setState(() {
           voiceAmplitude = normalized;
@@ -10653,6 +13577,8 @@ class _ChatPageState extends State<ChatPage> {
     String? path;
     try {
       path = await _voiceRecorder.stop();
+      // A distinct confirmation tone marks the end of recording.
+      unawaited(SystemSound.play(SystemSoundType.alert));
     } catch (_) {
       path = null;
       if (mounted) showMsg(context, 'ضبط ویس متوقف نشد؛ دوباره تلاش کنید.');
@@ -10668,13 +13594,14 @@ class _ChatPageState extends State<ChatPage> {
       }
     }
 
-    if (cancel || path == null || path.isEmpty) {
+    if (_chatDisposed || !mounted || cancel || path == null || path.isEmpty) {
       _voiceFinishing = false;
       return;
     }
 
     try {
       final bytes = await XFile(path).readAsBytes();
+      if (_chatDisposed || !mounted) return;
       if (bytes.isEmpty) throw Exception('فایل ویس خالی است');
       if (mounted) setState(() => sending = true);
       final voiceMime = kIsWeb ? 'audio/webm' : 'audio/mp4';
@@ -10685,13 +13612,11 @@ class _ChatPageState extends State<ChatPage> {
         bytes,
         fileOptions: FileOptions(contentType: voiceMime, upsert: false),
       );
-      final msg = await supabase.from('messages').insert({
-        'conversation_id': widget.id,
-        'sender_id': supabase.auth.currentUser!.id,
-        'body': 'پیام صوتی',
-        'message_type': 'audio',
-        'reply_to': replyMessage?['id'],
-      }).select().single();
+      final msg = await _insertChatMessage(
+        body: 'پیام صوتی',
+        messageType: 'audio',
+        replyTo: replyMessage?['id']?.toString(),
+      );
       await supabase.from('message_attachments').insert({
         'message_id': msg['id'],
         'storage_path': storagePath,
@@ -10723,6 +13648,7 @@ class _ChatPageState extends State<ChatPage> {
 
 
   Future<void> sendVideo() async {
+    if (!_canSendMedia) { showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.'); return; }
     if (sending) return;
     try {
       final video = await ImagePicker().pickVideo(source: ImageSource.gallery, maxDuration: Duration(minutes: 10));
@@ -10737,13 +13663,11 @@ class _ChatPageState extends State<ChatPage> {
         bytes,
         fileOptions: FileOptions(contentType: videoMime.startsWith('video/') ? videoMime : 'video/mp4', upsert: false),
       );
-      final msg = await supabase.from('messages').insert({
-        'conversation_id': widget.id,
-        'sender_id': supabase.auth.currentUser!.id,
-        'body': video.name,
-        'message_type': 'video',
-        'reply_to': replyMessage?['id'],
-      }).select().single();
+      final msg = await _insertChatMessage(
+        body: video.name,
+        messageType: 'video',
+        replyTo: replyMessage?['id']?.toString(),
+      );
       await supabase.from('message_attachments').insert({
         'message_id': msg['id'],
         'storage_path': path,
@@ -10762,6 +13686,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> sendCameraImage() async {
+    if (!_canSendMedia) { showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.'); return; }
     if (sending) return;
     try {
       final image = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 92, maxWidth: 2200, maxHeight: 2200);
@@ -10771,7 +13696,11 @@ class _ChatPageState extends State<ChatPage> {
       final path = '${widget.id}/${DateTime.now().millisecondsSinceEpoch}_camera_${image.name}';
       setState(() => sending = true);
       await supabase.storage.from('chat-media').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: 'image/jpeg', upsert: false));
-      final msg = await supabase.from('messages').insert({'conversation_id': widget.id, 'sender_id': supabase.auth.currentUser!.id, 'body': image.name, 'message_type': 'image', 'reply_to': replyMessage?['id']}).select().single();
+      final msg = await _insertChatMessage(
+        body: image.name,
+        messageType: 'image',
+        replyTo: replyMessage?['id']?.toString(),
+      );
       await supabase.from('message_attachments').insert({'message_id': msg['id'], 'storage_path': path, 'file_name': image.name, 'mime_type': 'image/jpeg', 'file_size': bytes.length});
       if (mounted) setState(() => replyMessage = null);
       await load();
@@ -10781,6 +13710,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _showAttachmentPanel() async {
+    if (!_canSendMedia) { showMsg(context, 'مجوز ارسال فایل و رسانه در این گفتگو فعال نیست.'); return; }
     await showModalBottomSheet<void>(
       context: context, backgroundColor: Colors.transparent, isScrollControlled: true, showDragHandle: false,
       builder: (sheetContext) {
@@ -10801,6 +13731,7 @@ class _ChatPageState extends State<ChatPage> {
                 _attachmentItem(sheetContext, Icons.videocam_rounded, trUi('ویدئو'), () { Navigator.pop(sheetContext); sendVideo(); }),
                 _attachmentItem(sheetContext, Icons.music_note_rounded, trUi('موسیقی / صدا'), () { Navigator.pop(sheetContext); sendFile(); }),
                 _attachmentItem(sheetContext, Icons.emoji_emotions_rounded, 'اموجی', () { Navigator.pop(sheetContext); _showChatEmojiPicker(); }),
+                _attachmentItem(sheetContext, Icons.casino_rounded, 'بازی منچ', () { Navigator.pop(sheetContext); Navigator.push(context, MaterialPageRoute(builder: (_) => LudoLobbyPage(conversationId: widget.id))); }),
               ]),
             ]),
           )),
@@ -10817,6 +13748,7 @@ class _ChatPageState extends State<ChatPage> {
     ]));
   }
   Future<void> sendImage() async {
+    if (!_canSendMedia) { showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.'); return; }
     if (sending) return;
     try {
       final image = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 92, maxWidth: 2200, maxHeight: 2200);
@@ -10826,13 +13758,11 @@ class _ChatPageState extends State<ChatPage> {
       final path = '${widget.id}/${DateTime.now().millisecondsSinceEpoch}_${image.name}';
       setState(() => sending = true);
       await supabase.storage.from('chat-media').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: 'image/jpeg', upsert: false));
-      final msg = await supabase.from('messages').insert({
-        'conversation_id': widget.id,
-        'sender_id': supabase.auth.currentUser!.id,
-        'body': image.name,
-        'message_type': 'image',
-        'reply_to': replyMessage?['id'],
-      }).select().single();
+      final msg = await _insertChatMessage(
+        body: image.name,
+        messageType: 'image',
+        replyTo: replyMessage?['id']?.toString(),
+      );
       await supabase.from('message_attachments').insert({
         'message_id': msg['id'],
         'storage_path': path,
@@ -10851,9 +13781,9 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _showChatEmojiPicker() async {
-    const emojis = ['😀','😃','😄','😁','😆','😅','🤣','😂','🙂','😉','😊','🥰','😍','🤩','🥲','😋','😜','🤗','🤔','😎','🥳','😢','😭','😡','🤖','👋','👌','✌️','🤞','👍','👎','👏','🙌','🫶','🙏','💪','👀','❤️','🧡','💛','💚','💙','🩵','💜','🩷','🤎','🖤','🤍','💔','❤️‍🔥','💕','💖','💯','🐶','🐱','🦊','🐻','🐼','🐸','🐵','🐺','🦄','🦋','🐢','🐬','🦁','🍎','🍊','🍉','🍇','🍓','🍒','🥑','🍔','🍕','🍜','🍦','🎂','☕','⚽','🎮','🎧','🎉','🎁','🏆','🚀','🌍','🌙','⭐','✨','⚡','🔥','☀️','🌈','❄️','🌊','🪐','💎','👑','🌹','🌸'];
-    const stickers = ['🚀✨','👾💜','🪐🌟','🛸👽','🌌💫','🤖💙','🐸🔥','🦊✨','🐼💖','🐱🎧','😎🕶️','🥹🫶','😭💔','😂⚡','😍🌹','🤯💥','😈🔥','👑💎','🫡⭐','🫠☀️','💀😂','🧠⚡','🦋💜','🐉🔥','🦄🌈','🐙💫','🐳🌊','🦖💚','🐣💛','🦝🎭','💌✨','💘🏹','❤️‍🔥⚡','💜🪐','💚🐸','💙🌊','🧡🔥','🤍🪽','🖤🌑','💛☀️','🎮👾','🎧🎵','🏆🔥','🎯💯','🧿✨','🍓💗','🍉🌞','🍄🌈','☕🌧️','🌙💤','🫶✨','🥹💖','😹🔥','😴🌙','🤝💯','😤⚡','🤍🕊️','🖤🥀','💜🦋','🌈🫧'];
-    const stickerArt = ['🚀','👾','🪐','🛸','🌌','🤖','🐸','🦊','🐼','🐱','😎','🥹','😭','😂','😍','🤯','😈','👑','🫡','🫠','💀','🧠','🦋','🐉','🦄','🐙','🐳','🦖','🐣','🦝','💌','💘','❤️‍🔥','💜','💚','💙','🧡','🤍','🖤','💛','🎮','🎧','🏆','🎯','🧿','🍓','🍉','🍄','☕','🌙','🫶','🥹','😹','😴','🤝','😤','🕊️','🥀','🦋','🌈'];
+    const emojis = ['😀','😃','😄','😁','😆','😅','🤣','😂','🙂','😉','😊','🥰','😍','🤩','🥲','😋','😜','🤗','🤔','😎','🥳','😢','😭','😡','🤖','👋','👌','✌️','🤞','👍','👎','👏','🙌','🫶','🙏','💪','👀','❤️','🧡','💛','💚','💙','🩵','💜','🩷','🤎','🖤','🤍','💔','❤️‍🔥','💕','💖','💯','🐶','🐱','😻','😺','😹','😿','🙀','😽','🐈','🐈‍⬛','🐾','🦊','🐻','🐼','🐸','🐵','🐺','🦄','🦋','🐢','🐬','🦁','🍎','🍊','🍉','🍇','🍓','🍒','🥑','🍔','🍕','🍜','🍦','🎂','☕','⚽','🎮','🎧','🎉','🎁','🏆','🚀','🌍','🌙','⭐','✨','⚡','🔥','☀️','🌈','❄️','🌊','🪐','💎','👑','🌹','🌸'];
+    const stickers = ['🚀✨','👾💜','🪐🌟','🛸👽','🌌💫','🤖💙','🐸🔥','🦊✨','🐼💖','🐱🎧','😻💗','😹🎉','😿💔','🙀⚡','😽💋','🐈‍⬛🌙','🐾💖','😎🕶️','🥹🫶','😭💔','😂⚡','😍🌹','🤯💥','😈🔥','👑💎','🫡⭐','🫠☀️','💀😂','🧠⚡','🦋💜','🐉🔥','🦄🌈','🐙💫','🐳🌊','🦖💚','🐣💛','🦝🎭','💌✨','💘🏹','❤️‍🔥⚡','💜🪐','💚🐸','💙🌊','🧡🔥','🤍🪽','🖤🌑','💛☀️','🎮👾','🎧🎵','🏆🔥','🎯💯','🧿✨','🍓💗','🍉🌞','🍄🌈','☕🌧️','🌙💤','🫶✨','🥹💖','😹🔥','😴🌙','🤝💯','😤⚡','🤍🕊️','🖤🥀','💜🦋','🌈🫧'];
+    const stickerArt = ['🚀','👾','🪐','🛸','🌌','🤖','🐸','🦊','🐼','🐱','😻','😹','😿','🙀','😽','🐈‍⬛','🐾','😎','🥹','😭','😂','😍','🤯','😈','👑','🫡','🫠','💀','🧠','🦋','🐉','🦄','🐙','🐳','🦖','🐣','🦝','💌','💘','❤️‍🔥','💜','💚','💙','🧡','🤍','🖤','💛','🎮','🎧','🏆','🎯','🧿','🍓','🍉','🍄','☕','🌙','🫶','🥹','😹','😴','🤝','😤','🕊️','🥀','🦋','🌈'];
     String filter = '';
     String emojiCategory = 'همه';
     int tab = 0;
@@ -10862,7 +13792,7 @@ class _ChatPageState extends State<ChatPage> {
       'چهره': ['😀','😃','😄','😁','😆','😅','🤣','😂','🙂','😉','😊','🥰','😍','🤩','🥲','😋','😜','🤗','🤔','😎','🥳','😢','😭','😡','🤖','🥹','😹','😴','🤯','😈','🫠','💀','😤'],
       'دست‌ها': ['👋','👌','✌️','🤞','👍','👎','👏','🙌','🫶','🙏','💪','👀','🤝','🫡'],
       'عشق': ['❤️','🧡','💛','💚','💙','🩵','💜','🩷','🤎','🖤','🤍','💔','❤️‍🔥','💕','💖','💯','💘','💌','🌹','🌸'],
-      'حیوانات': ['🐶','🐱','🦊','🐻','🐼','🐸','🐵','🐺','🦄','🦋','🐢','🐬','🦁','🐉','🐙','🐳','🦖','🐣','🦝'],
+      'حیوانات': ['🐶','🐱','😻','😺','😹','😿','🙀','😽','🐈','🐈‍⬛','🐾','🦊','🐻','🐼','🐸','🐵','🐺','🦄','🦋','🐢','🐬','🦁','🐉','🐙','🐳','🦖','🐣','🦝'],
       'غذا': ['🍎','🍊','🍉','🍇','🍓','🍒','🥑','🍔','🍕','🍜','🍦','🎂','☕','🍄'],
       'سرگرمی': ['⚽','🎮','🎧','🎉','🎁','🏆','🚀','💎','👑','🎯','🧿'],
       'طبیعت': ['🌍','🌙','⭐','✨','⚡','🔥','☀️','🌈','❄️','🌊','🪐','🌹','🌸'],
@@ -10886,7 +13816,7 @@ class _ChatPageState extends State<ChatPage> {
       '🎂': ['کیک','تولد','birthday','cake'], '🎁': ['هدیه','کادو','تحفه','gift','present'],
       '☕': ['قهوه','چای','پیاله چای','coffee','tea'], '🍕': ['پیتزا','غذا','pizza'], '🍔': ['برگر','همبرگر','burger'],
       '🍎': ['سیب','میوه','apple'], '🍉': ['تربوز','هندوانه','watermelon'], '🍓': ['توت فرنگی','توت‌فرنگی','توت زمینی','فراوله','strawberry'],
-      '🐱': ['گربه','پیشک','پیشکچه','cat'], '🐶': ['سگ','سگچه','dog'], '🦊': ['روباه','fox'],
+      '🐱': ['گربه','پیشک','پیشکچه','cat'], '😻': ['گربه عاشق','پیشک','cat love'], '😺': ['گربه خندان','پیشک خندان','happy cat'], '😹': ['گربه خندان','پیشک خندان','cat laugh'], '😿': ['گربه گریان','پیشک غمگین','sad cat'], '🙀': ['گربه ترسیده','پیشک ترسیده','surprised cat'], '😽': ['بوس گربه','پیشک بوسه','kissing cat'], '🐈': ['گربه','پیشک','cat'], '🐈‍⬛': ['گربه سیاه','پیشک سیاه','black cat'], '🐾': ['رد پای گربه','پنجه','paw prints'], '🐶': ['سگ','سگچه','dog'], '🦊': ['روباه','fox'],
       '🦋': ['پروانه','butterfly'], '🐼': ['پاندا','panda'], '🚀': ['راکت','فضا','موشک','rocket','space'],
       '🎮': ['بازی','گیم','game','gaming'], '🎧': ['موسیقی','هدفون','music','headphones'],
       '🌙': ['ماه','شب','moon','night'], '☀️': ['آفتاب','خورشید','sun'], '🌈': ['رنگین کمان','رنگین‌کمان','rainbow'],
@@ -11134,6 +14064,11 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> reactTo(Map<String, dynamic> message, String emoji) async {
+    if ((_chatType == 'group' || _chatType == 'channel') &&
+        _conversationAccess?.can('react') != true) {
+      if (mounted) showMsg(context, 'واکنش‌گذاری در این گفتگو برای نقش شما فعال نیست.');
+      return;
+    }
     final uid = supabase.auth.currentUser?.id;
     final messageId = message['id']?.toString();
     if (uid == null || messageId == null || messageId.isEmpty) return;
@@ -11206,6 +14141,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _chooseDeleteScope(Map<String, dynamic> message) async {
     final mine = message['sender_id'] == supabase.auth.currentUser?.id;
+    final canDeleteForEveryone = mine || (_chatType != 'direct' && _conversationAccess?.can('delete_messages') == true);
     final scope = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -11218,7 +14154,7 @@ class _ChatPageState extends State<ChatPage> {
             subtitle: Text(trUi('فقط از فهرست پیام‌های شما حذف می‌شود.')),
             onTap: () => Navigator.pop(ctx, 'me'),
           ),
-          if (mine)
+          if (canDeleteForEveryone)
             ListTile(
               leading: Icon(Icons.delete_forever_rounded, color: Theme.of(ctx).colorScheme.error),
               title: Text(trUi('حذف برای همه')),
@@ -11262,12 +14198,15 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> deleteForEveryone(Map<String, dynamic> message) async {
-    if (message['sender_id'] != supabase.auth.currentUser?.id) return;
+    final uid = supabase.auth.currentUser?.id;
+    final mine = message['sender_id'] == uid;
+    final canDeleteAny = _chatType != 'direct' && _conversationAccess?.can('delete_messages') == true;
+    if (uid == null || (!mine && !canDeleteAny)) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(trUi('حذف برای همه')),
-        content: Text(trUi('این پیام برای همه اعضای گفتگو حذف می‌شود.')),
+        content: Text('محتوا برای همه پاک می‌شود و فقط پیام «این پیام حذف شد» باقی می‌ماند.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(trUi('انصراف'))),
           FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(trUi('حذف'))),
@@ -11278,32 +14217,81 @@ class _ChatPageState extends State<ChatPage> {
     final messageId = '${message['id']}';
     final previousTimeline = List<Map<String, dynamic>>.from(timelineItems);
     final previousMessages = List<Map<String, dynamic>>.from(messages);
-    // Remove it from this screen immediately instead of waiting for a full chat reload.
+    final notice = <String, dynamic>{
+      ...message,
+      'body': 'این پیام حذف شد',
+      'message_type': 'system',
+      'edited_at': null,
+      'deleted_at': null,
+      '__kind': 'message',
+    };
     if (mounted) setState(() {
-      timelineItems.removeWhere((item) => item['__kind'] == 'message' && '${item['id']}' == messageId);
-      messages.removeWhere((item) => '${item['id']}' == messageId);
+      messages = messages.map((row) => '${row['id']}' == messageId ? {...row, ...notice} : row).toList();
+      timelineItems = timelineItems.map((row) =>
+        row['__kind'] == 'message' && '${row['id']}' == messageId ? notice : row).toList();
     });
     try {
-      await _setLocalMessageHidden(messageId, true);
-      final updated = await supabase.from('messages').update({
-        'deleted_at': DateTime.now().toUtc().toIso8601String(),
-        'body': null,
-      }).eq('id', message['id']).eq('sender_id', supabase.auth.currentUser!.id)
-        .select('id').maybeSingle();
-      if (updated == null) {
-        throw StateError('پیام در سرور حذف نشد؛ دسترسی حذف برای این پیام تأیید نشد.');
+      // Capture storage paths before the server-side RPC removes attachment
+      // metadata. The RPC validates sender/admin permissions and writes one
+      // shared tombstone visible to every member of this conversation.
+      final attachmentRows = List<Map<String, dynamic>>.from(
+        await supabase.from('message_attachments').select('storage_path')
+          .eq('message_id', message['id']));
+      final storagePaths = attachmentRows
+        .map((row) => row['storage_path']?.toString() ?? '')
+        .where((path) => path.isNotEmpty).toList();
+      final result = await supabase.rpc('delete_message_for_everyone', params: {
+        'p_message_id': message['id'],
+      });
+      if (result != true) {
+        throw StateError('سرور حذف پیام را تأیید نکرد.');
       }
+      if (storagePaths.isNotEmpty) {
+        try { await supabase.storage.from('chat-media').remove(storagePaths); } catch (_) {}
+      }
+      reactions.remove(messageId);
+      attachments.remove(messageId);
+      readReceipts.remove(messageId);
       await _saveCachedChat(messages);
-      // Realtime propagates the deletion to other members; avoid blocking this
-      // screen on a redundant full history reload.
+      // The row remains as a synchronized tombstone for every member, not as
+      // the original text/media. Realtime UPDATE refreshes other devices.
     } catch (e) {
-      await _setLocalMessageHidden(messageId, false);
       if (mounted) setState(() {
         timelineItems = previousTimeline;
         messages = previousMessages;
       });
       await _saveCachedChat(previousMessages);
       if (mounted) showMsg(context, 'حذف برای همه ناموفق بود: ${_friendlyError(e.toString())}');
+    }
+  }
+
+  Future<void> _deleteCallHistoryForEveryone(Map<String, dynamic> call) async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || (call['caller_id']?.toString() != uid && call['callee_id']?.toString() != uid)) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف سابقه تماس برای هر دو طرف'),
+        content: const Text('رد تماس از تاریخچه هر دو طرف برداشته می‌شود و یک اطلاع کوتاه در گفتگو نمایش داده می‌شود.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final id = call['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    try {
+      final result = await supabase.rpc('delete_call_history_for_everyone', params: {
+        'p_call_id': id,
+      });
+      if (result != true) throw StateError('سرور حذف سابقه تماس را تأیید نکرد.');
+      // The call row remains only as a shared deletion notice in this chat;
+      // the separate call-history screen filters deleted rows out.
+      await load();
+    } catch (e) {
+      if (mounted) showMsg(context, 'حذف سابقه تماس ناموفق بود: ${_friendlyError(e.toString())}');
     }
   }
 
@@ -11347,27 +14335,246 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _copyGroupLink() async {
+    if (_conversationAccess?.can('create_invite_link') != true) {
+      if (mounted) showMsg(context, 'برای ساخت لینک دعوت، مجوز مدیر لازم است.');
+      return;
+    }
     try {
-      final c = Map<String, dynamic>.from(await supabase.from('conversations')
-          .select('type,username,is_public').eq('id', widget.id).single());
-      if (c['type'] == 'direct') return;
-      final username = (c['username'] ?? '').toString().trim();
-      if (c['is_public'] == true && username.isNotEmpty) {
-        final link = 'arad://group/${Uri.encodeComponent(username)}';
-        await Clipboard.setData(ClipboardData(text: link));
-        if (mounted) showMsg(context, 'لینک عمومی گروه کپی شد. با زدن روی آن در آراد، صفحه گروه باز می‌شود.');
-        return;
-      }
+      final conversation = Map<String, dynamic>.from(await supabase.from('conversations')
+          .select('type').eq('id', widget.id).single());
+      if (conversation['type'] == 'direct') return;
       if (!mounted) return;
       await Navigator.push(context, MaterialPageRoute(
         builder: (_) => ConversationInvitePage(
           conversationId: widget.id,
           title: widget.title,
-          type: c['type']?.toString() ?? 'group',
+          type: conversation['type']?.toString() ?? 'group',
         ),
       ));
     } catch (e) {
-      if (mounted) showMsg(context, 'ساخت لینک گروه ناموفق بود: ${_friendlyError(e.toString())}');
+      if (mounted) showMsg(context, 'ساخت لینک دعوت ناموفق بود: ${_friendlyError(e.toString())}');
+    }
+  }
+
+  Future<void> _showSecureInviteDialog() async {
+    final access = _conversationAccess;
+    final canCreateInvite = access?.can('create_invite_link') == true;
+    final canRevokeInvite = access?.can('revoke_invite_link') == true;
+    if (!canCreateInvite && !canRevokeInvite) {
+      if (mounted) showMsg(context, 'مجوز مدیریت لینک دعوت را ندارید.');
+      return;
+    }
+    try {
+      final active = await ConversationSecurityService(supabase).getActiveInvite(widget.id);
+      final activeCount = (active['active_count'] as num?)?.toInt() ?? 0;
+      if (activeCount > 0 && mounted) {
+        final activeId = active['id']?.toString() ?? '';
+        final expires = DateTime.tryParse(active['expires_at']?.toString() ?? '');
+        final maxUses = active['max_uses'];
+        final useCount = (active['use_count'] as num?)?.toInt() ?? 0;
+        final action = await showDialog<String>(context: context, builder: (dialogContext) => AlertDialog(
+          title: const Text('وضعیت لینک دعوت'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('وضعیت: فعال • تعداد لینک‌های فعال: $activeCount'),
+            Text('استفاده: $useCount / ${maxUses ?? 'نامحدود'}'),
+            Text('انقضا: ${expires == null ? 'بدون انقضا' : expires.toLocal()}'),
+            Text('تأیید مدیر: ${active['requires_approval'] == true ? 'فعال' : 'خاموش'}'),
+            if (_lastSecureInviteUrl == null)
+              const Padding(padding: EdgeInsets.only(top: 8), child: Text('توکن لینک قبلی فقط هنگام ساخت نمایش داده می‌شود؛ برای کپی دوباره، لینک تازه بسازید.')),
+          ]),
+          actions: [
+            if (_lastSecureInviteUrl != null)
+              TextButton(onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: _lastSecureInviteUrl!));
+                if (dialogContext.mounted) Navigator.pop(dialogContext, 'copied');
+              }, child: const Text('کپی لینک')),
+            if (active['can_revoke'] == true && activeId.isNotEmpty)
+              TextButton(onPressed: () => Navigator.pop(dialogContext, 'revoke'), child: const Text('ابطال لینک')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, 'create'), child: const Text('ساخت لینک جدید')),
+            TextButton(onPressed: () => Navigator.pop(dialogContext, 'close'), child: const Text('بستن')),
+          ],
+        ));
+        if (action == 'revoke' && activeId.isNotEmpty) {
+          await ConversationSecurityService(supabase).revokeInvite(activeId);
+          _lastSecureInviteUrl = null;
+          _lastSecureInviteId = null;
+          if (mounted) showMsg(context, 'لینک فعال باطل شد.');
+          return;
+        }
+        if (action == 'copied') {
+          if (mounted) showMsg(context, 'لینک دعوت کپی شد.');
+          return;
+        }
+        if (action != 'create') return;
+        if (!canCreateInvite) {
+          if (mounted) showMsg(context, 'مجوز ساخت لینک جدید را ندارید.');
+          return;
+        }
+      } else if (!canCreateInvite) {
+        if (mounted) showMsg(context, 'لینک فعالی برای ابطال وجود ندارد.');
+        return;
+      }
+    } catch (e) {
+      if (mounted) showMsg(context, 'خواندن وضعیت لینک دعوت ناموفق بود: ${_friendlyError(e.toString())}');
+      return;
+    }
+    final maxUsesController = TextEditingController();
+    var expiryDays = 7;
+    var requiresApproval = false;
+    final config = await showDialog<Map<String, dynamic>>(context: context, builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setDialogState) => AlertDialog(
+        title: const Text('تنظیم لینک دعوت'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<int>(
+            value: expiryDays,
+            decoration: const InputDecoration(labelText: 'مدت اعتبار'),
+            items: const [1,7,30,90].map((d) => DropdownMenuItem(value: d, child: Text('$d روز'))).toList(),
+            onChanged: (v) { if (v != null) setDialogState(() => expiryDays = v); },
+          ),
+          const SizedBox(height: 8),
+          TextField(controller: maxUsesController, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'سقف استفاده (خالی = نامحدود)')),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('تأیید مدیر برای ورود'), value: requiresApproval, onChanged: (v) => setDialogState(() => requiresApproval = v)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('لغو')),
+          FilledButton(onPressed: () {
+            final raw = maxUsesController.text.trim();
+            final max = raw.isEmpty ? null : int.tryParse(raw);
+            if (raw.isNotEmpty && (max == null || max < 1)) return;
+            Navigator.pop(dialogContext, {'days': expiryDays, 'max_uses': max, 'approval': requiresApproval});
+          }, child: const Text('ساخت لینک')),
+        ],
+      ),
+    ));
+    maxUsesController.dispose();
+    if (config == null || !mounted) return;
+    try {
+      final invite = await ConversationSecurityService(supabase).createInvite(
+        widget.id,
+        expiresAt: DateTime.now().toUtc().add(Duration(days: config['days'] as int)),
+        maxUses: config['max_uses'] as int?,
+        approval: config['approval'] == true,
+      );
+      final token = invite['token']?.toString() ?? '';
+      final inviteId = invite['id']?.toString() ?? '';
+      if (token.isEmpty || inviteId.isEmpty) throw StateError('سرور لینک دعوت معتبر برنگرداند.');
+      final link = 'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(token)}';
+      _lastSecureInviteUrl = link;
+      _lastSecureInviteId = inviteId;
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('لینک دعوت امن'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('اعتبار: ${config['days']} روز • سقف استفاده: ${config['max_uses'] ?? 'نامحدود'} • تأیید مدیر: ${config['approval'] == true ? 'فعال' : 'خاموش'}'),
+          const SizedBox(height: 12),
+          SelectableText(link, style: const TextStyle(fontSize: 13)),
+          const SizedBox(height: 8),
+          Text('وضعیت: فعال', style: TextStyle(color: Theme.of(dialogContext).colorScheme.primary, fontWeight: FontWeight.w800)),
+        ]),
+        actions: [
+          TextButton(onPressed: () async { await Clipboard.setData(ClipboardData(text: link)); if (dialogContext.mounted) Navigator.pop(dialogContext); if (mounted) showMsg(context, 'لینک دعوت کپی شد.'); }, child: const Text('کپی لینک')),
+          if (access?.can('revoke_invite_link') == true) TextButton(onPressed: () async {
+            try { await ConversationSecurityService(supabase).revokeInvite(inviteId); _lastSecureInviteUrl = null; _lastSecureInviteId = null; if (dialogContext.mounted) Navigator.pop(dialogContext); if (mounted) showMsg(context, 'لینک دعوت باطل شد.'); }
+            catch (e) { if (mounted) showMsg(context, 'ابطال لینک ناموفق بود: ${_friendlyError(e.toString())}'); }
+          }, child: const Text('ابطال لینک')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('بستن')),
+        ],
+      ));
+    } catch (e) {
+      if (mounted) showMsg(context, 'ساخت لینک دعوت ناموفق بود: ${_friendlyError(e.toString())}');
+    }
+  }
+
+  Future<void> _leaveConversation() async {
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('خروج از گفتگو'),
+      content: const Text('آیا مطمئن هستید که می‌خواهید از این گفتگو خارج شوید؟'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('لغو')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('خروج'))],
+    ));
+    if (confirmed != true) return;
+    try { await ConversationSecurityService(supabase).leave(widget.id); if (mounted) Navigator.of(context).pop(); }
+    catch (e) { if (mounted) showMsg(context, 'خروج ناموفق بود: ${_friendlyError(e.toString())}'); }
+  }
+
+  Future<void> _reportConversation() async {
+    var selectedReason = 'other';
+    final details = TextEditingController();
+    final value = await showDialog<Map<String, String>>(context: context, builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AlertDialog(
+        title: const Text('گزارش گفتگو'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<String>(
+            value: selectedReason,
+            decoration: const InputDecoration(labelText: 'دلیل گزارش'),
+            items: const [
+              DropdownMenuItem(value: 'spam', child: Text('هرزنامه و تبلیغات')),
+              DropdownMenuItem(value: 'abuse', child: Text('توهین و آزار')),
+              DropdownMenuItem(value: 'violence', child: Text('محتوای خشونت‌آمیز')),
+              DropdownMenuItem(value: 'scam', child: Text('کلاهبرداری')),
+              DropdownMenuItem(value: 'other', child: Text('سایر موارد')),
+            ],
+            onChanged: (v) { if (v != null) setDialogState(() => selectedReason = v); },
+          ),
+          const SizedBox(height: 10),
+          TextField(controller: details, maxLines: 3, maxLength: 2000,
+            decoration: const InputDecoration(hintText: 'توضیحات تکمیلی (اختیاری)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لغو')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, {'reason': selectedReason, 'details': details.text.trim()}), child: const Text('ارسال گزارش')),
+        ],
+      ),
+    ));
+    details.dispose();
+    if (value == null) return;
+    try {
+      await ConversationSecurityService(supabase).reportConversation(
+        widget.id, value['reason']!, details: value['details'] ?? '',
+      );
+      if (mounted) showMsg(context, 'گزارش شما ثبت شد.');
+    } catch (e) {
+      if (mounted) showMsg(context, 'ثبت گزارش ناموفق بود: ${_friendlyError(e.toString())}');
+    }
+  }
+
+  Future<void> _openAddConversationMembers() async {
+    if (_chatType != 'group' || _conversationAccess?.can('add_members') != true) {
+      if (mounted) showMsg(context, 'مجوز افزودن عضو در این گفتگو را ندارید.');
+      return;
+    }
+    final added = await Navigator.push<int>(context, MaterialPageRoute(
+      builder: (_) => ConversationAddMembersPage(conversationId: widget.id, title: widget.title),
+    ));
+    if (added != null && mounted) {
+      await _loadChatType();
+      await load();
+      showMsg(context, added > 0 ? '$added عضو به گروه اضافه شد.' : 'کاربرها از قبل عضو بودند.');
+    }
+  }
+
+  Future<void> _copyConversationLink() async {
+    if (_conversationAccess?.can('create_invite_link') != true) {
+      if (mounted) showMsg(context, 'مجوز ساخت یا کپی لینک دعوت را ندارید.');
+      return;
+    }
+    try {
+      final active = await supabase.rpc('get_active_conversation_invite', params: {
+        'p_conversation_id': widget.id,
+      });
+      final activeId = (active is Map ? active['id'] : null)?.toString();
+      final cachedLink = _lastSecureInviteUrl;
+      if (activeId != null && activeId.isNotEmpty &&
+          activeId == _lastSecureInviteId &&
+          cachedLink != null && cachedLink.isNotEmpty) {
+        await Clipboard.setData(ClipboardData(text: cachedLink));
+        if (mounted) showMsg(context, 'لینک دعوت امن و فعال کپی شد.');
+        return;
+      }
+      _lastSecureInviteUrl = null;
+      _lastSecureInviteId = null;
+      await _showSecureInviteDialog();
+    } catch (e) {
+      if (mounted) showMsg(context, 'کپی لینک ناموفق بود: ${_friendlyError(e.toString())}');
     }
   }
 
@@ -11505,13 +14712,11 @@ class _ChatPageState extends State<ChatPage> {
       final attributionName = safeAuthor.isEmpty ? 'کاربر' : safeAuthor;
       final forwardedBody = '[[ARAD_FORWARD]]$originalSenderId|$attributionName\n$body';
 
-      final inserted = await supabase.from('messages').insert({
-        'conversation_id': target['id'],
-        'sender_id': uid,
-        'body': forwardedBody,
-        'message_type': message['message_type'] ?? 'text',
-        'reply_to': null,
-      }).select().single();
+      final inserted = await _insertChatMessage(
+        conversationId: target['id']?.toString(),
+        body: forwardedBody,
+        messageType: message['message_type']?.toString() ?? 'text',
+      );
 
       final type = '${message['message_type'] ?? 'text'}';
       var attachmentCopied = true;
@@ -11636,7 +14841,7 @@ class _ChatPageState extends State<ChatPage> {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 38, height: 4, decoration: BoxDecoration(color: scheme.onSurfaceVariant.withValues(alpha: .45), borderRadius: BorderRadius.circular(4))),
         SizedBox(height: 8),
-        Container(
+        if (_canReactInConversation) Container(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           decoration: BoxDecoration(color: scheme.surfaceContainerHighest.withValues(alpha: .65), borderRadius: BorderRadius.circular(24)),
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
@@ -11658,6 +14863,14 @@ class _ChatPageState extends State<ChatPage> {
           action(Icons.reply_rounded, 'پاسخ', () => setReply(message)),
           action(Icons.bookmark_add_rounded, 'ذخیره', () => saveMessage(message)),
           action(Icons.forward_rounded, 'فوروارد', () => forwardMessage(message)),
+          if (body.trim().isNotEmpty) action(Icons.share_rounded, 'اشتراک', () async {
+            var shareText = body;
+            if (shareText.startsWith('[[ARAD_FORWARD]]')) {
+              final lineEnd = shareText.indexOf('\\n');
+              if (lineEnd >= 0) shareText = shareText.substring(lineEnd + 1);
+            }
+            await Share.share(shareText, subject: trUi('پیام از گپ‌رسان'));
+          }),
         ]),
         SizedBox(height: 2),
         Row(children: [
@@ -11676,6 +14889,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _showMoreReactions(Map<String, dynamic> message) async {
+    if (!_canReactInConversation) return;
     const more = ['😂','😍','😎','😢','😡','👏','🎉','❤️‍🔥','💯','🙏','🤝','👀','🚀','⭐','⚡','😮','🥳','🤩','💖','🤣','😇','💪','✨','🫶','🤯'];
     final selected = await showModalBottomSheet<String>(
       context: context,
@@ -12031,7 +15245,11 @@ class _ChatPageState extends State<ChatPage> {
               url,
               width: 220,
               height: 180,
+              cacheWidth: 440,
+              cacheHeight: 360,
+              filterQuality: FilterQuality.low,
               fit: BoxFit.cover,
+              gaplessPlayback: true,
               errorBuilder: (_, __, ___) => SizedBox(width: 220, height: 120, child: Center(child: Icon(Icons.broken_image_rounded, size: 42))),
             ),
           ),
@@ -12083,6 +15301,28 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _callHistoryTile(Map<String, dynamic> c) {
+    if (c['deleted_at'] != null) {
+      return Center(
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: .72),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .55)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.delete_outline_rounded, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              const SizedBox(width: 7),
+              Text('سابقه تماس حذف شد',
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12, fontStyle: FontStyle.italic)),
+            ],
+          ),
+        ),
+      );
+    }
     final uid = supabase.auth.currentUser?.id;
     final incoming = c['callee_id']?.toString() == uid;
     final video = c['call_type']?.toString() == 'video';
@@ -12099,46 +15339,60 @@ class _ChatPageState extends State<ChatPage> {
                     ? 'تماس ${video ? 'تصویری' : 'صوتی'} دریافتی'
                     : 'تماس ${video ? 'تصویری' : 'صوتی'} خروجی';
     final duration = _callDuration(c);
-    return Align(
-      alignment: Alignment.center,
-      child: Container(
-        margin: const EdgeInsets.only(top: 5, bottom: 9),
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: .10),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: color.withValues(alpha: .18)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(missed ? Icons.phone_missed_rounded : (incoming ? Icons.call_received_rounded : Icons.call_made_rounded), size: 19, color: color),
-            SizedBox(width: 7),
-            Icon(video ? Icons.videocam_rounded : Icons.call_rounded, size: 18, color: color),
-            SizedBox(width: 7),
-            Text(title, style: TextStyle(fontWeight: FontWeight.w800, color: color)),
-            if (duration.isNotEmpty) ...[
+    return GestureDetector(
+      onLongPress: () => _deleteCallHistoryForEveryone(c),
+      child: Align(
+        alignment: Alignment.center,
+        child: Container(
+          margin: const EdgeInsets.only(top: 5, bottom: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: .10),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: color.withValues(alpha: .18)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(missed ? Icons.phone_missed_rounded : (incoming ? Icons.call_received_rounded : Icons.call_made_rounded), size: 19, color: color),
               SizedBox(width: 7),
-              Text(trUi('• $duration'), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              Icon(video ? Icons.videocam_rounded : Icons.call_rounded, size: 18, color: color),
+              SizedBox(width: 7),
+              Text(title, style: TextStyle(fontWeight: FontWeight.w800, color: color)),
+              if (duration.isNotEmpty) ...[
+                SizedBox(width: 7),
+                Text(trUi('• $duration'), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ],
+              SizedBox(width: 7),
+              Text(_time(c['created_at'] ?? c['started_at']), style: TextStyle(fontSize: 10.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ],
-            SizedBox(width: 7),
-            Text(_time(c['created_at'] ?? c['started_at']), style: TextStyle(fontSize: 10.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          ],
+          ),
         ),
       ),
     );
   }
 
   Widget _glassMessageBubble(Map<String, dynamic> m) {
-    final mine = m['sender_id'] == supabase.auth.currentUser!.id;
+    final mine = m['sender_id'] == supabase.auth.currentUser?.id;
+    final receiptList = readReceipts['${m['id']}'];
+    final isRead = (receiptList?.isNotEmpty ?? false) || m['read_at'] != null;
+    final isDelivered = _chatType == 'direct' && !isRead && m['delivered_at'] != null;
     final sender = _senderName(m);
     final avatarUrl = profiles['${m['sender_id']}']?['avatar_url']?.toString() ?? '';
+    final senderProfile = profiles['${m['sender_id']}'] is Map
+        ? Map<String, dynamic>.from(profiles['${m['sender_id']}'] as Map)
+        : <String, dynamic>{'id': m['sender_id'], 'avatar_url': avatarUrl};
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     // Use the active app accent in both light and dark modes so selecting a
     // palette changes real message bubbles, not just the settings preview.
-    final myBubble = scheme.primary.withValues(alpha: dark ? .88 : .82);
-    final otherBubble = scheme.surfaceContainerHighest.withValues(alpha: dark ? .94 : .92);
+    final catThemeActive = appTheme.backgroundStyle.startsWith('photo_cat');
+    final myBubble = catThemeActive
+        ? const Color(0xFFCE719B).withValues(alpha: .97)
+        : GapResanChatTheme.outgoingBubble(scheme, dark);
+    final otherBubble = catThemeActive
+        ? (dark ? const Color(0xFF493342) : const Color(0xFFFFF0F5))
+        : GapResanChatTheme.incomingBubble(scheme, dark);
     final textColor = mine
         ? Colors.white
         : scheme.onSurface;
@@ -12166,10 +15420,59 @@ class _ChatPageState extends State<ChatPage> {
         (previousTimelineItem == null ||
          previousTimelineItem['__kind'] != 'message' ||
          '${previousTimelineItem['sender_id']}' != '${m['sender_id']}');
+    final previousMessageTime = DateTime.tryParse('${previousTimelineItem?['created_at'] ?? ''}');
+    final currentMessageTime = DateTime.tryParse('${m['created_at'] ?? ''}');
+    final groupedWithPrevious = previousTimelineItem != null &&
+        previousTimelineItem['__kind'] == 'message' &&
+        '${previousTimelineItem['sender_id']}' == '${m['sender_id']}' &&
+        previousMessageTime != null && currentMessageTime != null &&
+        currentMessageTime.difference(previousMessageTime).inMinutes.abs() <= 2;
 
     Widget content;
+    final ludoInviteMatch = RegExp(r'^\[\[GAPRESAN_LUDO_INVITE\]\]([0-9a-fA-F-]+)\|(\d{6})$').firstMatch(body);
     final stickerMatch = RegExp(r'^\[\[ARAD_STICKER\]\](.*?)\|(.*)$').firstMatch(body);
-    if (stickerMatch != null) {
+    final isDeletionNotice = m['message_type'] == 'system' &&
+        (body == 'این پیام حذف شد' || body == 'سابقه تماس حذف شد');
+    if (isDeletionNotice) {
+      content = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.delete_outline_rounded, size: 16, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 6),
+          Text(body, style: TextStyle(
+            color: scheme.onSurfaceVariant,
+            fontStyle: FontStyle.italic,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          )),
+        ],
+      );
+    } else if (ludoInviteMatch != null) {
+      final token = ludoInviteMatch.group(1)!;
+      final code = ludoInviteMatch.group(2)!;
+      content = InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => Navigator.push(context, MaterialPageRoute(
+          builder: (_) => LudoLobbyPage(initialInviteToken: token, initialRoomCode: code),
+        )),
+        child: Container(
+          width: 245, padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            gradient: const LinearGradient(colors: [Color(0xff083f49), Color(0xff54266e)]),
+            border: Border.all(color: const Color(0xffffd477).withValues(alpha:.8)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Row(children:[Icon(Icons.casino_rounded,color:Color(0xffffd477)),SizedBox(width:8),Text('دعوت بازی منچ',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w900))]),
+            const SizedBox(height:8),
+            Text('کد اتاق: $code',style:const TextStyle(color:Colors.white70)),
+            const SizedBox(height:10),
+            Container(width:double.infinity,padding:const EdgeInsets.symmetric(vertical:9),decoration:BoxDecoration(color:const Color(0xffffd477),borderRadius:BorderRadius.circular(12)),
+              child:const Text('بپیوند به بازی',textAlign:TextAlign.center,style:TextStyle(color:Color(0xff33210b),fontWeight:FontWeight.w900))),
+          ]),
+        ),
+      );
+    } else if (stickerMatch != null) {
       final art = stickerMatch.group(1) ?? '✨';
       final caption = stickerMatch.group(2) ?? '';
       content = Container(
@@ -12193,7 +15496,7 @@ class _ChatPageState extends State<ChatPage> {
     } else if (m['message_type'] == 'video') {
       content = _videoAttachment(m);
     } else if (m['message_type'] == 'audio') {
-      content = _voicePlayButton(m['id'].toString());
+      content = _voicePlayButton(m['id'].toString(), mine: mine);
     } else if (m['message_type'] == 'file') {
       content = _fileAttachment(m);
     } else if (internalLinkMatch != null && internalLinkMatch.start == 0) {
@@ -12253,20 +15556,18 @@ class _ChatPageState extends State<ChatPage> {
 
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: GestureDetector(
-        onTap: () {
-          if (_composerFocus.hasFocus) _composerFocus.unfocus();
-          showMessageActions(m);
-        },
-        onLongPress: () {
-          if (_composerFocus.hasFocus) _composerFocus.unfocus();
-          showMessageActions(m);
-        },
-        onDoubleTap: () => reactTo(m, '❤️'),
-        onHorizontalDragEnd: (details) {
-          if ((details.primaryVelocity ?? 0).abs() > 450) setReply(m);
-        },
-        child: Row(
+      child: ReplySwipeToReply(
+        onReply: () => setReply(m),
+        child: GestureDetector(
+          // A normal tap must not open an action sheet; that made ordinary
+          // reading and scrolling feel like every message was a button.
+          // Long-press is the deliberate action gesture, double-tap reacts.
+          onLongPress: isDeletionNotice ? null : () {
+            if (_composerFocus.hasFocus) _composerFocus.unfocus();
+            showMessageActions(m);
+          },
+          onDoubleTap: !isDeletionNotice && _canReactInConversation ? () => reactTo(m, '❤️') : null,
+          child: Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
@@ -12274,18 +15575,16 @@ class _ChatPageState extends State<ChatPage> {
               GestureDetector(
                 onTap: () => _openGroupMemberProfile('${m['sender_id']}'),
                 onLongPress: () => _showGroupMemberActions(m),
-                child: CircleAvatar(
-                  radius: 16,
-                  backgroundImage: avatarUrl.isNotEmpty ? NetworkImage(avatarUrl) : null,
-                  child: avatarUrl.isEmpty ? Icon(Icons.person, size: 17) : null,
-                ),
+                child: avatar(senderProfile, size: 32),
               ),
               SizedBox(width: 6),
             ] else if (!mine && isGroup) SizedBox(width: 38),
             Flexible(
-              child: Container(
+              child: AnimatedContainer(
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
                 constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (isGroup ? .79 : .82)),
-                margin: const EdgeInsets.only(bottom: 8),
+                margin: EdgeInsets.only(bottom: groupedWithPrevious ? 3 : 8),
                 padding: const EdgeInsets.fromLTRB(15, 11, 13, 9),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -12301,31 +15600,14 @@ class _ChatPageState extends State<ChatPage> {
                             Color.lerp(otherBubble, scheme.primary, dark ? .06 : .035)!,
                           ],
                   ),
-                  borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(22),
-                    topRight: const Radius.circular(22),
-                    bottomLeft: Radius.circular(mine ? 22 : 7),
-                    bottomRight: Radius.circular(mine ? 7 : 22),
-                  ),
+                  borderRadius: GapResanChatTheme.bubbleRadius(mine, grouped: groupedWithPrevious),
                   border: Border.all(
                     color: mine
                         ? Colors.white.withValues(alpha: dark ? .13 : .26)
                         : scheme.primary.withValues(alpha: dark ? .18 : .10),
                     width: 1,
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (mine ? myBubble : Colors.black).withValues(alpha: dark ? .34 : .13),
-                      blurRadius: 14,
-                      spreadRadius: -5,
-                      offset: Offset(0, 4),
-                    ),
-                    BoxShadow(
-                      color: Colors.white.withValues(alpha: dark ? .025 : .70),
-                      blurRadius: 2,
-                      offset: Offset(0, -1),
-                    ),
-                  ],
+                  boxShadow: GapResanChatTheme.bubbleShadows(mine: mine, dark: dark, bubble: myBubble),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -12364,25 +15646,68 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                     _replyPreview(m),
                     content,
+                    if (_chatType == 'channel' &&
+                        _conversationAccess?.can('comments_enabled') == true &&
+                        m['message_type'] != 'system')
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () => _openChannelPostComments(m),
+                          icon: const Icon(Icons.mode_comment_outlined, size: 15),
+                          label: const Text('دیدگاه‌ها', style: TextStyle(fontSize: 11)),
+                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2)),
+                        ),
+                      ),
                     SizedBox(height: 3),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('${_dateLabel(m['created_at'])}  ${_time(m['created_at'])}', style: TextStyle(fontSize: 10,  color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant)),
+                    GestureDetector(
+                      onTap: mine && m['__queued'] == true
+                          ? () => _retryQueuedMessage(m['client_message_id']?.toString() ?? '')
+                          : null,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('${_dateLabel(m['created_at'])}  ${_time(m['created_at'])}', style: TextStyle(fontSize: 10,  color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant)),
                         if (m['edited_at'] != null) ...[
                           SizedBox(width: 4),
                           Text(trUi('ویرایش‌شده'), style: TextStyle(fontSize: 9, color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant, fontStyle: FontStyle.italic)),
                         ],
                         if (mine) ...[
                           SizedBox(width: 4),
-                          Icon(m['__pending'] == true ? Icons.schedule_rounded : ((readReceipts['${m['id']}']?.isNotEmpty ?? false) || m['read_at'] != null) ? Icons.done_all_rounded : Icons.done_rounded, size: 15, color: ((readReceipts['${m['id']}']?.isNotEmpty ?? false) || m['read_at'] != null) ? scheme.onPrimary : textColor.withValues(alpha: .7)),
+                          Icon(
+                            m['__pending'] == true
+                                ? Icons.schedule_rounded
+                                : (isRead || isDelivered)
+                                    ? Icons.done_all_rounded
+                                    : Icons.done_rounded,
+                            size: 15,
+                            color: isRead
+                                ? scheme.onPrimary
+                                : isDelivered
+                                    ? scheme.onPrimary.withValues(alpha: .76)
+                                    : textColor.withValues(alpha: .7),
+                          ),
                           SizedBox(width: 2),
                           Text(
-                            m['__pending'] == true ? trUi('در حال ارسال') : ((readReceipts['${m['id']}']?.isNotEmpty ?? false) || m['read_at'] != null) ? (_chatType == 'group' && readReceipts['${m['id']}'] != null ? '${trUi('دیده‌شده')} ${readReceipts['${m['id']}']!.length}' : trUi('خوانده شد')) : trUi('ارسال شد'),
-                            style: TextStyle(fontSize: 9, color: ((readReceipts['${m['id']}']?.isNotEmpty ?? false) || m['read_at'] != null) ? scheme.onPrimary : textColor.withValues(alpha: .72), fontWeight: FontWeight.w600),
+                            m['__pending'] == true
+                                ? (m['__queued'] == true ? trUi('در صف ارسال • برای تلاش دوباره لمس کنید') : trUi('در حال ارسال'))
+                                : isRead
+                                    ? (_chatType == 'group' && receiptList != null
+                                        ? '${trUi('دیده‌شده')} ${receiptList.length}'
+                                        : trUi('خوانده شد'))
+                                    : isDelivered
+                                        ? trUi('تحویل شد')
+                                        : trUi('ارسال شد'),
+                            style: TextStyle(
+                              fontSize: 9,
+                              color: isRead || isDelivered
+                                  ? scheme.onPrimary
+                                  : textColor.withValues(alpha: .72),
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ],
-                      ],
+                        ],
+                      ),
                     ),
                     _reactionRow(m),
                   ],
@@ -12390,12 +15715,14 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
           ],
+          ),
         ),
       ),
     );
   }
 
   Timer? _chatReloadDebounce;
+  Timer? _conversationAccessRefreshTimer;
   final Map<String, Timer> _reactionRefreshTimers = <String, Timer>{};
 
   void _scheduleReactionRefresh(dynamic payload) {
@@ -12428,10 +15755,120 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _scheduleAccessRefresh() {
+    _conversationAccessRefreshTimer?.cancel();
+    _conversationAccessRefreshTimer = Timer(const Duration(milliseconds: 420), () {
+      if (mounted) unawaited(_loadChatType());
+    });
+  }
+
   void _scheduleChatReload() {
     _chatReloadDebounce?.cancel();
+    // Do not cancel the connectivity listener here: it is responsible for
+    // flushing queued offline messages when the device reconnects. Realtime
+    // refreshes and network-state monitoring have independent lifecycles.
     _chatReloadDebounce = Timer(Duration(milliseconds: 350), () { if (mounted) unawaited(load()); });
   }
+
+  void _applyRealtimeMessageInsert(dynamic payload) {
+    try {
+      final raw = payload.newRecord;
+      if (raw is! Map || raw.isEmpty) {
+        _scheduleChatReload();
+        return;
+      }
+      final incoming = Map<String, dynamic>.from(raw);
+      final messageId = incoming['id']?.toString() ?? '';
+      final conversationId = incoming['conversation_id']?.toString() ?? '';
+      if (messageId.isEmpty || conversationId != widget.id ||
+          incoming['deleted_at'] != null) {
+        return;
+      }
+
+      final clientId = incoming['client_message_id']?.toString() ?? '';
+      final pendingId = clientId.isEmpty ? '' : 'pending-$clientId';
+      final wasAtLatest = !_messagesScroll.hasClients ||
+          _messagesScroll.position.maxScrollExtent -
+              _messagesScroll.position.pixels < 100;
+      final senderId = incoming['sender_id']?.toString() ?? '';
+      final currentUserId = supabase.auth.currentUser?.id ?? '';
+
+      if (clientId.isNotEmpty) {
+        _offlineOutbox.removeWhere(
+          (item) => item['client_message_id']?.toString() == clientId,
+        );
+        unawaited(_persistOfflineOutbox());
+      }
+
+      if (!mounted) return;
+      setState(() {
+        messages = [
+          ...messages.where((message) =>
+              '${message['id']}' != messageId &&
+              (pendingId.isEmpty || '${message['id']}' != pendingId) &&
+              (clientId.isEmpty ||
+                  message['client_message_id']?.toString() != clientId)),
+          incoming,
+        ]..sort(_compareChatMessages);
+
+        timelineItems = [
+          ...timelineItems.where((item) =>
+              '${item['id']}' != messageId &&
+              (pendingId.isEmpty || '${item['id']}' != pendingId) &&
+              (clientId.isEmpty ||
+                  item['client_message_id']?.toString() != clientId)),
+          <String, dynamic>{...incoming, '__kind': 'message'},
+        ]..sort(_compareTimelineItems);
+
+        if (!wasAtLatest) _showJumpToLatest = true;
+      });
+
+      unawaited(_saveCachedChat(messages));
+      if (wasAtLatest) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _messagesScroll.hasClients) {
+            _messagesScroll.jumpTo(_messagesScroll.position.maxScrollExtent);
+          }
+        });
+      }
+
+      if (senderId.isNotEmpty && !profiles.containsKey(senderId)) {
+        unawaited(() async {
+          try {
+            final profile = await supabase.from('profiles')
+                .select('id,display_name,username,avatar_url,is_online,last_seen')
+                .eq('id', senderId)
+                .maybeSingle()
+                .timeout(const Duration(seconds: 5));
+            if (profile != null && mounted) {
+              setState(() => profiles[senderId] =
+                  Map<String, dynamic>.from(profile));
+            }
+          } catch (error) {
+            debugPrint('Realtime sender profile hydration deferred: $error');
+          }
+        }());
+      }
+
+      if (senderId.isNotEmpty && senderId != currentUserId) {
+        unawaited(() async {
+          try {
+            await supabase.rpc('mark_conversation_messages_delivered', params: {
+              'p_conversation_id': widget.id,
+              'p_message_ids': [messageId],
+            }).timeout(const Duration(seconds: 4));
+          } catch (error) {
+            debugPrint('Realtime delivery receipt deferred: $error');
+          }
+          await markRead();
+        }());
+      }
+    } catch (error) {
+      debugPrint('Realtime message insert reconciliation failed: $error');
+      _scheduleChatReload();
+    }
+  }
+
 
   void _scheduleMessageMetadataRefresh(dynamic payload, {required bool receipts}) {
     try {
@@ -12487,22 +15924,46 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _onAppThemeChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    appTheme.addListener(_onAppThemeChanged);
     _openChatConversationCounts.update(widget.id, (count) => count + 1, ifAbsent: () => 1);
     _composerFocus.addListener(_onComposerFocus);
+    text.addListener(_scheduleComposerDraftSave);
+    unawaited(_restoreComposerDraft());
     _messagesScroll.addListener(_onMessagesScroll);
     _loadChatNotificationPreference();
+    unawaited(_loadChatComposerPreference());
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen((results) {
+      final offline = results.contains(ConnectivityResult.none);
+      final wasOffline = _offlineMode;
+      if (mounted && _offlineMode != offline) setState(() => _offlineMode = offline);
+      if (!offline) {
+        if (wasOffline) unawaited(load());
+        unawaited(_flushOfflineOutbox());
+      }
+    }, onError: (Object error) {
+      debugPrint('Chat connectivity listener failed: $error');
+    });
     load();
+    unawaited(_flushOfflineOutbox());
     _loadChatType();
     channel = supabase.channel('chat-${widget.id}')
+      .onBroadcast(
+        event: 'typing',
+        callback: (payload) => _handleTypingBroadcast(payload),
+      )
       .onPostgresChanges(
         event: PostgresChangeEvent.insert,
         schema: 'public',
         table: 'messages',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (payload) => _applyRealtimeMessageInsert(payload),
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.update,
@@ -12555,14 +16016,35 @@ class _ChatPageState extends State<ChatPage> {
         schema: 'public',
         table: 'conversation_members',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (_) { _scheduleChatReload(); _scheduleAccessRefresh(); },
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.delete,
         schema: 'public',
         table: 'conversation_members',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (_) { _scheduleChatReload(); _scheduleAccessRefresh(); },
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.update,
+        schema: 'public',
+        table: 'conversation_members',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
+        callback: (_) { _scheduleChatReload(); _scheduleAccessRefresh(); },
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.update,
+        schema: 'public',
+        table: 'conversations',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'id', value: widget.id),
+        callback: (_) => _scheduleAccessRefresh(),
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'chat_mutes',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
+        callback: (_) => _loadChatNotificationPreference(),
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.insert,
@@ -12581,6 +16063,8 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    _chatDisposed = true;
+    appTheme.removeListener(_onAppThemeChanged);
     final openCount = _openChatConversationCounts[widget.id] ?? 0;
     if (openCount <= 1) {
       _openChatConversationCounts.remove(widget.id);
@@ -12588,11 +16072,18 @@ class _ChatPageState extends State<ChatPage> {
       _openChatConversationCounts[widget.id] = openCount - 1;
     }
     _chatReloadDebounce?.cancel();
+    _conversationAccessRefreshTimer?.cancel();
     for (final timer in _reactionRefreshTimers.values) {
       timer.cancel();
     }
     _reactionRefreshTimers.clear();
     _keyboardScrollTimer?.cancel();
+    _typingStopTimer?.cancel();
+    _typingExpiryTimer?.cancel();
+    if (_localTypingActive) unawaited(_sendTypingStatus(false));
+    // Release the connectivity listener with the chat route to avoid callbacks
+    // targeting a disposed page after users open and close many conversations.
+    unawaited(_connectivitySubscription?.cancel());
     // Stop voice UI timers/subscriptions before disposing the recorder. Without
     // this, leaving a chat while recording can leave periodic callbacks alive.
     _voiceTimer?.cancel();
@@ -12606,16 +16097,44 @@ class _ChatPageState extends State<ChatPage> {
     _messagesScroll.removeListener(_onMessagesScroll);
     _messagesScroll.dispose();
     _composerFocus.dispose();
+    _draftSaveTimer?.cancel();
+    text.removeListener(_scheduleComposerDraftSave);
     text.dispose();
     super.dispose();
   }
 
   Future<bool> _isGroupAdmin() async {
+    // Direct chats must never expose group/channel administration.
+    if (_chatType != 'group' && _chatType != 'channel') return false;
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return false;
     try {
-      final uid=supabase.auth.currentUser!.id;
-      final r=await supabase.from('conversation_admins').select('role').eq('conversation_id',widget.id).eq('user_id',uid).maybeSingle();
-      return r!=null;
-    } catch (_) { return false; }
+      final conversation = await supabase
+          .from('conversations')
+          .select('created_by')
+          .eq('id', widget.id)
+          .maybeSingle();
+      if (conversation?['created_by']?.toString() == uid) return true;
+      final membership = await supabase
+          .from('conversation_members')
+          .select('role')
+          .eq('conversation_id', widget.id)
+          .eq('user_id', uid)
+          .maybeSingle();
+      if (['admin', 'owner'].contains(membership?['role']?.toString())) {
+        return true;
+      }
+      final adminRow = await supabase
+          .from('conversation_admins')
+          .select('role')
+          .eq('conversation_id', widget.id)
+          .eq('user_id', uid)
+          .maybeSingle();
+      final adminRole = adminRow?['role']?.toString();
+      return adminRole == 'admin' || adminRole == 'owner';
+    } catch (_) {
+      return false;
+    }
   }
   Future<void> _showGroupMemberActions(Map<String, dynamic> message) async {
     if (_chatType != 'group') return;
@@ -12623,21 +16142,15 @@ class _ChatPageState extends State<ChatPage> {
     final uid = supabase.auth.currentUser?.id;
     if (targetId.isEmpty || uid == null || targetId == uid) return;
     try {
-      final c = await supabase.from('conversations').select('created_by').eq('id', widget.id).single();
-      final isOwner = c['created_by']?.toString() == uid;
-      final mine = await supabase.from('conversation_members').select('role').eq('conversation_id', widget.id).eq('user_id', uid).maybeSingle();
-      final isAdmin = isOwner || ['admin','owner'].contains(mine?['role']);
-      var canModerate = isOwner;
-      if (isAdmin && !isOwner) {
-        final p = await supabase.from('group_admin_permissions').select('can_remove_members').eq('conversation_id', widget.id).eq('user_id', uid).maybeSingle();
-        canModerate = p?['can_remove_members'] == true;
-      }
+      final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
+      final isOwner = access.role == 'owner';
+      var canModerate = access.can('ban_members') || access.can('remove_members');
       final target = await supabase.from('conversation_members').select('role').eq('conversation_id', widget.id).eq('user_id', targetId).maybeSingle();
       if (target == null) {
         if (mounted) showMsg(context, 'این کاربر دیگر عضو گروه نیست.');
         return;
       }
-      if (c['created_by']?.toString() == targetId || target['role'] == 'owner') canModerate = false;
+      if (target['role'] == 'owner' || (!isOwner && ['admin','moderator'].contains(target['role']))) canModerate = false;
       final choice = await showModalBottomSheet<String>(
         context: context, showDragHandle: true,
         builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -12695,49 +16208,37 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  // Render @usernames as real profile links, not plain message text.
-  // WidgetSpan keeps each username inline and gives it its own tap target.
+  // Reuse the same rich-link renderer used by profile bios so links and
+  // @handles behave consistently in messages, including group/channel handles.
   Widget _buildMessageText(String body, Color textColor, bool mine) {
-    final matches = RegExp(r'(?<![A-Za-z0-9._%+-])@([A-Za-z0-9_]{2,32})')
-        .allMatches(body).toList();
-    if (matches.isEmpty) {
-      return Text(body, textDirection: TextDirection.rtl,
-          style: TextStyle(fontSize: 14.8, height: 1.48, letterSpacing: .05, color: textColor));
-    }
-    final spans = <InlineSpan>[];
-    var cursor = 0;
-    for (final match in matches) {
-      if (match.start > cursor) spans.add(TextSpan(text: body.substring(cursor, match.start)));
-      final username = match.group(1)!;
-      spans.add(WidgetSpan(
-        alignment: PlaceholderAlignment.middle,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(7),
-          onTap: () => _openUsernameProfile(username),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-            decoration: BoxDecoration(
-              color: (mine ? Colors.white : Theme.of(context).colorScheme.primary)
-                  .withValues(alpha: mine ? .17 : .12),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: (mine ? Colors.white : Theme.of(context).colorScheme.primary)
-                    .withValues(alpha: .30),
-              ),
-            ),
-            child: Text('@$username',
-              style: TextStyle(fontSize: 14.4, height: 1.35,
-                fontWeight: FontWeight.w900,
-                color: mine ? Colors.white : Theme.of(context).colorScheme.primary)),
-          ),
-        ),
-      ));
-      cursor = match.end;
-    }
-    if (cursor < body.length) spans.add(TextSpan(text: body.substring(cursor)));
-    return Text.rich(TextSpan(children: spans),
-      textDirection: TextDirection.rtl,
-      style: TextStyle(fontSize: 14.8, height: 1.48, letterSpacing: .05, color: textColor));
+    return buildGapresanRichLinks(
+      context,
+      body,
+      textColor: textColor,
+      linkColor: const Color(0xFF2196F3),
+      style: TextStyle(fontSize: 14.8, height: 1.48, letterSpacing: .05,
+        color: textColor),
+      onUsername: (username) async {
+        final value = username.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
+        if (value.isEmpty) return;
+        final userRow = await supabase.from('profiles')
+            .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+            .eq('username', value).maybeSingle();
+        if (userRow != null && context.mounted) {
+          await Navigator.push(context, MaterialPageRoute(
+            builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(userRow))));
+          return;
+        }
+        final conversation = await supabase.from('conversations')
+            .select('id,type,title,username').eq('username', value).maybeSingle();
+        if (conversation != null && conversation['type'] != 'direct' && context.mounted) {
+          await openAradLink(context, Uri(scheme: 'arad', host: 'group',
+            pathSegments: [value]));
+          return;
+        }
+        if (context.mounted) showMsg(context, 'این آیدی پیدا نشد.');
+      },
+    );
   }
 
   Future<void> _openUsernameProfile(String username) async {
@@ -12747,15 +16248,21 @@ class _ChatPageState extends State<ChatPage> {
       final row = await supabase.from('profiles')
           .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
           .eq('username', value).maybeSingle();
-      if (row == null || !mounted) {
-        if (mounted) showMsg(context, 'این نام کاربری پیدا نشد.');
+      if (row != null && mounted) {
+        await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(row)),
+        ));
         return;
       }
-      await Navigator.push(context, MaterialPageRoute(
-        builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(row)),
-      ));
+      final conversation = await supabase.from('conversations')
+          .select('id,type,title,username').eq('username', value).maybeSingle();
+      if (conversation != null && mounted && conversation['type'] != 'direct') {
+        await openAradLink(context, Uri(scheme: 'arad', host: 'group', pathSegments: [value]));
+        return;
+      }
+      if (mounted) showMsg(context, 'این آیدی کاربر، گروه یا کانال پیدا نشد.');
     } catch (e) {
-      if (mounted) showMsg(context, 'باز کردن حساب ناموفق بود: ${_friendlyError(e.toString())}');
+      if (mounted) showMsg(context, 'باز کردن لینک ناموفق بود: ${_friendlyError(e.toString())}');
     }
   }
 
@@ -12774,10 +16281,28 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _openChatProfile() async {
-    if (_chatType != 'direct') {
-      if (mounted) await Navigator.push(context, MaterialPageRoute(
-        builder: (_) => ConversationInfoPage(conversationId: widget.id, fallbackTitle: widget.title),
-      ));
+    if (_chatType == 'group') {
+      if (mounted) {
+        await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => group_management.GroupProfilePage(
+            conversationId: widget.id,
+            title: widget.title,
+          ),
+        ));
+        if (mounted) await _loadChatType();
+      }
+      return;
+    }
+    if (_chatType == 'channel') {
+      if (mounted) {
+        await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => ConversationInfoPage(
+            conversationId: widget.id,
+            fallbackTitle: widget.title,
+          ),
+        ));
+        if (mounted) await _loadChatType();
+      }
       return;
     }
     try {
@@ -12806,26 +16331,139 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _openAddMembers() async {
+    if (_chatType != 'group' || _conversationAccess?.can('add_members') != true) {
+      if (mounted) showMsg(context, 'مجوز افزودن عضو را ندارید.');
+      return;
+    }
+    final added = await Navigator.push<int>(context, MaterialPageRoute(
+      builder: (_) => ConversationAddMembersPage(conversationId: widget.id, title: widget.title),
+    ));
+    if (added != null && mounted) {
+      await load();
+      showMsg(context, added > 0 ? '$added عضو به گروه اضافه شد.' : 'عضو جدیدی اضافه نشد.');
+    }
+  }
+
   Future<void> _openGroupManagement() async {
-    if (!await _isGroupAdmin()) { if(mounted) showMsg(context,'فقط مدیر گروه یا کانال می‌تواند مدیریت کند.'); return; }
-    if (mounted) await Navigator.push(context,MaterialPageRoute(builder:(_)=>GroupManagementPage(conversationId:widget.id,title:widget.title)));
+    if (!_canManageConversation && !_canModerateConversation) {
+      if (mounted) showMsg(context, 'برای مدیریت اعضا یا تنظیمات این گفتگو مجوز لازم است.');
+      return;
+    }
+    if (!mounted) return;
+    final route = _chatType == 'channel'
+        ? ChannelManagementPage(conversationId: widget.id, title: widget.title)
+        : group_management.GroupManagementPage(conversationId: widget.id, title: widget.title);
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => route));
+    if (mounted) {
+      await load();
+      await _loadChatType();
+    }
+  }
+
+  Future<void> _openConversationInvite() async {
+    final canCreate = _conversationAccess?.can('create_invite_link') == true;
+    final canRevoke = _conversationAccess?.can('revoke_invite_link') == true;
+    if (!canCreate && !canRevoke) {
+      if (mounted) showMsg(context, 'مجوز مدیریت لینک دعوت را ندارید.');
+      return;
+    }
+    await Navigator.push(context, MaterialPageRoute(
+      builder: (_) => ConversationInvitePage(
+        conversationId: widget.id, title: widget.title, type: _chatType,
+      ),
+    ));
+  }
+
+  void _openConversationSearch() {
+    showSearch(context: context, delegate: MessageSearchDelegate(widget.id));
+  }
+
+  Future<void> _showConversationMembers() async {
+    if (_conversationAccess?.can('view_members') != true) {
+      if (mounted) showMsg(context, 'اجازه مشاهده فهرست اعضا را ندارید.');
+      return;
+    }
+    try {
+      final rows = await supabase.from('conversation_members')
+          .select('user_id,role,joined_at').eq('conversation_id', widget.id).order('joined_at');
+      final members = List<Map<String,dynamic>>.from(rows as List);
+      final ids = members.map((m) => m['user_id'].toString()).toList();
+      final profiles = ids.isEmpty ? <Map<String,dynamic>>[] :
+        List<Map<String,dynamic>>.from(await supabase.from('profiles')
+          .select('id,display_name,username,avatar_url,is_verified').inFilter('id', ids));
+      final byId = {for (final p in profiles) p['id'].toString(): p};
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context, isScrollControlled: true, showDragHandle: true,
+        builder: (sheet) => SafeArea(child: SizedBox(
+          height: MediaQuery.sizeOf(sheet).height * .76,
+          child: Column(children: [
+            Padding(padding: const EdgeInsets.all(16), child: Row(children: [
+              Expanded(child: Text(_chatType == 'channel' ? 'مشترکین کانال • ${members.length}' : 'اعضای گروه • ${members.length}',
+                style: const TextStyle(fontSize: 18,fontWeight: FontWeight.w900))),
+              if (_chatType == 'group' && _conversationAccess?.can('add_members') == true)
+                FilledButton.tonalIcon(onPressed: () { Navigator.pop(sheet); _openAddMembers(); },
+                  icon: const Icon(Icons.person_add_alt_1_rounded), label: const Text('افزودن')),
+            ])),
+            Expanded(child: ListView.builder(itemCount: members.length,itemBuilder: (_,index) {
+              final member=members[index]; final id=member['user_id'].toString();
+              final profile=byId[id] ?? <String,dynamic>{};
+              final avatar=(profile['avatar_url'] ?? '').toString();
+              final role=member['role']=='admin'?'مدیر':member['role']=='moderator'?'ناظر':(_chatType=='channel'?'مشترک':'عضو');
+              return ListTile(
+                leading: CircleAvatar(backgroundImage: avatar.isEmpty?null:NetworkImage(avatar),
+                  child: avatar.isEmpty?const Icon(Icons.person_outline_rounded):null),
+                title: Text((profile['display_name'] ?? profile['username'] ?? 'کاربر').toString()),
+                subtitle: Text(role),
+                trailing: profile['is_verified'] == true ? const AnimatedVerifiedBadge(size: 19) : null,
+              );
+            })),
+          ]),
+        )),
+      );
+    } catch(e) {
+      if(mounted) showMsg(context,'فهرست اعضا بارگذاری نشد: ${_friendlyError(e.toString())}');
+    }
+  }
+
+  Future<void> _shareConversation() async {
+    final canCreate = _conversationAccess?.can('create_invite_link') == true;
+    final canRevoke = _conversationAccess?.can('revoke_invite_link') == true;
+    if (!canCreate && !canRevoke) {
+      if (mounted) showMsg(context, 'برای اشتراک‌گذاری لینک خصوصی، مدیر کانال باید لینک دعوت بسازد.');
+      return;
+    }
+    await _openConversationInvite();
+  }
+
+  void _focusPostComposer() {
+    if (!_canSendText) return;
+    _composerFocus.requestFocus();
+    _scrollToLatestForKeyboard();
+  }
+
+  Future<void> _openChannelPostComments(Map<String,dynamic> message) async {
+    if (_chatType != 'channel' || _conversationAccess?.can('comments_enabled') != true) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => ChannelPostCommentsSheet(
+        conversationId: widget.id,
+        postId: message['id'].toString(),
+        canComment: _conversationAccess?.can('comment') ?? false,
+        canDeleteAny: _conversationAccess?.can('delete_messages') ?? false,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-    if ((keyboardInset - _lastKeyboardInset).abs() > 1) {
-      final keyboardJustOpened = _lastKeyboardInset <= 0 && keyboardInset > 0;
-      if (keyboardJustOpened && _messagesScroll.hasClients) {
-        final position = _messagesScroll.position;
-        _keepLatestVisibleOnKeyboard =
-            position.maxScrollExtent - position.pixels < 110;
-      }
-      _lastKeyboardInset = keyboardInset;
-      if (keyboardInset > 0 && _keepLatestVisibleOnKeyboard) _scheduleKeyboardScroll();
-    }
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final displayItems = _displayTimelineItems;
     return Scaffold(
       // The chat body manages IME space explicitly below. This prevents
@@ -12834,11 +16472,11 @@ class _ChatPageState extends State<ChatPage> {
       resizeToAvoidBottomInset: false,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        backgroundColor: scheme.surface.withValues(alpha: .88),
+        backgroundColor: GapResanChatTheme.headerSurface(scheme, dark),
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
-        toolbarHeight: 54,
+        toolbarHeight: 62,
         flexibleSpace: ClipRect(
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
@@ -12882,21 +16520,16 @@ class _ChatPageState extends State<ChatPage> {
               padding: const EdgeInsets.all(7),
               icon: Icon(Icons.call_rounded, color: scheme.primary, size: 20),
             ),
-          if (_chatType == 'group')
-            FutureBuilder<bool>(
-              future: _isGroupAdmin(),
-              builder: (_, snap) => snap.data == true
-                  ? IconButton(
-                      tooltip: 'شروع تماس گروهی',
-                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CallSessionPage(
-                        conversationId: widget.id, title: widget.title, video: false,
-                      ))),
-                      visualDensity: VisualDensity.compact,
-                      constraints: BoxConstraints(minWidth: 38, minHeight: 38),
-                      padding: const EdgeInsets.all(7),
-                      icon: Icon(Icons.groups_rounded, color: scheme.primary, size: 21),
-                    )
-                  : const SizedBox.shrink(),
+          if (_chatType == 'group' && _canManageConversation)
+            IconButton(
+              tooltip: 'شروع تماس گروهی',
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CallSessionPage(
+                conversationId: widget.id, title: widget.title, video: false,
+              ))),
+              visualDensity: VisualDensity.compact,
+              constraints: BoxConstraints(minWidth: 38, minHeight: 38),
+              padding: const EdgeInsets.all(7),
+              icon: Icon(Icons.groups_rounded, color: scheme.primary, size: 21),
             ),
           PopupMenuButton<String>(
             tooltip: 'ابزارها و تنظیمات چت',
@@ -12912,17 +16545,23 @@ class _ChatPageState extends State<ChatPage> {
                 case 'info':
                   Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoPage(conversationId: widget.id, fallbackTitle: widget.title)));
                   break;
-                case 'settings':
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => ChatSettingsPage()));
+                case 'manage':
+                  _openGroupManagement();
                   break;
-                case 'saved':
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage()));
+                case 'permissions':
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPermissionMatrixPage(conversationId: widget.id, title: widget.title)));
+                  break;
+                case 'invite':
+                  _showSecureInviteDialog();
                   break;
                 case 'appearance':
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => AppAppearancePage()));
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => ChatBackgroundPage()));
                   break;
                 case 'notifications':
                   _toggleChatNotifications();
+                  break;
+                case 'saved':
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage()));
                   break;
                 case 'link':
                   _copyGroupLink();
@@ -12933,18 +16572,21 @@ class _ChatPageState extends State<ChatPage> {
               PopupMenuItem(value: 'search', child: ListTile(dense: true, leading: Icon(Icons.search_rounded), title: Text(trUi('جستجوی پیام‌ها')))),
               PopupMenuItem(value: 'media', child: ListTile(dense: true, leading: Icon(Icons.photo_library_outlined), title: Text(trUi('رسانه‌ها و فایل‌ها')))),
               PopupMenuItem(value: 'info', child: ListTile(dense: true, leading: Icon(Icons.info_outline_rounded), title: Text(trUi('اطلاعات گفتگو')))),
-              PopupMenuItem(value: 'settings', child: ListTile(dense: true, leading: Icon(Icons.tune_rounded), title: Text(trUi('تنظیمات گفتگو')))),
+              if (_chatType == 'group' || _chatType == 'channel') ...[
+                if (_canManageConversation || _canModerateConversation)
+                  PopupMenuItem(value: 'manage', child: ListTile(dense: true, leading: Icon(Icons.admin_panel_settings_rounded), title: Text(_chatType == 'channel' ? 'مدیریت کانال' : 'مدیریت گروه'))),
+                if (_conversationAccess?.isManager == true)
+                  PopupMenuItem(value: 'permissions', child: ListTile(dense: true, leading: Icon(Icons.tune_rounded), title: Text('ماتریس مجوزها'))),
+                if (_conversationAccess?.can('create_invite_link') == true || _conversationAccess?.can('revoke_invite_link') == true)
+                  PopupMenuItem(value: 'invite', child: ListTile(dense: true, leading: Icon(Icons.link_rounded), title: Text(_chatType == 'channel' ? 'لینک دعوت کانال' : 'لینک دعوت گروه'))),
+              ],
+              PopupMenuItem(value: 'appearance', child: ListTile(dense: true, leading: Icon(Icons.wallpaper_rounded), title: Text('پس‌زمینه و ظاهر چت'))),
+              PopupMenuItem(value: 'notifications', child: ListTile(dense: true, leading: Icon(_chatNotificationsMuted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined), title: Text(_chatNotificationsMuted ? 'فعال‌کردن اعلان‌ها' : 'بی‌صداکردن این گفتگو'))),
               PopupMenuItem(value: 'saved', child: ListTile(dense: true, leading: Icon(Icons.bookmark_border_rounded), title: Text(trUi('پیام‌های ذخیره‌شده')))),
             ],
           ),
-          FutureBuilder<bool>(
-            future: _isGroupAdmin(),
-            builder: (_,snap) => snap.data==true
-                ? IconButton(onPressed:_openGroupManagement,tooltip:'مدیریت گروه/کانال',icon:Icon(Icons.admin_panel_settings_rounded))
-                : const SizedBox.shrink(),
-          ),
         ],
-        titleSpacing: 2,
+        titleSpacing: 6,
         title: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: _openChatProfile,
@@ -12955,7 +16597,7 @@ class _ChatPageState extends State<ChatPage> {
               clipBehavior: Clip.none,
               children: [
                 CircleAvatar(
-                  radius: 17,
+                  radius: 20,
                   backgroundColor: scheme.primaryContainer,
                   foregroundColor: scheme.primary,
                   child: ClipOval(
@@ -12968,9 +16610,13 @@ class _ChatPageState extends State<ChatPage> {
                       }
                       return Image.network(
                         avatar,
-                        width: 32,
-                        height: 32,
+                        width: 38,
+                        height: 38,
+                        cacheWidth: 96,
+                        cacheHeight: 96,
+                        filterQuality: FilterQuality.low,
                         fit: BoxFit.cover,
+                        gaplessPlayback: true,
                         errorBuilder: (_, __, ___) => Icon(_chatType == 'group' ? Icons.groups_rounded : Icons.person_rounded, size: 20, color: scheme.primary),
                       );
                     })(),
@@ -12981,10 +16627,10 @@ class _ChatPageState extends State<ChatPage> {
                     right: -1,
                     bottom: -1,
                     child: Container(
-                      width: 9,
-                      height: 9,
+                      width: 10,
+                      height: 10,
                       decoration: BoxDecoration(
-                        color: Color(0xFF35C759),
+                        color: _directPeerIsOnline ? const Color(0xFF20B978) : scheme.outline,
                         shape: BoxShape.circle,
                         border: Border.all(color: scheme.surface, width: 2),
                       ),
@@ -12998,19 +16644,31 @@ class _ChatPageState extends State<ChatPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(_localChatTitle ?? widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, height: 1.1, fontWeight: FontWeight.w800, color: scheme.onSurface)),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(_localChatTitle ?? widget.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 15.2, height: 1.15, fontWeight: FontWeight.w800, color: scheme.onSurface)),
+                      ),
+                      if (appTheme.backgroundStyle.startsWith('photo_cat')) ...[
+                        const SizedBox(width: 5),
+                        const ChatCatCompanion(),
+                      ],
+                    ],
+                  ),
                   Text(
                     _isSyncing
                         ? 'در حال اتصال…'
                         : (_chatType == 'direct'
-                            ? 'گفتگوی خصوصی'
+                            ? (_peerTyping ? 'در حال تایپ…' : _directPeerPresenceLabel)
                             : (_chatType == 'group'
                                 ? '$_groupMemberCount عضو • $_groupOnlineCount فعال'
                                 : 'کانال')),
                     style: TextStyle(
-                      fontSize: 10,
-                      height: 1.1,
-                      color: _isSyncing ? scheme.primary : scheme.onSurfaceVariant,
+                      fontSize: 11,
+                      height: 1.15,
+                      color: (_isSyncing || _peerTyping) ? scheme.primary : scheme.onSurfaceVariant,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -13023,7 +16681,7 @@ class _ChatPageState extends State<ChatPage> {
       ),
       floatingActionButton: _showJumpToLatest
           ? Padding(
-              padding: EdgeInsets.only(bottom: keyboardInset > 0 ? 104 : 86),
+              padding: EdgeInsets.only(bottom: _composerFocus.hasFocus ? 104 : 86),
               child: FloatingActionButton.small(
                 heroTag: 'jump-to-latest-${widget.id}',
                 onPressed: _jumpToLatest,
@@ -13035,37 +16693,51 @@ class _ChatPageState extends State<ChatPage> {
               ),
             )
           : null,
-      body: AnimatedPadding(
-        duration: Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        padding: EdgeInsets.only(bottom: keyboardInset),
+      body: _KeyboardInsetPadding(
+        onChanged: _onKeyboardInsetChanged,
         child: Container(
         decoration: BoxDecoration(
           // BoxDecoration forbids setting both color and gradient. The old
           // combination asserted during chat rendering, hiding the wallpaper
           // and its ambient effects on some builds.
           color: appTheme.backgroundEffects ? null : Color(appTheme.backgroundSeed),
-          image: appTheme.backgroundImageBase64 == null ? null : DecorationImage(
-            image: MemoryImage(base64Decode(appTheme.backgroundImageBase64!)),
+          image: _resolvedChatBackgroundImage() == null ? null : DecorationImage(
+            image: _resolvedChatBackgroundImage()!,
             fit: BoxFit.cover,
-            colorFilter: ColorFilter.mode((dark ? Colors.black : Colors.white).withValues(alpha: dark ? .22 : .08), BlendMode.darken),
           ),
-          gradient: appTheme.backgroundEffects ? LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              dark ? Color.alphaBlend(Color(appTheme.backgroundSeed).withValues(alpha: .48), Color(0xFF090A0F)) : Color(appTheme.backgroundSeed),
-              Color.alphaBlend(scheme.primary.withValues(alpha: .045), dark ? Color.alphaBlend(Color(appTheme.backgroundSeed).withValues(alpha: .48), Color(0xFF090A0F)) : Color(appTheme.backgroundSeed)),
-              dark ? Color.alphaBlend(Color(appTheme.backgroundSeed).withValues(alpha: .48), Color(0xFF090A0F)) : Color(appTheme.backgroundSeed),
-            ],
-          ) : null,
+          gradient: chatWallpaperGradient(
+            seed: appTheme.backgroundSeed,
+            dark: dark,
+            primary: scheme.primary,
+            enabled: appTheme.backgroundEffects,
+          ),
         ),
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _AmbientChatGlow(enabled: appTheme.backgroundEffects, primary: scheme.primary),
+            // Isolate ambient animation repaints from the scrollable message
+            // timeline so wallpaper motion cannot force message bubbles to repaint.
+            // ChatWallpaperGlow already isolates its animated painter
+            // internally and must remain a direct Stack child because it
+            // returns Positioned.fill.
+            ChatWallpaperGlow(
+              enabled: appTheme.backgroundEffects && !reduceMotion,
+              primary: scheme.primary,
+            ),
+            if (appTheme.backgroundEffects && appTheme.backgroundImageBytes == null)
+              RepaintBoundary(
+                // Reduced-motion mode keeps the selected design visible as a
+                // still wallpaper instead of falling back to a plain dark fill.
+                child: ChatWallpaperPattern(
+                  style: appTheme.backgroundStyle,
+                  accent: Color(appTheme.seed),
+                  animate: !reduceMotion,
+                ),
+              ),
             Column(
           children: [
+            if (_offlineMode) _offlineModeBanner(),
+            if (_offlineOutbox.isNotEmpty) _offlineQueueBanner(),
             Expanded(
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
@@ -13074,11 +16746,33 @@ class _ChatPageState extends State<ChatPage> {
                 },
                 child: loading
                   ? Center(child: CircularProgressIndicator())
-                  : messages.isEmpty
-                      ? Center(child: Text(trUi('هنوز پیامی یا سابقه تماسی وجود ندارد.')))
-                      : ListView.builder(
+                  : displayItems.isEmpty
+                      ? const ChatEmptyState()
+                      : Stack(
+                          children: [
+                            ListView.builder(
                           controller: _messagesScroll,
-                          physics: BouncingScrollPhysics(),
+                          findChildIndexCallback: (key) {
+                            for (var index = 0; index < displayItems.length; index++) {
+                              final item = displayItems[index];
+                              final messageId = item['id']?.toString();
+                              final candidateKey = item['__kind'] == 'message' &&
+                                      messageId != null &&
+                                      messageId == widget.targetMessageId
+                                  ? _messageKeys.putIfAbsent(messageId, () => GlobalKey())
+                                  : ValueKey<String>(
+                                      '${item['__kind']}:${item['id'] ?? item['system_action'] ?? item['label'] ?? ''}:'
+                                      '${item['created_at'] ?? index}:${item['actor_id'] ?? ''}:${item['target_user_id'] ?? ''}',
+                                    );
+                              if (candidateKey == key) return index;
+                            }
+                            return null;
+                          },
+                          // Keep child identity stable when older messages are
+                          // prepended; otherwise Flutter may recycle visible rows.
+                          physics: const BouncingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
+                          ),
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
                           // Keep a real breathing zone below the last bubble.
                           // It scales with the IME instead of using a fixed value,
@@ -13097,12 +16791,47 @@ class _ChatPageState extends State<ChatPage> {
                                     ? _systemTimelineTile(item)
                                     : item['__kind'] == 'call' ? _callHistoryTile(item) : _glassMessageBubble(item);
                             final messageId = item['id']?.toString();
-                            final itemKey = messageId == null ? null : _messageKeys.putIfAbsent(messageId, () => GlobalKey());
-                            return KeyedSubtree(
-                              key: i == displayItems.length - 1 ? _latestMessageKey : itemKey,
-                              child: child,
-                            );
+                            // Every timeline row keeps its own identity. The old
+                            // implementation moved one GlobalKey onto whichever
+                            // row happened to be last; when a new event arrived,
+                            // Flutter detached/recreated the previous last row and
+                            // could visibly jump the scroll position.
+                            // Only the explicitly requested deep-link target needs a
+                            // GlobalKey. ValueKeys are cheaper for the thousands of
+                            // ordinary timeline rows in a long conversation.
+                            final Key itemKey = item['__kind'] == 'message' &&
+                                    messageId != null &&
+                                    messageId == widget.targetMessageId
+                                ? _messageKeys.putIfAbsent(messageId, () => GlobalKey())
+                                : ValueKey<String>(
+                                    '${item['__kind']}:${item['id'] ?? item['system_action'] ?? item['label'] ?? ''}:'
+                                    '${item['created_at'] ?? i}:${item['actor_id'] ?? ''}:${item['target_user_id'] ?? ''}',
+                                  );
+                            return KeyedSubtree(key: itemKey, child: child);
                           },
+                        ),
+                            if (_loadingOlderMessages)
+                              Positioned(
+                                top: 8,
+                                left: 0,
+                                right: 0,
+                                child: Center(
+                                  child: Material(
+                                    color: scheme.surface.withValues(alpha: .94),
+                                    elevation: 3,
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                      child: SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
               ),
             ),
@@ -13171,7 +16900,7 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
               ),
-            if (!recordingVoice && keyboardInset <= 0 && !_composerFocus.hasFocus)
+            if (!recordingVoice && _canSendText && !_composerFocus.hasFocus)
               SizedBox(
                 height: 44,
                 child: ListView(
@@ -13281,7 +17010,7 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
               ),
-            if (!recordingVoice)
+            if (!recordingVoice && _canPostToConversation)
               SafeArea(
                 top: false,
                 child: Padding(
@@ -13297,14 +17026,14 @@ class _ChatPageState extends State<ChatPage> {
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: [
-                            scheme.surface.withValues(alpha: dark ? .58 : .66),
-                            scheme.primary.withValues(alpha: dark ? .13 : .08),
-                            scheme.surface.withValues(alpha: dark ? .46 : .56),
+                            GapResanChatTheme.composerSurface(scheme, dark),
+                            scheme.primary.withValues(alpha: dark ? .12 : .07),
+                            GapResanChatTheme.composerSurface(scheme, dark).withValues(alpha: dark ? .90 : .96),
                           ],
                         ),
                         borderRadius: BorderRadius.circular(22),
                         border: Border.all(
-                          color: scheme.primary.withValues(alpha: dark ? .24 : .14),
+                          color: GapResanChatTheme.composerBorder(scheme, dark),
                           width: 1.1,
                         ),
                         boxShadow: [
@@ -13331,14 +17060,15 @@ class _ChatPageState extends State<ChatPage> {
                               shape: CircleBorder(),
                               padding: const EdgeInsets.all(10),
                             ),
-                            onPressed: _showChatEmojiPicker,
-                            tooltip: trUi('اموجی'),
+                            onPressed: _canSendStickersGifs ? _showChatEmojiPicker : null,
+                            tooltip: trUi('باز کردن پنل ایموجی و استیکرها'),
                             icon: Icon(Icons.emoji_emotions_rounded, color: scheme.primary),
                           ),
                           Expanded(
                             child: TextField(
                               controller: text,
                               focusNode: _composerFocus,
+                              readOnly: !_canSendText,
                               contextMenuBuilder: (context, editableTextState) {
                                 final selection = text.selection;
                                 final hasSelection = selection.isValid &&
@@ -13429,7 +17159,13 @@ class _ChatPageState extends State<ChatPage> {
                                   buttonItems: items,
                                 );
                               },
+                              onSubmitted: (_) {
+                                if (_enterToSend && !sending && _canSendText) {
+                                  unawaited(sendText());
+                                }
+                              },
                               onChanged: (value) {
+                                _broadcastTyping(value);
                                 _updateMentionSuggestions(value);
                                 // Rebuild the composer immediately so the right-hand
                                 // action switches between microphone and send.
@@ -13438,10 +17174,12 @@ class _ChatPageState extends State<ChatPage> {
                               // Send-button taps must not unfocus the composer or dismiss the keyboard.
                               onTapOutside: (_) {},
                               minLines: 1,
-                              maxLines: 4,
-                              textInputAction: TextInputAction.newline,
+                              maxLines: 6,
+                              textInputAction: _enterToSend
+                                  ? TextInputAction.send
+                                  : TextInputAction.newline,
                               decoration: InputDecoration(
-                                hintText: trUi('پیام خود را بنویسید…'),
+                                hintText: _canSendText ? trUi('پیام خود را بنویسید…') : (_canPostToConversation ? 'ارسال پیام متنی برای اعضا غیرفعال است' : 'ارسال در این گفتگو مجاز نیست'),
                                 filled: true,
                                 fillColor: Colors.transparent,
                                 hintStyle: TextStyle(
@@ -13465,7 +17203,7 @@ class _ChatPageState extends State<ChatPage> {
                               shape: CircleBorder(),
                               padding: const EdgeInsets.all(10),
                             ),
-                            onPressed: _showAttachmentPanel,
+                            onPressed: _canSendMedia ? _showAttachmentPanel : null,
                             tooltip: trUi('پیوست‌ها'),
                             icon: Icon(Icons.attach_file_rounded, color: scheme.primary, size: 27),
                           ),
@@ -13483,7 +17221,7 @@ class _ChatPageState extends State<ChatPage> {
                                 visualDensity: VisualDensity.compact,
                                 padding: const EdgeInsets.all(11),
                               ),
-                              onPressed: sending ? null : sendText,
+                              onPressed: sending || !_canSendText ? null : sendText,
                               icon: sending
                                   ? SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                                   : Icon(Icons.send_rounded, size: 24),
@@ -13499,7 +17237,7 @@ class _ChatPageState extends State<ChatPage> {
                                 visualDensity: VisualDensity.compact,
                                 padding: const EdgeInsets.all(11),
                               ),
-                              onPressed: _voiceStarting
+                              onPressed: !_canSendMedia || _voiceStarting
                                   ? null
                                   : (recordingVoice
                                       ? (sending || _voiceFinishing || voiceLocked ? null : () => _finishVoiceRecording())
@@ -13520,7 +17258,28 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
             ),
-          ],
+            if (!recordingVoice && !_composerFocus.hasFocus &&
+                (_chatType == 'group' || _chatType == 'channel') && _conversationAccess != null)
+              ConversationActionBar(
+                type: _chatType,
+                muted: _chatNotificationsMuted,
+                canManageInvite: (_conversationAccess?.can('create_invite_link') ?? false) ||
+                    (_conversationAccess?.can('revoke_invite_link') ?? false),
+                canCopyInvite: _conversationAccess?.can('create_invite_link') ?? false,
+                canAddMembers: _chatType == 'group' && (_conversationAccess?.can('add_members') ?? false),
+                isAdmin: _conversationAccess?.isManager ?? false,
+                onToggleMute: _toggleChatNotifications,
+                onInvite: _openConversationInvite,
+                onAddMembers: _openAddConversationMembers,
+                onCopyLink: _copyConversationLink,
+                onReport: _reportConversation,
+                onLeave: _conversationAccess?.role == 'owner' ? null : _leaveConversation,
+                onSearch: _openConversationSearch,
+                onInfo: _openChatProfile,
+                onMembers: _conversationAccess?.can('view_members') == true ? _showConversationMembers : null,
+                onShare: ((_conversationAccess?.can('create_invite_link') ?? false) || (_conversationAccess?.can('revoke_invite_link') ?? false)) ? _shareConversation : null,
+                onSendPost: _focusPostComposer,
+              ),],
             ),
           ],
         ),
@@ -13696,7 +17455,6 @@ class MessageSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
     var nextSender = senderId;
     var nextFrom = fromDate;
     var nextTo = toDate;
-
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -13711,96 +17469,54 @@ class MessageSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(child: Text(trUi('فیلتر پیشرفته جستجو'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900))),
-                        TextButton(
-                          onPressed: () => setSheetState(() {
-                            nextType = 'all';
-                            nextSender = null;
-                            nextFrom = null;
-                            nextTo = null;
-                          }),
-                          child: Text(trUi('پاک کردن')),
-                        ),
-                      ],
-                    ),
+                    Row(children: [
+                      Expanded(child: Text(trUi('فیلتر پیشرفته جستجو'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900))),
+                      TextButton(onPressed: () => setSheetState(() { nextType='all'; nextSender=null; nextFrom=null; nextTo=null; }), child: Text(trUi('پاک کردن'))),
+                    ]),
                     SizedBox(height: 12),
                     Text(trUi('نوع محتوا'), style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onSurfaceVariant)),
                     SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ['all', 'همه', Icons.all_inclusive_rounded],
-                        ['text', 'متن', Icons.chat_bubble_outline_rounded],
-                        ['image', 'عکس', Icons.image_outlined],
-                        ['video', 'ویدئو', Icons.videocam_outlined],
-                        ['audio', 'صوت', Icons.mic_none_rounded],
-                        ['file', 'فایل', Icons.attach_file_rounded],
-                      ].map((item) {
-                        final selected = nextType == item[0];
-                        return ChoiceChip(
-                          selected: selected,
-                          avatar: Icon(item[2] as IconData, size: 17),
-                          label: Text(item[1] as String),
-                          onSelected: (_) => setSheetState(() => nextType = item[0] as String),
-                        );
-                      }).toList(),
-                    ),
-                    SizedBox(height: 18),
-                    Text(trUi('فرستنده'), style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onSurfaceVariant)),
-                    SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      ['all','همه',Icons.all_inclusive_rounded],['text','متن',Icons.chat_bubble_outline_rounded],
+                      ['image','عکس',Icons.image_outlined],['video','ویدئو',Icons.videocam_outlined],
+                      ['audio','صوت',Icons.mic_none_rounded],['file','فایل',Icons.attach_file_rounded],
+                    ].map((item) {
+                      final selected=nextType==item[0];
+                      return ChoiceChip(selected:selected,avatar:Icon(item[2] as IconData,size:17),label:Text(item[1] as String),
+                        onSelected:(_)=>setSheetState(()=>nextType=item[0] as String));
+                    }).toList()),
+                    SizedBox(height:18),
+                    Text(trUi('فرستنده'),style:TextStyle(fontWeight:FontWeight.w800,color:scheme.onSurfaceVariant)),
+                    SizedBox(height:8),
                     FutureBuilder<List<Map<String,dynamic>>>(
-                      future: _sendersFuture,
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState == ConnectionState.waiting) return LinearProgressIndicator();
-                        final people = snapshot.data ?? [];
+                      future:_sendersFuture,
+                      builder:(context,snapshot) {
+                        if(snapshot.connectionState==ConnectionState.waiting)return LinearProgressIndicator();
+                        final people=snapshot.data??[];
                         return DropdownButtonFormField<String?>(
-                           value: nextSender,
-                          isExpanded: true,
-                          decoration: InputDecoration(prefixIcon: Icon(Icons.person_search_rounded), hintText: 'همه فرستنده‌ها'),
-                          items: [
-                            DropdownMenuItem<String?>(value: null, child: Text(trUi('همه فرستنده‌ها'))),
-                            ...people.map((p) => DropdownMenuItem<String?>(
-                              value: p['id'].toString(),
-                              child: Text('${p['display_name'] ?? p['username'] ?? 'کاربر'}', overflow: TextOverflow.ellipsis),
-                            )),
+                          value:nextSender,isExpanded:true,
+                          decoration:InputDecoration(prefixIcon:Icon(Icons.person_search_rounded),hintText:'همه فرستنده‌ها'),
+                          items:[
+                            DropdownMenuItem<String?>(value:null,child:Text(trUi('همه فرستنده‌ها'))),
+                            ...people.map((p)=>DropdownMenuItem<String?>(value:p['id'].toString(),
+                              child:Text('${p['display_name'] ?? p['username'] ?? 'کاربر'}',overflow:TextOverflow.ellipsis))),
                           ],
-                          onChanged: (v) => setSheetState(() => nextSender = v),
-                          );
-                        },
-                    ),
-                    SizedBox(height: 14),
-                    ListTile(
-                      leading: Icon(Icons.date_range_rounded),
-                      title: Text(nextFrom == null ? 'از تاریخ' : 'از ${nextFrom!.year}/${nextFrom!.month}/${nextFrom!.day}'),
-                      onTap: () async {
-                        final d = await showDatePicker(context: context, firstDate: DateTime(2020), lastDate: DateTime.now().add(Duration(days: 365)), initialDate: nextFrom ?? DateTime.now());
-                        if (d != null) setSheetState(() => nextFrom = d);
+                          onChanged:(v)=>setSheetState(()=>nextSender=v),
+                        );
                       },
                     ),
-                    ListTile(
-                      leading: Icon(Icons.event_rounded),
-                      title: Text(nextTo == null ? 'تا تاریخ' : 'تا ${nextTo!.year}/${nextTo!.month}/${nextTo!.day}'),
-                      onTap: () async {
-                        final d = await showDatePicker(context: context, firstDate: DateTime(2020), lastDate: DateTime.now().add(Duration(days: 365)), initialDate: nextTo ?? DateTime.now());
-                        if (d != null) setSheetState(() => nextTo = d);
-                      },
-                    ),
-                    SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: () {
-                        contentType = nextType;
-                        senderId = nextSender;
-                        fromDate = nextFrom;
-                        toDate = nextTo;
-                        Navigator.pop(sheetContext);
-                        showSuggestions(context);
-                      },
-                      icon: Icon(Icons.check_rounded),
-                      label: Text(trUi('اعمال فیلتر')),
-                    ),
+                    SizedBox(height:14),
+                    ListTile(leading:Icon(Icons.date_range_rounded),
+                      title:Text(nextFrom==null?'از تاریخ':'از ${nextFrom!.year}/${nextFrom!.month}/${nextFrom!.day}'),
+                      onTap:() async { final d=await showDatePicker(context:context,firstDate:DateTime(2020),lastDate:DateTime.now().add(Duration(days:365)),initialDate:nextFrom??DateTime.now()); if(d!=null)setSheetState(()=>nextFrom=d); }),
+                    ListTile(leading:Icon(Icons.event_rounded),
+                      title:Text(nextTo==null?'تا تاریخ':'تا ${nextTo!.year}/${nextTo!.month}/${nextTo!.day}'),
+                      onTap:() async { final d=await showDatePicker(context:context,firstDate:DateTime(2020),lastDate:DateTime.now().add(Duration(days:365)),initialDate:nextTo??DateTime.now()); if(d!=null)setSheetState(()=>nextTo=d); }),
+                    SizedBox(height:8),
+                    FilledButton.icon(onPressed:() {
+                      contentType=nextType; senderId=nextSender; fromDate=nextFrom; toDate=nextTo;
+                      Navigator.pop(sheetContext); showSuggestions(context);
+                    },icon:Icon(Icons.check_rounded),label:Text(trUi('اعمال فیلتر'))),
                   ],
                 ),
               ),
@@ -13874,4 +17590,96 @@ class _AppLockGateState extends State<AppLockGate> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// A message-local horizontal reply gesture. Keeping drag state in this small
+/// widget prevents every movement frame from rebuilding the whole chat page.
+class ReplySwipeToReply extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onReply;
+
+  const ReplySwipeToReply({
+    super.key,
+    required this.child,
+    required this.onReply,
+  });
+
+  @override
+  State<ReplySwipeToReply> createState() => _ReplySwipeToReplyState();
+}
+
+class _ReplySwipeToReplyState extends State<ReplySwipeToReply> {
+  double _dragX = 0;
+  bool _thresholdHapticSent = false;
+
+  void _handleStart(DragStartDetails details) {
+    _thresholdHapticSent = false;
+  }
+
+  void _handleUpdate(DragUpdateDetails details) {
+    final next = (_dragX + details.delta.dx).clamp(-76.0, 76.0).toDouble();
+    if (!_thresholdHapticSent && next.abs() >= 48) {
+      _thresholdHapticSent = true;
+      HapticFeedback.selectionClick();
+    } else if (next.abs() < 30) {
+      _thresholdHapticSent = false;
+    }
+    setState(() => _dragX = next);
+  }
+
+  void _handleEnd(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+    final shouldReply = _dragX.abs() >= 48 ||
+        (_dragX.abs() >= 24 && velocity.abs() >= 850);
+    setState(() => _dragX = 0);
+    _thresholdHapticSent = false;
+    if (shouldReply) {
+      HapticFeedback.mediumImpact();
+      widget.onReply();
+    }
+  }
+
+  void _handleCancel() {
+    if (_dragX == 0) return;
+    setState(() => _dragX = 0);
+    _thresholdHapticSent = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (_dragX.abs() / 58).clamp(0.0, 1.0).toDouble();
+    final scheme = Theme.of(context).colorScheme;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: Align(
+            alignment: _dragX < 0 ? Alignment.centerLeft : Alignment.centerRight,
+            child: Opacity(
+              opacity: progress,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Icon(
+                  Icons.reply_rounded,
+                  size: 21,
+                  color: scheme.primary,
+                ),
+              ),
+            ),
+          ),
+        ),
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragStart: _handleStart,
+          onHorizontalDragUpdate: _handleUpdate,
+          onHorizontalDragEnd: _handleEnd,
+          onHorizontalDragCancel: _handleCancel,
+          child: Transform.translate(
+            offset: Offset(_dragX, 0),
+            child: widget.child,
+          ),
+        ),
+      ],
+    );
+  }
 }

@@ -8,7 +8,7 @@ concurrency:
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/gapresan-dice-prototype]
 
 jobs:
   build:
@@ -53,6 +53,12 @@ jobs:
           print('Android plugin repositories verified; added:', ', '.join(additions) if additions else 'none needed')
           PY
       - run: flutter pub get
+      - name: Install persistent GapResan test signing key
+        run: |
+          mkdir -p "$HOME/.android"
+          base64 --decode .github/keys/gapresan-test-debug.keystore.b64 > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
       - name: Apply GapResan app branding and adaptive launcher icons
         run: |
           python3 -m pip install --quiet pillow cairosvg
@@ -157,14 +163,53 @@ jobs:
           APP_VERSION="$(awk '/^version:/ {print $2; exit}' pubspec.yaml | tr -d "'\"")"
           GOOGLE_CLIENT_ID="${GOOGLE_SERVER_CLIENT_ID:-691342224287-dmh8p55v2oenfjqffg1upfoho4g5klml.apps.googleusercontent.com}"
           test -n "$APP_VERSION"
-          flutter build apk --release --no-pub \
+          flutter build apk --release --no-pub --build-number=$((1000000 + ${{ github.run_number }})) \
             --dart-define="APP_VERSION=$APP_VERSION" \
             --dart-define="GOOGLE_SERVER_CLIENT_ID=$GOOGLE_CLIENT_ID"
-      - name: Verify release APK
+      - name: Sign and verify universal Samsung-compatible APK
+        shell: bash
         run: |
-          test -s build/app/outputs/flutter-apk/app-release.apk
-          sha256sum build/app/outputs/flutter-apk/app-release.apk | tee build/app/outputs/flutter-apk/app-release.apk.sha256
-
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          BUILD_TOOLS="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          "$BUILD_TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$APK.signed" "$APK"
+          mv "$APK.signed" "$APK"
+          unzip -t "$APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          unzip -Z1 "$APK" > /tmp/apk-files.txt
+          grep -q '^lib/arm64-v8a/libflutter.so$' /tmp/apk-files.txt
+          grep -q '^lib/arm64-v8a/libapp.so$' /tmp/apk-files.txt
+          grep -q '^lib/armeabi-v7a/libflutter.so$' /tmp/apk-files.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+      - name: Install APK and launch on Android 15 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/app-release.apk bash .github/scripts/android-smoke-test.sh
+      - name: Publish verified Android APK
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-samsung-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Samsung Test ${{ github.run_number }}
+          body: |
+            Direct-install APK for Android phones.
+            Signed with the persistent GapResan test key; install directly, no ZIP extraction.
+            Published only after archive/signature/ARM ABI checks and Android 15 emulator install + launch smoke test.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/app-release.apk.sha256
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:

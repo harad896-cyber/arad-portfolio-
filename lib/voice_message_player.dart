@@ -19,6 +19,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
   bool loading = false;
   bool playing = false;
   bool loaded = false;
+  bool _disposed = false;
   double speed = 1.0;
   StreamSubscription<Duration>? _positionSubscription;
   StreamSubscription<Duration>? _durationSubscription;
@@ -44,10 +45,15 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
   }
 
   Future<void> ensureLoaded() async {
+    if (_disposed) throw StateError('پخش‌کننده بسته شده است');
     if (loaded) return;
     final bytes = await widget.loadAudio();
+    // A message bubble can leave the screen while its audio is downloading.
+    // Do not start a new native player operation after that widget is disposed.
+    if (_disposed) return;
     if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
     await player.setSource(BytesSource(bytes, mimeType: widget.mimeType));
+    if (_disposed) return;
     loaded = true;
     await player.setPlaybackRate(speed);
   }
@@ -57,6 +63,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
     try {
       setState(() => loading = true);
       await ensureLoaded();
+      if (!mounted || _disposed) return;
       if (playing) {
         await player.pause();
       } else {
@@ -64,7 +71,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
         await player.resume();
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('پخش ویس ناموفق بود: $e')));
+      if (mounted && !_disposed) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('پخش ویس ناموفق بود: $e')));
     } finally { if (mounted) setState(() => loading = false); }
   }
 
@@ -73,7 +80,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
     var target = position + Duration(seconds: seconds);
     if (target < Duration.zero) target = Duration.zero;
     if (target > duration) target = duration;
-    try { await ensureLoaded(); await player.seek(target); } catch (_) {}
+    try { await ensureLoaded(); if (!_disposed) await player.seek(target); } catch (_) {}
   }
 
   Future<void> seekToFraction(double fraction) async {
@@ -81,6 +88,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
     final f = fraction.clamp(0.0, 1.0);
     try {
       await ensureLoaded();
+      if (_disposed) return;
       await player.seek(Duration(milliseconds: (duration.inMilliseconds * f).round()));
     } catch (_) {}
   }
@@ -204,6 +212,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
 
   @override
   void dispose() {
+    _disposed = true;
     // Explicitly cancel event listeners so off-screen voice bubbles do not
     // retain this widget or schedule state updates after disposal.
     unawaited(_positionSubscription?.cancel());
