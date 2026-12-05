@@ -682,6 +682,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
               ),
               title: Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text('${(profile['username'] ?? '').toString().isEmpty ? '' : '@${profile['username']} • '}$role'),
+              onLongPress: busy ? null : () => showMemberActions(id, member['role']?.toString() ?? 'member'),
               trailing: profile['is_verified'] == true
                 ? Icon(Icons.verified_rounded, color: Theme.of(context).colorScheme.primary, size: 19)
                 : null,
@@ -1223,6 +1224,38 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     }
   }
 
+  Future<void> showMemberActions(String id, String currentRole) async {
+    if (id == group?['created_by']?.toString() || busy) return;
+    final actions = <({String value, String label, IconData icon})>[];
+    if (owner) {
+      actions.add((value: 'role', label: 'تغییر سطح دسترسی', icon: Icons.admin_panel_settings_outlined));
+    }
+    if (canRemoveMembers) {
+      actions.add((value: 'remove', label: 'حذف از گروه', icon: Icons.person_remove_outlined));
+    }
+    if (actions.isEmpty) return;
+    final selected = await showModalBottomSheet<String>(context: context, showDragHandle: true,
+      builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(title: Text(nameOf(id), style: const TextStyle(fontWeight: FontWeight.w900)),
+          subtitle: Text(currentRole == 'admin' ? 'مدیر گروه' : currentRole == 'moderator' ? 'ناظر گروه' : 'عضو عادی')),
+        for (final action in actions)
+          ListTile(leading: Icon(action.icon), title: Text(action.label),
+            onTap: () => Navigator.pop(sheet, action.value)),
+      ])));
+    if (!mounted || selected == null) return;
+    if (selected == 'remove') { await removeMember(id); return; }
+    if (selected == 'role') {
+      final role = await showModalBottomSheet<String>(context: context, showDragHandle: true,
+        builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const ListTile(title: Text('تغییر سطح دسترسی', style: TextStyle(fontWeight: FontWeight.w900))),
+          ListTile(leading: const Icon(Icons.shield_outlined), title: const Text('مدیر'),
+            onTap: () => Navigator.pop(sheet, 'admin')),
+          ListTile(leading: const Icon(Icons.person_outline), title: const Text('عضو عادی'),
+            onTap: () => Navigator.pop(sheet, 'member')),
+        ])));
+      if (role != null) await setRole(id, role);
+    }
+  }
   Future<void> setRole(String id, String role) async {
     if (!owner || busy || id == group?['created_by']?.toString()) return;
     final label = role == 'admin' ? 'مدیر' : role == 'moderator' ? 'ناظر' : 'عضو';
