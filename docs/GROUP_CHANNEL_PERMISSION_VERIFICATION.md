@@ -84,4 +84,4 @@ PostgreSQL SQLSTATE `42501` is the authorization-denied code. PostgREST exposes 
 - `20261206170000_allow_private_invite_link_join_without_extra_approval.sql`
 - `20261206180000_enforce_channel_own_message_edit_permission.sql`
 
-These SQL changes were applied directly to the connected Supabase database and mirrored in GitHub migration files. The migration-history table was not backfilled by the direct SQL execution path; reconcile the Supabase migration history before relying on automated `db push` or branch reset workflows.
+These SQL changes were applied to the connected Supabase database, mirrored in GitHub migration files, and then registered in Supabase migration history through the migration runner. The latest two migration records were also applied through that runner after the earlier SQL smoke checks.
