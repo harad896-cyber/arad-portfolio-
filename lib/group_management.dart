@@ -1428,6 +1428,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final groupDescription = (g['description'] ?? '').toString().trim();
+    final groupUsername = (g['username'] ?? '').toString().trim();
     final managerCount = members.where((m) =>
         m['role'] == 'admin' || m['role'] == 'moderator').length;
     final visibleMembers = members.where((m) {
@@ -1493,7 +1494,10 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              g['is_public'] == true ? 'گروه عمومی' : 'گروه خصوصی',
+                              groupUsername.isNotEmpty
+                                  ? '@$groupUsername'
+                                  : (g['is_public'] == true ? 'گروه عمومی' : 'گروه خصوصی'),
+                              textDirection: groupUsername.isNotEmpty ? TextDirection.ltr : TextDirection.rtl,
                               style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
                             ),
                           ],
