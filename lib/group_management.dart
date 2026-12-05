@@ -192,7 +192,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         owner = access.role == 'owner';
         admin = access.isManager || access.can('edit_group_info') || access.can('add_members') || access.can('remove_members') || access.can('delete_messages') || access.can('mute_members') || access.can('approve_join') || access.can('create_invite_link') || access.can('revoke_invite_link') || access.can('view_members');
         canAddMembers = access.can('add_members');
-        canModerateMembers = access.can('remove_members');
+        canModerateMembers = access.can('remove_members') && access.role != 'member';
         canRemoveMembers = canModerateMembers || ms.any((m) => m['added_by']?.toString() == db.auth.currentUser?.id);
         canEditGroup = access.can('edit_group_info');
         canMuteMembers = access.can('mute_members');
