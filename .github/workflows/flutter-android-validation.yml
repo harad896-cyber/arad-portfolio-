@@ -247,8 +247,10 @@ jobs:
         # Hosted emulator boot can fail independently of a verified APK build.
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: yes
         with:
-          api-level: 34
+          api-level: 35
           arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 900
@@ -267,7 +269,7 @@ jobs:
       # Publish the verified installer after analyzer, tests and archive/signature checks.
       # The emulator result is reported separately and is never represented as a pass.
       - name: Publish direct-install APK to GitHub Releases
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/gapresan-fun-zone' || github.ref == 'refs/heads/feature/gapresan-dice-prototype')
+        if: github.event_name == 'push' && steps.android_smoke.outcome == 'success' && (github.ref == 'refs/heads/feature/gapresan-fun-zone' || github.ref == 'refs/heads/feature/gapresan-dice-prototype')
         uses: softprops/action-gh-release@v3
         with:
           tag_name: gapresan-test-${{ github.run_number }}
