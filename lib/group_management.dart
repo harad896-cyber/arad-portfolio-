@@ -1426,6 +1426,10 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     );
     final g = group!;
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final groupDescription = (g['description'] ?? '').toString().trim();
+    final managerCount = members.where((m) =>
+        m['role'] == 'admin' || m['role'] == 'moderator').length;
     final visibleMembers = members.where((m) {
       if (memberQuery.isEmpty) return true;
       final id = m['user_id'].toString();
@@ -1448,25 +1452,95 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         padding: const EdgeInsets.all(14),
         children: [
           Card(
-            child: ListTile(
-              leading: CircleAvatar(
-                radius: 25,
-                backgroundImage: (g['avatar_url'] ?? '').toString().isEmpty
-                    ? null
-                    : NetworkImage(g['avatar_url'].toString()),
-                child: (g['avatar_url'] ?? '').toString().isEmpty
-                    ? const Icon(Icons.groups_rounded)
-                    : null,
+            clipBehavior: Clip.antiAlias,
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [
+                    scheme.primaryContainer.withValues(alpha: .72),
+                    scheme.surface,
+                  ],
+                ),
               ),
-              title: Text(
-                (g['title'] ?? widget.title).toString(),
-                style: const TextStyle(fontWeight: FontWeight.w900),
-              ),
-              subtitle: Text('${members.length} عضو • ${members.where((m) => m['role'] == 'admin').length} مدیر'),
-              trailing: IconButton(
-                tooltip: 'ویرایش مشخصات',
-                onPressed: canEditGroup && !busy ? editInfo : null,
-                icon: const Icon(Icons.edit_outlined),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 28,
+                        backgroundColor: scheme.surface,
+                        backgroundImage: (g['avatar_url'] ?? '').toString().isEmpty
+                            ? null
+                            : NetworkImage(g['avatar_url'].toString()),
+                        child: (g['avatar_url'] ?? '').toString().isEmpty
+                            ? Icon(Icons.groups_rounded, color: scheme.primary, size: 27)
+                            : null,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              (g['title'] ?? widget.title).toString(),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              g['is_public'] == true ? 'گروه عمومی' : 'گروه خصوصی',
+                              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'ویرایش مشخصات',
+                        onPressed: canEditGroup && !busy ? editInfo : null,
+                        icon: const Icon(Icons.edit_outlined),
+                      ),
+                    ],
+                  ),
+                  if (groupDescription.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      groupDescription,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(Icons.people_alt_outlined, size: 16),
+                        label: Text('${members.length} عضو'),
+                      ),
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(Icons.admin_panel_settings_outlined, size: 16),
+                        label: Text('${managerCount} مدیر و ناظر'),
+                      ),
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: Icon(
+                          g['is_public'] == true ? Icons.public_rounded : Icons.lock_outline_rounded,
+                          size: 16,
+                        ),
+                        label: Text(g['is_public'] == true ? 'عمومی' : 'خصوصی'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
