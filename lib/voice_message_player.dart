@@ -54,9 +54,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
     // Do not start a new native player operation after that widget is disposed.
     if (_disposed) return;
     if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
-    // Use the native media player path (not notification/sonification mode)
-    // so Android routes voice notes through the media volume and audio focus.
-    await player.setPlayerMode(PlayerMode.media);
+    // audioplayers defaults to its media playback mode; keep the package default.
     await player.setReleaseMode(ReleaseMode.stop);
     await player.setVolume(1.0);
     await player.setSource(BytesSource(bytes, mimeType: widget.mimeType));
