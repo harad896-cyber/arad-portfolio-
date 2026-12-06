@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 
 class ConversationActionBar extends StatelessWidget {
@@ -90,54 +92,85 @@ class ConversationActionBar extends StatelessWidget {
 
     return SafeArea(
       top: false,
-      child: Container(
-        height: 68,
-        decoration: BoxDecoration(
-          color: scheme.surface.withValues(alpha: .96),
-          border: Border(top: BorderSide(color: scheme.outlineVariant.withValues(alpha: .55))),
-        ),
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          itemCount: items.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 4),
-          itemBuilder: (context, index) {
-            final item = items[index];
-            final enabled = item.action != null;
-            return SizedBox(
-              width: 76,
-              child: Tooltip(
-                message: item.hint ?? item.label,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: item.action,
-                  child: Opacity(
-                    opacity: enabled ? 1 : .38,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          item.icon,
-                          size: 21,
-                          color: item.selected
-                              ? scheme.primary
-                              : (enabled ? scheme.onSurfaceVariant : Theme.of(context).disabledColor),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          item.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: scheme.onSurface),
-                        ),
-                      ],
-                    ),
-                  ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 5, 10, 8),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(19),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+            child: Container(
+              height: 66,
+              decoration: BoxDecoration(
+                color: scheme.surface.withValues(alpha: .70),
+                borderRadius: BorderRadius.circular(19),
+                border: Border.all(
+                  color: scheme.outlineVariant.withValues(alpha: .42),
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: .07),
+                    blurRadius: 16,
+                    offset: const Offset(0, 5),
+                  ),
+                ],
               ),
-            );
-          },
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 4),
+                itemBuilder: (context, index) {
+                  final item = items[index];
+                  final enabled = item.action != null;
+                  return SizedBox(
+                    width: 76,
+                    child: Tooltip(
+                      message: item.hint ?? item.label,
+                      child: Material(
+                        color: item.selected
+                            ? scheme.primary.withValues(alpha: .10)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(13),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(13),
+                          onTap: item.action,
+                          child: Opacity(
+                            opacity: enabled ? 1 : .38,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  item.icon,
+                                  size: 21,
+                                  color: item.selected
+                                      ? scheme.primary
+                                      : (enabled
+                                          ? scheme.onSurfaceVariant
+                                          : Theme.of(context).disabledColor),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  item.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: scheme.onSurface,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
         ),
       ),
     );
