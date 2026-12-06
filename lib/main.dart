@@ -17047,19 +17047,34 @@ class _ChatPageState extends State<ChatPage> {
               ),
               ),
             if (recordingVoice)
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(12, 3, 12, 6),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              SafeArea(
+                top: false,
+                minimum: const EdgeInsets.only(bottom: 6),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(12, 3, 12, 6),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                      child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                   decoration: BoxDecoration(
-                    color: scheme.surface.withValues(alpha: dark ? .94 : .98),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: scheme.primary.withValues(alpha: .28)),
+                    color: scheme.surface.withValues(alpha: dark ? .72 : .78),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: scheme.primary.withValues(alpha: dark ? .42 : .28), width: 1.2),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        scheme.surface.withValues(alpha: dark ? .76 : .84),
+                        scheme.primary.withValues(alpha: dark ? .13 : .07),
+                      ],
+                    ),
                     boxShadow: [
                       BoxShadow(
-                        color: scheme.primary.withValues(alpha: .10),
-                        blurRadius: 12,
-                        offset: Offset(0, 3),
+                        color: scheme.primary.withValues(alpha: .16),
+                        blurRadius: 18,
+                        offset: const Offset(0, 4),
                       ),
                     ],
                   ),
@@ -17117,6 +17132,9 @@ class _ChatPageState extends State<ChatPage> {
                         icon: Icon(Icons.send_rounded, size: 19),
                       ),
                     ],
+                  ),
+                      ),
+                    ),
                   ),
                 ),
               ),
