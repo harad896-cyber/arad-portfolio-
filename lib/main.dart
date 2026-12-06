@@ -7289,6 +7289,21 @@ class _HomePageState extends State<HomePage> {
     await load();
   }
 
+  Future<void> _playIncomingConversationSound(String conversationId) async {
+    try {
+      final conversation = await supabase.from('conversations')
+          .select('type')
+          .eq('id', conversationId)
+          .maybeSingle();
+      final type = (conversation?['type'] ?? 'direct').toString().toLowerCase();
+      await GapresanSounds.play(
+        type == 'group' ? GapSound.group : GapSound.incoming,
+      );
+    } catch (_) {
+      await GapresanSounds.play(GapSound.incoming);
+    }
+  }
+
   void _scheduleHomeRefresh() {
     _homeRefreshTimer?.cancel();
     _homeRefreshTimer = Timer(Duration(milliseconds: 260), () {
@@ -7365,7 +7380,7 @@ class _HomePageState extends State<HomePage> {
               conversationId.isNotEmpty &&
               !mutedChatIds.contains(conversationId) &&
               !((_openChatConversationCounts[conversationId] ?? 0) > 0)) {
-            unawaited(GapresanSounds.play(GapSound.incoming));
+            unawaited(_playIncomingConversationSound(conversationId));
             if (mounted) {
               ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                 SnackBar(
@@ -7408,6 +7423,7 @@ class _HomePageState extends State<HomePage> {
     if (row['callee_id']?.toString() != uid || row['status']?.toString() != 'ringing') return;
     if (_handledIncomingCalls.contains(callId)) return;
     _handledIncomingCalls.add(callId);
+    unawaited(GapresanSounds.play(row['call_type']?.toString() == 'video' ? GapSound.videoCall : GapSound.call));
 
     String title = 'تماس ورودی';
     try {
@@ -12075,7 +12091,7 @@ class _ChatPageState extends State<ChatPage> {
             .timeout(const Duration(seconds: 15)),
       );
       if (targetConversationId == widget.id && mounted) {
-        unawaited(GapresanSounds.play(GapSound.sent));
+        unawaited(GapresanSounds.play(messageType.toLowerCase().contains('voice') || messageType.toLowerCase().contains('audio') ? GapSound.voiceSent : GapSound.sent));
       }
       return inserted;
     } catch (error, stackTrace) {
@@ -12488,6 +12504,7 @@ class _ChatPageState extends State<ChatPage> {
       final bytes = await supabase.storage.from('chat-media').download(path);
       if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
       await _voicePlayer.stop();
+      unawaited(GapresanSounds.play(GapSound.voicePlay));
       final mime = (a?['mime_type'] ?? 'audio/mp4').toString();
       await _voicePlayer.play(BytesSource(bytes, mimeType: mime));
     } catch (e) {
