@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +12,8 @@ class GapresanSounds {
   static SharedPreferences? _prefs;
   static bool _enabled = true;
   static double _volume = .72;
+  static Timer? _ringTimer;
+  static bool _ringing = false;
   static bool _muted(String key) => _prefs?.getBool('sound_$key') == false;
 
   static Future<void> initialize() async {
@@ -72,7 +75,24 @@ class GapresanSounds {
   static Future<void> setVolume(double value) async { await initialize(); _volume=value; await _prefs!.setDouble('sound_volume',value); }
   static Future<void> setSoundEnabled(String key,bool value) async { await initialize(); await _prefs!.setBool('sound_$key',value); }
   static Future<bool> enabledFor(String key) async { await initialize(); return _prefs!.getBool('sound_$key') ?? true; }
-  static Future<void> stop() async { try { await _player.stop(); } catch (_) {} }
+  static Future<void> startRingtone({bool video = false}) async {
+    await stopRingtone();
+    _ringing = true;
+    final sound = video ? GapSound.videoCall : GapSound.call;
+    await play(sound);
+    _ringTimer = Timer.periodic(const Duration(milliseconds: 1650), (_) {
+      if (_ringing) unawaited(play(sound));
+    });
+  }
+  static Future<void> stopRingtone() async {
+    _ringing = false;
+    _ringTimer?.cancel();
+    _ringTimer = null;
+    try { await _player.stop(); } catch (_) {}
+  }
+  static Future<void> stop() async {
+    await stopRingtone();
+  }
 }
 
 class GapresanSoundSettingsPage extends StatefulWidget {
