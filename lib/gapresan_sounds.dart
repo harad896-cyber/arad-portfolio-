@@ -78,12 +78,19 @@ class GapresanSounds {
   static Future<void> setVolume(double value) async { await initialize(); _volume=value; await _prefs!.setDouble('sound_volume',value); }
   static Future<void> setSoundEnabled(String key,bool value) async { await initialize(); await _prefs!.setBool('sound_$key',value); }
   static Future<bool> enabledFor(String key) async { await initialize(); return _prefs!.getBool('sound_$key') ?? true; }
-  static Future<void> startRingtone({bool video = false}) async {
+  static Future<void> startRingtone({bool video = false, bool outgoing = false}) async {
     await stopRingtone();
     _ringing = true;
-    final sound = video ? GapSound.videoCall : GapSound.call;
+    final sound = outgoing
+        ? GapSound.outgoingCall
+        : video
+            ? GapSound.videoCall
+            : GapSound.call;
     await play(sound);
-    _ringTimer = Timer.periodic(const Duration(milliseconds: 4100), (_) {
+    final interval = outgoing
+        ? const Duration(milliseconds: 2600)
+        : const Duration(milliseconds: 4100);
+    _ringTimer = Timer.periodic(interval, (_) {
       if (_ringing) unawaited(play(sound));
     });
   }
