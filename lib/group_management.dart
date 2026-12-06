@@ -1934,7 +1934,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                     child: Text('برای دیدن اعضای بیشتر، جستجو کنید.'),
                   ),
               ],
-            ),
           ),
 
           if (owner) ...[
@@ -1962,13 +1961,11 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             title: 'تنظیمات و اختیارات',
             subtitle: 'هر بخش را باز کنید و گزینه‌های همان بخش را تغییر دهید',
           ),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: ExpansionTile(
-              leading: const Icon(Icons.tune_rounded),
-              title: const Text('اختیارات گروه', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: const Text('دسترسی‌های همین گروه را روشن یا خاموش کنید'),
-              children: [
+          AppOptionSection(
+            icon: Icons.tune_rounded,
+            title: 'اختیارات گروه',
+            subtitle: 'دسترسی‌های همین گروه را روشن یا خاموش کنید',
+            children: [
                 SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                   title: const Text('ارسال پیام (send_messages)'),
