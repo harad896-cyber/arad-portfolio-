@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class VoiceMessagePlayer extends StatefulWidget {
   final Future<Uint8List> Function() loadAudio;
@@ -21,6 +22,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
   bool loaded = false;
   bool _disposed = false;
   double speed = 1.0;
+  Duration? _previewPosition;
   StreamSubscription<Duration>? _positionSubscription;
   StreamSubscription<Duration>? _durationSubscription;
   StreamSubscription<PlayerState>? _stateSubscription;
@@ -60,6 +62,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
 
   Future<void> toggle() async {
     if (loading) return;
+    HapticFeedback.selectionClick();
     try {
       setState(() => loading = true);
       await ensureLoaded();
@@ -83,13 +86,24 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
     try { await ensureLoaded(); if (!_disposed) await player.seek(target); } catch (_) {}
   }
 
-  Future<void> seekToFraction(double fraction) async {
-    if (duration <= Duration.zero) return;
+  Duration _positionForFraction(double fraction) {
     final f = fraction.clamp(0.0, 1.0);
+    return Duration(milliseconds: (duration.inMilliseconds * f).round());
+  }
+
+  void _previewSeek(double fraction) {
+    if (duration <= Duration.zero || !mounted) return;
+    setState(() => _previewPosition = _positionForFraction(fraction));
+  }
+
+  Future<void> _commitSeek(double fraction) async {
+    if (duration <= Duration.zero) return;
+    final target = _positionForFraction(fraction);
+    setState(() => _previewPosition = null);
     try {
       await ensureLoaded();
       if (_disposed) return;
-      await player.seek(Duration(milliseconds: (duration.inMilliseconds * f).round()));
+      await player.seek(target);
     } catch (_) {}
   }
 
@@ -114,8 +128,9 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
     final controlSurface = widget.mine
         ? Colors.white.withValues(alpha: .16)
         : scheme.onSurface.withValues(alpha: .08);
+    final shownPosition = _previewPosition ?? position;
     final progress = duration.inMilliseconds > 0
-        ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
+        ? (shownPosition.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
     const bars = <double>[.32,.55,.42,.72,.48,.86,.58,.38,.76,.52,.92,.45,.68,.36,.8,.5,.74,.44,.64,.34,.7,.48,.86,.56,.76,.4,.62,.5,.78,.44,.68,.35,.82,.5,.72,.42,.9,.58,.7,.38];
 
@@ -141,9 +156,10 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
                       (x / (waveformWidth > 0 ? waveformWidth : 1)).clamp(0.0, 1.0);
                   return GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onHorizontalDragStart: (d) => seekToFraction(fractionAt(d.localPosition.dx)),
-                    onHorizontalDragUpdate: (d) => seekToFraction(fractionAt(d.localPosition.dx)),
-                    onTapDown: (d) => seekToFraction(fractionAt(d.localPosition.dx)),
+                    onHorizontalDragStart: (d) => _previewSeek(fractionAt(d.localPosition.dx)),
+                    onHorizontalDragUpdate: (d) => _previewSeek(fractionAt(d.localPosition.dx)),
+                    onHorizontalDragEnd: (_) => _commitSeek(progress),
+                    onTapDown: (d) => _commitSeek(fractionAt(d.localPosition.dx)),
                     child: SizedBox(
                       height: 48,
                       child: Row(
@@ -171,7 +187,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
           ]),
           Row(children: [
             const SizedBox(width: 50),
-            Text(formatTime(position), style: TextStyle(fontSize: 11, color: accent, fontWeight: FontWeight.w800)),
+            Text(formatTime(shownPosition), style: TextStyle(fontSize: 11, color: accent, fontWeight: FontWeight.w800)),
             Expanded(
               child: SliderTheme(
                 data: SliderTheme.of(context).copyWith(
@@ -185,8 +201,9 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
                 child: Slider(
                   min: 0,
                   max: duration.inMilliseconds > 0 ? duration.inMilliseconds.toDouble() : 1,
-                  value: duration.inMilliseconds > 0 ? position.inMilliseconds.clamp(0, duration.inMilliseconds).toDouble() : 0,
-                  onChanged: duration == Duration.zero ? null : (v) => player.seek(Duration(milliseconds: v.round())),
+                  value: duration.inMilliseconds > 0 ? shownPosition.inMilliseconds.clamp(0, duration.inMilliseconds).toDouble() : 0,
+                  onChanged: duration == Duration.zero ? null : (v) => _previewSeek(v / duration.inMilliseconds),
+                  onChangeEnd: duration == Duration.zero ? null : (v) => _commitSeek(v / duration.inMilliseconds),
                 ),
               ),
             ),
