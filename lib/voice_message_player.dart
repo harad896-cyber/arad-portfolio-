@@ -159,6 +159,11 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
                   ? SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 2.5, color: accent))
                   : Icon(playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded, size: 42, color: accent),
             ),
+            IconButton(
+              onPressed: () => seekBy(-10),
+              tooltip: '-۱۰ ثانیه',
+              icon: Icon(Icons.replay_10_rounded, color: accent),
+            ),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -181,7 +186,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
                           return AnimatedContainer(
                             duration: const Duration(milliseconds: 100),
                             width: 3,
-                            height: 8 + bars[i] * 27,
+                            height: 8 + bars[i] * (playing ? 30 : 25),
                             decoration: BoxDecoration(
                               color: active ? accent : inactive,
                               borderRadius: BorderRadius.circular(4),
