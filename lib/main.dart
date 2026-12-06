@@ -7361,8 +7361,18 @@ class _HomePageState extends State<HomePage> {
               senderId != currentUserId &&
               conversationId.isNotEmpty &&
               !mutedChatIds.contains(conversationId) &&
-              !(_openChatConversationCounts[conversationId] ?? 0 > 0)) {
+              !((_openChatConversationCounts[conversationId] ?? 0) > 0)) {
             unawaited(SystemSound.play(SystemSoundType.alert));
+            if (mounted) {
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                SnackBar(
+                  content: const Text('پیام جدید دریافت شد'),
+                  behavior: SnackBarBehavior.floating,
+                  duration: const Duration(seconds: 2),
+                  margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                ),
+              );
+            }
           }
         },
       )
