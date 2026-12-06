@@ -9,12 +9,15 @@ class ConversationAccess {
   const ConversationAccess({required this.type, required this.role, required this.permissions});
   bool can(String key) => permissions[key] == true;
   bool get isManager => role == 'owner' || role == 'admin';
-  bool get canPublishChannel => type == 'channel' &&
-      (role == 'owner' || role == 'admin' || role == 'publisher') &&
-      can('send_messages');
-  bool get canSendGroupMessage => type == 'group' &&
-      (role == 'owner' || role == 'admin' || can('send_messages'));
-  bool get canSendMedia => can('send_media') || role == 'owner' || role == 'admin';
+  bool get canPublishChannel => ConversationAccessPolicy.canPublishChannel(
+    type: type, role: role, permissions: permissions,
+  );
+  bool get canSendGroupMessage => ConversationAccessPolicy.canSendGroupMessage(
+    type: type, role: role, permissions: permissions,
+  );
+  bool get canSendMedia => ConversationAccessPolicy.canSendMedia(
+    type: type, role: role, permissions: permissions,
+  );
 }
 
 /// The only client-side gateway for conversation access and invite operations.
