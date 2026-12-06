@@ -2008,7 +2008,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 ),
               ],
             ),
-          ),
 
           if (owner) ...[
             const SizedBox(height: 8),
