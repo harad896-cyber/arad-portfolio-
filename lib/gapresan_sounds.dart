@@ -10,6 +10,8 @@ enum GapSound { incoming, group, channel, sent, voiceSent, voicePlay, mediaPlay,
 
 class GapresanSounds {
   static final AudioPlayer _player = AudioPlayer();
+  // Dedicated ringtone player: short message effects must never interrupt a call ring.
+  static final AudioPlayer _ringPlayer = AudioPlayer();
   static SharedPreferences? _prefs;
   static bool _enabled = true;
   static double _volume = .72;
@@ -22,6 +24,7 @@ class GapresanSounds {
     _enabled = _prefs?.getBool('sound_enabled') ?? true;
     _volume = _prefs?.getDouble('sound_volume') ?? .72;
     await _player.setPlayerMode(PlayerMode.lowLatency);
+    await _ringPlayer.setPlayerMode(PlayerMode.mediaPlayer);
   }
 
   static Future<void> play(GapSound sound) async {
@@ -29,7 +32,13 @@ class GapresanSounds {
       await initialize();
       final key = sound.name;
       if (!_enabled || _muted(key)) return;
-      final spec = switch (sound) {
+      final spec = _specFor(sound);
+      await _player.setVolume(_volume * spec.$3);
+      await _player.play(BytesSource(_wav(spec.$1, spec.$2)), mode: PlayerMode.lowLatency);
+    } catch (_) {}
+  }
+
+  static (List<int>, int, double) _specFor(GapSound sound) => switch (sound) {
         GapSound.incoming => ([880, 1175], 150, .55),
         GapSound.group => ([523, 659, 784], 190, .38),
         GapSound.channel => ([784, 988, 1175], 145, .34),
@@ -43,11 +52,7 @@ class GapresanSounds {
         GapSound.reaction => ([1046], 65, .25),
         GapSound.outgoingCall => ([523, 659, 784, 659], 330, .42),
         GapSound.videoCall => ([587, 740, 880, 1175, 880], 340, .48),
-      };
-      await _player.setVolume(_volume * spec.$3);
-      await _player.play(BytesSource(_wav(spec.$1, spec.$2)), mode: PlayerMode.lowLatency);
-    } catch (_) {}
-  }
+  };
 
   static Uint8List _wav(List<int> notes, int noteMs) {
     const rate = 22050;
@@ -75,31 +80,48 @@ class GapresanSounds {
     return data.buffer.asUint8List();
   }
 
-  static Future<void> setEnabled(bool value) async { await initialize(); _enabled=value; await _prefs!.setBool('sound_enabled',value); }
+  static Future<void> setEnabled(bool value) async { await initialize(); _enabled=value; await _prefs!.setBool('sound_enabled',value); if (!value) await stopRingtone(); }
   static Future<void> setVolume(double value) async { await initialize(); _volume=value; await _prefs!.setDouble('sound_volume',value); }
   static Future<void> setSoundEnabled(String key,bool value) async { await initialize(); await _prefs!.setBool('sound_$key',value); }
   static Future<bool> enabledFor(String key) async { await initialize(); return _prefs!.getBool('sound_$key') ?? true; }
+  static Future<void> _playRingtoneTone(GapSound sound) async {
+    if (!_ringing || !_enabled || _muted(sound.name)) return;
+    try {
+      final spec = _specFor(sound);
+      await _ringPlayer.setVolume((_volume * math.max(.88, spec.$3)).clamp(0.0, 1.0));
+      await _ringPlayer.play(
+        BytesSource(_wav(spec.$1, spec.$2)),
+        mode: PlayerMode.mediaPlayer,
+      );
+    } catch (error) {
+      debugPrint('Gapresan ringtone playback failed: $error');
+    }
+  }
+
   static Future<void> startRingtone({bool video = false, bool outgoing = false}) async {
     await stopRingtone();
-    _ringing = true;
     final sound = outgoing
         ? GapSound.outgoingCall
         : video
             ? GapSound.videoCall
             : GapSound.call;
-    await play(sound);
+    _ringing = true;
+    // Keep ringing independent from message/voice effects and use a stronger
+    // audio stream so ordinary UI sounds cannot cut off the incoming call.
+    await _playRingtoneTone(sound);
     final interval = outgoing
-        ? const Duration(milliseconds: 2600)
-        : const Duration(milliseconds: 4100);
+        ? const Duration(milliseconds: 3200)
+        : const Duration(milliseconds: 4300);
     _ringTimer = Timer.periodic(interval, (_) {
-      if (_ringing) unawaited(play(sound));
+      if (_ringing) unawaited(_playRingtoneTone(sound));
     });
   }
+
   static Future<void> stopRingtone() async {
     _ringing = false;
     _ringTimer?.cancel();
     _ringTimer = null;
-    try { await _player.stop(); } catch (_) {}
+    try { await _ringPlayer.stop(); } catch (_) {}
   }
   static Future<void> stop() async {
     await stopRingtone();
