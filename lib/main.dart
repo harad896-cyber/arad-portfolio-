@@ -10960,10 +10960,25 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
     final avatarUrl = type == 'direct' ? '${peer['avatar_url'] ?? ''}' : '${conversation['avatar_url'] ?? ''}';
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: Text(trUi('پروفایل گفتگو'))),
-      body: loading ? Center(child: CircularProgressIndicator()) : ListView(
-        padding: const EdgeInsets.fromLTRB(16,12,16,32),
-        children: [
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : CustomScrollView(
+              physics: const BouncingScrollPhysics(),
+              slivers: [
+                SliverAppBar(
+                  title: Text(trUi('پروفایل گفتگو')),
+                  pinned: false,
+                  floating: false,
+                  snap: false,
+                  backgroundColor: scheme.surface,
+                  surfaceTintColor: Colors.transparent,
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
           if (type == 'direct' && '${peer['id'] ?? ''}'.isNotEmpty)
             ProfileLiveBackground(profileId: '${peer['id']}', editable: false),
           Center(child: Column(children: [
@@ -11135,8 +11150,12 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
               }),
             ]),
           )),
-        ],
-      ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }
