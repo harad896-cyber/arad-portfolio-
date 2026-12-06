@@ -55,6 +55,7 @@ import 'call_session.dart';
 import 'voice_message_player.dart';
 import 'gapresan_sounds.dart';
 import 'notification_permission_gate.dart';
+import 'gapresan_push_service.dart';
 import 'polish_widgets.dart';
 import 'wallpaper_storage.dart';
 import 'advanced_features.dart';
@@ -1782,6 +1783,11 @@ Future<void> main() async {
     runApp(StartupFailureApp(message: _friendlyError(error.toString())));
     return;
   }
+
+  // Register this device's FCM token only against the authenticated account.
+  // The server-side sender must still enforce conversation membership and
+  // per-user notification preferences before delivering any push.
+  unawaited(GapresanPushService.instance.initialize());
 
   // Render the first frame as soon as the backend client is ready. Preferences
   // are local-only and must not delay startup or prevent the APK from showing
