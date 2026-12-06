@@ -1,0 +1,28 @@
+{
+  "project_info": {
+    "project_number": "1075094845483",
+    "project_id": "gapresan-f7dd0",
+    "storage_bucket": "gapresan-f7dd0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1075094845483:android:da75ab29aea65e176f126e",
+        "android_client_info": {
+          "package_name": "com.gapresan.arad_messenger"
+        }
+      },
+      "api_key": [
+        {
+          "current_key": "AIzaSyD3D4u_SEEeFSnDLHntmI6auJzSWzfl01o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
