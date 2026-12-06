@@ -370,3 +370,97 @@ class _AppPressableTileState extends State<AppPressableTile> {
     );
   }
 }
+
+
+/// One consistent, calm container for expandable settings and option groups.
+class AppOptionSection extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final IconData icon;
+  final List<Widget> children;
+  final bool initiallyExpanded;
+  final Widget? trailing;
+
+  const AppOptionSection({
+    super.key,
+    required this.title,
+    required this.icon,
+    required this.children,
+    this.subtitle,
+    this.initiallyExpanded = false,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      elevation: 0,
+      color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: .42)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          initiallyExpanded: initiallyExpanded,
+          tilePadding: const EdgeInsetsDirectional.fromSTEB(14, 7, 14, 7),
+          childrenPadding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 12),
+          leading: Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: scheme.primaryContainer.withValues(alpha: .72),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(icon, color: scheme.primary, size: 21),
+          ),
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+          subtitle: subtitle == null ? null : Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(subtitle!, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant, height: 1.35)),
+          ),
+          trailing: trailing,
+          children: children,
+        ),
+      ),
+    );
+  }
+}
+
+/// Small status chip for selected, active, or completed states.
+class AppStatePill extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool active;
+  const AppStatePill({
+    super.key,
+    required this.label,
+    required this.icon,
+    this.active = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = active ? scheme.primary : scheme.onSurfaceVariant;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: active ? .12 : .07),
+        borderRadius: BorderRadius.circular(30),
+        border: Border.all(color: color.withValues(alpha: active ? .25 : .12)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 5),
+        Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
+      ]),
+    );
+  }
+}
