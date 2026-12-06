@@ -230,3 +230,143 @@ class _VerifiedSealPainter extends CustomPainter {
       oldDelegate.progress != progress;
 }
 
+/// Consistent section label used to make long settings screens scannable.
+class AppSectionHeading extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  const AppSectionHeading({super.key, required this.title, this.subtitle, this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(4, 18, 4, 9),
+      child: Row(
+        children: [
+          Container(
+            width: 4,
+            height: 23,
+            decoration: BoxDecoration(
+              color: scheme.primary,
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(subtitle!, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+                ],
+              ],
+            ),
+          ),
+          if (trailing != null) trailing!,
+        ],
+      ),
+    );
+  }
+}
+
+/// A tactile, accessible row for important actions. Pressing gives a short
+/// scale/ink response and haptic feedback; disabled actions remain visibly muted.
+class AppPressableTile extends StatefulWidget {
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+  final Color? accent;
+  final bool destructive;
+  const AppPressableTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    required this.onTap,
+    this.trailing,
+    this.accent,
+    this.destructive = false,
+  });
+
+  @override
+  State<AppPressableTile> createState() => _AppPressableTileState();
+}
+
+class _AppPressableTileState extends State<AppPressableTile> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final active = widget.onTap != null;
+    final tint = widget.destructive ? scheme.error : (widget.accent ?? scheme.primary);
+    return AnimatedScale(
+      scale: _pressed && active ? .985 : 1,
+      duration: const Duration(milliseconds: 110),
+      curve: Curves.easeOutCubic,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: _pressed && active ? tint.withValues(alpha: .48) : scheme.outlineVariant.withValues(alpha: .42),
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: active
+                ? () {
+                    Feedback.forTap(context);
+                    widget.onTap!();
+                  }
+                : null,
+            onHighlightChanged: (value) {
+              if (mounted && _pressed != value) setState(() => _pressed = value);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+              child: Row(
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: tint.withValues(alpha: active ? .13 : .06),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(widget.icon, color: active ? tint : scheme.onSurfaceVariant, size: 21),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(widget.title, style: TextStyle(fontWeight: FontWeight.w800, color: active ? scheme.onSurface : scheme.onSurfaceVariant)),
+                        if (widget.subtitle != null) ...[
+                          const SizedBox(height: 3),
+                          Text(widget.subtitle!, style: TextStyle(fontSize: 11, height: 1.35, color: scheme.onSurfaceVariant)),
+                        ],
+                      ],
+                    ),
+                  ),
+                  widget.trailing ?? Icon(Icons.chevron_left_rounded, color: scheme.onSurfaceVariant, size: 21),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
