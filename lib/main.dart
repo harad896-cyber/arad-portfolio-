@@ -9583,7 +9583,7 @@ class _ChannelCreatePageState extends State<ChannelCreatePage> {
             decoration: InputDecoration(labelText: 'نوع کانال'),
             items: const [
               DropdownMenuItem(value: 'one_way', child: Text('یک‌طرفه • فقط سازنده کانال')),
-              DropdownMenuItem(value: 'two_way', child: Text('دوطرفه • دنبال‌کنندگان هم پیام می‌دهند')),
+              DropdownMenuItem(value: 'two_way', child: Text('دوطرفه • گفت‌وگو فقط زیر پست‌ها')),
             ],
             onChanged: busy ? null : (value) { if (value != null) setState(() => channelMode = value); },
           ),
