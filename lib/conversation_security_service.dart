@@ -1,4 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'chat_core/conversation_access_policy.dart';
 
 /// Immutable permission snapshot returned by the server for one conversation.
 class ConversationAccess {
@@ -27,11 +28,11 @@ class ConversationSecurityService {
     if (raw is! Map) throw StateError('پاسخ مجوزهای گفتگو از سرور معتبر نیست؛ دسترسی بسته شد.');
     final map = Map<String, dynamic>.from(raw);
     final type = map['type']?.toString() ?? '';
-    if (!const {'direct','group','channel','saved'}.contains(type)) {
+    if (!ConversationAccessPolicy.types.contains(type)) {
       throw StateError('نوع گفتگو از سرور معتبر دریافت نشد؛ دسترسی ارسال بسته شد.');
     }
     final role = map['role']?.toString() ?? 'member';
-    if (!const {'owner','admin','publisher','moderator','member','subscriber','guest'}.contains(role)) {
+    if (!ConversationAccessPolicy.roles.contains(role)) {
       throw StateError('نقش کاربر معتبر نیست؛ دسترسی بسته شد.');
     }
     final rawPermissions = map['permissions'];
