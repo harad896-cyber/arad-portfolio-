@@ -10808,7 +10808,24 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     final title='${group['title']??widget.title}';
     final image='${group['avatar_url']??''}';
     final description='${group['description']??''}'.trim();
-    return Scaffold(appBar:AppBar(title:Text(trUi('پروفایل گروه'))),body:loading?Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.fromLTRB(16,12,16,28),children:[
+    return Scaffold(
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : CustomScrollView(
+              physics: const BouncingScrollPhysics(),
+              slivers: [
+                SliverAppBar(
+                  title: Text(trUi('پروفایل گروه')),
+                  pinned: false,
+                  floating: false,
+                  snap: false,
+                  backgroundColor: scheme.surface,
+                  surfaceTintColor: Colors.transparent,
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                  sliver: SliverList(
+                    delegate: SliverChildListDelegate([
       Center(child:Column(children:[
         GestureDetector(onTap: canEditRules ? _changeGroupPhoto : null, child: Stack(alignment: Alignment.bottomRight, children:[CircleAvatar(radius:52,backgroundColor:scheme.primaryContainer,backgroundImage:image.isNotEmpty?NetworkImage(image):null,child:image.isEmpty?Icon(Icons.groups_rounded,size:42,color:scheme.primary):null),if(canEditRules)Container(padding:const EdgeInsets.all(8),decoration:BoxDecoration(color:Colors.black54,shape:BoxShape.circle),child:Icon(Icons.camera_alt_rounded,color:Colors.white,size:17))])),
         SizedBox(height:12),Text(title,textAlign:TextAlign.center,style:TextStyle(fontSize:23,fontWeight:FontWeight.w800)),
@@ -10918,7 +10935,12 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         ),
       ),
       if(!canEditRules) Padding(padding:const EdgeInsets.only(top:10),child:Text(trUi('ویرایش قوانین فقط در اختیار مالک یا مدیر گروه است.'),style:TextStyle(color:scheme.onSurfaceVariant))),
-    ]));
+                    ]),
+                  ),
+                ),
+              ],
+            ),
+    );
   }
 }
 
