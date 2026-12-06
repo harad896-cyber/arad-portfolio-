@@ -60,7 +60,7 @@ jobs:
       # This key is intentionally test-only; never use it for Play Store releases.
       - name: Generate Android platform files when missing
         run: |
-          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
+          if [ ! -f android/app/src/main/AndroidManifest.xml ] || { [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; }; then
             flutter create --platforms=android --org com.gapresan .
           fi
       # Flutter's generated Kotlin settings must resolve Android/Kotlin plugins
