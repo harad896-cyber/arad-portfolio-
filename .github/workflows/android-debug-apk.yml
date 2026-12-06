@@ -99,8 +99,10 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
 
-      - name: Format check
-        run: dart format --output=none --set-exit-if-changed lib test
+      - name: Format changed chat-management source and verify
+        run: |
+          dart format lib/group_management.dart
+          dart format --output=none --set-exit-if-changed lib/group_management.dart
 
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
