@@ -6542,6 +6542,8 @@ class _HomePageState extends State<HomePage> {
   bool _homeLoadInProgress = false;
   bool _homeLoadQueued = false;
   RealtimeChannel? _callChannel;
+  Timer? _incomingCallPollTimer;
+  bool _incomingCallPollBusy = false;
   final Set<String> _handledIncomingCalls = <String>{};
   final AppLinks _appLinks = AppLinks();
   StreamSubscription<Uri>? _inviteLinkSubscription;
@@ -7364,6 +7366,8 @@ class _HomePageState extends State<HomePage> {
           _contactsFuture = null;
         }
         _observedAuthUserId = nextUserId;
+        _bindIncomingCallChannel();
+        unawaited(_pollIncomingCalls());
         unawaited(load());
       }
     });
@@ -7406,13 +7410,23 @@ class _HomePageState extends State<HomePage> {
       .onPostgresChanges(event: PostgresChangeEvent.update, schema: 'public', table: 'conversations', callback: (_) => _scheduleHomeRefresh())
       .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'chat_mutes', callback: (_) => _scheduleHomeRefresh())
       .subscribe();
-    _callChannel = supabase.channel('incoming-calls-' + (supabase.auth.currentUser?.id ?? 'guest'))
-      .onPostgresChanges(
-        event: PostgresChangeEvent.update,
-        schema: 'public',
-        table: 'profiles',
-        callback: (_) => _scheduleHomeRefresh(),
-      )
+    // Bind only after a real authenticated user exists. A channel created as
+    // "guest" before session restoration cannot receive that user's private calls.
+    _bindIncomingCallChannel();
+    _incomingCallPollTimer?.cancel();
+    _incomingCallPollTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => unawaited(_pollIncomingCalls()),
+    );
+  }
+
+  void _bindIncomingCallChannel() {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || !mounted) return;
+    final previous = _callChannel;
+    _callChannel = null;
+    if (previous != null) unawaited(supabase.removeChannel(previous));
+    _callChannel = supabase.channel('incoming-calls-$uid')
       .onPostgresChanges(
         event: PostgresChangeEvent.insert,
         schema: 'public',
@@ -7420,6 +7434,33 @@ class _HomePageState extends State<HomePage> {
         callback: (payload) => _handleIncomingCall(payload.newRecord),
       )
       .subscribe();
+  }
+
+  // Realtime INSERT events are not guaranteed during token restoration,
+  // reconnects, or brief network loss. Poll the caller-specific ringing queue
+  // as a recovery path so the callee still sees and hears incoming calls.
+  Future<void> _pollIncomingCalls() async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || !mounted || _incomingCallPollBusy) return;
+    _incomingCallPollBusy = true;
+    try {
+      final rows = await supabase
+          .from('call_sessions')
+          .select('id,conversation_id,caller_id,callee_id,call_type,status,created_at')
+          .eq('callee_id', uid)
+          .eq('status', 'ringing')
+          .order('created_at', ascending: false)
+          .limit(5)
+          .timeout(const Duration(seconds: 5));
+      for (final item in rows as List) {
+        if (!mounted) break;
+        await _handleIncomingCall(Map<String, dynamic>.from(item));
+      }
+    } catch (error) {
+      debugPrint('Incoming call recovery poll deferred: $error');
+    } finally {
+      _incomingCallPollBusy = false;
+    }
   }
 
   Future<void> _handleIncomingCall(Map<String, dynamic> row) async {
@@ -7498,6 +7539,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _homeAuthSubscription?.cancel();
     _homeRefreshTimer?.cancel();
+    _incomingCallPollTimer?.cancel();
     _inviteLinkSubscription?.cancel();
     if (_homeChannel != null) supabase.removeChannel(_homeChannel!);
     if (_callChannel != null) supabase.removeChannel(_callChannel!);
