@@ -1835,14 +1835,11 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           ),
           const SizedBox(height: 8),
           if (owner) ...[
-            Card(
-              child: ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.admin_panel_settings_rounded)),
-                title: const Text('مدیران گروه'),
-                subtitle: Text('${members.where((m) => m['role'] == 'admin' || m['role'] == 'moderator').length} مدیر و ناظر'),
-                trailing: const Icon(Icons.chevron_left_rounded),
-                onTap: busy ? null : manageAdmins,
-              ),
+            AppPressableTile(
+              icon: Icons.admin_panel_settings_rounded,
+              title: 'مدیران گروه',
+              subtitle: '${members.where((m) => m['role'] == 'admin' || m['role'] == 'moderator').length} مدیر و ناظر',
+              onTap: busy ? null : manageAdmins,
             ),
             const SizedBox(height: 8),
           ],
