@@ -7297,7 +7297,11 @@ class _HomePageState extends State<HomePage> {
           .maybeSingle();
       final type = (conversation?['type'] ?? 'direct').toString().toLowerCase();
       await GapresanSounds.play(
-        type == 'group' ? GapSound.group : GapSound.incoming,
+        type == 'group'
+            ? GapSound.group
+            : type == 'channel'
+                ? GapSound.channel
+                : GapSound.incoming,
       );
     } catch (_) {
       await GapresanSounds.play(GapSound.incoming);

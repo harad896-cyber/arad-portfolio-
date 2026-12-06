@@ -5,7 +5,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum GapSound { incoming, group, sent, voiceSent, voicePlay, mediaPlay, recordStart, recordStop, call, outgoingCall, videoCall, reaction }
+enum GapSound { incoming, group, channel, sent, voiceSent, voicePlay, mediaPlay, recordStart, recordStop, call, outgoingCall, videoCall, reaction }
 
 class GapresanSounds {
   static final AudioPlayer _player = AudioPlayer();
@@ -30,7 +30,8 @@ class GapresanSounds {
       if (!_enabled || _muted(key)) return;
       final spec = switch (sound) {
         GapSound.incoming => ([880, 1175], 150, .55),
-        GapSound.group => ([587, 784, 988], 115, .42),
+        GapSound.group => ([523, 659, 784], 190, .38),
+        GapSound.channel => ([784, 988, 1175], 145, .34),
         GapSound.voiceSent => ([659, 880, 1175], 105, .38),
         GapSound.voicePlay => ([523, 659], 70, .20),
         GapSound.mediaPlay => ([392, 523], 65, .16),
@@ -106,7 +107,7 @@ class _GapresanSoundSettingsPageState extends State<GapresanSoundSettingsPage> {
   double volume=.72;
   final Map<String,bool> switches={};
   final labels=<String,String>{
-    'incoming':'پیام خصوصی جدید','group':'پیام جدید گروه','sent':'ارسال پیام متنی',
+    'incoming':'پیام خصوصی جدید','group':'پیام جدید گروه','channel':'پیام جدید کانال','sent':'ارسال پیام متنی',
     'voiceSent':'ارسال ویس','voicePlay':'شروع پخش ویس','mediaPlay':'شروع پخش موسیقی و رسانه',
     'recordStart':'شروع ضبط ویس','recordStop':'پایان ضبط ویس','call':'زنگ تماس ورودی — ملودی بلند',
     'reaction':'واکنش و لایک','outgoingCall':'شروع تماس خروجی','videoCall':'زنگ تماس تصویری — ملودی متفاوت',
