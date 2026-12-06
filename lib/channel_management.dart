@@ -1045,6 +1045,10 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
             ),
           ),
           const SizedBox(height: 8),
+          AppSectionHeading(
+            title: 'مدیریت اعضا',
+            subtitle: 'فهرست مشترکان و سطح دسترسی تیم کانال',
+          ),
           Card(
             clipBehavior: Clip.antiAlias,
             child: ExpansionTile(
@@ -1074,6 +1078,10 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
             ),
           ),
           const SizedBox(height: 8),
+          AppSectionHeading(
+            title: 'شخصی‌سازی و انتشار',
+            subtitle: 'تنظیمات نمایش و رفتار انتشار کانال',
+          ),
           Card(
             clipBehavior: Clip.antiAlias,
             child: ExpansionTile(
@@ -1109,31 +1117,28 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
           ),
           if (canManage) ...[
             const SizedBox(height: 8),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.link_rounded),
-                title: const Text('لینک دعوت کانال'),
-                subtitle: const Text('ساخت، کپی یا باطل‌کردن لینک'),
-                trailing: const Icon(Icons.chevron_left_rounded),
-                onTap: () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => ConversationInvitePage(
-                    conversationId: widget.conversationId,
-                    title: widget.title,
-                    type: 'channel',
-                  ),
-                )),
-              ),
+            AppPressableTile(
+              icon: Icons.link_rounded,
+              title: 'لینک دعوت کانال',
+              subtitle: 'ساخت، کپی یا باطل‌کردن لینک',
+              accent: scheme.secondary,
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => ConversationInvitePage(
+                  conversationId: widget.conversationId,
+                  title: widget.title,
+                  type: 'channel',
+                ),
+              )),
             ),
           ],
           if (owner) ...[
             const SizedBox(height: 8),
-            Card(
-              child: ListTile(
-                leading: Icon(Icons.delete_forever_rounded, color: Theme.of(context).colorScheme.error),
-                title: const Text('حذف کانال'),
-                subtitle: const Text('حذف کانال و پست‌های آن برای همه'),
-                onTap: busy ? null : delete,
-              ),
+            AppPressableTile(
+              icon: Icons.delete_forever_rounded,
+              title: 'حذف کانال',
+              subtitle: 'حذف کانال و پست‌های آن برای همه',
+              destructive: true,
+              onTap: busy ? null : delete,
             ),
           ],
           if (busy)
