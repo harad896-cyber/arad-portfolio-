@@ -54,6 +54,7 @@ import 'chat_ui/chat_empty_state.dart';
 import 'call_session.dart';
 import 'voice_message_player.dart';
 import 'gapresan_sounds.dart';
+import 'notification_permission_gate.dart';
 import 'polish_widgets.dart';
 import 'wallpaper_storage.dart';
 import 'advanced_features.dart';
@@ -2029,6 +2030,7 @@ class AradMessenger extends StatelessWidget {
       },
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       builder: (context, child) {
+        final notificationGatedChild = NotificationPermissionGate(child: child ?? const SizedBox.shrink());
         final dark = Theme.of(context).brightness == Brightness.dark;
         final base = dark ? Color(0xFF10121A) : Color(0xFFF6F7FB);
         final glowA = dark ? Color(0xFF171827) : Color(0xFFF0EDFA);
@@ -2078,9 +2080,9 @@ class AradMessenger extends StatelessWidget {
                                 thickness: 1.2,
                               ),
                             ),
-                            child: child ?? const SizedBox.shrink(),
+                            child: notificationGatedChild,
                           )
-                        : child ?? const SizedBox.shrink(),
+                        : notificationGatedChild,
                   ),
                 ),
               ],
