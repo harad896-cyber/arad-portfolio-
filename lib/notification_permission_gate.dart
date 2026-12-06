@@ -13,6 +13,7 @@ class NotificationPermissionGate extends StatefulWidget {
 
 class _NotificationPermissionGateState extends State<NotificationPermissionGate> {
   bool _showingPrompt = false;
+  bool _promptAttemptedThisSession = false;
 
   @override
   void initState() {
@@ -21,13 +22,14 @@ class _NotificationPermissionGateState extends State<NotificationPermissionGate>
   }
 
   Future<void> _maybeExplainNotifications() async {
-    if (_showingPrompt || !mounted) return;
+    if (_showingPrompt || _promptAttemptedThisSession || !mounted) return;
     _showingPrompt = true;
+    _promptAttemptedThisSession = true;
     try {
       final status = await Permission.notification.status;
       if (status.isGranted || !mounted) return;
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool('notification_permission_explained_v1') == true || !mounted) return;
+      if (prefs.getBool('notification_permission_explained_v2') == true || !mounted) return;
 
       await showDialog<void>(
         context: context,
