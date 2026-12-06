@@ -88,7 +88,7 @@ class GapresanSounds {
     if (!_ringing || !_enabled || _muted(sound.name)) return;
     try {
       final spec = _specFor(sound);
-      await _ringPlayer.setVolume((_volume * math.max(.88, spec.$3)).clamp(0.0, 1.0));
+      await _ringPlayer.setVolume((_volume * math.max(.88, spec.$3)).clamp(0.0, 1.0).toDouble());
       await _ringPlayer.play(
         BytesSource(_wav(spec.$1, spec.$2)),
         mode: PlayerMode.mediaPlayer,
