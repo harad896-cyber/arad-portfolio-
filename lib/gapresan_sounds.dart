@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'notification_permission_gate.dart';
 
 enum GapSound { incoming, group, channel, sent, voiceSent, voicePlay, mediaPlay, recordStart, recordStop, call, outgoingCall, videoCall, reaction }
 
@@ -129,6 +130,8 @@ class _GapresanSoundSettingsPageState extends State<GapresanSoundSettingsPage> {
   @override Widget build(BuildContext context){
     final cs=Theme.of(context).colorScheme;
     return Scaffold(appBar:AppBar(title:const Text('صدا و اعلان‌ها')),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
+      const NotificationPermissionSettingsTile(),
+      const SizedBox(height:12),
       Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:LinearGradient(colors:[cs.primary,cs.tertiary]),borderRadius:BorderRadius.circular(22)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         const Text('امضای صوتی گپ‌رسان',style:TextStyle(color:Colors.white,fontSize:19,fontWeight:FontWeight.w900)),
         const SizedBox(height:6),const Text('زنگ تماس‌ها آهنگین و بلندتر؛ اعلان‌ها کوتاه و ظریف.',style:TextStyle(color:Colors.white70)),
