@@ -17711,6 +17711,59 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
             ),
+              if (!recordingVoice &&
+                  _chatType == 'channel' &&
+                  _chatTypeReady &&
+                  _conversationAccess != null &&
+                  !_canPostToConversation)
+                SafeArea(
+                  top: false,
+                  minimum: EdgeInsets.only(
+                    bottom: MediaQuery.viewPaddingOf(context).bottom + 8,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(18),
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: scheme.surface.withValues(alpha: dark ? .72 : .86),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: scheme.outlineVariant.withValues(alpha: .55),
+                              ),
+                            ),
+                            child: TextButton.icon(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size.fromHeight(54),
+                                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                                foregroundColor: scheme.onSurface,
+                                alignment: Alignment.center,
+                              ),
+                              onPressed: _toggleChatNotifications,
+                              icon: Icon(
+                                _chatNotificationsMuted
+                                    ? Icons.notifications_active_rounded
+                                    : Icons.notifications_off_rounded,
+                                color: scheme.primary,
+                              ),
+                              label: Text(
+                                _chatNotificationsMuted
+                                    ? 'فعال‌کردن اعلان‌های کانال'
+                                    : 'بی‌صداکردن اعلان‌های کانال',
+                                style: const TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
             ],
             ),
           ],
