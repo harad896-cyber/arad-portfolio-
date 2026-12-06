@@ -7423,7 +7423,7 @@ class _HomePageState extends State<HomePage> {
     if (row['callee_id']?.toString() != uid || row['status']?.toString() != 'ringing') return;
     if (_handledIncomingCalls.contains(callId)) return;
     _handledIncomingCalls.add(callId);
-    unawaited(GapresanSounds.play(row['call_type']?.toString() == 'video' ? GapSound.videoCall : GapSound.call));
+    unawaited(GapresanSounds.startRingtone(video: row['call_type']?.toString() == 'video'));
 
     String title = 'تماس ورودی';
     try {
@@ -13550,6 +13550,7 @@ class _ChatPageState extends State<ChatPage> {
         )).toList(),
       ),
     );
+    await GapresanSounds.stopRingtone();
   }
 
   Future<void> _sendTypingStatus(bool typing) async {
