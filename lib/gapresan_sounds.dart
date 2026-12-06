@@ -4,7 +4,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum GapSound { incoming, group, sent, recordStart, recordStop, call, reaction, outgoingCall }
+enum GapSound { incoming, group, sent, voiceSent, voicePlay, mediaPlay, recordStart, recordStop, call, outgoingCall, videoCall, reaction }
 
 class GapresanSounds {
   static final AudioPlayer _player = AudioPlayer();
@@ -27,13 +27,17 @@ class GapresanSounds {
       if (!_enabled || _muted(key)) return;
       final spec = switch (sound) {
         GapSound.incoming => ([880, 1175], 150, .55),
-        GapSound.group => ([660, 880, 990], 190, .48),
+        GapSound.group => ([587, 784, 988], 115, .42),
+        GapSound.voiceSent => ([659, 880, 1175], 105, .38),
+        GapSound.voicePlay => ([523, 659], 70, .20),
+        GapSound.mediaPlay => ([392, 523], 65, .16),
         GapSound.sent => ([740, 990], 85, .32),
         GapSound.recordStart => ([520, 780], 110, .35),
         GapSound.recordStop => ([780, 520], 130, .35),
         GapSound.call => ([440, 554, 659], 520, .65),
         GapSound.reaction => ([1046], 65, .25),
         GapSound.outgoingCall => ([520, 659, 784], 260, .42),
+        GapSound.videoCall => ([494, 622, 740, 988], 180, .48),
       };
       await _player.setVolume(_volume * spec.$3);
       await _player.play(BytesSource(_wav(spec.$1, spec.$2)), mode: PlayerMode.lowLatency);
@@ -80,9 +84,10 @@ class _GapresanSoundSettingsPageState extends State<GapresanSoundSettingsPage> {
   double volume=.72;
   final Map<String,bool> switches={};
   final labels=<String,String>{
-    'incoming':'پیام خصوصی جدید','group':'پیام جدید گروه','sent':'ارسال پیام',
+    'incoming':'پیام خصوصی جدید','group':'پیام جدید گروه','sent':'ارسال پیام متنی',
+    'voiceSent':'ارسال ویس','voicePlay':'شروع پخش ویس','mediaPlay':'شروع پخش موسیقی و رسانه',
     'recordStart':'شروع ضبط ویس','recordStop':'پایان ضبط ویس','call':'زنگ تماس ورودی',
-    'reaction':'واکنش و لایک','outgoingCall':'شروع تماس خروجی',
+    'reaction':'واکنش و لایک','outgoingCall':'شروع تماس خروجی','videoCall':'تماس تصویری',
   };
   @override void initState(){super.initState();_load();}
   Future<void> _load() async {
