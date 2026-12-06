@@ -1835,6 +1835,10 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           ),
           const SizedBox(height: 8),
           if (owner) ...[
+            const AppSectionHeading(
+              title: 'مدیریت و اعضا',
+              subtitle: 'دسترسی‌ها و افراد این گروه',
+            ),
             AppPressableTile(
               icon: Icons.admin_panel_settings_rounded,
               title: 'مدیران گروه',
