@@ -17140,6 +17140,15 @@ class _ChatPageState extends State<ChatPage> {
           children: [
             if (_offlineMode) _offlineModeBanner(),
             if (_offlineOutbox.isNotEmpty) _offlineQueueBanner(),
+            // Keep group/channel quick actions fixed directly below the chat
+            // header; they must not scroll away with the message timeline.
+            if (showConversationQuickBar &&
+                _showConversationQuickBar &&
+                !_composerFocus.hasFocus)
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
+                child: buildConversationQuickBar(),
+              ),
             Expanded(
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
@@ -17155,15 +17164,8 @@ class _ChatPageState extends State<ChatPage> {
                             parent: AlwaysScrollableScrollPhysics(),
                           ),
                           padding: const EdgeInsets.fromLTRB(10, 10, 10, 68),
-                          children: [
-                            if (showConversationQuickBar &&
-                                _showConversationQuickBar &&
-                                !_composerFocus.hasFocus)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: buildConversationQuickBar(),
-                              ),
-                            const ChatEmptyState(),
+                          children: const [
+                            ChatEmptyState(),
                           ],
                         )
                       : Stack(
@@ -17182,7 +17184,7 @@ class _ChatPageState extends State<ChatPage> {
                                       '${item['__kind']}:${item['id'] ?? item['system_action'] ?? item['label'] ?? ''}:'
                                       '${item['created_at'] ?? index}:${item['actor_id'] ?? ''}:${item['target_user_id'] ?? ''}',
                                     );
-                              if (candidateKey == key) return index + 1;
+                              if (candidateKey == key) return index;
                             }
                             return null;
                           },
@@ -17200,20 +17202,9 @@ class _ChatPageState extends State<ChatPage> {
                           // the final bubble can always scroll above it.
                           padding: const EdgeInsets.fromLTRB(10, 10, 10, 68),
                           reverse: false,
-                          itemCount: displayItems.length + 1,
+                          itemCount: displayItems.length,
                           itemBuilder: (context, i) {
-                            if (i == 0) {
-                              if (!showConversationQuickBar ||
-                                  !_showConversationQuickBar ||
-                                  _composerFocus.hasFocus) {
-                                return const SizedBox.shrink();
-                              }
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: buildConversationQuickBar(),
-                              );
-                            }
-                            final item = displayItems[i - 1];
+                            final item = displayItems[i];
                             final child = item['__kind'] == 'date_separator'
                                 ? _dateSeparator((item['label'] ?? '').toString())
                                 : item['__kind'] == 'system'
