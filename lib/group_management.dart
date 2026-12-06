@@ -1938,27 +1938,29 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
 
           if (owner) ...[
             const SizedBox(height: 8),
-            Card(
-              child: ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.person_off_outlined)),
-                title: const Text('اعضای حذف‌شده و درخواست‌ها'),
-                subtitle: const Text('بازگردانی اعضا و بررسی درخواست‌های پیوستن'),
-                trailing: const Icon(Icons.chevron_left_rounded),
-                onTap: busy
-                    ? null
-                    : () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => GroupAdvancedAdminPage(
-                              conversationId: widget.conversationId,
-                              title: widget.title,
-                            ),
+            AppPressableTile(
+              icon: Icons.person_off_outlined,
+              title: 'اعضای حذف‌شده و درخواست‌ها',
+              subtitle: 'بازگردانی اعضا و بررسی درخواست‌های پیوستن',
+              accent: scheme.secondary,
+              onTap: busy
+                  ? null
+                  : () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => GroupAdvancedAdminPage(
+                            conversationId: widget.conversationId,
+                            title: widget.title,
                           ),
                         ),
-              ),
+                      ),
             ),
           ],
           const SizedBox(height: 8),
+          AppSectionHeading(
+            title: 'تنظیمات و اختیارات',
+            subtitle: 'هر بخش را باز کنید و گزینه‌های همان بخش را تغییر دهید',
+          ),
           Card(
             clipBehavior: Clip.antiAlias,
             child: ExpansionTile(
