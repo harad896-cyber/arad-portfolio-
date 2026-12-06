@@ -1082,13 +1082,11 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
             title: 'شخصی‌سازی و انتشار',
             subtitle: 'تنظیمات نمایش و رفتار انتشار کانال',
           ),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: ExpansionTile(
-              leading: const Icon(Icons.tune_rounded),
-              title: const Text('تنظیمات کانال'),
-              subtitle: const Text('شیوه انتشار پیام در کانال'),
-              children: [
+          AppOptionSection(
+            icon: Icons.tune_rounded,
+            title: 'تنظیمات کانال',
+            subtitle: 'شیوه انتشار پیام در کانال',
+            children: [
                 ListTile(
                   leading: const Icon(Icons.lock_rounded),
                   title: const Text('انتشار یک‌طرفه کانال'),
@@ -1113,7 +1111,6 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                   onChanged: canEditChannel && !busy ? (v) => save(reactions: v) : null,
                 ),
               ],
-            ),
           ),
           if (canManage) ...[
             const SizedBox(height: 8),
