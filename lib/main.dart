@@ -10072,18 +10072,140 @@ class _SharedMediaPageState extends State<SharedMediaPage>{
   }
   bool _matches(Map<String,dynamic> m){ final type='${m['message_type']??'text'}'; if(tab==0)return type=='image'||type=='video'; if(tab==1)return type=='file'; return type=='audio'||type=='voice'; }
   Future<String?> _url(Map<String,dynamic> m) async { final a=attachments['${m['id']}']; final path=a?['storage_path']?.toString()??''; if(path.isEmpty)return null; try{return await supabase.storage.from('chat-media').createSignedUrl(path,3600);}catch(_){return null;} }
-  @override Widget build(BuildContext context){
-    final filtered=rows.where(_matches).toList();
+  @override
+  Widget build(BuildContext context) {
+    final filtered = rows.where(_matches).toList();
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar:AppBar(title:Text(trUi('رسانه‌ها و فایل‌های مشترک')),bottom:PreferredSize(preferredSize:const Size.fromHeight(48),child:Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:SegmentedButton<int>(segments:[ButtonSegment(value:0,label:Text(trUi('عکس و ویدیو'))),ButtonSegment(value:1,label:Text(trUi('فایل'))),ButtonSegment(value:2,label:Text(trUi('صدا')))],selected:{tab},onSelectionChanged:(v){if(v.isNotEmpty)setState(()=>tab=v.first);})))),
-      body:loading?Center(child:CircularProgressIndicator()):filtered.isEmpty?AppEmptyState(icon:Icons.perm_media_outlined,title:'چیزی پیدا نشد',subtitle:'رسانه‌های ارسال‌شده در این گفتگو اینجا نمایش داده می‌شوند.'):RefreshIndicator(onRefresh:_load,child:ListView.separated(padding:const EdgeInsets.all(12),itemCount:filtered.length,separatorBuilder:(_,__)=>SizedBox(height:8),itemBuilder:(_,i){
-        final m=filtered[i]; final a=attachments['${m['id']}']; final name=(a?['file_name']??m['body']??'رسانه').toString(); final type='${m['message_type']??''}';
-        final icon=type=='image'?Icons.image_rounded:type=='video'?Icons.video_file_rounded:type=='file'?Icons.insert_drive_file_rounded:Icons.audiotrack_rounded;
-        return Card(child:ListTile(leading:CircleAvatar(child:Icon(icon)),title:Text(name,maxLines:2,overflow:TextOverflow.ellipsis),subtitle:Text('${m['created_at']??''}'),trailing:Icon(Icons.chevron_left_rounded),onTap:() async {
-          final url=await _url(m); if(url==null){if(mounted)showMsg(context,'لینک این فایل در دسترس نیست.');return;} if(!mounted)return;
-          await showDialog<void>(context:context,builder:(_)=>AlertDialog(title:Text(name),content:SelectableText(url),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:Text(trUi('بستن')))]));
-        }));
-      })),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
+                slivers: [
+                  SliverAppBar(
+                    title: Text(trUi('رسانه‌ها و فایل‌های مشترک')),
+                    pinned: false,
+                    floating: false,
+                    backgroundColor: scheme.surface,
+                    surfaceTintColor: Colors.transparent,
+                    bottom: PreferredSize(
+                      preferredSize: const Size.fromHeight(48),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                        child: SegmentedButton<int>(
+                          segments: [
+                            ButtonSegment(
+                              value: 0,
+                              label: Text(trUi('عکس و ویدیو')),
+                            ),
+                            ButtonSegment(
+                              value: 1,
+                              label: Text(trUi('فایل')),
+                            ),
+                            ButtonSegment(
+                              value: 2,
+                              label: Text(trUi('صدا')),
+                            ),
+                          ],
+                          selected: {tab},
+                          onSelectionChanged: (value) {
+                            if (value.isNotEmpty) setState(() => tab = value.first);
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (filtered.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: AppEmptyState(
+                        icon: Icons.perm_media_outlined,
+                        title: 'چیزی پیدا نشد',
+                        subtitle: 'رسانه‌های ارسال‌شده در این گفتگو اینجا نمایش داده می‌شوند.',
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.all(12),
+                      sliver: SliverList(
+                        delegate: SliverChildBuilderDelegate(
+                          (context, index) {
+                            final message = filtered[index];
+                            final attachment = attachments['${message['id']}'];
+                            final name = (attachment?['file_name'] ??
+                                    message['body'] ??
+                                    'رسانه')
+                                .toString();
+                            final type = '${message['message_type'] ?? ''}';
+                            final icon = type == 'image'
+                                ? Icons.image_rounded
+                                : type == 'video'
+                                    ? Icons.video_file_rounded
+                                    : type == 'file'
+                                        ? Icons.insert_drive_file_rounded
+                                        : Icons.audiotrack_rounded;
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Card(
+                                clipBehavior: Clip.antiAlias,
+                                child: ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 4,
+                                  ),
+                                  leading: CircleAvatar(
+                                    backgroundColor: scheme.primaryContainer,
+                                    child: Icon(icon, color: scheme.primary),
+                                  ),
+                                  title: Text(
+                                    name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: Text(
+                                    '${message['created_at'] ?? ''}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  trailing: const Icon(Icons.chevron_left_rounded),
+                                  onTap: () async {
+                                    final url = await _url(message);
+                                    if (url == null) {
+                                      if (mounted) {
+                                        showMsg(context, 'لینک این فایل در دسترس نیست.');
+                                      }
+                                      return;
+                                    }
+                                    if (!mounted) return;
+                                    await showDialog<void>(
+                                      context: context,
+                                      builder: (_) => AlertDialog(
+                                        title: Text(name),
+                                        content: SelectableText(url),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () => Navigator.pop(context),
+                                            child: Text(trUi('بستن')),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            );
+                          },
+                          childCount: filtered.length,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
     );
   }
 }
