@@ -17049,7 +17049,11 @@ class _ChatPageState extends State<ChatPage> {
             if (recordingVoice)
               SafeArea(
                 top: false,
-                minimum: const EdgeInsets.only(bottom: 6),
+                // Keep voice controls above Android's gesture/navigation area,
+                // including edge-to-edge devices where padding.bottom is zero.
+                minimum: EdgeInsets.only(
+                  bottom: MediaQuery.viewPaddingOf(context).bottom + 8,
+                ),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(12, 3, 12, 6),
                   child: ClipRRect(
@@ -17141,6 +17145,11 @@ class _ChatPageState extends State<ChatPage> {
             if (!recordingVoice && _canPostToConversation)
               SafeArea(
                 top: false,
+                // Reserve the physical system-navigation inset explicitly so
+                // the glass composer and send/mic buttons never sit underneath it.
+                minimum: EdgeInsets.only(
+                  bottom: MediaQuery.viewPaddingOf(context).bottom + 8,
+                ),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(6, 2, 6, 4),
                 child: ClipRRect(
