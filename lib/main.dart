@@ -13550,7 +13550,6 @@ class _ChatPageState extends State<ChatPage> {
         )).toList(),
       ),
     );
-    await GapresanSounds.stopRingtone();
   }
 
   Future<void> _sendTypingStatus(bool typing) async {
