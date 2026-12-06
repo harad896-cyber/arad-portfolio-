@@ -63,6 +63,10 @@ jobs:
           ET.register_namespace("android", android)
           tree = ET.parse(manifest)
           root = tree.getroot()
+          notification_permission = "android.permission.POST_NOTIFICATIONS"
+          if not any(node.get(f"{{{android}}}name") == notification_permission
+                     for node in root.findall("uses-permission")):
+              ET.SubElement(root, "uses-permission", {f"{{{android}}}name": notification_permission})
           app = root.find("application")
           if app is None:
               raise SystemExit("Android application node not found")
