@@ -53,6 +53,7 @@ import 'chat_ui/chat_theme.dart';
 import 'chat_ui/chat_empty_state.dart';
 import 'call_session.dart';
 import 'voice_message_player.dart';
+import 'gapresan_sounds.dart';
 import 'polish_widgets.dart';
 import 'wallpaper_storage.dart';
 import 'advanced_features.dart';
@@ -7362,7 +7363,7 @@ class _HomePageState extends State<HomePage> {
               conversationId.isNotEmpty &&
               !mutedChatIds.contains(conversationId) &&
               !((_openChatConversationCounts[conversationId] ?? 0) > 0)) {
-            unawaited(SystemSound.play(SystemSoundType.alert));
+            unawaited(GapresanSounds.play(GapSound.incoming));
             if (mounted) {
               ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                 SnackBar(
@@ -13849,7 +13850,7 @@ class _ChatPageState extends State<ChatPage> {
         return;
       }
       // Short native feedback confirms that voice recording has actually started.
-      unawaited(SystemSound.play(SystemSoundType.click));
+      unawaited(GapresanSounds.play(GapSound.recordStart));
       unawaited(HapticFeedback.selectionClick());
       _voiceStartedAt = DateTime.now();
       if (mounted) {
@@ -13912,7 +13913,7 @@ class _ChatPageState extends State<ChatPage> {
     try {
       path = await _voiceRecorder.stop();
       // A distinct confirmation tone marks the end of recording.
-      unawaited(SystemSound.play(SystemSoundType.alert));
+      unawaited(GapresanSounds.play(GapSound.recordStop));
     } catch (_) {
       path = null;
       if (mounted) showMsg(context, 'ضبط ویس متوقف نشد؛ دوباره تلاش کنید.');
