@@ -37,10 +37,10 @@ class GapresanSounds {
         GapSound.sent => ([740, 990], 85, .32),
         GapSound.recordStart => ([520, 780], 110, .35),
         GapSound.recordStop => ([780, 520], 130, .35),
-        GapSound.call => ([440, 554, 659], 520, .65),
+        GapSound.call => ([659, 784, 988, 784, 659], 400, .62),
         GapSound.reaction => ([1046], 65, .25),
-        GapSound.outgoingCall => ([520, 659, 784], 260, .42),
-        GapSound.videoCall => ([494, 622, 740, 988], 180, .48),
+        GapSound.outgoingCall => ([523, 659, 784, 659], 330, .42),
+        GapSound.videoCall => ([587, 740, 880, 1175, 880], 340, .48),
       };
       await _player.setVolume(_volume * spec.$3);
       await _player.play(BytesSource(_wav(spec.$1, spec.$2)), mode: PlayerMode.lowLatency);
@@ -55,8 +55,10 @@ class GapresanSounds {
       for (var i = 0; i < count; i++) {
         final edge = math.min(1.0, math.min(i / 180, (count - i) / 260));
         final fade = edge.clamp(0.0, 1.0);
-        final wave = math.sin(2 * math.pi * hz * i / rate);
-        samples.add((wave * fade * 10500).round());
+        final phase = 2 * math.pi * hz * i / rate;
+        // A soft, bell-like layered tone instead of a harsh single-frequency beep.
+        final wave = math.sin(phase) * .76 + math.sin(phase * 2) * .16 + math.sin(phase * 3) * .08;
+        samples.add((wave * fade * 9800).round());
       }
       for (var i = 0; i < rate ~/ 70; i++) { samples.add(0); }
     }
@@ -80,7 +82,7 @@ class GapresanSounds {
     _ringing = true;
     final sound = video ? GapSound.videoCall : GapSound.call;
     await play(sound);
-    _ringTimer = Timer.periodic(const Duration(milliseconds: 1650), (_) {
+    _ringTimer = Timer.periodic(const Duration(milliseconds: 4100), (_) {
       if (_ringing) unawaited(play(sound));
     });
   }
@@ -106,8 +108,8 @@ class _GapresanSoundSettingsPageState extends State<GapresanSoundSettingsPage> {
   final labels=<String,String>{
     'incoming':'پیام خصوصی جدید','group':'پیام جدید گروه','sent':'ارسال پیام متنی',
     'voiceSent':'ارسال ویس','voicePlay':'شروع پخش ویس','mediaPlay':'شروع پخش موسیقی و رسانه',
-    'recordStart':'شروع ضبط ویس','recordStop':'پایان ضبط ویس','call':'زنگ تماس ورودی',
-    'reaction':'واکنش و لایک','outgoingCall':'شروع تماس خروجی','videoCall':'تماس تصویری',
+    'recordStart':'شروع ضبط ویس','recordStop':'پایان ضبط ویس','call':'زنگ تماس ورودی — ملودی بلند',
+    'reaction':'واکنش و لایک','outgoingCall':'شروع تماس خروجی','videoCall':'زنگ تماس تصویری — ملودی متفاوت',
   };
   @override void initState(){super.initState();_load();}
   Future<void> _load() async {
@@ -121,7 +123,7 @@ class _GapresanSoundSettingsPageState extends State<GapresanSoundSettingsPage> {
     return Scaffold(appBar:AppBar(title:const Text('صدا و اعلان‌ها')),body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
       Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:LinearGradient(colors:[cs.primary,cs.tertiary]),borderRadius:BorderRadius.circular(22)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         const Text('امضای صوتی گپ‌رسان',style:TextStyle(color:Colors.white,fontSize:19,fontWeight:FontWeight.w900)),
-        const SizedBox(height:6),const Text('برای هر اتفاق، صدای کوتاه و مخصوص خودش.',style:TextStyle(color:Colors.white70)),
+        const SizedBox(height:6),const Text('زنگ تماس‌ها آهنگین و بلندتر؛ اعلان‌ها کوتاه و ظریف.',style:TextStyle(color:Colors.white70)),
         SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('فعال‌بودن همه صداها',style:TextStyle(color:Colors.white)),value:enabled,onChanged:(v)async{setState(()=>enabled=v);await GapresanSounds.setEnabled(v);}),
         Row(children:[const Icon(Icons.volume_up,color:Colors.white),const SizedBox(width:8),const Text('بلندی صدا',style:TextStyle(color:Colors.white)),Expanded(child:Slider(value:volume,min:0,max:1,onChanged:(v){setState(()=>volume=v);GapresanSounds.setVolume(v);})),Text('${(volume*100).round()}%',style:const TextStyle(color:Colors.white))])
       ])),
