@@ -129,6 +129,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
       _startCallStatusMonitor();
       await _createPeerConnection();
       if (_ending || !mounted) return;
+      // WebRTC may change Android's audio route while opening the microphone.
+      // Re-arm the incoming ringtone after the audio session is established.
+      unawaited(GapresanSounds.startRingtone(video: widget.video));
       if (_acceptRequested && _pendingOfferSdp != null && !_acceptedIncoming) {
         unawaited(_acceptIncoming());
       }
@@ -241,6 +244,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
       if (_ending || !mounted) return;
       await _createAndSendOffer();
       if (_ending || !mounted) return;
+      // Keep the caller's ringback audible after WebRTC has claimed the audio
+      // session; it is stopped as soon as the peer connects or the call ends.
+      unawaited(GapresanSounds.startRingtone(video: widget.video, outgoing: true));
 
       if (mounted) {
         setState(() {
@@ -460,6 +466,13 @@ class _CallSessionPageState extends State<CallSessionPage> {
       return;
     }
     _localStream = localStream;
+    // Start calls on speaker by default so the caller hears ringback and both
+    // sides can hear the conversation without relying on a stale device route.
+    try {
+      await Helper.setSpeakerphoneOn(true);
+    } catch (error) {
+      debugPrint('Could not enable call speaker route: $error');
+    }
 
     if (widget.video && _localRenderer != null) {
       _localRenderer!.srcObject = _localStream;
