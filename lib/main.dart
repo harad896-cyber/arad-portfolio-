@@ -15672,7 +15672,15 @@ class _ChatPageState extends State<ChatPage> {
       content = _buildMessageText(body, textColor, mine);
     }
 
-    return Align(
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) {
+        if (_showConversationQuickBar &&
+            (_chatType == 'group' || _chatType == 'channel')) {
+          setState(() => _showConversationQuickBar = false);
+        }
+      },
+      child: Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: ReplySwipeToReply(
         onReply: () => setReply(m),
@@ -15836,7 +15844,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
       ),
-    );
+    ));
   }
 
   Timer? _chatReloadDebounce;
