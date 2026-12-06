@@ -15672,22 +15672,19 @@ class _ChatPageState extends State<ChatPage> {
       content = _buildMessageText(body, textColor, mine);
     }
 
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) {
-        if (_showConversationQuickBar &&
-            (_chatType == 'group' || _chatType == 'channel')) {
-          setState(() => _showConversationQuickBar = false);
-        }
-      },
-      child: Align(
+    return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: ReplySwipeToReply(
         onReply: () => setReply(m),
         child: GestureDetector(
-          // A normal tap must not open an action sheet; that made ordinary
-          // reading and scrolling feel like every message was a button.
-          // Long-press is the deliberate action gesture, double-tap reacts.
+          // A normal tap quietly dismisses the group quick bar; long-press
+          // remains the deliberate message-actions gesture.
+          onTap: () {
+            if (_showConversationQuickBar &&
+                (_chatType == 'group' || _chatType == 'channel')) {
+              setState(() => _showConversationQuickBar = false);
+            }
+          },
           onLongPress: isDeletionNotice ? null : () {
             if (_composerFocus.hasFocus) _composerFocus.unfocus();
             showMessageActions(m);
@@ -15844,7 +15841,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
       ),
-    ));
+    );
   }
 
   Timer? _chatReloadDebounce;
