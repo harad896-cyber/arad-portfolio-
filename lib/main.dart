@@ -12068,10 +12068,14 @@ class _ChatPageState extends State<ChatPage> {
       'client_message_id': clientId,
     };
     try {
-      return Map<String, dynamic>.from(
+      final inserted = Map<String, dynamic>.from(
         await supabase.from('messages').insert(payload).select().single()
             .timeout(const Duration(seconds: 15)),
       );
+      if (targetConversationId == widget.id && mounted) {
+        unawaited(GapresanSounds.play(GapSound.sent));
+      }
+      return inserted;
     } catch (error, stackTrace) {
       try {
         final existing = await supabase.from('messages')
