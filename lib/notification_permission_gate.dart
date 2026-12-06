@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// First-run notification education shown inside the app's Navigator context.
-/// The native Android permission is requested only after the user chooses Enable.
+/// Explains why notifications matter before requesting Android permission.
 class NotificationPermissionGate extends StatefulWidget {
   final Widget child;
   const NotificationPermissionGate({super.key, required this.child});
@@ -13,6 +12,8 @@ class NotificationPermissionGate extends StatefulWidget {
 }
 
 class _NotificationPermissionGateState extends State<NotificationPermissionGate> {
+  bool _showingPrompt = false;
+
   @override
   void initState() {
     super.initState();
@@ -20,13 +21,14 @@ class _NotificationPermissionGateState extends State<NotificationPermissionGate>
   }
 
   Future<void> _maybeExplainNotifications() async {
+    if (_showingPrompt || !mounted) return;
+    _showingPrompt = true;
     try {
       final status = await Permission.notification.status;
       if (status.isGranted || !mounted) return;
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getBool('notification_permission_explained_v1') == true || !mounted) return;
-      await prefs.setBool('notification_permission_explained_v1', true);
-      if (!mounted) return;
+
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
@@ -35,19 +37,23 @@ class _NotificationPermissionGateState extends State<NotificationPermissionGate>
           title: const Text('اعلان‌های گپ‌رسان را روشن کنید'),
           content: const Text(
             'برای باخبرشدن از پیام‌های خصوصی، گروه‌ها، کانال‌ها و تماس‌های ورودی، اجازهٔ اعلان لازم است. '
-            'اگر اعلان‌ها خاموش باشند ممکن است پیام یا تماس را به‌موقع نبینید.',
+            'برای اینکه پیام یا تماس را از دست ندهید، اعلان‌های گپ‌رسان را در گوشی روشن کنید.',
             textDirection: TextDirection.rtl,
             textAlign: TextAlign.right,
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
+              onPressed: () async {
+                await prefs.setBool('notification_permission_explained_v1', true);
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              },
               child: const Text('فعلاً لغو'),
             ),
             FilledButton.icon(
               onPressed: () async {
-                Navigator.pop(dialogContext);
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
                 final result = await Permission.notification.request();
+                await prefs.setBool('notification_permission_explained_v1', true);
                 if (result.isPermanentlyDenied || result.isRestricted) {
                   await openAppSettings();
                 }
@@ -60,6 +66,8 @@ class _NotificationPermissionGateState extends State<NotificationPermissionGate>
       );
     } catch (error) {
       debugPrint('Notification permission prompt failed: $error');
+    } finally {
+      _showingPrompt = false;
     }
   }
 
