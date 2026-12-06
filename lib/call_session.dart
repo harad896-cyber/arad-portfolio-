@@ -6,6 +6,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'chat_core/rtc_ice_config.dart';
+import 'gapresan_sounds.dart';
 
 class CallSessionPage extends StatefulWidget {
   final String conversationId;
@@ -88,10 +89,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
 
   Future<void> _playCallFeedback() async {
     try {
-      await SystemSound.play(SystemSoundType.alert);
       await HapticFeedback.mediumImpact();
     } catch (_) {
-      // Sound/haptics are best-effort; call setup must never fail because of them.
+      // Haptics are best-effort; call setup must never fail because of them.
     }
   }
 
@@ -115,7 +115,8 @@ class _CallSessionPageState extends State<CallSessionPage> {
       if (uid == null) throw Exception('برای تماس باید وارد حساب شوید.');
       _callId = widget.existingCallId;
       _ringingSince = DateTime.now();
-      // Notify the user when the incoming-call screen is opened.
+      // Use the user's separately configurable incoming voice/video ringtone.
+      unawaited(GapresanSounds.startRingtone(video: widget.video));
       unawaited(_playCallFeedback());
       if (_callId == null) throw Exception('شناسه تماس نامعتبر است.');
       final row = await supabase.from('call_sessions').select('caller_id,callee_id,status,call_type,offer_sdp').eq('id', _callId!).single();
@@ -162,6 +163,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
     try {
       _acceptedIncoming = true;
       _acceptRequested = false;
+      await GapresanSounds.stopRingtone();
       await peer.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
       _remoteDescriptionSet = true;
       await _flushRemoteCandidates();
@@ -183,6 +185,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
   Future<void> _rejectIncoming() async {
     if (_ending) return;
     _ending = true;
+    unawaited(GapresanSounds.stopRingtone());
     // Rejection must leave the screen even when Realtime or the database is slow.
     unawaited(_sendSignal({'type': 'reject'}).timeout(const Duration(seconds: 1)).catchError((_) {}));
     unawaited(_finishStatus('rejected'));
@@ -223,7 +226,8 @@ class _CallSessionPageState extends State<CallSessionPage> {
       // session id and close the server-side ringing state instead of orphaning it.
       _callId = row['id'].toString();
       _ringingSince = DateTime.now();
-      // Audible + haptic confirmation when an outgoing call starts ringing.
+      // Play the distinct, configurable outgoing-call tone while awaiting an answer.
+      unawaited(GapresanSounds.startRingtone(video: widget.video, outgoing: true));
       unawaited(_playCallFeedback());
       if (_ending || !mounted) {
         unawaited(_finishStatus('cancelled'));
@@ -602,6 +606,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
   Future<void> _markConnected() async {
     if (_connected) return;
     _connected = true;
+    unawaited(GapresanSounds.stopRingtone());
     _connectedAt = DateTime.now();
     _durationTimer?.cancel();
     _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -881,6 +886,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
   Future<void> _cleanup() async {
     if (_cleanedUp) return;
     _cleanedUp = true;
+    await GapresanSounds.stopRingtone();
     _statusPollTimer?.cancel();
     _statusPollTimer = null;
     _durationTimer?.cancel();
