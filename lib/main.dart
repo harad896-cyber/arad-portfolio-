@@ -12508,7 +12508,17 @@ class _ChatPageState extends State<ChatPage> {
       final bytes = await supabase.storage.from('chat-media').download(path);
       if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
       await _voicePlayer.stop();
-      unawaited(GapresanSounds.play(GapSound.voicePlay));
+      final message = messages.cast<Map<String, dynamic>?>().firstWhere(
+        (item) => item?['id']?.toString() == messageId,
+        orElse: () => null,
+      );
+      final messageType = (message?['message_type'] ?? '').toString().toLowerCase();
+      final isVoiceMessage = messageType == 'voice' ||
+          messageType == 'voice_message' ||
+          messageType.contains('voice');
+      unawaited(GapresanSounds.play(
+        isVoiceMessage ? GapSound.voicePlay : GapSound.mediaPlay,
+      ));
       final mime = (a?['mime_type'] ?? 'audio/mp4').toString();
       await _voicePlayer.play(BytesSource(bytes, mimeType: mime));
     } catch (e) {
