@@ -7477,7 +7477,10 @@ class _HomePageState extends State<HomePage> {
         color: scheme.surfaceContainerHighest.withValues(alpha: dark ? .72 : .92),
         shape: CircleBorder(),
         child: InkWell(
-          onTap: onTap,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
           customBorder: CircleBorder(),
           child: SizedBox(width: 42, height: 42, child: Icon(icon, size: 21, color: scheme.onSurface)),
         ),
@@ -7485,27 +7488,89 @@ class _HomePageState extends State<HomePage> {
     );
 
     Widget filterChip({required String label, required IconData icon, required bool selected, required VoidCallback onTap}) => Padding(
-      padding: const EdgeInsets.only(left: 7),
-      child: Material(
-        color: selected ? scheme.primary : scheme.surfaceContainerHighest.withValues(alpha: dark ? .62 : .86),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        child: InkWell(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap();
-          },
+      padding: const EdgeInsetsDirectional.only(end: 7),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 190),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          color: selected ? scheme.primary : scheme.surfaceContainerHighest.withValues(alpha: dark ? .62 : .86),
           borderRadius: BorderRadius.circular(14),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, size: 16, color: selected ? scheme.onPrimary : scheme.onSurfaceVariant),
-              SizedBox(width: 6),
-              Text(label, style: TextStyle(fontSize: 12, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? scheme.onPrimary : scheme.onSurface)),
-            ]),
+          border: Border.all(
+            color: selected ? scheme.primary.withValues(alpha: .9) : scheme.outlineVariant.withValues(alpha: .35),
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 16, color: selected ? scheme.onPrimary : scheme.onSurfaceVariant),
+                const SizedBox(width: 6),
+                Text(label, style: TextStyle(fontSize: 12, fontWeight: selected ? FontWeight.w800 : FontWeight.w600, color: selected ? scheme.onPrimary : scheme.onSurface)),
+              ]),
+            ),
           ),
         ),
       ),
     );
+
+    void openMoreFilters() {
+      HapticFeedback.selectionClick();
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        backgroundColor: scheme.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+        builder: (sheetContext) => Padding(
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('فیلترهای گفتگو', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900)),
+              const SizedBox(height: 5),
+              Text('گفتگوها را سریع و مرتب پیدا کنید', style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+              const SizedBox(height: 18),
+              Wrap(
+                spacing: 8,
+                runSpacing: 10,
+                children: [
+                  filterChip(label: trUi('خوانده‌نشده'), icon: Icons.mark_email_unread_rounded, selected: selectedFilter == 4 && selectedFolderId == null, onTap: () { setState(() { selectedFolderId = null; selectedFilter = 4; }); Navigator.pop(sheetContext); }),
+                  filterChip(label: trUi('سنجاق‌شده'), icon: Icons.push_pin_rounded, selected: selectedFilter == 6 && selectedFolderId == null, onTap: () { setState(() { selectedFolderId = null; selectedFilter = 6; }); Navigator.pop(sheetContext); }),
+                  filterChip(label: trUi('بی‌صدا'), icon: Icons.notifications_off_rounded, selected: selectedFilter == 7 && selectedFolderId == null, onTap: () { setState(() { selectedFolderId = null; selectedFilter = 7; }); Navigator.pop(sheetContext); }),
+                  filterChip(label: trUi('آرشیو'), icon: Icons.archive_rounded, selected: selectedFilter == 5 && selectedFolderId == null, onTap: () { setState(() { selectedFolderId = null; selectedFilter = 5; }); Navigator.pop(sheetContext); }),
+                  ...chatFolders.map((folder) => filterChip(
+                    label: folder['name'].toString(),
+                    icon: Icons.folder_rounded,
+                    selected: selectedFolderId == folder['id'].toString(),
+                    onTap: () { setState(() { selectedFolderId = folder['id'].toString(); selectedFilter = 0; }); Navigator.pop(sheetContext); },
+                  )),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(
+                  onPressed: () { setState(() { selectedFolderId = null; selectedFilter = 0; }); Navigator.pop(sheetContext); },
+                  icon: const Icon(Icons.restart_alt_rounded),
+                  label: const Text('پاک‌کردن فیلترها'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     Map<String,dynamic>? activeFolder;
     if (selectedFolderId != null) {
@@ -7580,6 +7645,7 @@ class _HomePageState extends State<HomePage> {
             constraints: const BoxConstraints(minWidth: 54, minHeight: 54),
             icon: Container(width: 48, height: 48, decoration: BoxDecoration(color: scheme.primaryContainer.withValues(alpha: .62), shape: BoxShape.circle), alignment: Alignment.center, child: Icon(Icons.menu_rounded, size: 32, color: scheme.primary)),
             onSelected: (value) {
+              HapticFeedback.selectionClick();
               if (value == 'controls') Navigator.push(context, MaterialPageRoute(builder: (_) => QuickControlsPage()));
               else if (value == 'archive') setState(() { selectedFolderId = null; selectedFilter = 5; });
               else if (value == 'folders') _openFolderManager();
@@ -7611,34 +7677,53 @@ class _HomePageState extends State<HomePage> {
         ]),
         ),
       ),
-      SizedBox(
-        height: 40,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          reverse: true,
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 5),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 2, 12, 7),
+        child: Row(
           children: [
-            filterChip(label: trUi('مخاطبین'), icon: Icons.contacts_rounded, selected: false, onTap: () => setState(() {
-              showContacts = true;
-              selectedFolderId = null;
-              selectedFilter = 0;
-              _contactsFuture = null;
-              _homeChromeVisible = true;
-              _chatTopGlowVisible = true;
-            })),
-            filterChip(label: trUi('همه'), icon: Icons.forum_rounded, selected: selectedFilter == 0 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 0; })),
-            filterChip(label: trUi('خصوصی'), icon: Icons.person_rounded, selected: selectedFilter == 1 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 1; })),
-            filterChip(label: trUi('گروه‌ها'), icon: Icons.groups_rounded, selected: selectedFilter == 2 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 2; })),
-            filterChip(label: trUi('کانال‌ها'), icon: Icons.campaign_rounded, selected: selectedFilter == 3 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 3; })),
-            filterChip(label: trUi('خوانده‌نشده'), icon: Icons.mark_email_unread_rounded, selected: selectedFilter == 4 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 4; })),
-            filterChip(label: trUi('سنجاق‌شده'), icon: Icons.push_pin_rounded, selected: selectedFilter == 6 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 6; })),
-            filterChip(label: trUi('بی‌صدا'), icon: Icons.notifications_off_rounded, selected: selectedFilter == 7 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 7; })),
-            filterChip(label: trUi('آرشیو'), icon: Icons.archive_rounded, selected: selectedFilter == 5 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 5; })),
-            ...chatFolders.map((folder) => filterChip(label: folder['name'].toString(), icon: Icons.folder_rounded, selected: selectedFolderId == folder['id'].toString(), onTap: () => setState(() { selectedFolderId = folder['id'].toString(); selectedFilter = 0; }))),
+            Expanded(
+              child: SizedBox(
+                height: 43,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  reverse: true,
+                  physics: const BouncingScrollPhysics(),
+                  children: [
+                    filterChip(label: trUi('همه'), icon: Icons.forum_rounded, selected: selectedFilter == 0 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 0; })),
+                    filterChip(label: trUi('خصوصی'), icon: Icons.person_rounded, selected: selectedFilter == 1 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 1; })),
+                    filterChip(label: trUi('گروه‌ها'), icon: Icons.groups_rounded, selected: selectedFilter == 2 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 2; })),
+                    filterChip(label: trUi('کانال‌ها'), icon: Icons.campaign_rounded, selected: selectedFilter == 3 && selectedFolderId == null, onTap: () => setState(() { selectedFolderId = null; selectedFilter = 3; })),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 7),
+            Material(
+              color: (selectedFilter >= 4 || selectedFolderId != null)
+                  ? scheme.primaryContainer
+                  : scheme.surfaceContainerHighest.withValues(alpha: dark ? .72 : .9),
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                onTap: openMoreFilters,
+                borderRadius: BorderRadius.circular(14),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 11),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.tune_rounded, size: 17, color: (selectedFilter >= 4 || selectedFolderId != null) ? scheme.onPrimaryContainer : scheme.onSurface),
+                    const SizedBox(width: 5),
+                    Text('فیلترها', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: (selectedFilter >= 4 || selectedFolderId != null) ? scheme.onPrimaryContainer : scheme.onSurface)),
+                    if (selectedFilter >= 4 || selectedFolderId != null) ...[
+                      const SizedBox(width: 5),
+                      Container(width: 6, height: 6, decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle)),
+                    ],
+                  ]),
+                ),
+              ),
+            ),
           ],
         ),
       ),
-      SizedBox(height: 2),
+
           ]),
         ),
       ),
@@ -7746,7 +7831,10 @@ class _HomePageState extends State<HomePage> {
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
-                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(id: id, title: title))).then((_) => load()),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(id: id, title: title))).then((_) => load());
+                          },
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
                             child: Row(children: [
