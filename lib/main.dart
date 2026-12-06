@@ -7455,6 +7455,9 @@ class _HomePageState extends State<HomePage> {
         actions: [
           TextButton(
             onPressed: () async {
+              // Stop the repeating ringtone immediately, even if the network
+              // update is slow or fails.
+              await GapresanSounds.stopRingtone();
               try {
                 await supabase.from('call_sessions').update({
                   'status': 'rejected',
@@ -7467,6 +7470,8 @@ class _HomePageState extends State<HomePage> {
           ),
           FilledButton.icon(
             onPressed: () {
+              // The in-app ringtone must not continue behind the call screen.
+              unawaited(GapresanSounds.stopRingtone());
               Navigator.pop(dialogContext);
               Navigator.push(
                 context,
