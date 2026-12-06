@@ -7330,6 +7330,9 @@ class _HomePageState extends State<HomePage> {
       final nextUserId = state.session?.user.id;
       if (nextUserId == null) {
         _observedAuthUserId = null;
+        final oldCallChannel = _callChannel;
+        _callChannel = null;
+        if (oldCallChannel != null) unawaited(supabase.removeChannel(oldCallChannel));
         if (mounted) {
           setState(() {
             chats = [];
