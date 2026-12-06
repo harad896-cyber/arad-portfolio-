@@ -6522,7 +6522,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   List<Map<String, dynamic>> chats = [];
   String? homeLoadError;
   bool loading = true;
@@ -7322,6 +7322,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _observedAuthUserId = supabase.auth.currentUser?.id;
     load();
     // Auth restoration/refresh can finish after this page first builds. Reload
@@ -7489,7 +7490,11 @@ class _HomePageState extends State<HomePage> {
       }
     } catch (_) {}
 
-    if (!mounted) return;
+    if (!mounted) {
+      await GapresanSounds.stopRingtone();
+      _handledIncomingCalls.remove(callId);
+      return;
+    }
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -7539,7 +7544,16 @@ class _HomePageState extends State<HomePage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _bindIncomingCallChannel();
+      unawaited(_pollIncomingCalls());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _homeAuthSubscription?.cancel();
     _homeRefreshTimer?.cancel();
     _incomingCallPollTimer?.cancel();
