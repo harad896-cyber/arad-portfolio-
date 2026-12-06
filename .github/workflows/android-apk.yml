@@ -46,6 +46,22 @@ jobs:
             flutter create --platforms=android --org com.gapresan --project-name arad_messenger .
           fi
 
+      - name: Declare Android notification permission
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          android = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", android)
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          name = "android.permission.POST_NOTIFICATIONS"
+          if not any(node.get(f"{{{android}}}name") == name for node in root.findall("uses-permission")):
+              ET.SubElement(root, "uses-permission", {f"{{{android}}}name": name})
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          PY
+
       - name: Ensure Android Gradle plugin repositories
         shell: bash
         run: |
