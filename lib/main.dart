@@ -11557,6 +11557,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _offlineMode = false;
   bool sending = false;
   bool _chatNotificationsMuted = false;
+  bool _showConversationQuickBar = true;
   bool _enterToSend = false;
   Map<String, dynamic>? replyMessage;
   final AudioRecorder _voiceRecorder = AudioRecorder();
@@ -11984,6 +11985,13 @@ class _ChatPageState extends State<ChatPage> {
     final distance = position.maxScrollExtent - position.pixels;
     final show = distance > 220;
     if (show != _showJumpToLatest) setState(() => _showJumpToLatest = show);
+    // Restore the quick actions when the timeline returns to its top.
+    if (position.pixels <= 4 && !_showConversationQuickBar &&
+        !_composerFocus.hasFocus &&
+        (_chatType == 'group' || _chatType == 'channel') &&
+        _conversationAccess != null) {
+      setState(() => _showConversationQuickBar = true);
+    }
     // Once the user deliberately scrolls away from the latest message, never
     // let a keyboard-inset correction drag the timeline back to the bottom.
     if (_lastKeyboardInset > 0 && distance > 120 &&
@@ -16575,6 +16583,36 @@ class _ChatPageState extends State<ChatPage> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final displayItems = _displayTimelineItems;
+    final showConversationQuickBar =
+        (_chatType == 'group' || _chatType == 'channel') &&
+        _conversationAccess != null;
+    Widget buildConversationQuickBar() => ConversationActionBar(
+          type: _chatType,
+          muted: _chatNotificationsMuted,
+          canManageInvite:
+              (_conversationAccess?.can('create_invite_link') ?? false) ||
+              (_conversationAccess?.can('revoke_invite_link') ?? false),
+          canCopyInvite: _conversationAccess?.can('create_invite_link') ?? false,
+          canAddMembers: _chatType == 'group' &&
+              (_conversationAccess?.can('add_members') ?? false),
+          isAdmin: _conversationAccess?.isManager ?? false,
+          onToggleMute: _toggleChatNotifications,
+          onInvite: _openConversationInvite,
+          onAddMembers: _openAddConversationMembers,
+          onCopyLink: _copyConversationLink,
+          onReport: _reportConversation,
+          onLeave: _conversationAccess?.role == 'owner' ? null : _leaveConversation,
+          onSearch: _openConversationSearch,
+          onInfo: _openChatProfile,
+          onMembers: _conversationAccess?.can('view_members') == true
+              ? _showConversationMembers
+              : null,
+          onShare: ((_conversationAccess?.can('create_invite_link') ?? false) ||
+                  (_conversationAccess?.can('revoke_invite_link') ?? false))
+              ? _shareConversation
+              : null,
+          onSendPost: _focusPostComposer,
+        );
     return Scaffold(
       // The chat body manages IME space explicitly below. This prevents
       // Flutter's Scaffold resize and our keyboard animation from fighting
@@ -16857,7 +16895,23 @@ class _ChatPageState extends State<ChatPage> {
                 child: loading
                   ? Center(child: CircularProgressIndicator())
                   : displayItems.isEmpty
-                      ? const ChatEmptyState()
+                      ? ListView(
+                          controller: _messagesScroll,
+                          physics: const BouncingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
+                          ),
+                          padding: const EdgeInsets.fromLTRB(10, 10, 10, 68),
+                          children: [
+                            if (showConversationQuickBar &&
+                                _showConversationQuickBar &&
+                                !_composerFocus.hasFocus)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: buildConversationQuickBar(),
+                              ),
+                            const ChatEmptyState(),
+                          ],
+                        )
                       : Stack(
                           children: [
                             ListView.builder(
@@ -16874,7 +16928,7 @@ class _ChatPageState extends State<ChatPage> {
                                       '${item['__kind']}:${item['id'] ?? item['system_action'] ?? item['label'] ?? ''}:'
                                       '${item['created_at'] ?? index}:${item['actor_id'] ?? ''}:${item['target_user_id'] ?? ''}',
                                     );
-                              if (candidateKey == key) return index;
+                              if (candidateKey == key) return index + 1;
                             }
                             return null;
                           },
@@ -16892,9 +16946,20 @@ class _ChatPageState extends State<ChatPage> {
                           // the final bubble can always scroll above it.
                           padding: const EdgeInsets.fromLTRB(10, 10, 10, 68),
                           reverse: false,
-                          itemCount: displayItems.length,
+                          itemCount: displayItems.length + 1,
                           itemBuilder: (context, i) {
-                            final item = displayItems[i];
+                            if (i == 0) {
+                              if (!showConversationQuickBar ||
+                                  !_showConversationQuickBar ||
+                                  _composerFocus.hasFocus) {
+                                return const SizedBox.shrink();
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: buildConversationQuickBar(),
+                              );
+                            }
+                            final item = displayItems[i - 1];
                             final child = item['__kind'] == 'date_separator'
                                 ? _dateSeparator((item['label'] ?? '').toString())
                                 : item['__kind'] == 'system'
@@ -17395,28 +17460,7 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
             ),
-            if (!recordingVoice && !_composerFocus.hasFocus &&
-                (_chatType == 'group' || _chatType == 'channel') && _conversationAccess != null)
-              ConversationActionBar(
-                type: _chatType,
-                muted: _chatNotificationsMuted,
-                canManageInvite: (_conversationAccess?.can('create_invite_link') ?? false) ||
-                    (_conversationAccess?.can('revoke_invite_link') ?? false),
-                canCopyInvite: _conversationAccess?.can('create_invite_link') ?? false,
-                canAddMembers: _chatType == 'group' && (_conversationAccess?.can('add_members') ?? false),
-                isAdmin: _conversationAccess?.isManager ?? false,
-                onToggleMute: _toggleChatNotifications,
-                onInvite: _openConversationInvite,
-                onAddMembers: _openAddConversationMembers,
-                onCopyLink: _copyConversationLink,
-                onReport: _reportConversation,
-                onLeave: _conversationAccess?.role == 'owner' ? null : _leaveConversation,
-                onSearch: _openConversationSearch,
-                onInfo: _openChatProfile,
-                onMembers: _conversationAccess?.can('view_members') == true ? _showConversationMembers : null,
-                onShare: ((_conversationAccess?.can('create_invite_link') ?? false) || (_conversationAccess?.can('revoke_invite_link') ?? false)) ? _shareConversation : null,
-                onSendPost: _focusPostComposer,
-              ),],
+            ],
             ),
           ],
         ),
