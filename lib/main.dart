@@ -1785,15 +1785,25 @@ Future<void> main() async {
   // are local-only and must not delay startup or prevent the APK from showing
   // its UI if Android storage temporarily fails.
   ErrorWidget.builder = (details) => Material(
-    color: Color(0xFFF8F7FC),
+    color: appTheme.dark ? const Color(0xFF101A28) : const Color(0xFFF6F7FA),
     child: Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Text(
-          'بخشی از صفحه درست بارگذاری نشد. صفحه را دوباره باز کنید.\n\n${_friendlyError(details.exceptionAsString())}',
-          textAlign: TextAlign.center,
-          textDirection: TextDirection.rtl,
-          style: TextStyle(color: Color(0xFF29243A), fontSize: 14),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: appTheme.dark ? const Color(0xFF1B293B) : Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFE05A63).withValues(alpha: .42)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              'بخشی از صفحه درست بارگذاری نشد. صفحه را دوباره باز کنید.\n\n${_friendlyError(details.exceptionAsString())}',
+              textAlign: TextAlign.center,
+              textDirection: TextDirection.rtl,
+              style: const TextStyle(color: Color(0xFFE05A63), fontSize: 14, height: 1.5),
+            ),
+          ),
         ),
       ),
     ),
@@ -2087,7 +2097,7 @@ class AradMessenger extends StatelessWidget {
           seedColor: Color(appTheme.seed),
           brightness: Brightness.light,
           surface: Color(0xFFFCFCFE),
-        ),
+        ).copyWith(error: const Color(0xFFE05A63)),
         scaffoldBackgroundColor: Colors.transparent,
         visualDensity: VisualDensity.standard,
         splashFactory: InkSparkle.splashFactory,
@@ -2181,7 +2191,7 @@ class AradMessenger extends StatelessWidget {
           seedColor: Color(appTheme.seed),
           brightness: Brightness.dark,
           surface: Color(0xFF071A2D),
-        ),
+        ).copyWith(error: const Color(0xFFE05A63)),
         scaffoldBackgroundColor: Colors.transparent,
         visualDensity: VisualDensity.standard,
         splashFactory: InkSparkle.splashFactory,
@@ -3304,6 +3314,7 @@ class AppAppearancePage extends StatefulWidget {
 }
 class _AppAppearancePageState extends State<AppAppearancePage> {
   bool picking = false;
+  bool showAllPresets = false;
   static const presets = <({String name, int color, int accent})>[
     (name: 'شب آرام', color: 0xFF10131C, accent: 0xFF229ED9),
     (name: 'آبی اقیانوسی', color: 0xFF102B3A, accent: 0xFF2A9D8F),
@@ -3544,7 +3555,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
           GridView.builder(
             shrinkWrap: true,
             physics: NeverScrollableScrollPhysics(),
-            itemCount: presets.length,
+            itemCount: showAllPresets ? presets.length : 8,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 2.15),
             itemBuilder: (context, i) {
               final p = presets[i];
@@ -3557,7 +3568,9 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
                   await appTheme.setBackgroundSeed(p.color);
                   if (mounted) setState(() {});
                 },
-                child: Ink(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
@@ -3593,6 +3606,15 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
               );
             },
           ),
+          if (presets.length > 8)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                onPressed: () => setState(() => showAllPresets = !showAllPresets),
+                icon: Icon(showAllPresets ? Icons.expand_less_rounded : Icons.expand_more_rounded),
+                label: Text(showAllPresets ? 'نمایش کمتر' : 'نمایش همه رنگ‌ها'),
+              ),
+            ),
           SizedBox(height: 18),
           FilledButton.icon(
             onPressed: picking ? null : _pickWallpaper,
