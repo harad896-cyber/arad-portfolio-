@@ -10141,6 +10141,10 @@ class _SharedMediaPageState extends State<SharedMediaPage>{
                                     'رسانه')
                                 .toString();
                             final type = '${message['message_type'] ?? ''}';
+                            final mimeType = (attachment?['mime_type'] ?? '').toString();
+                            final storagePath = (attachment?['storage_path'] ?? '').toString();
+                            final isAudio = type == 'audio' ||
+                                type == 'voice' || mimeType.startsWith('audio/');
                             final icon = type == 'image'
                                 ? Icons.image_rounded
                                 : type == 'video'
@@ -10152,49 +10156,75 @@ class _SharedMediaPageState extends State<SharedMediaPage>{
                               padding: const EdgeInsets.only(bottom: 8),
                               child: Card(
                                 clipBehavior: Clip.antiAlias,
-                                child: ListTile(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 4,
-                                  ),
-                                  leading: CircleAvatar(
-                                    backgroundColor: scheme.primaryContainer,
-                                    child: Icon(icon, color: scheme.primary),
-                                  ),
-                                  title: Text(
-                                    name,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  subtitle: Text(
-                                    '${message['created_at'] ?? ''}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  trailing: const Icon(Icons.chevron_left_rounded),
-                                  onTap: () async {
-                                    final url = await _url(message);
-                                    if (url == null) {
-                                      if (mounted) {
-                                        showMsg(context, 'لینک این فایل در دسترس نیست.');
-                                      }
-                                      return;
-                                    }
-                                    if (!mounted) return;
-                                    await showDialog<void>(
-                                      context: context,
-                                      builder: (_) => AlertDialog(
-                                        title: Text(name),
-                                        content: SelectableText(url),
-                                        actions: [
-                                          TextButton(
-                                            onPressed: () => Navigator.pop(context),
-                                            child: Text(trUi('بستن')),
-                                          ),
-                                        ],
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ListTile(
+                                      contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 4,
                                       ),
-                                    );
-                                  },
+                                      leading: CircleAvatar(
+                                        backgroundColor: scheme.primaryContainer,
+                                        child: Icon(icon, color: scheme.primary),
+                                      ),
+                                      title: Text(
+                                        name,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      subtitle: Text(
+                                        '${message['created_at'] ?? ''}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      trailing: const Icon(Icons.chevron_left_rounded),
+                                      onTap: () async {
+                                        final url = await _url(message);
+                                        if (url == null) {
+                                          if (mounted) {
+                                            showMsg(context, 'لینک این فایل در دسترس نیست.');
+                                          }
+                                          return;
+                                        }
+                                        if (!mounted) return;
+                                        await showDialog<void>(
+                                          context: context,
+                                          builder: (_) => AlertDialog(
+                                            title: Text(name),
+                                            content: SelectableText(url),
+                                            actions: [
+                                              TextButton(
+                                                onPressed: () => Navigator.pop(context),
+                                                child: Text(trUi('بستن')),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                    if (isAudio && storagePath.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                                        child: Align(
+                                          alignment: AlignmentDirectional.centerStart,
+                                          child: VoiceMessagePlayer(
+                                            initialDurationMs:
+                                                (attachment?['duration_ms'] as num?)?.toInt() ?? 0,
+                                            mimeType: mimeType.isEmpty ? 'audio/mp4' : mimeType,
+                                            loadAudio: () async {
+                                              final bytes = await supabase.storage
+                                                  .from('chat-media')
+                                                  .download(storagePath);
+                                              if (bytes.isEmpty) {
+                                                throw Exception('فایل صوتی خالی است');
+                                              }
+                                              return bytes;
+                                            },
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
                             );
