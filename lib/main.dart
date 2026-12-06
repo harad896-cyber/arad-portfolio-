@@ -7351,6 +7351,19 @@ class _HomePageState extends State<HomePage> {
         table: 'messages',
         callback: (payload) {
           _scheduleHomeRefresh();
+          final row = payload.newRecord;
+          final senderId = row is Map ? row['sender_id']?.toString() ?? '' : '';
+          final conversationId = row is Map ? row['conversation_id']?.toString() ?? '' : '';
+          final currentUserId = supabase.auth.currentUser?.id ?? '';
+          // A short native alert is played only for messages from other people,
+          // while the app is active, and only when that chat is not muted/open.
+          if (senderId.isNotEmpty &&
+              senderId != currentUserId &&
+              conversationId.isNotEmpty &&
+              !mutedChatIds.contains(conversationId) &&
+              !(_openChatConversationCounts[conversationId] ?? 0 > 0)) {
+            unawaited(SystemSound.play(SystemSoundType.alert));
+          }
         },
       )
       .onPostgresChanges(event: PostgresChangeEvent.update, schema: 'public', table: 'messages', callback: (_) => _scheduleHomeRefresh())
@@ -16167,6 +16180,11 @@ class _ChatPageState extends State<ChatPage> {
       }
 
       if (senderId.isNotEmpty && senderId != currentUserId) {
+        // Audible, brief in-app alert for a newly received message. Respect
+        // the per-conversation mute setting and avoid duplicate home alerts.
+        if (!_chatNotificationsMuted) {
+          unawaited(SystemSound.play(SystemSoundType.alert));
+        }
         unawaited(() async {
           try {
             await supabase.rpc('mark_conversation_messages_delivered', params: {
