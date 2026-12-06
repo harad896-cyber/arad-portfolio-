@@ -46,6 +46,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
   bool _muted = false;
   bool _speaker = true;
   bool _ending = false;
+  bool _minimized = false;
   RTCVideoRenderer? _localRenderer;
   RTCVideoRenderer? _remoteRenderer;
   bool _acceptedIncoming = false;
@@ -930,7 +931,11 @@ class _CallSessionPageState extends State<CallSessionPage> {
     final scheme = Theme.of(context).colorScheme;
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (_, __) => _endCall(),
+      onPopInvokedWithResult: (didPop, __) {
+        if (didPop || _ending || _minimized) return;
+        // Android back only minimizes the call UI; it must never hang up.
+        setState(() => _minimized = true);
+      },
       child: Scaffold(
         backgroundColor: scheme.brightness == Brightness.dark ? const Color(0xFF090A0D) : const Color(0xFFEFF2F7),
         appBar: AppBar(
@@ -945,7 +950,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
             ),
           ],
         ),
-        body: Stack(
+        body: _minimized
+            ? _buildMinimizedCall(scheme)
+            : Stack(
           fit: StackFit.expand,
           children: [
             if (widget.video && _remoteRenderer != null)
@@ -1105,6 +1112,101 @@ class _CallSessionPageState extends State<CallSessionPage> {
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildMinimizedCall(ColorScheme scheme) {
+    const callGreen = Color(0xFF159B68);
+    return SafeArea(
+      child: Column(
+        children: [
+          Material(
+            color: callGreen,
+            child: InkWell(
+              onTap: () => setState(() => _minimized = false),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                child: Row(
+                  children: [
+                    const Icon(Icons.call_rounded, color: Colors.white),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _connected
+                                ? 'تماس فعال • ${_formatDuration(_duration)}'
+                                : _status,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Color(0xFFE8FFF4), fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.open_in_full_rounded, color: Colors.white),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const Spacer(),
+          Icon(
+            _connected ? Icons.call_rounded : Icons.phone_in_talk_rounded,
+            size: 58,
+            color: callGreen,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _connected ? 'تماس قطع نشده و ادامه دارد' : 'تماس همچنان برقرار است',
+            style: TextStyle(color: scheme.onSurface, fontWeight: FontWeight.w800, fontSize: 16),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'برای بازگشت به صفحه تماس، نوار سبز بالا را لمس کنید.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+          ),
+          const Spacer(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (widget.incoming && !_acceptedIncoming) ...[
+                  FilledButton.icon(
+                    onPressed: _rejectIncoming,
+                    style: FilledButton.styleFrom(backgroundColor: scheme.error),
+                    icon: const Icon(Icons.call_end_rounded),
+                    label: const Text('رد تماس'),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton.icon(
+                    onPressed: _acceptIncoming,
+                    style: FilledButton.styleFrom(backgroundColor: callGreen),
+                    icon: const Icon(Icons.call_rounded),
+                    label: const Text('پاسخ'),
+                  ),
+                ] else
+                  FilledButton.icon(
+                    onPressed: _endCall,
+                    style: FilledButton.styleFrom(backgroundColor: scheme.error),
+                    icon: const Icon(Icons.call_end_rounded),
+                    label: const Text('پایان تماس'),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
