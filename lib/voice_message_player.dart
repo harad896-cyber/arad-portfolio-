@@ -96,6 +96,17 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
     setState(() => _previewPosition = _positionForFraction(fraction));
   }
 
+  Future<void> _commitPreviewSeek() async {
+    final target = _previewPosition;
+    if (target == null || duration <= Duration.zero) return;
+    setState(() => _previewPosition = null);
+    try {
+      await ensureLoaded();
+      if (_disposed) return;
+      await player.seek(target);
+    } catch (_) {}
+  }
+
   Future<void> _commitSeek(double fraction) async {
     if (duration <= Duration.zero) return;
     final target = _positionForFraction(fraction);
@@ -158,7 +169,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
                     behavior: HitTestBehavior.opaque,
                     onHorizontalDragStart: (d) => _previewSeek(fractionAt(d.localPosition.dx)),
                     onHorizontalDragUpdate: (d) => _previewSeek(fractionAt(d.localPosition.dx)),
-                    onHorizontalDragEnd: (_) => _commitSeek(progress),
+                    onHorizontalDragEnd: (_) => _commitPreviewSeek(),
                     onTapDown: (d) => _commitSeek(fractionAt(d.localPosition.dx)),
                     child: SizedBox(
                       height: 48,
