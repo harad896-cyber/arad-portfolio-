@@ -17,7 +17,7 @@ class ConversationAccessPolicy {
   }) =>
       type == 'channel' &&
       const {'owner', 'admin', 'publisher'}.contains(role) &&
-      permissions['send_messages'] == true;
+      (role == 'owner' || permissions['send_messages'] == true);
 
   static bool canSendGroupMessage({
     required String type,
@@ -25,13 +25,27 @@ class ConversationAccessPolicy {
     required Map<String, bool> permissions,
   }) =>
       type == 'group' &&
-      (role == 'owner' || role == 'admin' || permissions['send_messages'] == true);
+      (role == 'owner' || permissions['send_messages'] == true);
 
+  /// Media is never granted merely because someone is an admin.
+  /// Channel subscribers and guests remain read-only even if a stale or
+  /// over-broad permission snapshot contains send_media=true.
   static bool canSendMedia({
+    required String type,
     required String role,
     required Map<String, bool> permissions,
-  }) =>
-      role == 'owner' || role == 'admin' || permissions['send_media'] == true;
+  }) {
+    if (role == 'owner') return true;
+    if (permissions['send_media'] != true) return false;
+    if (type == 'channel') {
+      return const {'admin', 'publisher'}.contains(role) &&
+          permissions['send_messages'] == true;
+    }
+    if (type == 'group') {
+      return const {'admin', 'member', 'moderator'}.contains(role);
+    }
+    return const {'admin', 'member', 'moderator'}.contains(role);
+  }
 
   static bool canManageGroupStructure(String role) => role == 'owner';
   static bool canManageAdmins(String role) => role == 'owner';
