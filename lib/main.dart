@@ -2407,6 +2407,7 @@ class _ProfessionalSettingsPageState extends State<ProfessionalSettingsPage>{
     {'cat':'حریم خصوصی و امنیت','title':'امنیت','desc':'نشست‌ها، خروج از دستگاه‌ها و کنترل‌های امنیتی'},
     {'cat':'حریم خصوصی و امنیت','title':'رمز و ایمیل','desc':'تغییر امن ایمیل ورود و رمز عبور حساب'},
     {'cat':'اعلان‌ها','title':'اعلان‌ها','desc':'پیام‌های خوانده‌نشده و به‌روزرسانی گفتگوها'},
+     {'cat':'اعلان‌ها','title':'صدا و اعلان‌ها','desc':'صدای جداگانه برای پیام، گروه، ارسال، ضبط ویس و تماس'},
     {'cat':'کنترل برنامه','title':'مصرف داده','desc':'تنظیم حالت کم‌مصرف و دانلود خودکار'},
     {'cat':'کنترل برنامه','title':'دسترسی‌پذیری','desc':'تنظیم اندازه متن و کنتراست برای خوانایی بهتر'},
     {'cat':'تماس‌ها','title':'تماس‌ها','desc':'تماس صوتی و تصویری و سابقه تماس'},
@@ -2510,6 +2511,7 @@ class _ProfessionalSettingsPageState extends State<ProfessionalSettingsPage>{
       case 'امنیت': Navigator.push(context,MaterialPageRoute(builder:(_)=>SecurityCenterPage())); break;
       case 'رمز و ایمیل': Navigator.push(context,MaterialPageRoute(builder:(_)=>const AccountSecurityPage())); break;
       case 'اعلان‌ها': Navigator.push(context,MaterialPageRoute(builder:(_)=>NotificationsCenterPage())); break;
+       case 'صدا و اعلان‌ها': Navigator.push(context,MaterialPageRoute(builder:(_)=>const GapresanSoundSettingsPage())); break;
       case 'مصرف داده': Navigator.push(context,MaterialPageRoute(builder:(_)=>DataSettingsPage())); break;
       case 'دسترسی‌پذیری': Navigator.push(context,MaterialPageRoute(builder:(_)=>AccessibilityPage())); break;
       case 'تماس‌ها': Navigator.push(context,MaterialPageRoute(builder:(_)=>CallHistoryPage())); break;
