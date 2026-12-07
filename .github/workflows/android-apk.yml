@@ -8,6 +8,8 @@ on:
       - 'lib/**'
       - 'assets/**'
       - 'pubspec.yaml'
+      - 'android/**'
+      - 'lib/gapresan_push_service.dart'
       - '.github/workflows/android-apk.yml'
   workflow_dispatch:
 
@@ -45,6 +47,37 @@ jobs:
           if [ ! -f android/app/src/main/AndroidManifest.xml ] || { [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; }; then
             flutter create --platforms=android --org com.gapresan --project-name arad_messenger .
           fi
+
+      - name: Configure Firebase Google Services plugin
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s android/app/google-services.json
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          settings = Path("android/settings.gradle.kts")
+          source = settings.read_text()
+          plugin = '    id("com.google.gms.google-services") version "4.4.4" apply false'
+          if "com.google.gms.google-services" not in source:
+              match = re.search(r"plugins\\s*\\{", source)
+              if not match:
+                  raise SystemExit("Could not find plugins block in settings.gradle.kts")
+              source = source[:match.end()] + "\\n" + plugin + source[match.end():]
+              settings.write_text(source)
+
+          app = Path("android/app/build.gradle.kts")
+          source = app.read_text()
+          apply = '    id("com.google.gms.google-services")'
+          if "com.google.gms.google-services" not in source:
+              match = re.search(r"plugins\\s*\\{", source)
+              if not match:
+                  raise SystemExit("Could not find plugins block in app/build.gradle.kts")
+              source = source[:match.end()] + "\\n" + apply + source[match.end():]
+              app.write_text(source)
+          print("Firebase Google Services plugin configured")
+          PY
 
       - name: Declare Android notification permission
         run: |
