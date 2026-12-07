@@ -79,6 +79,44 @@ jobs:
           print("Firebase Google Services plugin configured")
           PY
 
+      - name: Configure Android auth recovery deep link
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          android = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", android)
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          activity = None
+          for node in root.findall(".//activity"):
+              if node.get(f"{{{android}}}name", "").endswith("MainActivity"):
+                  activity = node
+                  break
+          if activity is None:
+              raise SystemExit("MainActivity not found in Android manifest")
+          exists = any(
+              data.get(f"{{{android}}}scheme") == "arad"
+              and data.get(f"{{{android}}}host") == "auth-callback"
+              for intent in activity.findall("intent-filter")
+              for data in intent.findall("data")
+          )
+          if not exists:
+              intent = ET.SubElement(activity, "intent-filter")
+              ET.SubElement(intent, "action", {f"{{{android}}}name": "android.intent.action.VIEW"})
+              ET.SubElement(intent, "category", {f"{{{android}}}name": "android.intent.category.DEFAULT"})
+              ET.SubElement(intent, "category", {f"{{{android}}}name": "android.intent.category.BROWSABLE"})
+              ET.SubElement(intent, "data", {
+                  f"{{{android}}}scheme": "arad",
+                  f"{{{android}}}host": "auth-callback",
+              })
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          print("Android password recovery deep link configured")
+          PY
+
       - name: Declare Android notification permission
         run: |
           python3 - <<'PY'
