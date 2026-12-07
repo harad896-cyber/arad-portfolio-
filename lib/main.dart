@@ -5235,10 +5235,11 @@ class _LoginPageState extends State<LoginPage>{
         );
       }
       // Supabase Google native sign-in requires both ID and access tokens.
-      final authorization = await account.authorizationClient.authorizationForScopes(
-        const <String>[],
-      );
-      final accessToken = authorization?.accessToken;
+      const googleScopes = <String>['email', 'profile'];
+      final authorization =
+          await account.authorizationClient.authorizationForScopes(googleScopes) ??
+          await account.authorizationClient.authorizeScopes(googleScopes);
+      final accessToken = authorization.accessToken;
       if (accessToken == null || accessToken.isEmpty) {
         throw AuthException(
           'از گوگل access token دریافت نشد. تنظیمات OAuth و مجوزهای حساب را بررسی کنید.',
