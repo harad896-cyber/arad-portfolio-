@@ -1,3 +1,4 @@
+// Gapresan Android auth build: Google Web OAuth client is injected by the Android release workflow.
 // Auth OTP flow: email code + owner authorization.
 import 'dart:async';
 import 'ludo_lobby.dart';
