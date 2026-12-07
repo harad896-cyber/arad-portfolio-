@@ -12102,6 +12102,7 @@ class _ChatPageState extends State<ChatPage> {
     try {
       saved = Map<String, dynamic>.from(await supabase.from('messages')
           .insert(payload).select().single().timeout(const Duration(seconds: 15)));
+      unawaited(_notifyMessageRecipients(saved['id'].toString()));
     } catch (_) {
       // A timed-out insert may already have committed. Resolve by the unique
       // client ID instead of retrying with a second server-side message.
@@ -12130,6 +12131,18 @@ class _ChatPageState extends State<ChatPage> {
       messages.sort(_compareChatMessages);
     });
     unawaited(_saveCachedChat(messages));
+  }
+
+  Future<void> _notifyMessageRecipients(String messageId) async {
+    try {
+      await supabase.functions.invoke(
+        'send-message-push',
+        body: {'message_id': messageId},
+      ).timeout(const Duration(seconds: 8));
+    } catch (error) {
+      // Push delivery must never turn a successfully-sent chat message into a failure.
+      debugPrint('GapResan push request failed: $error');
+    }
   }
 
   /// Inserts a non-text message with the same idempotency contract as the
@@ -12166,6 +12179,7 @@ class _ChatPageState extends State<ChatPage> {
         await supabase.from('messages').insert(payload).select().single()
             .timeout(const Duration(seconds: 15)),
       );
+      unawaited(_notifyMessageRecipients(inserted['id'].toString()));
       if (targetConversationId == widget.id && mounted) {
         unawaited(GapresanSounds.play(messageType.toLowerCase().contains('voice') || messageType.toLowerCase().contains('audio') ? GapSound.voiceSent : GapSound.sent));
       }
