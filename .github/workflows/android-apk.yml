@@ -61,20 +61,20 @@ jobs:
           source = settings.read_text()
           plugin = '    id("com.google.gms.google-services") version "4.4.4" apply false'
           if "com.google.gms.google-services" not in source:
-              match = re.search(r"plugins\\s*\\{", source)
+              match = re.search(r"plugins\s*\{", source)
               if not match:
                   raise SystemExit("Could not find plugins block in settings.gradle.kts")
-              source = source[:match.end()] + "\\n" + plugin + source[match.end():]
+              source = source[:match.end()] + "\n" + plugin + source[match.end():]
               settings.write_text(source)
 
           app = Path("android/app/build.gradle.kts")
           source = app.read_text()
           apply = '    id("com.google.gms.google-services")'
           if "com.google.gms.google-services" not in source:
-              match = re.search(r"plugins\\s*\\{", source)
+              match = re.search(r"plugins\s*\{", source)
               if not match:
                   raise SystemExit("Could not find plugins block in app/build.gradle.kts")
-              source = source[:match.end()] + "\\n" + apply + source[match.end():]
+              source = source[:match.end()] + "\n" + apply + source[match.end():]
               app.write_text(source)
           print("Firebase Google Services plugin configured")
           PY
