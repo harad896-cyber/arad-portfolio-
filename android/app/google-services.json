@@ -12,7 +12,20 @@
           "package_name": "com.gapresan.arad_messenger"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "1075094845483-3b0ntuu8r5sivrmg846npe3515bdfnc6.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.gapresan.arad_messenger",
+            "certificate_hash": "ac7f7728610ce8fa82c54c61265f9069fc133247"
+          }
+        },
+        {
+          "client_id": "1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyD3D4u_SEEeFSnDLHntmI6auJzSWzfl01o"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
