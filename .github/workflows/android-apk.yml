@@ -1,3 +1,4 @@
+# Rebuild after stable Android signing secrets were added.
 name: Build Gapresan Android APK
 
 on:
