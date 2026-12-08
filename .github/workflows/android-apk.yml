@@ -192,7 +192,7 @@ jobs:
         run: |
           set -euo pipefail
           APP_VERSION="$(grep '^version:' pubspec.yaml | awk '{print $2}')"
-          flutter build apk --release --dart-define="APP_VERSION=$APP_VERSION" --dart-define="GOOGLE_SERVER_CLIENT_ID=691342224287-dmh8p55v2oenfjqffg1upfoho4g5klml.apps.googleusercontent.com"
+          flutter build apk --release --dart-define="APP_VERSION=$APP_VERSION" --dart-define="GOOGLE_SERVER_CLIENT_ID=1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com"
 
       - name: Verify APK
         run: |
