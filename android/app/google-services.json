@@ -14,11 +14,11 @@
       },
       "oauth_client": [
         {
-          "client_id": "1075094845483-3b0ntuu8r5sivrmg846npe3515bdfnc6.apps.googleusercontent.com",
+          "client_id": "1075094845483-pok548ioom8vopfkgjjed5ko9lq6f40u.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.gapresan.arad_messenger",
-            "certificate_hash": "ac7f7728610ce8fa82c54c61265f9069fc133247"
+            "certificate_hash": "a330f9633932337ccbc6f0cbdb58e0181b9ebc94"
           }
         },
         {
