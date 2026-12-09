@@ -256,7 +256,7 @@ jobs:
         run: |
           set -euo pipefail
           APP_VERSION="$(grep '^version:' pubspec.yaml | awk '{print $2}')"
-          flutter build apk --release --dart-define="APP_VERSION=$APP_VERSION" --dart-define="GOOGLE_SERVER_CLIENT_ID=1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com"
+          flutter build apk --release --target-platform android-arm64 --dart-define="APP_VERSION=$APP_VERSION" --dart-define="GOOGLE_SERVER_CLIENT_ID=1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com"
 
       - name: Verify APK package and stable signature
         shell: bash
@@ -274,6 +274,9 @@ jobs:
           PACKAGE="$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
           echo "APK applicationId: $PACKAGE"
           test "$PACKAGE" = "com.gapresan.arad_messenger"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING" | grep -q "native-code: .arm64-v8a."
+          echo "$BADGING" | grep -E "^(sdkVersion|targetSdkVersion|native-code):"
           APKSIGNER="$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --print-certs "$APK" | tee apk-signing-certificate.txt
