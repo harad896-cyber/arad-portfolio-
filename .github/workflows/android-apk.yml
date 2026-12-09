@@ -216,15 +216,10 @@ jobs:
             echo "::error::Decoded keystore file is empty."
             exit 1
           fi
-          if ! keytool -list -keystore android/app/gapresan-release.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null 2> /tmp/gapresan-keytool-error.txt; then
-            if grep -qiE 'password was incorrect|keystore was tampered' /tmp/gapresan-keytool-error.txt; then
-              echo "::error::Keystore could not be opened. Check ANDROID_KEYSTORE_PASSWORD and ensure the Base64 secret belongs to the original gapresan-release.jks file."
-            elif grep -qi 'does not exist' /tmp/gapresan-keytool-error.txt; then
-              echo "::error::ANDROID_KEY_ALIAS does not match an alias inside the uploaded keystore."
-            else
-              echo "::error::keytool rejected the uploaded keystore. Diagnostic follows; it contains tool error text only, not secret values."
-              sed -E 's/(password|storepass|keypass)[^[:space:]]*/\\1 [REDACTED]/Ig' /tmp/gapresan-keytool-error.txt
-            fi
+          if ! keytool -list -keystore android/app/gapresan-release.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" > /tmp/gapresan-keytool-output.txt 2>&1; then
+            echo "::error::Keystore validation failed. Safe keytool diagnostic:"
+            cat /tmp/gapresan-keytool-output.txt
+            echo "::error::No APK was built. The diagnostic above identifies whether the keystore, password, or alias needs correction."
             exit 1
           fi
           echo "Stable release keystore and alias verified."
