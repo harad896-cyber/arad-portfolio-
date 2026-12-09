@@ -62,20 +62,20 @@ jobs:
           source = settings.read_text()
           plugin = '    id("com.google.gms.google-services") version "4.4.4" apply false'
           if "com.google.gms.google-services" not in source:
-              match = re.search(r"plugins\\s*\\{", source)
+              match = re.search(r"plugins\s*\{", source)
               if not match:
                   raise SystemExit("Could not find plugins block in settings.gradle.kts")
-              source = source[:match.end()] + "\\n" + plugin + source[match.end():]
+              source = source[:match.end()] + "\n" + plugin + source[match.end():]
               settings.write_text(source)
 
           app = Path("android/app/build.gradle.kts")
           source = app.read_text()
           apply = '    id("com.google.gms.google-services")'
           if "com.google.gms.google-services" not in source:
-              match = re.search(r"plugins\\s*\\{", source)
+              match = re.search(r"plugins\s*\{", source)
               if not match:
                   raise SystemExit("Could not find plugins block in app/build.gradle.kts")
-              source = source[:match.end()] + "\\n" + apply + source[match.end():]
+              source = source[:match.end()] + "\n" + apply + source[match.end():]
               app.write_text(source)
           print("Firebase Google Services plugin configured")
           PY
@@ -145,14 +145,14 @@ jobs:
           if not path.exists():
               raise SystemExit("Generated Android settings.gradle.kts is missing")
           source = path.read_text()
-          match = re.search(r"(pluginManagement\\s*\\{[\\s\\S]*?repositories\\s*\\{)([\\s\\S]*?)(\\n\\s*\\})", source)
+          match = re.search(r"(pluginManagement\s*\{[\s\S]*?repositories\s*\{)([\s\S]*?)(\n\s*\})", source)
           if not match:
               raise SystemExit("Could not locate pluginManagement.repositories in Android settings")
           body = match.group(2)
           required = ("google()", "mavenCentral()", "gradlePluginPortal()")
-          additions = [repo for repo in required if not re.search(r"(?m)^\\s*" + re.escape(repo) + r"\\s*$", body)]
+          additions = [repo for repo in required if not re.search(r"(?m)^\s*" + re.escape(repo) + r"\s*$", body)]
           if additions:
-              body = body.rstrip() + "\\n        " + "\\n        ".join(additions) + "\\n      "
+              body = body.rstrip() + "\n        " + "\n        ".join(additions) + "\n      "
               source = source[:match.start(2)] + body + source[match.end(2):]
               path.write_text(source)
           print("Android plugin repositories:", ", ".join(required))
@@ -204,7 +204,7 @@ jobs:
           [[ -n "${ANDROID_KEY_ALIAS}" ]] || missing+=("ANDROID_KEY_ALIAS")
           [[ -n "${ANDROID_KEY_PASSWORD}" ]] || missing+=("ANDROID_KEY_PASSWORD")
           if (( ${#missing[@]} )); then
-            printf 'Missing GitHub Actions secret(s): %s\\n' "${missing[*]}"
+            printf 'Missing GitHub Actions secret(s): %s\n' "${missing[*]}"
             echo "::error::One or more Android signing secrets are missing or unavailable to this workflow."
             exit 1
           fi
@@ -271,7 +271,7 @@ jobs:
           file "$APK"
           AAPT="$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools" -type f -name aapt | sort -V | tail -n 1)"
           test -x "$AAPT"
-          PACKAGE="$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+          PACKAGE="$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
           echo "APK applicationId: $PACKAGE"
           test "$PACKAGE" = "com.gapresan.arad_messenger"
           APKSIGNER="$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
