@@ -282,7 +282,7 @@ jobs:
           APKSIGNER="$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --print-certs "$APK" | tee apk-signing-certificate.txt
-          ACTUAL_SHA1="$(sed -n 's/^Signer #1 certificate SHA-1 digest: //p' apk-signing-certificate.txt | tr -d ':' | tr '[:lower:]' '[:upper:]' | head -n 1)"
+          ACTUAL_SHA1="$(sed -n -E 's/^(Signer #1 certificate SHA-1 digest|V[0-9]+ Signer: certificate SHA-1 digest): //p' apk-signing-certificate.txt | tr -d ':' | tr '[:lower:]' '[:upper:]' | head -n 1)"
           EXPECTED_SHA1="A330F9633932337CCBC6F0CBDB58E0181BE9BC94"
           echo "APK signing SHA-1: $ACTUAL_SHA1"
           test "$ACTUAL_SHA1" = "$EXPECTED_SHA1" || { echo "::error::APK was not signed with the user's registered Gapresan release key."; exit 1; }
