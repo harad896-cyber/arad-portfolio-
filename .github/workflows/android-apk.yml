@@ -216,6 +216,13 @@ jobs:
             echo "::error::Decoded keystore file is empty."
             exit 1
           fi
+          EXPECTED_KEYSTORE_SHA256="94fdbac49a50bacf9b80e2d65dd7daba5c39a7b4e996cdb812ea2ae9ad5cab81"
+          ACTUAL_KEYSTORE_SHA256="$(sha256sum android/app/gapresan-release.jks | awk '{print $1}')"
+          echo "Decoded keystore SHA-256: $ACTUAL_KEYSTORE_SHA256"
+          if [[ "$ACTUAL_KEYSTORE_SHA256" != "$EXPECTED_KEYSTORE_SHA256" ]]; then
+            echo "::error::Decoded keystore SHA-256 does not match the original file on the phone. Replace ANDROID_KEYSTORE_BASE64 with a fresh complete Base64 copy."
+            exit 1
+          fi
           if ! keytool -list -keystore android/app/gapresan-release.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" > /tmp/gapresan-keytool-output.txt 2>&1; then
             echo "::error::Keystore validation failed. Safe keytool diagnostic:"
             cat /tmp/gapresan-keytool-output.txt
