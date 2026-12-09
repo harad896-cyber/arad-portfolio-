@@ -208,9 +208,24 @@ jobs:
             echo "::error::One or more Android signing secrets are missing or unavailable to this workflow."
             exit 1
           fi
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/gapresan-release.jks
-          test -s android/app/gapresan-release.jks
-          keytool -list -keystore android/app/gapresan-release.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/gapresan-release.jks; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 cannot be decoded. Replace this secret with the complete one-line Base64 output of the original JKS file."
+            exit 1
+          fi
+          if [[ ! -s android/app/gapresan-release.jks ]]; then
+            echo "::error::Decoded keystore file is empty."
+            exit 1
+          fi
+          if ! keytool -list -keystore android/app/gapresan-release.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null 2> /tmp/gapresan-keytool-error.txt; then
+            if grep -qiE 'password was incorrect|keystore was tampered' /tmp/gapresan-keytool-error.txt; then
+              echo "::error::Keystore could not be opened. Check ANDROID_KEYSTORE_PASSWORD and ensure the Base64 secret belongs to the original gapresan-release.jks file."
+            elif grep -qi 'does not exist' /tmp/gapresan-keytool-error.txt; then
+              echo "::error::ANDROID_KEY_ALIAS does not match an alias inside the uploaded keystore."
+            else
+              echo "::error::keytool rejected the uploaded keystore. Check the JKS file and signing secrets; no secret values were printed."
+            fi
+            exit 1
+          fi
           echo "Stable release keystore and alias verified."
           cat >> android/app/build.gradle.kts <<'KOTLIN'
 
