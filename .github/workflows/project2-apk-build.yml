@@ -198,6 +198,8 @@ jobs:
           script: |
             APK_PATH=build/app/outputs/flutter-apk/app-release.apk bash .github/scripts/android-smoke-test.sh
       - name: Publish verified Android APK
+        # This is a CI test-key build, not the stable user release signer.
+        if: false
         uses: softprops/action-gh-release@v3
         with:
           tag_name: gapresan-samsung-test-${{ github.run_number }}
