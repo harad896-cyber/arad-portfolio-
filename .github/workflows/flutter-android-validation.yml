@@ -273,7 +273,9 @@ jobs:
       # Publish the verified installer after analyzer, tests and archive/signature checks.
       # The emulator result is reported separately and is never represented as a pass.
       - name: Publish direct-install APK to GitHub Releases
-        if: github.event_name == 'push' && steps.android_smoke.outcome == 'success' && (github.ref == 'refs/heads/feature/gapresan-fun-zone' || github.ref == 'refs/heads/feature/gapresan-dice-prototype')
+        # This workflow uses the CI test certificate. Only android-apk.yml may
+        # publish user-installable APKs signed with the stable release keystore.
+        if: false
         uses: softprops/action-gh-release@v3
         with:
           tag_name: gapresan-test-${{ github.run_number }}
