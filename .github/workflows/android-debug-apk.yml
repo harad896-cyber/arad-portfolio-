@@ -189,7 +189,9 @@ jobs:
           retention-days: 14
 
       - name: Publish verified test release
-        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
+        # Test-key APKs must not be distributed as installable updates; the
+        # canonical release workflow signs with the user's stable release key.
+        if: false
         uses: softprops/action-gh-release@v3
         with:
           tag_name: gapresan-test-${{ github.run_number }}
