@@ -18164,9 +18164,11 @@ class _AnimatedTypingIndicatorState extends State<AnimatedTypingIndicator>
   );
 
   @override
-  void initState() {
-    super.initState();
-    if (!MediaQuery.disableAnimationsOf(context)) {
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
       _controller.repeat();
     }
   }
@@ -18193,8 +18195,8 @@ class _AnimatedTypingIndicatorState extends State<AnimatedTypingIndicator>
           builder: (context, _) => Row(
             mainAxisSize: MainAxisSize.min,
             children: List.generate(3, (index) {
-              final phase = (_controller.value * 3 - index).clamp(0.0, 1.0);
-              final opacity = .28 + .72 * (1 - (phase - .5).abs() * 2).clamp(0.0, 1.0);
+              final phase = (_controller.value * 3 - index).clamp(0.0, 1.0).toDouble();
+              final opacity = (.28 + .72 * (1 - (phase - .5).abs() * 2).clamp(0.0, 1.0)).toDouble();
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 1),
                 child: Opacity(
