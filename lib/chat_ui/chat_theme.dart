@@ -1,37 +1,41 @@
 import 'package:flutter/material.dart';
 
-/// Shared visual tokens for GapResan conversations.
-/// The active app palette is respected in both light and dark appearances.
+/// Shared frosted-glass visual tokens for GapResan conversations.
 class GapResanChatTheme {
   GapResanChatTheme._();
 
   static Color outgoingBubble(ColorScheme scheme, bool dark) =>
-      Color.lerp(scheme.primary, scheme.tertiary, .08)!
-          .withValues(alpha: dark ? .74 : .82);
+      Color.lerp(scheme.primary, scheme.tertiary, .10)!
+          .withValues(alpha: dark ? .66 : .76);
 
   static Color incomingBubble(ColorScheme scheme, bool dark) =>
       (dark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLow)
-          .withValues(alpha: dark ? .48 : .62);
+          .withValues(alpha: dark ? .38 : .50);
 
   static Color headerSurface(ColorScheme scheme, bool dark) =>
-      scheme.surface.withValues(alpha: dark ? .66 : .74);
+      scheme.surface.withValues(alpha: dark ? .52 : .62);
 
   static Color composerSurface(ColorScheme scheme, bool dark) =>
       Color.lerp(
         scheme.surface,
         scheme.primaryContainer,
-        dark ? .18 : .10,
-      )!.withValues(alpha: dark ? .54 : .66);
+        dark ? .22 : .14,
+      )!.withValues(alpha: dark ? .42 : .52);
 
   static Color composerBorder(ColorScheme scheme, bool dark) =>
-      scheme.primary.withValues(alpha: dark ? .34 : .22);
+      scheme.primary.withValues(alpha: dark ? .42 : .30);
+
+  static Color bubbleBorder(ColorScheme scheme, bool mine, bool dark) =>
+      mine
+          ? Colors.white.withValues(alpha: dark ? .22 : .34)
+          : scheme.primary.withValues(alpha: dark ? .22 : .16);
 
   static BorderRadius bubbleRadius(bool mine, {bool grouped = false}) =>
       BorderRadius.only(
-        topLeft: Radius.circular(!mine && grouped ? 9 : 21),
-        topRight: Radius.circular(mine && grouped ? 9 : 21),
-        bottomLeft: Radius.circular(mine ? 21 : 7),
-        bottomRight: Radius.circular(mine ? 7 : 21),
+        topLeft: Radius.circular(!mine && grouped ? 10 : 23),
+        topRight: Radius.circular(mine && grouped ? 10 : 23),
+        bottomLeft: Radius.circular(mine ? 23 : 8),
+        bottomRight: Radius.circular(mine ? 8 : 23),
       );
 
   static List<BoxShadow> bubbleShadows({
@@ -42,17 +46,16 @@ class GapResanChatTheme {
       [
         BoxShadow(
           color: (mine ? bubble : Colors.black)
-              .withValues(alpha: dark ? .17 : .055),
-          blurRadius: mine ? 14 : 10,
+              .withValues(alpha: dark ? .20 : .075),
+          blurRadius: mine ? 18 : 13,
           spreadRadius: -5,
-          offset: const Offset(0, 3),
+          offset: const Offset(0, 4),
         ),
-        if (!mine)
-          BoxShadow(
-            color: Colors.white.withValues(alpha: dark ? .025 : .48),
-            blurRadius: 2,
-            offset: const Offset(0, -1),
-          ),
+        BoxShadow(
+          color: Colors.white.withValues(alpha: dark ? .055 : .58),
+          blurRadius: 3,
+          offset: const Offset(0, -1),
+        ),
       ];
 }
 
