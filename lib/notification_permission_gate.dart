@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'gapresan_push_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Explains why notifications matter before requesting Android permission.
@@ -29,7 +30,11 @@ class _NotificationPermissionGateState extends State<NotificationPermissionGate>
       final status = await Permission.notification.status;
       if (status.isGranted || !mounted) return;
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool('notification_permission_explained_v2') == true || !mounted) return;
+      final alreadyExplained =
+          prefs.getBool('notification_permission_explained_v2') == true ||
+          prefs.getBool('notification_permission_explained_v1') == true;
+      if (alreadyExplained || !mounted) return;
+      await prefs.setBool('notification_permission_explained_v2', true);
 
       await showDialog<void>(
         context: context,
@@ -46,7 +51,7 @@ class _NotificationPermissionGateState extends State<NotificationPermissionGate>
           actions: [
             TextButton(
               onPressed: () async {
-                await prefs.setBool('notification_permission_explained_v1', true);
+                await prefs.setBool('notification_permission_explained_v2', true);
                 if (dialogContext.mounted) Navigator.pop(dialogContext);
               },
               child: const Text('فعلاً لغو'),
