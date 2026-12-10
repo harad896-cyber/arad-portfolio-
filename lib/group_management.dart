@@ -1597,7 +1597,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       title: const Text('ویرایش مشخصات گروه'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: t, decoration: const InputDecoration(labelText: 'نام گروه')),
-        if (owner) ...[
+        if (admin) ...[
           const SizedBox(height: 10),
           TextField(controller: d, maxLines: 3, decoration: const InputDecoration(labelText: 'توضیحات گروه')),
         ],
@@ -2123,7 +2123,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             ),
   
           ],
-          if (owner) ...[
+          if (admin) ...[
             const SizedBox(height: 8),
             Card(
               child: ListTile(
