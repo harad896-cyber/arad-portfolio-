@@ -15899,10 +15899,8 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                   borderRadius: GapResanChatTheme.bubbleRadius(mine, grouped: groupedWithPrevious),
                   border: Border.all(
-                    color: mine
-                        ? Colors.white.withValues(alpha: dark ? .13 : .26)
-                        : scheme.primary.withValues(alpha: dark ? .18 : .10),
-                    width: 1,
+                    color: GapResanChatTheme.bubbleBorder(scheme, mine, dark),
+                    width: 1.15,
                   ),
                   boxShadow: GapResanChatTheme.bubbleShadows(mine: mine, dark: dark, bubble: myBubble),
                 ),
