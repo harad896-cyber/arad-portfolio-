@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'chat_core/profile_validation.dart';
 import 'dart:convert';
 import 'dart:ui';
 import 'dart:typed_data';
@@ -283,11 +284,18 @@ class _ProfilePageState extends State<ProfilePage> {
     final user = supabase.auth.currentUser;
     if (user == null) return;
     final display = name.text.trim();
-    final cleanUsername = username.text.trim().replaceFirst('@', '').toLowerCase();
+    final cleanUsername = ProfileValidation.normalizeUsername(username.text);
     final currentUsername = (profile['username'] ?? '').toString().trim().toLowerCase();
-    if (display.isEmpty) { showMsg(context, 'نام نمایشی را وارد کنید.'); return; }
-    if (cleanUsername.isNotEmpty && cleanUsername != currentUsername && !RegExp(r'^[a-z0-9_]{5,32}$').hasMatch(cleanUsername)) {
-      showMsg(context, 'آیدی باید ۵ تا ۳۲ کاراکتر و فقط شامل حروف انگلیسی، عدد و زیرخط باشد.');
+    final validationError = ProfileValidation.validate(
+      displayName: display,
+      username: cleanUsername,
+      bio: bio.text.trim(),
+      profileStatus: profileStatus.text.trim(),
+      statusEmoji: statusEmoji.text.trim(),
+      nameEmoji: nameEmoji.text.trim(),
+    );
+    if (validationError != null) {
+      showMsg(context, validationError);
       return;
     }
     if (cleanUsername.isNotEmpty && cleanUsername != currentUsername) {
