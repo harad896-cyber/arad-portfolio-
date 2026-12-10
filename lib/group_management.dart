@@ -373,19 +373,6 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     }
   }
 
-  Future<void> leaveGroup() async {
-    if (owner) { toast('مالک نمی‌تواند خارج شود؛ برای مالک فقط حذف کامل گروه فعال است.'); return; }
-    final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
-      title: const Text('خروج از گروه'), content: const Text('فقط حساب شما از گروه خارج می‌شود.'),
-      actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('انصراف')), FilledButton(style: FilledButton.styleFrom(backgroundColor: Theme.of(d).colorScheme.error, foregroundColor: Theme.of(d).colorScheme.onError), onPressed: () => Navigator.pop(d, true), child: const Text('خروج'))],
-    )) ?? false;
-    if (!ok || busy) return;
-    setState(() => busy = true);
-    try { await db.rpc('leave_group', params: {'p_conversation_id': widget.conversationId}); if (mounted) Navigator.pop(context, true); }
-    catch (e) { toast('خروج ناموفق بود: $e'); }
-    finally { if (mounted) setState(() => busy = false); }
-  }
-
   Future<void> deleteGroup() async {
     if (!owner || busy) return;
     final c = TextEditingController();
@@ -1760,47 +1747,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       toast('تنظیمات گروه ذخیره و از سرور تأیید شد.');
     } catch (e) {
       toast('تنظیمات ذخیره نشد: $e');
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> leaveGroup() async {
-    if (owner) {
-      toast('مالک نمی‌تواند خارج شود؛ برای مالک فقط حذف کامل گروه فعال است.');
-      return;
-    }
-    if (busy) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('خروج از گروه'),
-        content: const Text('فقط حساب شما از گروه خارج می‌شود.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('انصراف'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dialog).colorScheme.error,
-              foregroundColor: Theme.of(dialog).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('خروج'),
-          ),
-        ],
-      ),
-    ) ?? false;
-    if (!confirmed || !mounted) return;
-    setState(() => busy = true);
-    try {
-      await db.rpc('leave_group', params: {
-        'p_conversation_id': widget.conversationId,
-      });
-      if (mounted) Navigator.pop(context, true);
-    } catch (error) {
-      toast('خروج ناموفق بود: $error');
     } finally {
       if (mounted) setState(() => busy = false);
     }
