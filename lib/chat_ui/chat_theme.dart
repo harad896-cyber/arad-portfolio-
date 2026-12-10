@@ -18,11 +18,13 @@ class GapResanChatTheme {
       (dark ? const Color(0xFF1A3035) : const Color(0xFFFBFDFC))
           .withValues(alpha: dark ? .97 : .99);
 
-  static Color headerSurface(ColorScheme scheme, bool dark) =>
-      (dark ? const Color(0xF510252A) : const Color(0xF7F8FCFA));
+  static Color headerSurface(ColorScheme scheme, bool dark, {double glass = .72}) =>
+      (dark ? const Color(0xFF10252A) : const Color(0xFFF8FCFA))
+          .withValues(alpha: glass.clamp(.35, 1).toDouble());
 
-  static Color composerSurface(ColorScheme scheme, bool dark) =>
-      (dark ? const Color(0xF51A3035) : const Color(0xF7FFFFFF));
+  static Color composerSurface(ColorScheme scheme, bool dark, {double glass = .72}) =>
+      (dark ? const Color(0xFF1A3035) : const Color(0xFFFFFFFF))
+          .withValues(alpha: glass.clamp(.35, 1).toDouble());
 
   static Color composerBorder(ColorScheme scheme, bool dark) =>
       _teal.withValues(alpha: dark ? .34 : .24);
