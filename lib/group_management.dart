@@ -982,23 +982,12 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             .select('user_id,role,joined_at,added_by')
             .eq('conversation_id', widget.conversationId).order('joined_at'),
         ConversationSecurityService(db).loadAccess(widget.conversationId),
-        () async {
-          try {
-            return await db.rpc('list_conversation_member_restrictions', params: {
-              'p_conversation_id': widget.conversationId,
-            });
-          } catch (error) {
-            debugPrint('Group member restrictions unavailable: $error');
-            return <Map<String, dynamic>>[];
-          }
-        }(),
       ]);
       final g = Map<String, dynamic>.from(results[0] as Map);
       if (g['type']?.toString() != 'group') {
         throw Exception('این شناسه مربوط به گروه نیست؛ مدیریت کانال مسیر جداگانه دارد.');
       }
       final ms = List<Map<String, dynamic>>.from(results[1] as List);
-      final restrictions = List<Map<String, dynamic>>.from(results[3] as List);
       final ids = ms.map((m) => m['user_id'].toString()).toList();
       List<Map<String, dynamic>> ps = [];
       if (ids.isNotEmpty) {
@@ -1028,17 +1017,50 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         canApproveJoin = access.can('approve_join');
         canCreateInvite = access.can('create_invite_link');
         canRevokeInvite = access.can('revoke_invite_link');
-        memberRestrictions = {
-          for (final restriction in restrictions)
-            restriction['user_id'].toString(): restriction,
-        };
+        memberRestrictions = {};
         loading = false;
       });
+      // Restrictions are secondary data. Load them after the management screen
+      // is visible so a slow RPC cannot delay the whole page.
+      _loadMemberRestrictions();
     } catch (e) {
       if (mounted) {
         setState(() { loading = false; loadError = e.toString(); });
         toast('مدیریت گروه بارگذاری نشد؛ اتصال یا دسترسی گروه را بررسی کنید.');
       }
+    }
+  }
+
+  Future<void> _loadMemberRestrictions() async {
+    try {
+      final rows = await db.rpc('list_conversation_member_restrictions', params: {
+        'p_conversation_id': widget.conversationId,
+      });
+      if (!mounted || group?['id']?.toString() != widget.conversationId) return;
+      final restrictions = List<Map<String, dynamic>>.from(rows as List);
+      setState(() {
+        memberRestrictions = {
+          for (final restriction in restrictions)
+            restriction['user_id'].toString(): restriction,
+        };
+      });
+    } catch (error) {
+      // The core group controls remain usable if this optional list is offline.
+      debugPrint('Group member restrictions unavailable: $error');
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant GroupManagementPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.conversationId != widget.conversationId) {
+      group = null;
+      members = [];
+      profiles = {};
+      memberRestrictions = {};
+      loading = true;
+      loadError = null;
+      load();
     }
   }
 
