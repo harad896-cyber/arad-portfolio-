@@ -1520,14 +1520,14 @@ class LanguageController extends ChangeNotifier {
 
 class AppThemeController extends ChangeNotifier {
   bool dark = true;
-  int seed = 0xFF3B82F6;
-  int backgroundSeed = 0xFF071A2D;
+  int seed = 0xFF168C87;
+  int backgroundSeed = 0xFF0B2027;
   String? backgroundImageBase64; // legacy SharedPreferences value; migrated on load.
   String? backgroundImagePath;
   Uint8List? backgroundImageBytes;
   bool backgroundEffects = true;
   String backgroundStyle = 'aurora';
-  static const int _themeRevision = 7;
+  static const int _themeRevision = 8;
   int _loadGeneration = 0;
 
   String get _scope {
@@ -1546,12 +1546,13 @@ class AppThemeController extends ChangeNotifier {
     if (generation != _loadGeneration || key != _scope) return;
 
     var nextDark = p.getBool('dark_mode_$key') ?? true;
-    var nextSeed = p.getInt('accent_seed_$key') ?? 0xFF3B82F6;
-    var nextBackgroundSeed = p.getInt('chat_background_seed_$key') ?? 0xFF071A2D;
+    var nextSeed = p.getInt('accent_seed_$key') ?? 0xFF168C87;
+    var nextBackgroundSeed = p.getInt('chat_background_seed_$key') ?? 0xFF0B2027;
     if ((p.getInt('theme_revision_$key') ?? 0) < _themeRevision) {
-      // One-time migration to a calmer blue/slate palette; preserve the user's
-      // current light/dark mode and chosen chat wallpaper color.
-      nextSeed = 0xFF3B82F6;
+      // One-time migration to a calm teal/graphite palette; preserve the user's
+      // light/dark mode and any custom wallpaper color.
+      nextSeed = 0xFF168C87;
+      if (nextBackgroundSeed == 0xFF071A2D) nextBackgroundSeed = 0xFF0B2027;
       await p.setBool('dark_mode_$key', nextDark);
       await p.setInt('accent_seed_$key', nextSeed);
       await p.setInt('chat_background_seed_$key', nextBackgroundSeed);
@@ -2076,13 +2077,13 @@ class AradMessenger extends StatelessWidget {
                         ? Theme(
                             data: Theme.of(context).copyWith(
                               colorScheme: Theme.of(context).colorScheme.copyWith(
-                                primary: dark ? Color(0xFFD6C4FF) : Color(0xFF4C239D),
+                                primary: dark ? Color(0xFF8BE0D5) : Color(0xFF087F78),
                                 onSurface: dark ? Colors.white : Color(0xFF101018),
-                                outline: dark ? Color(0xFFBDB4D4) : Color(0xFF555064),
-                                outlineVariant: dark ? Color(0xFF79718C) : Color(0xFF777185),
+                                outline: dark ? Color(0xFF9BBDB8) : Color(0xFF526D69),
+                                outlineVariant: dark ? Color(0xFF486762) : Color(0xFFB7CCC8),
                               ),
                               dividerTheme: DividerThemeData(
-                                color: dark ? Color(0xFF79718C) : Color(0xFF777185),
+                                color: dark ? Color(0xFF486762) : Color(0xFFB7CCC8),
                                 thickness: 1.2,
                               ),
                             ),
