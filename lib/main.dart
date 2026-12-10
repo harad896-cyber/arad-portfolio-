@@ -5354,16 +5354,34 @@ class _LoginPageState extends State<LoginPage>{
                         ),
                         child: Column(children: [
                           Container(
-                            width: 76, height: 76,
+                            width: 88, height: 88,
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(24),
-                              border: Border.all(color: Colors.white.withValues(alpha: .55), width: 1.5),
-                              boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: .28), blurRadius: 24)],
+                              shape: BoxShape.circle,
+                              gradient: const LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [Color(0xFF55E6B0), Color(0xFF12A878), Color(0xFF087A69)],
+                              ),
+                              border: Border.all(color: Colors.white.withValues(alpha: .72), width: 2),
+                              boxShadow: [
+                                BoxShadow(color: const Color(0xFF35D6A0).withValues(alpha: .36), blurRadius: 30, spreadRadius: 2),
+                                BoxShadow(color: Colors.black.withValues(alpha: .18), blurRadius: 18, offset: const Offset(0, 9)),
+                              ],
                             ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(22),
-                              child: Image.asset('assets/app_icon.jpg', fit: BoxFit.cover),
-                            ),
+                            child: Stack(alignment: Alignment.center, children: [
+                              const Icon(Icons.forum_rounded, size: 49, color: Colors.white),
+                              Positioned(
+                                right: 13, bottom: 14,
+                                child: Container(
+                                  width: 13, height: 13,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFB9FFE0),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: const Color(0xFF087A69), width: 2),
+                                  ),
+                                ),
+                              ),
+                            ]),
                           ),
                           const SizedBox(height: 15),
                           const Text('گپ‌رسان', textAlign: TextAlign.center,
@@ -5384,6 +5402,42 @@ class _LoginPageState extends State<LoginPage>{
                           boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .18), blurRadius: 24, offset: const Offset(0, 10))],
                         ),
                         child: Column(children: [
+                          if (!signup) ...[
+                            SizedBox(
+                              height: 58, width: double.infinity,
+                              child: FilledButton(
+                                onPressed: busy ? null : signInWithGoogle,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF1557B0),
+                                  foregroundColor: Colors.white,
+                                  elevation: 5,
+                                  shadowColor: const Color(0xFF1557B0).withValues(alpha: .30),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                                ),
+                                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                  Container(
+                                    width: 30, height: 30,
+                                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                                    alignment: Alignment.center,
+                                    child: const Text('G', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: Color(0xFF4285F4))),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Text(trUi('ورود با گوگل'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                                  if (busy) ...[
+                                    const SizedBox(width: 12),
+                                    const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+                                  ],
+                                ]),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Row(children: [
+                              const Expanded(child: Divider()),
+                              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(trUi('یا'), style: const TextStyle(color: Color(0xFF718096), fontWeight: FontWeight.w600))),
+                              const Expanded(child: Divider()),
+                            ]),
+                            const SizedBox(height: 10),
+                          ],
                           if (signup) ...[
                             TextField(controller: first, decoration: InputDecoration(labelText: trUi('نام'), prefixIcon: const Icon(Icons.person_outline))),
                             const SizedBox(height: 12),
@@ -5430,24 +5484,46 @@ class _LoginPageState extends State<LoginPage>{
                             ),
                           ),
                           if (!signup) ...[
-                            const SizedBox(height: 12),
-                            Row(children: [
-                              const Expanded(child: Divider()),
-                              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(trUi('یا'))),
-                              const Expanded(child: Divider()),
-                            ]),
-                            const SizedBox(height: 12),
                             SizedBox(
-                              height: 50, width: double.infinity,
-                              child: OutlinedButton(
+                              height: 58, width: double.infinity,
+                              child: FilledButton(
                                 onPressed: busy ? null : signInWithGoogle,
-                                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                                  const Text('G', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF4285F4))),
-                                  const SizedBox(width: 10),
-                                  Text(trUi('ورود با گوگل')),
-                                ]),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF1557B0),
+                                  foregroundColor: Colors.white,
+                                  elevation: 5,
+                                  shadowColor: const Color(0xFF1557B0).withValues(alpha: .30),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Container(
+                                      width: 30, height: 30,
+                                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                                      alignment: Alignment.center,
+                                      child: const Text('G', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: Color(0xFF4285F4))),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Text(trUi('ورود با گوگل'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                                    if (busy) ...[
+                                      const SizedBox(width: 12),
+                                      const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+                                    ],
+                                  ],
+                                ),
                               ),
                             ),
+                            const SizedBox(height: 16),
+                            Row(children: [
+                              const Expanded(child: Divider()),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                child: Text(trUi('یا'), style: const TextStyle(color: Color(0xFF718096), fontWeight: FontWeight.w600)),
+                              ),
+                              const Expanded(child: Divider()),
+                            ]),
+                            const SizedBox(height: 10),
                           ],
                           const SizedBox(height: 8),
                           TextButton(onPressed: busy ? null : () => setState(() => signup = !signup),
