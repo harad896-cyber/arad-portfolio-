@@ -13706,7 +13706,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _isPermanentMessageWriteError(Object error) {
     if (error is StateError || error is ArgumentError) return true;
     if (error is! PostgrestException) return false;
-    return const {'42501', '23503', '23514', '23502', '22023'}
+    return const {'42501', '23503', '23514', '23502', '22023', '54000'}
         .contains(error.code);
   }
 
