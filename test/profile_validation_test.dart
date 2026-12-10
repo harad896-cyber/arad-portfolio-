@@ -1,0 +1,65 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:arad_messenger/chat_core/profile_validation.dart';
+
+void main() {
+  group('ProfileValidation', () {
+    test('normalizes an optional @username', () {
+      expect(ProfileValidation.normalizeUsername(' @Arad_123 '), 'arad_123');
+    });
+
+    test('accepts a valid profile and an empty optional username', () {
+      expect(ProfileValidation.validate(
+        displayName: 'آراد',
+        username: '',
+        bio: 'سلام',
+        profileStatus: 'آنلاین',
+        statusEmoji: '✨',
+        nameEmoji: '🌱',
+      ), isNull);
+    });
+
+    test('rejects an empty display name', () {
+      expect(ProfileValidation.validate(
+        displayName: '  ',
+        username: '',
+        bio: '',
+        profileStatus: '',
+        statusEmoji: '',
+        nameEmoji: '',
+      ), 'نام نمایشی را وارد کنید.');
+    });
+
+    test('rejects malformed usernames', () {
+      expect(ProfileValidation.validate(
+        displayName: 'آراد',
+        username: 'ab!',
+        bio: '',
+        profileStatus: '',
+        statusEmoji: '',
+        nameEmoji: '',
+      ), contains('آیدی باید'));
+    });
+
+    test('rejects profile text beyond database limits', () {
+      expect(ProfileValidation.validate(
+        displayName: 'آراد',
+        username: '',
+        bio: 'ب' * 71,
+        profileStatus: '',
+        statusEmoji: '',
+        nameEmoji: '',
+      ), contains('بیوگرافی'));
+    });
+
+    test('counts emoji as Unicode code points, not UTF-16 units', () {
+      expect(ProfileValidation.validate(
+        displayName: 'آراد',
+        username: '',
+        bio: '',
+        profileStatus: '',
+        statusEmoji: '👨‍👩‍👧‍👦',
+        nameEmoji: '',
+      ), isNull);
+    });
+  });
+}
