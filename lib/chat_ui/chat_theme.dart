@@ -6,29 +6,29 @@ class GapResanChatTheme {
 
   static Color outgoingBubble(ColorScheme scheme, bool dark) =>
       Color.lerp(scheme.primary, scheme.tertiary, .10)!
-          .withValues(alpha: dark ? .82 : .88);
+          .withValues(alpha: dark ? .88 : .94);
 
   static Color incomingBubble(ColorScheme scheme, bool dark) =>
       (dark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLow)
-          .withValues(alpha: dark ? .58 : .70);
+          .withValues(alpha: dark ? .76 : .90);
 
   static Color headerSurface(ColorScheme scheme, bool dark) =>
-      scheme.surface.withValues(alpha: dark ? .70 : .78);
+      scheme.surface.withValues(alpha: dark ? .84 : .92);
 
   static Color composerSurface(ColorScheme scheme, bool dark) =>
       Color.lerp(
         scheme.surface,
         scheme.primaryContainer,
-        dark ? .30 : .22,
-      )!.withValues(alpha: dark ? .66 : .76);
+        dark ? .35 : .28,
+      )!.withValues(alpha: dark ? .78 : .88);
 
   static Color composerBorder(ColorScheme scheme, bool dark) =>
-      scheme.primary.withValues(alpha: dark ? .48 : .34);
+      scheme.primary.withValues(alpha: dark ? .54 : .42);
 
   static Color bubbleBorder(ColorScheme scheme, bool mine, bool dark) =>
       mine
-          ? Colors.white.withValues(alpha: dark ? .30 : .42)
-          : scheme.primary.withValues(alpha: dark ? .30 : .24);
+          ? Colors.white.withValues(alpha: dark ? .24 : .52)
+          : scheme.primary.withValues(alpha: dark ? .34 : .28);
 
   static BorderRadius bubbleRadius(bool mine, {bool grouped = false}) =>
       BorderRadius.only(
