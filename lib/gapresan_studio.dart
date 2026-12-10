@@ -217,9 +217,9 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
           const SizedBox(height: 18),
           _section('پس‌زمینه‌های بیشتر', 'برای انتخاب عکس، انیمه، کهکشان، گربه و طرح‌های متحرک.'),
           OutlinedButton.icon(
-            onPressed: () => Navigator.pushNamed(context, '/gapresan-chat-background'),
+            onPressed: () => Navigator.pop(context),
             icon: const Icon(Icons.wallpaper_rounded),
-            label: const Text('باز کردن کتابخانه پس‌زمینه‌ها'),
+            label: const Text('بازگشت به کتابخانه پس‌زمینه‌ها'),
           ),
           const SizedBox(height: 18),
           FilledButton.icon(
