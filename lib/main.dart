@@ -8510,44 +8510,9 @@ Future<String?> _ensureDirectConversationForUser(Map<String, dynamic> profile) a
   final targetId = profile['id']?.toString();
   if (uid == null || targetId == null || targetId.isEmpty || targetId == uid) return null;
 
-  // Read this user's conversation IDs once, then hydrate all their members in
-  // one bounded query. The previous implementation made one network roundtrip
-  // per conversation, which became increasingly slow for active accounts.
-  final existing = await supabase
-      .from('conversation_members')
-      .select('conversation_id')
-      .eq('user_id', uid)
-      .timeout(const Duration(seconds: 8));
-  final conversationIds = (existing as List)
-      .map((row) => row['conversation_id']?.toString() ?? '')
-      .where((id) => id.isNotEmpty && id != 'null')
-      .toSet()
-      .toList();
-  if (supabase.auth.currentUser?.id != uid) return null;
-  if (conversationIds.isNotEmpty) {
-    final memberRows = await supabase
-        .from('conversation_members')
-        .select('conversation_id,user_id')
-        .inFilter('conversation_id', conversationIds)
-        .timeout(const Duration(seconds: 8));
-    final membersByConversation = <String, Set<String>>{};
-    for (final row in List<Map<String, dynamic>>.from(memberRows as List)) {
-      final conversationId = row['conversation_id']?.toString() ?? '';
-      final memberId = row['user_id']?.toString() ?? '';
-      if (conversationId.isEmpty || memberId.isEmpty) continue;
-      membersByConversation.putIfAbsent(conversationId, () => <String>{}).add(memberId);
-    }
-    for (final entry in membersByConversation.entries) {
-      final members = entry.value;
-      if (members.length == 2 && members.contains(uid) && members.contains(targetId)) {
-        return entry.key;
-      }
-    }
-  }
-
-  // Do not let a slow lookup started by an old account create a conversation
-  // after the user has switched or signed out.
-  if (supabase.auth.currentUser?.id != uid) return null;
+  // The server reuses or creates the direct conversation atomically and
+  // checks bilateral blocks. First-message recipient limits are enforced
+  // separately by the messages INSERT trigger.
   final conversationId = await supabase.rpc(
     'create_direct_conversation',
     params: {'p_peer_id': targetId},
@@ -8589,12 +8554,12 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
       final alias = prefs.getString('contact_alias_${uid}_${targetId}') ?? '';
       final row = await supabase.from('contacts').select('id')
           .eq('user_id', uid).eq('contact_id', targetId).maybeSingle();
-      final blockRow = await supabase.from('user_blocks').select('id')
-          .eq('blocker_id', uid).eq('blocked_id', targetId).maybeSingle();
+      final blockRows = await supabase.from('user_blocks').select('id,blocker_id')
+          .or('and(blocker_id.eq.$uid,blocked_id.eq.$targetId),and(blocker_id.eq.$targetId,blocked_id.eq.$uid)');
       if (mounted) setState(() {
         localName = alias;
         isContact = row != null;
-        isBlocked = blockRow != null;
+        isBlocked = (blockRows as List).isNotEmpty;
       });
       });
     } catch (_) {}
