@@ -1014,21 +1014,50 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     }
   }
 
+  @override
+  void didUpdateWidget(covariant GroupManagementPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.conversationId != widget.conversationId) {
+      // Never let one group's settings or members remain visible in another group.
+      group = null;
+      members = [];
+      profiles = {};
+      memberRestrictions = {};
+      owner = false;
+      admin = false;
+      canEditGroup = false;
+      canChangeGroupRules = false;
+      canRemoveMembers = false;
+      canAddMembers = false;
+      canDeleteMessages = false;
+      canMuteMembers = false;
+      canApproveJoin = false;
+      canCreateInvite = false;
+      canRevokeInvite = false;
+      memberQuery = '';
+      loading = true;
+      loadError = null;
+      load();
+    }
+  }
+
   Future<void> load() async {
-    if (mounted && group == null) setState(() { loading = true; loadError = null; });
+    final conversationId = widget.conversationId;
+    if (mounted) setState(() { loading = true; loadError = null; });
     try {
       final results = await Future.wait<dynamic>([
         db.from('conversations')
             .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds,group_protect_content,group_hide_members')
-            .eq('id', widget.conversationId).single(),
-        ConversationSecurityService(db).loadAccess(widget.conversationId),
+            .eq('id', conversationId).single(),
+        ConversationSecurityService(db).loadAccess(conversationId),
       ]);
+      if (!mounted || widget.conversationId != conversationId) return;
       final g = Map<String, dynamic>.from(results[0] as Map);
-      if (g['type']?.toString() != 'group') {
+      if (g['type']?.toString() != 'group' || g['id']?.toString() != conversationId) {
         throw Exception('این شناسه مربوط به گروه نیست؛ مدیریت کانال مسیر جداگانه دارد.');
       }
       final access = results[1] as ConversationAccess;
-      if (!mounted) return;
+      if (!mounted || widget.conversationId != conversationId) return;
       setState(() {
         group = g;
         members = [];
