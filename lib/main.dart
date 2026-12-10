@@ -10508,20 +10508,40 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     final result = await showDialog<Map<String, dynamic>>(context: context, builder: (dialog) =>
       StatefulBuilder(builder: (dialog, setDialog) => AlertDialog(
         title: Text(trUi('تنظیمات گروه')) ,
-        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('گروه عمومی')), subtitle: Text(trUi('امکان پیدا کردن گروه با نام کاربری')), value: publicGroup, onChanged: (v) => setDialog(() => publicGroup = v)),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('تأیید درخواست عضویت')), value: approval, onChanged: (v) => setDialog(() => approval = v)),
-          const Divider(),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('اجازه ارسال پیام'), subtitle: const Text('اگر خاموش باشد، فقط مالک و مدیران می‌توانند پیام بفرستند.'), value: allowText, onChanged: (v) => setDialog(() => allowText = v)),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('اجازه ارسال عکس، ویدیو و فایل'), subtitle: const Text('اگر خاموش باشد، فقط مالک و مدیران می‌توانند فایل و رسانه بفرستند.'), value: allowMedia, onChanged: (v) => setDialog(() => allowMedia = v)),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('اجازه ارسال استیکر و تصویر متحرک'), subtitle: const Text('اگر خاموش باشد، فقط مالک و مدیران می‌توانند استیکر بفرستند.'), value: allowStickers, onChanged: (v) => setDialog(() => allowStickers = v)),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('فقط مدیران عضو اضافه کنند')), value: adminsAdd, onChanged: (v) => setDialog(() => adminsAdd = v)),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(trUi('واکنش‌های ایموجی')), value: reactions, onChanged: (v) => setDialog(() => reactions = v)),
-          SizedBox(height: 8),
-          DropdownButtonFormField<int>(value: ttl, decoration: InputDecoration(labelText: 'حذف خودکار پیام‌ها', border: OutlineInputBorder()),
-            items: [DropdownMenuItem(value: 0, child: Text(trUi('خاموش'))), DropdownMenuItem(value: 86400, child: Text(trUi('پس از ۱ روز'))), DropdownMenuItem(value: 604800, child: Text(trUi('پس از ۱ هفته'))), DropdownMenuItem(value: 2592000, child: Text(trUi('پس از ۱ ماه')))],
-            onChanged: (v) => setDialog(() => ttl = v ?? 0)),
-        ])),
+        content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('دسترسی و عضویت', style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('گروه برای همه قابل جستجو باشد'), subtitle: const Text('با شناسه گروه بتوانند آن را پیدا کنند.'), value: publicGroup, onChanged: (v) => setDialog(() => publicGroup = v)),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('عضویت با تأیید مدیر'), subtitle: const Text('درخواست افراد قبل از ورود بررسی شود.'), value: approval, onChanged: (v) => setDialog(() => approval = v)),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('فقط مدیران عضو اضافه کنند'), subtitle: const Text('اعضای عادی نتوانند افراد تازه وارد کنند.'), value: adminsAdd, onChanged: (v) => setDialog(() => adminsAdd = v)),
+            const Divider(height: 22),
+            const Text('اجازه‌های ارسال', style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('اعضا پیام متنی بفرستند'), subtitle: const Text('با خاموش‌کردن، فقط مالک و مدیران پیام می‌فرستند.'), value: allowText, onChanged: (v) => setDialog(() => allowText = v)),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('اعضا عکس، ویدیو و فایل بفرستند'), subtitle: const Text('با خاموش‌کردن، ارسال رسانه برای اعضا بسته می‌شود.'), value: allowMedia, onChanged: (v) => setDialog(() => allowMedia = v)),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('اعضا استیکر و تصویر متحرک بفرستند'), subtitle: const Text('با خاموش‌کردن، فقط مدیران می‌توانند بفرستند.'), value: allowStickers, onChanged: (v) => setDialog(() => allowStickers = v)),
+            const Divider(height: 22),
+            const Text('امکانات گفتگو', style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('واکنش به پیام‌ها فعال باشد'), subtitle: const Text('اعضا بتوانند روی پیام‌ها واکنش بگذارند.'), value: reactions, onChanged: (v) => setDialog(() => reactions = v)),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<int>(
+              value: ttl,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'زمان پاک‌شدن خودکار پیام‌ها', helperText: 'پیام‌ها پس از این مدت به‌صورت خودکار پاک می‌شوند.', border: OutlineInputBorder()),
+              items: const [
+                DropdownMenuItem(value: 0, child: Text('غیرفعال')),
+                DropdownMenuItem(value: 86400, child: Text('پس از یک روز')),
+                DropdownMenuItem(value: 604800, child: Text('پس از یک هفته')),
+                DropdownMenuItem(value: 2592000, child: Text('پس از یک ماه')),
+              ],
+              onChanged: (v) => setDialog(() => ttl = v ?? 0),
+            ),
+          ],
+        ))),
         actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: Text(trUi('لغو'))),
           FilledButton(onPressed: () => Navigator.pop(dialog, {'public':publicGroup,'approval':approval,'text':allowText,'media':allowMedia,'stickers':allowStickers,'add':adminsAdd,'reactions':reactions,'ttl':ttl}), child: Text(trUi('ذخیره همه تنظیمات')))],
       )));
@@ -10536,7 +10556,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         'p_is_public': result['public'],
         'p_username': group['username'],
         'p_join_approval': result['approval'],
-        'p_only_admins_can_post': group['only_admins_can_post'] ?? false,
+        'p_only_admins_can_post': result['text'] == false,
         'p_only_admins_can_add': result['add'],
         'p_auto_delete_seconds': result['ttl'],
         'p_allow_reactions': result['reactions'],
@@ -10548,7 +10568,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         'p_allow_member_stickers_gifs': result['stickers'],
       });
       final persisted = await supabase.from('conversations')
-          .select('is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs')
+          .select('is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds')
           .eq('id', widget.conversationId).single();
       final verified = persisted['is_public'] == result['public'] &&
           persisted['join_approval'] == result['approval'] &&
