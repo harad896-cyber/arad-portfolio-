@@ -97,7 +97,8 @@ String _friendlyError(String message) {
   if (lower.contains('535') || lower.contains('badcredentials') || lower.contains('gsmtp')) return 'سرویس ارسال ایمیل سرور اجازه ارسال نداد. تنظیمات SMTP ایمیل پروژه باید توسط مدیر اصلاح شود.';
   if (lower.contains('refresh_token_not_found') || lower.contains('invalid refresh token')) return 'نشست ذخیره‌شده منقضی یا باطل شده است؛ دوباره با ایمیل و رمز عبور وارد شوید.';
   if (lower.contains('invalid login credentials')) return 'ایمیل یا رمز عبور درست نیست. رمز را بررسی یا بازیابی کنید.';
-  if (lower.contains('interaction_blocked')) return 'ارسال پیام یا درخواست دوستی ممکن نیست؛ یکی از دو طرف، دیگری را مسدود کرده است.';
+  if (lower.contains('daily_new_message_recipient_limit')) return 'سهمیه امروز تکمیل شده است؛ روزانه فقط می‌توانید به ۵ کاربر جدید پیام اول بفرستید. فردا دوباره امکان ارسال دارید.';
+  if (lower.contains('direct_message_blocked') || lower.contains('interaction_blocked')) return 'ارسال پیام ممکن نیست؛ یکی از دو طرف، دیگری را مسدود کرده است.';
   if (lower.contains('413') || lower.contains('payload too large') || lower.contains('file too large')) return 'این فایل خیلی بزرگ است.';
   if (lower.contains('permission denied') || lower.contains('not authorized') || lower.contains('unauthorized')) return 'دسترسی لازم برای انجام این کار را ندارید.';
   if (lower.contains('duplicate') || lower.contains('already exists')) return 'این مورد قبلاً وجود دارد.';
@@ -8702,7 +8703,7 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
       showMsg(context, 'برای گفتگو، ابتدا مسدودی این کاربر را بردارید.');
       return;
     }
-    if (busy) return;    if (busy) return;
+    if (busy) return;
     setState(() => busy = true);
     try {
       final conversationId = await _ensureDirectConversationForUser(profile);
@@ -8721,7 +8722,7 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
       showMsg(context, 'برای تماس، ابتدا مسدودی این کاربر را بردارید.');
       return;
     }
-    if (busy) return;    if (busy) return;
+    if (busy) return;
     setState(() => busy = true);
     try {
       final conversationId = await _ensureDirectConversationForUser(profile);
