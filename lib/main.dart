@@ -10932,10 +10932,6 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
       final c = await supabase.from('conversations').select().eq('id', widget.conversationId).single();
       final type = '${c['type'] ?? 'direct'}';
       final memberRows = List<Map<String,dynamic>>.from(await supabase.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id', widget.conversationId));
-      final myMembership = memberRows.firstWhere(
-        (m) => '${m['user_id']}' == uid,
-        orElse: () => <String, dynamic>{},
-      );
       var canManage = false;
       if (type == 'group' || type == 'channel') {
         // Use the same server-resolved role as the management pages. Group
