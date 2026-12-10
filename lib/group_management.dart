@@ -877,23 +877,17 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       appBar: AppBar(
         title: const Text('پروفایل گروه'),
         actions: [
-          PopupMenuButton<String>(
+          if (owner)
+            PopupMenuButton<String>(
               tooltip: 'گزینه‌های گروه',
               onSelected: (value) {
-                if (value == 'leave') leaveGroup();
                 if (value == 'delete') deleteGroup();
               },
-              itemBuilder: (_) => [
-                if (!owner)
-                  const PopupMenuItem(value: 'leave', child: ListTile(
-                    dense: true, contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.logout_rounded), title: Text('خروج از گروه'),
-                  )),
-                if (owner)
-                  const PopupMenuItem(value: 'delete', child: ListTile(
-                    dense: true, contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.delete_forever_rounded), title: Text('حذف گروه'),
-                  )),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'delete', child: ListTile(
+                  dense: true, contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.delete_forever_rounded), title: Text('حذف گروه'),
+                )),
               ],
             ),
         ],
