@@ -18,10 +18,8 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
   String? error;
   bool saving = false;
   bool allowReactions = true;
-  bool commentsEnabled = false;
   String channelMode = 'one_way';
   String whoCanReact = 'all_members';
-  String whoCanComment = 'all_members';
   Map<String,bool> chatSettings = {};
 
   static const groupPermissions = <String,String>{
@@ -57,8 +55,6 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
     'pin_messages':'سنجاق پست',
     'mute_channel':'بی‌صداکردن کانال',
     'react':'واکنش به پست‌ها',
-    'comment':'دیدگاه‌گذاری',
-    'toggle_comments':'فعال/غیرفعال‌کردن دیدگاه',
     'cross_post':'نگاشت و انتشار هم‌زمان',
     'delete_channel':'حذف کانال',
     'leave_channel':'ترک کانال',
@@ -84,10 +80,8 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
       requests = [];
       chatSettings = {};
       allowReactions = true;
-      commentsEnabled = false;
       channelMode = 'one_way';
       whoCanReact = 'all_members';
-      whoCanComment = 'all_members';
       loading = true;
       error = null;
       saving = false;
@@ -133,9 +127,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
         requests = pending;
         allowReactions = settings?['allow_reactions'] != false;
         whoCanReact = (settings?['who_can_react'] ?? 'all_members').toString();
-        commentsEnabled = settings?['comments_enabled'] == true;
         channelMode = (conversation?['channel_mode'] ?? 'one_way').toString();
-        whoCanComment = (settings?['who_can_comment'] ?? 'all_members').toString();
         chatSettings = loadedChatSettings;
         loading = false;
       });
@@ -193,8 +185,8 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
         widget.conversationId,
         allowReactions: allowReactions,
         whoCanReact: whoCanReact,
-        commentsEnabled: access?.type == 'channel' && commentsEnabled,
-        whoCanComment: whoCanComment,
+        commentsEnabled: false,
+        whoCanComment: 'owner_only',
       );
       await load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -256,8 +248,6 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
           'create_invite_link':'فعال‌بودن لینک دعوت',
           'pin_messages':'فعال‌بودن سنجاق پست',
           'react':'فعال‌بودن واکنش‌ها',
-          'comment':'فعال‌بودن دیدگاه‌ها',
-          'toggle_comments':'امکان مدیریت دیدگاه‌ها',
           'cross_post':'فعال‌بودن نگاشت',
         }
       : const <String,String>{
@@ -313,26 +303,6 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
                     ],
                     onChanged: saving ? null : (v) { if (v != null) setState(() => whoCanReact = v); },
                   ),
-                  if (isChannel) ...[
-                    const Divider(height: 24),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('فعال‌کردن گفتگوی مرتبط و دیدگاه‌ها'),
-                      subtitle: const Text('مشترکان فقط در صورت فعال‌بودن این گزینه می‌توانند زیر پست‌ها نظر بدهند.'),
-                      value: commentsEnabled,
-                      onChanged: saving ? null : (v) => setState(() => commentsEnabled = v),
-                    ),
-                    DropdownButtonFormField<String>(
-                      value: whoCanComment,
-                      decoration: const InputDecoration(labelText: 'چه کسانی دیدگاه بگذارند؟'),
-                      items: const [
-                        DropdownMenuItem(value: 'all_members', child: Text('همه مشترکان و مدیران')),
-                        DropdownMenuItem(value: 'admins_only', child: Text('فقط مدیران')),
-                        DropdownMenuItem(value: 'owner_only', child: Text('فقط مالک')),
-                      ],
-                      onChanged: saving ? null : (v) { if (v != null) setState(() => whoCanComment = v); },
-                    ),
-                  ],
                   const SizedBox(height: 12),
                   SizedBox(width: double.infinity, child: FilledButton.icon(
                     onPressed: saving ? null : saveSharedSettings,
