@@ -16922,23 +16922,35 @@ class _ChatPageState extends State<ChatPage> {
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
-        toolbarHeight: 62,
+        toolbarHeight: 68,
         flexibleSpace: ClipRect(
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
             child: Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
                   colors: [
-                    scheme.surface.withValues(alpha: .78),
-                    scheme.surface.withValues(alpha: .66),
+                    scheme.surface.withValues(alpha: .94),
+                    scheme.primary.withValues(alpha: dark ? .13 : .075),
+                    scheme.surface.withValues(alpha: .88),
                   ],
+                  stops: const [0, .48, 1],
                 ),
                 border: Border(
-                  bottom: BorderSide(color: scheme.primary.withValues(alpha: .12)),
+                  bottom: BorderSide(
+                    color: scheme.primary.withValues(alpha: .22),
+                    width: 1,
+                  ),
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: scheme.primary.withValues(alpha: dark ? .10 : .055),
+                    blurRadius: 18,
+                    offset: const Offset(0, 5),
+                  ),
+                ],
               ),
             ),
           ),
