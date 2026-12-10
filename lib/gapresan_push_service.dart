@@ -55,10 +55,9 @@ class GapresanPushService {
     final user = client.auth.currentUser;
     if (user == null) return;
     try {
-      final settings = await FirebaseMessaging.instance.requestPermission(
-        alert: true, badge: true, sound: true,
-      );
-      if (settings.authorizationStatus == AuthorizationStatus.denied) return;
+      final settings = await FirebaseMessaging.instance.getNotificationSettings();
+      if (settings.authorizationStatus != AuthorizationStatus.authorized &&
+          settings.authorizationStatus != AuthorizationStatus.provisional) return;
       final token = await FirebaseMessaging.instance.getToken();
       if (token == null || token.isEmpty) return;
       final prefs = await SharedPreferences.getInstance();
