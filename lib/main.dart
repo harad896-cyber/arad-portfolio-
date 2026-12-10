@@ -5483,33 +5483,7 @@ class _LoginPageState extends State<LoginPage>{
                               label: Text(trUi('ورود یا ثبت‌نام با شماره موبایل')),
                             ),
                           ),
-                          if (!signup) ...[
-                            SizedBox(
-                              height: 58, width: double.infinity,
-                              child: FilledButton(
-                                onPressed: busy ? null : signInWithGoogle,
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: const Color(0xFF1557B0),
-                                  foregroundColor: Colors.white,
-                                  elevation: 5,
-                                  shadowColor: const Color(0xFF1557B0).withValues(alpha: .30),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Container(
-                                      width: 30, height: 30,
-                                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
-                                      alignment: Alignment.center,
-                                      child: const Text('G', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: Color(0xFF4285F4))),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Text(trUi('ورود با گوگل'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                                    if (busy) ...[
-                                      const SizedBox(width: 12),
-                                      const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
-                                    ],
+
                                   ],
                                 ),
                               ),
