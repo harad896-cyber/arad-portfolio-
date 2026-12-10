@@ -8165,8 +8165,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-        child: _glassAction(Icons.person_add_alt_1_rounded, 'درخواست‌های دوستی', () =>
-          Navigator.push(context, MaterialPageRoute(builder: (_) => FriendRequestsPage()))),
+        child: _glassAction(Icons.person_search_rounded, 'پیدا کردن کاربران', () =>
+          Navigator.push(context, MaterialPageRoute(builder: (_) => GlobalSearchPage()))),
       ),
       Expanded(child: FutureBuilder<List<Map<String,dynamic>>>(
         // A stalled local plugin or network request must never leave this tab spinning forever.
@@ -8565,8 +8565,6 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
   double _profilePullOffset = 0;
   bool busy = false;
   bool isContact = false;
-  bool isFriend = false;
-  bool friendRequestPending = false;
   bool isBlocked = false;
   String localName = '';
   Map<String, dynamic> get profile => widget.profile;
@@ -8592,22 +8590,11 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
           .eq('user_id', uid).eq('contact_id', targetId).maybeSingle();
       final blockRow = await supabase.from('user_blocks').select('id')
           .eq('blocker_id', uid).eq('blocked_id', targetId).maybeSingle();
-      dynamic sentRequest;
-      dynamic receivedRequest;
-      try {
-        sentRequest = await supabase.from('friend_requests').select('id,status')
-            .eq('requester_id', uid).eq('recipient_id', targetId).maybeSingle();
-        receivedRequest = await supabase.from('friend_requests').select('id,status')
-            .eq('requester_id', targetId).eq('recipient_id', uid).maybeSingle();
-      } catch (_) {}
-      final accepted = sentRequest?['status'] == 'accepted' || receivedRequest?['status'] == 'accepted';
-      final pending = sentRequest?['status'] == 'pending' || receivedRequest?['status'] == 'pending';
       if (mounted) setState(() {
         localName = alias;
         isContact = row != null;
         isBlocked = blockRow != null;
-        isFriend = accepted && blockRow == null;
-        friendRequestPending = !accepted && pending && blockRow == null;
+      });
       });
     } catch (_) {}
   }
@@ -8677,8 +8664,8 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
       builder: (ctx) => AlertDialog(
         title: Text(isBlocked ? 'رفع مسدودی کاربر' : 'مسدود کردن کاربر'),
         content: Text(isBlocked
-            ? 'این کاربر دوباره می‌تواند برای شما درخواست دوستی بفرستد و در گفتگوی شخصی پیام بدهد.'
-            : 'این کاربر نمی‌تواند برای شما درخواست دوستی بفرستد یا در گفتگوی شخصی پیام ارسال کند. هر دو طرف از ارسال پیام مستقیم و درخواست دوستی به یکدیگر منع می‌شوند.'),
+            ? 'این کاربر دوباره می‌تواند برای شما پیام مستقیم بفرستد.'
+            : 'این کاربر نمی‌تواند برای شما پیام مستقیم ارسال کند و شما هم نمی‌توانید به او پیام بدهید.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(trUi('انصراف'))),
           FilledButton(
@@ -8702,64 +8689,20 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
         });
         if (mounted) setState(() {
           isBlocked = true;
-          isFriend = false;
-          friendRequestPending = false;
         });
-        if (mounted) showMsg(context, 'کاربر مسدود شد؛ ارسال پیام مستقیم و درخواست دوستی متوقف شد.');
+        if (mounted) showMsg(context, 'کاربر مسدود شد؛ ارسال پیام مستقیم متوقف شد.');
       }
     } catch (e) {
       if (mounted) showMsg(context, 'تغییر وضعیت مسدودی ناموفق بود: ${_friendlyError(e.toString())}');
     }
   }
 
-  Future<void> _sendFriendRequest() async {
-    if (isBlocked) {
-      showMsg(context, 'ابتدا مسدودی این کاربر را بردارید.');
-      return;
-    }
-    final uid = supabase.auth.currentUser?.id;
-    final targetId = profile['id']?.toString();
-    if (uid == null || targetId == null || uid == targetId) return;
-    try {
-      final sent = await supabase.from('friend_requests').select('id,status')
-          .eq('requester_id', uid).eq('recipient_id', targetId).maybeSingle();
-      final received = await supabase.from('friend_requests').select('id,status')
-          .eq('requester_id', targetId).eq('recipient_id', uid).maybeSingle();
-      final existing = sent ?? received;
-      if (existing != null) {
-        final status = existing['status']?.toString();
-        showMsg(context, status == 'accepted' ? 'شما از قبل مخاطب یکدیگر هستید.' :
-            status == 'pending' ? 'درخواست دوستی قبلاً ثبت شده است.' :
-            'درخواست قبلی وجود دارد؛ از صندوق درخواست‌ها آن را بررسی کنید.');
-        return;
-      }
-      await supabase.from('friend_requests').insert({
-        'requester_id': uid,
-        'recipient_id': targetId,
-        'status': 'pending',
-        'greeting_text': 'سلام، خوشحال می‌شوم با هم دوست شویم.',
-      });
-      if (mounted) {
-        setState(() => friendRequestPending = true);
-        showMsg(context, 'درخواست دوستی ارسال شد؛ پس از پذیرش، گفتگو و تماس فعال می‌شود.');
-      }
-    } catch (e) {
-      if (mounted) showMsg(context, 'ارسال درخواست دوستی ناموفق بود: ${_friendlyError(e.toString())}');
-    }
-  }
-
-  Future<void> _openChat() async {
+  Future<void> _openChat() async {  Future<void> _openChat() async {
     if (isBlocked) {
       showMsg(context, 'برای گفتگو، ابتدا مسدودی این کاربر را بردارید.');
       return;
     }
-    if (!isFriend) {
-      showMsg(context, friendRequestPending
-          ? 'درخواست دوستی هنوز پذیرفته نشده است.'
-          : 'برای پیام دادن، ابتدا درخواست دوستی ارسال کنید.');
-      return;
-    }
-    if (busy) return;
+    if (busy) return;    if (busy) return;
     setState(() => busy = true);
     try {
       final conversationId = await _ensureDirectConversationForUser(profile);
@@ -8778,13 +8721,7 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
       showMsg(context, 'برای تماس، ابتدا مسدودی این کاربر را بردارید.');
       return;
     }
-    if (!isFriend) {
-      showMsg(context, friendRequestPending
-          ? 'درخواست دوستی هنوز پذیرفته نشده است.'
-          : 'برای تماس، ابتدا درخواست دوستی ارسال کنید.');
-      return;
-    }
-    if (busy) return;
+    if (busy) return;    if (busy) return;
     setState(() => busy = true);
     try {
       final conversationId = await _ensureDirectConversationForUser(profile);
@@ -8818,13 +8755,11 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
             icon: Icon(Icons.more_vert_rounded),
             onSelected: (value) async {
               if (value == 'rename') await _editLocalName();
-              if (value == 'friend') await _sendFriendRequest();
               if (value == 'contact') await _toggleContact();
               if (value == 'block') await _toggleBlock();
             },
             itemBuilder: (_) => [
               PopupMenuItem(value: 'rename', child: ListTile(dense: true, leading: Icon(Icons.edit_rounded), title: Text(trUi('نام‌گذاری مخاطب')))),
-              PopupMenuItem(value: 'friend', child: ListTile(dense: true, leading: Icon(Icons.person_add_alt_rounded), title: Text(trUi('درخواست دوستی')))),
               PopupMenuItem(value: 'contact', child: ListTile(dense: true, leading: Icon(isContact ? Icons.person_remove_alt_1_rounded : Icons.person_add_alt_1_rounded), title: Text(isContact ? 'حذف از مخاطبین' : 'افزودن به مخاطبین'))),
               PopupMenuItem(value: 'block', child: ListTile(dense: true, leading: Icon(isBlocked ? Icons.lock_open_rounded : Icons.block_rounded), title: Text(isBlocked ? 'رفع مسدودی' : 'مسدود کردن کاربر'))),
             ],
@@ -8935,28 +8870,22 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                 ),
               ),
               SizedBox(height: 4),
-              Text(isSelf ? 'پروفایل شما' : (isFriend ? 'دوست شما' : (isContact ? 'در فهرست مخاطبین شما' : 'پروفایل کاربر')), style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
+              Text(isSelf ? 'پروفایل شما' : (isContact ? 'در فهرست مخاطبین شما' : 'پروفایل کاربر'), style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
             ]),
           ),
           SizedBox(height: 14),
           if (!isSelf) Row(children: [
             if (isBlocked)
               Expanded(child: _profileAction(context, Icons.block_rounded, 'این کاربر مسدود است', null))
-            else if (isFriend) ...[
+            else ...[
               Expanded(child: _profileAction(context, Icons.chat_bubble_rounded, 'پیام', busy ? null : _openChat)),
-              SizedBox(width: 8),
+              SizedBox(width: 6),
               Expanded(child: _profileAction(context, Icons.call_rounded, 'تماس صوتی', busy ? null : () => _startCall(video: false))),
-              SizedBox(width: 8),
+              SizedBox(width: 6),
               Expanded(child: _profileAction(context, Icons.videocam_rounded, 'تماس تصویری', busy ? null : () => _startCall(video: true))),
-            ] else
-              Expanded(child: _profileAction(
-                context,
-                Icons.person_add_alt_1_rounded,
-                friendRequestPending ? 'در انتظار پاسخ' : 'درخواست دوستی',
-                busy || friendRequestPending ? null : () => _sendFriendRequest(),
-              )),
+            ],
           ]),
-          if (!isSelf && isFriend && !isBlocked) ...[
+          if (!isSelf && !isBlocked) ...[
             SizedBox(height: 10),
             SizedBox(width: double.infinity, child: OutlinedButton.icon(
               onPressed: busy ? null : () => Navigator.push(context, MaterialPageRoute(
