@@ -13539,6 +13539,8 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
 
+    // New direct recipients are limited authoritatively by the Supabase insert trigger (5/day).
+    // Existing direct conversations are not charged against that daily quota.
     final clientId = _newClientMessageId();
     final replyId = replyMessage?['id'];
     final createdAt = DateTime.now().toUtc().toIso8601String();
