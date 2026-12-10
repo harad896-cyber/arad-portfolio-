@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'notification_permission_gate.dart';
 
-enum GapSound { incoming, group, channel, sent, voiceSent, voicePlay, mediaPlay, recordStart, recordStop, call, outgoingCall, videoCall, reaction }
+enum GapSound { incoming, group, channel, sent, voiceIncoming, voiceSent, voicePlay, mediaPlay, recordStart, recordStop, call, outgoingCall, videoCall, reaction }
 
 class GapresanSounds {
   static final AudioPlayer _player = AudioPlayer();
@@ -42,13 +42,14 @@ class GapresanSounds {
         GapSound.incoming => ([880, 1175], 150, .55),
         GapSound.group => ([523, 659, 784], 190, .38),
         GapSound.channel => ([784, 988, 1175], 145, .34),
+        GapSound.voiceIncoming => ([659, 784, 988, 1175], 175, .48),
         GapSound.voiceSent => ([659, 880, 1175], 105, .38),
         GapSound.voicePlay => ([523, 659], 70, .20),
         GapSound.mediaPlay => ([392, 523], 65, .16),
         GapSound.sent => ([740, 990], 85, .32),
         GapSound.recordStart => ([520, 780], 110, .35),
         GapSound.recordStop => ([780, 520], 130, .35),
-        GapSound.call => ([659, 784, 988, 784, 659], 400, .62),
+        GapSound.call => ([587, 740, 880, 1175, 880, 740], 560, .68),
         GapSound.reaction => ([1046], 65, .25),
         GapSound.outgoingCall => ([523, 659, 784, 659], 330, .42),
         GapSound.videoCall => ([587, 740, 880, 1175, 880], 340, .48),
@@ -137,7 +138,7 @@ class _GapresanSoundSettingsPageState extends State<GapresanSoundSettingsPage> {
   double volume=.72;
   final Map<String,bool> switches={};
   final labels=<String,String>{
-    'incoming':'پیام خصوصی جدید','group':'پیام جدید گروه','channel':'پیام جدید کانال','sent':'ارسال پیام متنی',
+    'incoming':'پیام خصوصی جدید','group':'پیام جدید گروه','channel':'پیام جدید کانال','voiceIncoming':'ویس دریافتی جدید','sent':'ارسال پیام متنی',
     'voiceSent':'ارسال ویس','voicePlay':'شروع پخش ویس','mediaPlay':'شروع پخش موسیقی و رسانه',
     'recordStart':'شروع ضبط ویس','recordStop':'پایان ضبط ویس','call':'زنگ تماس ورودی — ملودی بلند',
     'reaction':'واکنش و لایک','outgoingCall':'شروع تماس خروجی','videoCall':'زنگ تماس تصویری — ملودی متفاوت',
