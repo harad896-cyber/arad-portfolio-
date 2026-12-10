@@ -14179,7 +14179,7 @@ class _ChatPageState extends State<ChatPage> {
           return SafeArea(child: ClipRRect(
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
             child: Container(
-              height: MediaQuery.of(context).size.height * .72,
+              height: math.min(390.0, math.max(300.0, MediaQuery.of(context).size.height * .46)),
               decoration: BoxDecoration(color: scheme.surface, border: Border(top: BorderSide(color: scheme.primary.withValues(alpha: .3)))),
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               child: Column(children: [
@@ -14246,10 +14246,25 @@ class _ChatPageState extends State<ChatPage> {
                     final art = tab == 1 ? stickerArt[stickers.indexOf(item)] : item;
                     return Material(color: isSelected ? scheme.primaryContainer : scheme.surfaceContainerHighest.withValues(alpha: .55), borderRadius: BorderRadius.circular(13),
                       child: InkWell(borderRadius: BorderRadius.circular(13), onTap: () {
-                        // Both emoji and sticker choices support multi-select.
-                        setSheetState(() {
-                          if (isSelected) { selected.remove(item); } else { selected.add(item); }
-                        });
+                        if (tab == 0) {
+                          // Keyboard-like behavior: insert the tapped emoji at
+                          // the current cursor; sending remains the user's action.
+                          final current = text.value;
+                          final start = current.selection.start < 0
+                              ? current.text.length : current.selection.start;
+                          final end = current.selection.end < 0
+                              ? current.text.length : current.selection.end;
+                          text.value = TextEditingValue(
+                            text: current.text.replaceRange(start, end, item),
+                            selection: TextSelection.collapsed(offset: start + item.length),
+                          );
+                          if (mounted) setState(() {});
+                          HapticFeedback.selectionClick();
+                        } else {
+                          setSheetState(() {
+                            if (isSelected) { selected.remove(item); } else { selected.add(item); }
+                          });
+                        }
                       }, child: Stack(alignment: Alignment.center, children: [
                         Text(art, textAlign: TextAlign.center, style: TextStyle(fontSize: tab == 0 ? 27 : 34, shadows: tab == 1 ? const [Shadow(color: Color(0x667C3AED), blurRadius: 10, offset: Offset(0, 2))] : const [])),
                         if (isSelected) PositionedDirectional(top: 2, end: 2, child: Icon(Icons.check_circle, size: 13, color: scheme.primary)),
@@ -14267,18 +14282,10 @@ class _ChatPageState extends State<ChatPage> {
                     final chosen = List<String>.from(selected);
                     final selectedTab = tab;
                     if (selectedTab == 0) {
-                      // Insert the whole selection at the cursor and send it
-                      // through the regular composer path without dismissing the picker.
-                      final value = text.text;
-                      final selection = text.selection;
-                      final start = selection.start < 0 ? value.length : selection.start;
-                      final end = selection.end < 0 ? value.length : selection.end;
-                      final insertion = chosen.join();
-                      text.value = TextEditingValue(
-                        text: value.replaceRange(start, end, insertion),
-                        selection: TextSelection.collapsed(offset: start + insertion.length),
-                      );
-                      await sendText(keepKeyboardOpen: false);
+                      // Emoji are inserted like a keyboard; the user presses
+                      // the normal send button when the message is ready.
+                      Navigator.pop(sheetContext);
+                      _composerFocus.requestFocus();
                     } else {
                       // Deliver each selected sticker using the existing send path.
                       for (final item in chosen) {
