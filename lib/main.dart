@@ -13022,7 +13022,6 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     _chatLoadInProgress = true;
-    final stickToBottom = !_messagesScroll.hasClients || (_messagesScroll.position.maxScrollExtent - _messagesScroll.position.pixels < 80);
     await _ensureLocalHiddenIds();
     await _restoreCachedChat();
     await _restoreOfflineOutbox();
@@ -13403,6 +13402,12 @@ class _ChatPageState extends State<ChatPage> {
         }),
       ];
       merged.sort(_compareTimelineItems);
+      // Capture the viewport immediately before publishing refreshed rows.
+      // Background sync must not pull the user away from the message being read.
+      final hadScrollPosition = _messagesScroll.hasClients;
+      final refreshPixels = hadScrollPosition ? _messagesScroll.position.pixels : 0.0;
+      final refreshWasAtLatest = !hadScrollPosition ||
+          _messagesScroll.position.maxScrollExtent - refreshPixels < 80;
       if (mounted) {
         setState(() {
           messages = loaded;
@@ -13426,10 +13431,17 @@ class _ChatPageState extends State<ChatPage> {
         if (widget.targetMessageId != null && !_didJumpToTargetMessage) {
           _didJumpToTargetMessage = true;
           WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToTargetMessage());
-        } else if (stickToBottom) {
+        } else {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted || !_messagesScroll.hasClients) return;
-            _messagesScroll.jumpTo(_messagesScroll.position.maxScrollExtent);
+            final position = _messagesScroll.position;
+            final target = refreshWasAtLatest
+                ? position.maxScrollExtent
+                : refreshPixels.clamp(
+                    position.minScrollExtent,
+                    position.maxScrollExtent,
+                  ).toDouble();
+            if ((position.pixels - target).abs() > 1) position.jumpTo(target);
           });
         }
       }
@@ -16257,6 +16269,58 @@ class _ChatPageState extends State<ChatPage> {
     _chatReloadDebounce = Timer(Duration(milliseconds: 350), () { if (mounted) unawaited(load()); });
   }
 
+  void _applyRealtimeMessageUpdate(dynamic payload) {
+    try {
+      final raw = payload.newRecord;
+      if (raw is! Map || raw.isEmpty) return;
+      final updated = Map<String, dynamic>.from(raw);
+      final id = updated['id']?.toString() ?? '';
+      if (id.isEmpty || updated['conversation_id']?.toString() != widget.id) return;
+      if (!messages.any((message) => '${message['id']}' == id)) return;
+
+      if (!mounted) return;
+      setState(() {
+        if (updated['deleted_at'] != null) {
+          messages.removeWhere((message) => '${message['id']}' == id);
+          timelineItems.removeWhere((item) =>
+              item['__kind'] == 'message' && '${item['id']}' == id);
+        } else {
+          messages = messages.map((message) => '${message['id']}' == id
+              ? <String, dynamic>{...message, ...updated}
+              : message).toList();
+          timelineItems = timelineItems.map((item) =>
+              item['__kind'] == 'message' && '${item['id']}' == id
+                  ? <String, dynamic>{...item, ...updated, '__kind': 'message'}
+                  : item).toList();
+        }
+      });
+      unawaited(_saveCachedChat(messages));
+    } catch (error) {
+      debugPrint('Realtime message update reconciliation failed: $error');
+      _scheduleChatReload();
+    }
+  }
+
+  void _applyRealtimeMessageDelete(dynamic payload) {
+    try {
+      final raw = payload.oldRecord;
+      if (raw is! Map || raw.isEmpty) return;
+      final deleted = Map<String, dynamic>.from(raw);
+      final id = deleted['id']?.toString() ?? '';
+      if (id.isEmpty || deleted['conversation_id']?.toString() != widget.id) return;
+      if (!mounted) return;
+      setState(() {
+        messages.removeWhere((message) => '${message['id']}' == id);
+        timelineItems.removeWhere((item) =>
+            item['__kind'] == 'message' && '${item['id']}' == id);
+      });
+      unawaited(_saveCachedChat(messages));
+    } catch (error) {
+      debugPrint('Realtime message delete reconciliation failed: $error');
+      _scheduleChatReload();
+    }
+  }
+
   void _applyRealtimeMessageInsert(dynamic payload) {
     try {
       final raw = payload.newRecord;
@@ -16462,14 +16526,14 @@ class _ChatPageState extends State<ChatPage> {
         schema: 'public',
         table: 'messages',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (payload) => _applyRealtimeMessageUpdate(payload),
       )
-      // Refresh immediately when another client physically deletes a message.
+      // Remove only the affected bubble instead of reloading the full timeline.
       .onPostgresChanges(
         event: PostgresChangeEvent.delete,
         schema: 'public',
         table: 'messages',
-        callback: (_) => _scheduleChatReload(),
+        callback: (payload) => _applyRealtimeMessageDelete(payload),
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.all,
