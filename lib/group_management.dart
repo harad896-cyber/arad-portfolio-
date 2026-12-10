@@ -86,6 +86,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     try {
       // The server is the authority for role resolution and permissions.
       // Never infer add/edit rights from legacy UI flags or a partial member row.
+      // Load only the data required to render the group profile immediately.
+      // Audit, restrictions and shared media are secondary and load afterwards.
       final initialReads = await Future.wait<dynamic>([
         db.from('conversations')
             .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds,group_protect_content,group_hide_members')
@@ -95,26 +97,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             .select('user_id,role,joined_at,added_by')
             .eq('conversation_id', widget.conversationId)
             .order('joined_at'),
-        () async {
-          try {
-            return await db.from('group_audit_logs')
-                .select('id,actor_id,action,target_user_id,details,created_at')
-                .eq('conversation_id', widget.conversationId)
-                .order('created_at', ascending: false)
-                .limit(100);
-          } catch (auditError) {
-            debugPrint('Group audit history unavailable: $auditError');
-            return <Map<String, dynamic>>[];
-          }
-        }(),
         ConversationSecurityService(db).loadAccess(widget.conversationId),
-        () async {
-          try {
-            return await db.rpc('list_conversation_member_restrictions', params: {'p_conversation_id': widget.conversationId});
-          } catch (_) {
-            return <Map<String, dynamic>>[];
-          }
-        }(),
       ]);
 
       final g = Map<String, dynamic>.from(initialReads[0] as Map);
@@ -122,9 +105,9 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         throw Exception('این شناسه مربوط به گروه نیست؛ برای کانال از مدیریت کانال استفاده کنید.');
       }
       final ms = List<Map<String, dynamic>>.from(initialReads[1] as List);
-      final events = List<Map<String, dynamic>>.from(initialReads[2] as List);
-      final access = initialReads[3] as ConversationAccess;
-      final restrictions = List<Map<String, dynamic>>.from(initialReads[4] as List);
+      final access = initialReads[2] as ConversationAccess;
+      final events = <Map<String, dynamic>>[];
+      final restrictions = <Map<String, dynamic>>[];
 
       final ids = ms.map((m) => m['user_id'].toString()).toSet();
       for (final event in events) {
@@ -153,37 +136,12 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         }
       }
 
-      var mediaRows = <Map<String, dynamic>>[];
-      var attachmentRows = <Map<String, dynamic>>[];
-      try {
-        mediaRows = List<Map<String, dynamic>>.from(await db.from('messages')
-            .select('id,body,message_type,created_at')
-            .eq('conversation_id', widget.conversationId)
-            .isFilter('deleted_at', null)
-            .order('created_at', ascending: false)
-            .limit(160));
-        final messageIds = mediaRows.map((m) => m['id'].toString()).toList();
-        if (messageIds.isNotEmpty) {
-          try {
-            attachmentRows = List<Map<String, dynamic>>.from(
-              await db.from('message_attachments')
-                  .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms')
-                  .inFilter('message_id', messageIds),
-            );
-          } catch (attachmentError) {
-            debugPrint('Group profile attachment metadata unavailable: $attachmentError');
-          }
-        }
-      } catch (mediaError) {
-        debugPrint('Group profile media summary unavailable: $mediaError');
-      }
-
       if (!mounted) return;
       setState(() {
         group = g;
         members = ms;
-        sharedItems = mediaRows;
-        sharedAttachments = {for (final a in attachmentRows) a['message_id'].toString(): a};
+        sharedItems = [];
+        sharedAttachments = {};
         auditEvents = events;
         loadError = null;
         final memberIds = ms.map((m) => m['user_id'].toString()).toSet();
@@ -202,12 +160,79 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         memberRestrictions = {for (final r in restrictions) r['user_id'].toString(): r};
         loading = false;
       });
+      // Secondary panels must never delay opening the group for any conversation.
+      _loadSecondaryGroupData();
     } catch (e) {
       if (mounted) {
         setState(() { loading = false; loadError = e.toString(); });
         toast('پروفایل گروه بارگذاری نشد؛ اتصال یا دسترسی گروه را بررسی کنید.');
       }
     }
+  }
+
+  Future<void> _loadSecondaryGroupData() async {
+    final conversationId = widget.conversationId;
+    final results = await Future.wait<dynamic>([
+      () async {
+        try {
+          return await db.from('group_audit_logs')
+              .select('id,actor_id,action,target_user_id,details,created_at')
+              .eq('conversation_id', conversationId)
+              .order('created_at', ascending: false)
+              .limit(100);
+        } catch (error) {
+          debugPrint('Group audit history unavailable: $error');
+          return <Map<String, dynamic>>[];
+        }
+      }(),
+      () async {
+        try {
+          return await db.rpc('list_conversation_member_restrictions',
+              params: {'p_conversation_id': conversationId});
+        } catch (error) {
+          debugPrint('Group restrictions unavailable: $error');
+          return <Map<String, dynamic>>[];
+        }
+      }(),
+      () async {
+        try {
+          return await db.from('messages')
+              .select('id,body,message_type,created_at')
+              .eq('conversation_id', conversationId)
+              .isFilter('deleted_at', null)
+              .order('created_at', ascending: false)
+              .limit(160);
+        } catch (error) {
+          debugPrint('Group shared media unavailable: $error');
+          return <Map<String, dynamic>>[];
+        }
+      }(),
+    ]);
+    if (!mounted || widget.conversationId != conversationId ||
+        group?['id']?.toString() != conversationId) return;
+    final events = List<Map<String, dynamic>>.from(results[0] as List);
+    final restrictions = List<Map<String, dynamic>>.from(results[1] as List);
+    final mediaRows = List<Map<String, dynamic>>.from(results[2] as List);
+    final ids = mediaRows.map((m) => m['id'].toString()).toList();
+    var attachments = <Map<String, dynamic>>[];
+    if (ids.isNotEmpty) {
+      try {
+        attachments = List<Map<String, dynamic>>.from(await db
+            .from('message_attachments')
+            .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms')
+            .inFilter('message_id', ids));
+      } catch (error) {
+        debugPrint('Group attachment metadata unavailable: $error');
+      }
+    }
+    if (!mounted || widget.conversationId != conversationId ||
+        group?['id']?.toString() != conversationId) return;
+    setState(() {
+      auditEvents = events;
+      memberRestrictions = {for (final r in restrictions) r['user_id'].toString(): r};
+      sharedItems = mediaRows;
+      sharedAttachments = {for (final a in attachments) a['message_id'].toString(): a};
+    });
   }
 
   @override
