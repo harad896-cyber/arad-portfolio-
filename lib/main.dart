@@ -14492,12 +14492,19 @@ class _ChatPageState extends State<ChatPage> {
       // Capture storage paths before the server-side RPC removes attachment
       // metadata. The RPC validates sender/admin permissions and writes one
       // shared tombstone visible to every member of this conversation.
-      final attachmentRows = List<Map<String, dynamic>>.from(
-        await supabase.from('message_attachments').select('storage_path')
-          .eq('message_id', message['id']));
-      final storagePaths = attachmentRows
-        .map((row) => row['storage_path']?.toString() ?? '')
-        .where((path) => path.isNotEmpty).toList();
+      // Attachment metadata is optional cleanup information. A metadata
+      // read/RLS/network failure must never prevent the authoritative delete RPC.
+      var storagePaths = <String>[];
+      try {
+        final attachmentRows = List<Map<String, dynamic>>.from(
+          await supabase.from('message_attachments').select('storage_path')
+            .eq('message_id', message['id']));
+        storagePaths = attachmentRows
+          .map((row) => row['storage_path']?.toString() ?? '')
+          .where((path) => path.isNotEmpty).toList();
+      } catch (attachmentLookupError) {
+        debugPrint('Attachment cleanup lookup skipped during message deletion: $attachmentLookupError');
+      }
       final result = await supabase.rpc('delete_message_for_everyone', params: {
         'p_message_id': message['id'],
       });
