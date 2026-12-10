@@ -11645,6 +11645,7 @@ class _ChatPageState extends State<ChatPage> {
   bool sending = false;
   bool _chatNotificationsMuted = false;
   bool _showConversationQuickBar = true;
+  bool _focusMode = false;
   bool _enterToSend = false;
   Map<String, dynamic>? replyMessage;
   final AudioRecorder _voiceRecorder = AudioRecorder();
@@ -16897,6 +16898,11 @@ class _ChatPageState extends State<ChatPage> {
             icon: Icon(Icons.more_vert_rounded),
             onSelected: (value) {
               switch (value) {
+                case 'focus':
+                  setState(() => _focusMode = !_focusMode);
+                  HapticFeedback.selectionClick();
+                  showMsg(context, _focusMode ? 'حالت تمرکز فعال شد.' : 'حالت تمرکز غیرفعال شد.');
+                  break;
                 case 'search':
                   showSearch(context: context, delegate: MessageSearchDelegate(widget.id));
                   break;
@@ -16933,6 +16939,7 @@ class _ChatPageState extends State<ChatPage> {
               }
             },
             itemBuilder: (_) => [
+              PopupMenuItem(value: 'focus', child: ListTile(dense: true, leading: Icon(_focusMode ? Icons.center_focus_strong_rounded : Icons.center_focus_weak_rounded), title: Text(_focusMode ? 'خروج از حالت تمرکز' : 'حالت تمرکز'))),
               PopupMenuItem(value: 'search', child: ListTile(dense: true, leading: Icon(Icons.search_rounded), title: Text(trUi('جستجوی پیام‌ها')))),
               PopupMenuItem(value: 'media', child: ListTile(dense: true, leading: Icon(Icons.photo_library_outlined), title: Text(trUi('رسانه‌ها و فایل‌ها')))),
               PopupMenuItem(value: 'info', child: ListTile(dense: true, leading: Icon(Icons.info_outline_rounded), title: Text(trUi('اطلاعات گفتگو')))),
@@ -17016,27 +17023,32 @@ class _ChatPageState extends State<ChatPage> {
                         child: Text(_localChatTitle ?? widget.title, maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 15.2, height: 1.15, fontWeight: FontWeight.w800, color: scheme.onSurface)),
                       ),
-                      if (appTheme.backgroundStyle.startsWith('photo_cat')) ...[
+                      if (!_focusMode && appTheme.backgroundStyle.startsWith('photo_cat')) ...[
                         const SizedBox(width: 5),
                         const ChatCatCompanion(),
                       ],
                     ],
                   ),
-                  Text(
-                    _isSyncing
-                        ? 'در حال اتصال…'
-                        : (_chatType == 'direct'
-                            ? (_peerTyping ? 'در حال تایپ…' : _directPeerPresenceLabel)
-                            : (_chatType == 'group'
-                                ? '$_groupMemberCount عضو • $_groupOnlineCount فعال'
-                                : 'کانال')),
-                    style: TextStyle(
-                      fontSize: 11,
-                      height: 1.15,
-                      color: (_isSyncing || _peerTyping) ? scheme.primary : scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
+                  if (_peerTyping && !_isSyncing && _chatType == 'direct')
+                    const AnimatedTypingIndicator()
+                  else
+                    Text(
+                      _focusMode
+                          ? 'حالت تمرکز فعال'
+                          : (_isSyncing
+                              ? 'در حال اتصال…'
+                              : (_chatType == 'direct'
+                                  ? _directPeerPresenceLabel
+                                  : (_chatType == 'group'
+                                      ? '$_groupMemberCount عضو • $_groupOnlineCount فعال'
+                                      : 'کانال'))),
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.15,
+                        color: (_isSyncing || _focusMode) ? scheme.primary : scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -17107,6 +17119,7 @@ class _ChatPageState extends State<ChatPage> {
             // header; they must not scroll away with the message timeline.
             if (showConversationQuickBar &&
                 _showConversationQuickBar &&
+                !_focusMode &&
                 !_composerFocus.hasFocus)
               Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
@@ -18133,3 +18146,71 @@ class _ReplySwipeToReplyState extends State<ReplySwipeToReply> {
     );
   }
 }
+
+/// Lightweight typing feedback: a short label with three animated dots.
+/// It is kept in the app bar only, so the message list does not rebuild per frame.
+class AnimatedTypingIndicator extends StatefulWidget {
+  const AnimatedTypingIndicator({super.key});
+
+  @override
+  State<AnimatedTypingIndicator> createState() => _AnimatedTypingIndicatorState();
+}
+
+class _AnimatedTypingIndicatorState extends State<AnimatedTypingIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 720),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.primary;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return Text('در حال تایپ…', style: TextStyle(fontSize: 11, height: 1.15, color: color, fontWeight: FontWeight.w600));
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('در حال تایپ', style: TextStyle(fontSize: 11, height: 1.15, color: color, fontWeight: FontWeight.w600)),
+        const SizedBox(width: 4),
+        AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: List.generate(3, (index) {
+              final phase = (_controller.value * 3 - index).clamp(0.0, 1.0);
+              final opacity = .28 + .72 * (1 - (phase - .5).abs() * 2).clamp(0.0, 1.0);
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 1),
+                child: Opacity(
+                  opacity: opacity,
+                  child: Container(
+                    width: 3.5,
+                    height: 3.5,
+                    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
