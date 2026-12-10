@@ -2122,7 +2122,7 @@ class AradMessenger extends StatelessWidget {
           elevation: 0,
           scrolledUnderElevation: 0,
           shadowColor: Color(appTheme.seed).withValues(alpha: .10),
-          backgroundColor: Color(0xFFFCFCFE),
+          backgroundColor: Color(0xFFFCFCFE).withValues(alpha: .84),
           surfaceTintColor: Colors.transparent,
           centerTitle: false,
           titleTextStyle: GoogleFonts.vazirmatn(fontSize: 19, fontWeight: FontWeight.w800, color: Color(0xFF171320)),
@@ -2131,7 +2131,7 @@ class AradMessenger extends StatelessWidget {
         cardTheme: CardThemeData(
           elevation: 0,
           shadowColor: Colors.transparent,
-          color: Color(0xFFFFFFFF),
+          color: Color(0xFFFFFFFF).withValues(alpha: .82),
           surfaceTintColor: Colors.transparent,
           margin: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
@@ -2142,7 +2142,7 @@ class AradMessenger extends StatelessWidget {
         listTileTheme: ListTileThemeData(
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          tileColor: Color(0xFFFFFFFF),
+          tileColor: Color(0xFFFFFFFF).withValues(alpha: .78),
           selectedTileColor: Color(appTheme.seed).withValues(alpha: .13),
           iconColor: Color(0xFF766A88),
           minVerticalPadding: 10,
@@ -8460,7 +8460,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
                   child: Container(
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surface.withValues(alpha: .94),
+                      color: Theme.of(context).colorScheme.surface.withValues(alpha: .74),
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(color: Colors.white.withValues(alpha: .16)),
                     ),
