@@ -10349,11 +10349,11 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             if(!mounted)return;
       setState(() {
         group=Map<String,dynamic>.from(c); members=enriched; myRole=resolvedRole; loadError=null;
-        canAddMembers=access.can('add_members');
-        canModerateMembers=access.can('remove_members') && resolvedRole != 'member';
+        canAddMembers=access.isManager || access.can('add_members');
+        canModerateMembers=access.isManager || (access.can('remove_members') && resolvedRole != 'member');
         canRemoveMembers=canModerateMembers || enriched.any((m) => m['added_by']?.toString() == supabase.auth.currentUser?.id);
         canManageMembers=canAddMembers || canRemoveMembers;
-        canEditRules=access.can('edit_group_info');
+        canEditRules=access.isManager;
         loading=false;
       });
     } catch(e) {
@@ -10752,7 +10752,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             icon:Icon(Icons.person_add_alt_1_rounded,size:18),
             label:Text(trUi('افزودن عضو')),
           ),
-          if (canEditRules || canManageMembers || isCreator)
+          if (myRole == 'owner' || myRole == 'admin')
             FilledButton.tonalIcon(
               onPressed: saving ? null : () async {
                 await Navigator.push(context, MaterialPageRoute(
@@ -14826,7 +14826,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _openAddConversationMembers() async {
-    if (_chatType != 'group' || _conversationAccess?.can('add_members') != true) {
+    if (_chatType != 'group' || !(_conversationAccess?.isManager == true || _conversationAccess?.can('add_members') == true)) {
       if (mounted) showMsg(context, 'مجوز افزودن عضو در این گفتگو را ندارید.');
       return;
     }
@@ -16698,7 +16698,10 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _openGroupManagement() async {
-    if (!_canManageConversation && !_canModerateConversation) {
+    final canOpenManagement = _chatType == 'group'
+        ? _conversationAccess?.isManager == true
+        : (_canManageConversation || _canModerateConversation);
+    if (!canOpenManagement) {
       if (mounted) showMsg(context, 'برای مدیریت اعضا یا تنظیمات این گفتگو مجوز لازم است.');
       return;
     }
@@ -16965,7 +16968,9 @@ class _ChatPageState extends State<ChatPage> {
               PopupMenuItem(value: 'info', child: ListTile(dense: true, leading: Icon(Icons.info_outline_rounded), title: Text(trUi('اطلاعات گفتگو')))),
               PopupMenuItem(value: 'report', child: ListTile(dense: true, leading: Icon(Icons.flag_outlined, color: scheme.error), title: Text('گزارش گفتگو', style: TextStyle(color: scheme.error)))),
               if (_chatType == 'group' || _chatType == 'channel') ...[
-                if (_canManageConversation || _canModerateConversation)
+                if (_chatType == 'group'
+                    ? _conversationAccess?.isManager == true
+                    : (_canManageConversation || _canModerateConversation))
                   PopupMenuItem(value: 'manage', child: ListTile(dense: true, leading: Icon(Icons.admin_panel_settings_rounded), title: Text(_chatType == 'channel' ? 'مدیریت کانال' : 'مدیریت گروه'))),
                 if (_conversationAccess?.isManager == true)
                   PopupMenuItem(value: 'permissions', child: ListTile(dense: true, leading: Icon(Icons.tune_rounded), title: Text('ماتریس مجوزها'))),
@@ -17511,7 +17516,7 @@ class _ChatPageState extends State<ChatPage> {
                               shape: CircleBorder(),
                               padding: const EdgeInsets.all(10),
                             ),
-                            onPressed: _canSendStickersGifs ? _showChatEmojiPicker : null,
+                            onPressed: _canSendText ? _showChatEmojiPicker : null,
                             tooltip: trUi('باز کردن پنل ایموجی و استیکرها'),
                             icon: Icon(Icons.emoji_emotions_rounded, color: scheme.primary),
                           ),
