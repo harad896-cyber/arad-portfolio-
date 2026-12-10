@@ -3,13 +3,13 @@ import 'package:arad_messenger/chat_core/conversation_access_policy.dart';
 
 void main() {
   group('ConversationAccessPolicy', () {
-    test('channel publishing is restricted to permitted publishing roles', () {
-      for (final role in ['owner', 'admin', 'publisher']) {
+    test('channel publishing is restricted to owner and admin', () {
+      for (final role in ['owner', 'admin']) {
         expect(ConversationAccessPolicy.canPublishChannel(
           type: 'channel', role: role, permissions: const {'send_messages': true},
         ), isTrue);
       }
-      for (final role in ['member', 'subscriber', 'moderator', 'guest']) {
+      for (final role in ['publisher', 'member', 'subscriber', 'moderator', 'guest']) {
         expect(ConversationAccessPolicy.canPublishChannel(
           type: 'channel', role: role, permissions: const {'send_messages': true},
         ), isFalse);
@@ -44,7 +44,7 @@ void main() {
       expect(ConversationAccessPolicy.canSendMedia(
         type: 'channel', role: 'publisher',
         permissions: const {'send_media': true, 'send_messages': true},
-      ), isTrue);
+      ), isFalse);
       expect(ConversationAccessPolicy.canSendMedia(
         type: 'channel', role: 'admin',
         permissions: const {'send_media': true, 'send_messages': false},
