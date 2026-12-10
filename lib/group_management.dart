@@ -2108,12 +2108,14 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   value: g['group_allow_member_stickers_gifs'] != false,
                   onChanged: canChangeGroupRules && !busy ? (v) => updatePostingRules(stickersGifs: v) : null,
                 ),
-                SwitchListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  title: const Text('افزودن اعضا توسط اعضا'),
-                  value: g['only_admins_can_add'] != true,
-                  onChanged: canChangeGroupRules && !busy ? (v) => updateSettings(adminsAdd: !v) : null,
-                ),
+                if (owner)
+                  SwitchListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    title: const Text('افزودن اعضا توسط اعضا'),
+                    value: g['only_admins_can_add'] != true,
+                    onChanged: canChangeGroupRules && !busy ? (v) => updateSettings(adminsAdd: !v) : null,
+                  ),
+  
                 ListTile(
                   leading: const Icon(Icons.perm_media_outlined),
                   title: const Text('مجوز رسانه، فایل و لینک'),
@@ -2154,19 +2156,22 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               ),
             ),
           ],
-          const SizedBox(height: 8),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: SwitchListTile(
-              secondary: const Icon(Icons.emoji_emotions_outlined),
-              title: const Text('واکنش به پیام‌ها'),
-              subtitle: const Text('اجازهٔ واکنش با ایموجی برای اعضای همین گروه'),
-              value: g['allow_reactions'] != false,
-              onChanged: canChangeGroupRules && !busy
-                  ? (v) => updateSettings(reactions: v)
-                  : null,
+          if (owner) ...[
+            const SizedBox(height: 8),
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: SwitchListTile(
+                secondary: const Icon(Icons.emoji_emotions_outlined),
+                title: const Text('واکنش به پیام‌ها'),
+                subtitle: const Text('اجازهٔ واکنش با ایموجی برای اعضای همین گروه'),
+                value: g['allow_reactions'] != false,
+                onChanged: canChangeGroupRules && !busy
+                    ? (v) => updateSettings(reactions: v)
+                    : null,
+              ),
             ),
-          ),
+  
+          ],
           if (owner) ...[
             const SizedBox(height: 8),
             Card(
@@ -2197,16 +2202,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               ),
             ),
           ],
-          const SizedBox(height: 8),
-          Card(
-            child: ListTile(
-              leading: Icon(owner ? Icons.delete_forever_rounded : Icons.logout_rounded,
-                  color: owner ? theme.colorScheme.error : null),
-              title: Text(owner ? 'حذف گروه' : 'خروج از گروه'),
-              subtitle: Text(owner ? 'حذف گروه برای همه اعضا' : 'خروج فقط از حساب شما'),
-              onTap: busy ? null : (owner ? deleteGroup : leaveGroup),
-            ),
-          ),
           if (busy)
             const Padding(
               padding: EdgeInsets.all(18),
