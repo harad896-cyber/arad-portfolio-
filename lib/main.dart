@@ -15630,7 +15630,10 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _glassMessageBubble(Map<String, dynamic> m) {
+  Widget _glassMessageBubble(
+    Map<String, dynamic> m, {
+    Map<String, dynamic>? previousTimelineItem,
+  }) {
     final mine = m['sender_id'] == supabase.auth.currentUser?.id;
     final receiptList = readReceipts['${m['id']}'];
     final isRead = (receiptList?.isNotEmpty ?? false) || m['read_at'] != null;
@@ -15672,8 +15675,9 @@ class _ChatPageState extends State<ChatPage> {
     final urlMatch = RegExp(r'https?://\S+').firstMatch(body);
     final isGroup = _chatType != 'direct';
     // Show group sender details only at the beginning of a consecutive message run.
-    final timelineIndex = timelineItems.indexWhere((item) => item['__kind'] == 'message' && '${item['id']}' == '${m['id']}');
-    final previousTimelineItem = timelineIndex > 0 ? timelineItems[timelineIndex - 1] : null;
+    // The previous row is supplied by the ListView builder. Avoid scanning the
+    // complete timeline for every visible bubble (which made long chats O(n²)).
+
     final showGroupSender = isGroup && !mine &&
         (previousTimelineItem == null ||
          previousTimelineItem['__kind'] != 'message' ||
@@ -17142,6 +17146,9 @@ class _ChatPageState extends State<ChatPage> {
                             parent: AlwaysScrollableScrollPhysics(),
                           ),
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+                          // Warm a modest viewport ahead so normal flings feel
+                          // continuous without eagerly building the full history.
+                          cacheExtent: 640,
                           // Keep a real breathing zone below the last bubble.
                           // It scales with the IME instead of using a fixed value,
                           // so tall keyboards cannot cover the final message.
@@ -17157,7 +17164,7 @@ class _ChatPageState extends State<ChatPage> {
                                 ? _dateSeparator((item['label'] ?? '').toString())
                                 : item['__kind'] == 'system'
                                     ? _systemTimelineTile(item)
-                                    : item['__kind'] == 'call' ? _callHistoryTile(item) : _glassMessageBubble(item);
+                                    : item['__kind'] == 'call' ? _callHistoryTile(item) : _glassMessageBubble(item, previousTimelineItem: i > 0 ? displayItems[i - 1] : null);
                             final messageId = item['id']?.toString();
                             // Every timeline row keeps its own identity. The old
                             // implementation moved one GlobalKey onto whichever
@@ -17175,7 +17182,12 @@ class _ChatPageState extends State<ChatPage> {
                                     '${item['__kind']}:${item['id'] ?? item['system_action'] ?? item['label'] ?? ''}:'
                                     '${item['created_at'] ?? i}:${item['actor_id'] ?? ''}:${item['target_user_id'] ?? ''}',
                                   );
-                            return KeyedSubtree(key: itemKey, child: child);
+                            // Isolate each timeline row's paint work so reactions,
+                            // media progress and bubble animations don't repaint siblings.
+                            return KeyedSubtree(
+                              key: itemKey,
+                              child: RepaintBoundary(child: child),
+                            );
                           },
                         ),
                             if (_loadingOlderMessages)
