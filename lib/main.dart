@@ -1549,9 +1549,9 @@ class AppThemeController extends ChangeNotifier {
     var nextSeed = p.getInt('accent_seed_$key') ?? 0xFF168C87;
     var nextBackgroundSeed = p.getInt('chat_background_seed_$key') ?? 0xFF0B2027;
     if ((p.getInt('theme_revision_$key') ?? 0) < _themeRevision) {
-      // One-time migration to a calm teal/graphite palette; preserve the user's
-      // light/dark mode and any custom wallpaper color.
-      nextSeed = 0xFF168C87;
+      // Move the old default blue to teal while preserving custom accent choices,
+      // the user's light/dark mode, and any custom wallpaper color.
+      if (nextSeed == 0xFF3B82F6) nextSeed = 0xFF168C87;
       if (nextBackgroundSeed == 0xFF071A2D) nextBackgroundSeed = 0xFF0B2027;
       await p.setBool('dark_mode_$key', nextDark);
       await p.setInt('accent_seed_$key', nextSeed);
