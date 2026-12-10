@@ -10572,6 +10572,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
           .eq('id', widget.conversationId).single();
       final verified = persisted['is_public'] == result['public'] &&
           persisted['join_approval'] == result['approval'] &&
+          persisted['only_admins_can_post'] == (result['text'] == false) &&
           persisted['only_admins_can_add'] == result['add'] &&
           persisted['allow_reactions'] == result['reactions'] &&
           persisted['group_allow_member_text'] == result['text'] &&
