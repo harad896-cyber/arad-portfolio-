@@ -16,7 +16,7 @@ class ConversationAccessPolicy {
     required Map<String, bool> permissions,
   }) =>
       type == 'channel' &&
-      const {'owner', 'admin', 'publisher'}.contains(role) &&
+      const {'owner', 'admin'}.contains(role) &&
       (role == 'owner' || permissions['send_messages'] == true);
 
   static bool canSendGroupMessage({
@@ -38,8 +38,7 @@ class ConversationAccessPolicy {
     if (role == 'owner') return true;
     if (permissions['send_media'] != true) return false;
     if (type == 'channel') {
-      return const {'admin', 'publisher'}.contains(role) &&
-          permissions['send_messages'] == true;
+      return role == 'admin' && permissions['send_messages'] == true;
     }
     if (type == 'group') {
       return const {'admin', 'member', 'moderator'}.contains(role);
