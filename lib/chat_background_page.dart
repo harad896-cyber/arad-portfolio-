@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'main.dart';
 import 'chat_wallpaper_pattern.dart';
 import 'wallpaper_storage.dart';
+import 'gapresan_studio.dart';
 
 class _WallpaperPreset {
   final String id, title, category, subtitle, url;
@@ -344,6 +345,19 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
         )],
       ),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 28), children: [
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            leading: const CircleAvatar(child: Icon(Icons.palette_rounded)),
+            title: const Text('GAPRESAN STUDIO', style: TextStyle(fontWeight: FontWeight.w900)),
+            subtitle: const Text('قالب‌های حرفه‌ای، حباب پیام، نوشته و افکت‌های ظاهری'),
+            trailing: const Icon(Icons.chevron_left_rounded),
+            onTap: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => const GapresanStudioPage(),
+            )),
+          ),
+        ),
+        const SizedBox(height: 10),
         _preview(),
         const SizedBox(height: 18),
         const Text('پس‌زمینه‌های زنده و تصاویر', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
