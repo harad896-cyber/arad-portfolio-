@@ -56,7 +56,7 @@ class ConversationActionBar extends StatelessWidget {
       ),
       if (!isChannel)
         (icon: Icons.search_rounded, label: 'جستجو', action: onSearch, hint: null, selected: false),
-      if (isChannel) ...[
+      if (isChannel && isAdmin) ...[
         // Channel subscribers never receive publishing controls here.
         // Keep management actions concise and make channel information discoverable.
         (icon: Icons.info_outline_rounded, label: 'اطلاعات کانال', action: onInfo, hint: null, selected: false),
@@ -79,15 +79,16 @@ class ConversationActionBar extends StatelessWidget {
         if (onShare != null)
           (icon: Icons.share_rounded, label: 'اشتراک‌گذاری', action: onShare, hint: null, selected: false),
       ],
-      if (onReport != null)
+      if (onReport != null && (!isChannel || isAdmin))
         (icon: Icons.flag_outlined, label: 'گزارش', action: onReport, hint: null, selected: false),
-      (
-        icon: Icons.logout_rounded,
-        label: 'خروج',
-        action: onLeave,
-        hint: onLeave == null ? 'مالک ابتدا باید مالکیت را منتقل کند یا گفتگو را حذف کند.' : null,
-        selected: false,
-      ),
+      if (!isChannel || isAdmin)
+        (
+          icon: Icons.logout_rounded,
+          label: 'خروج',
+          action: onLeave,
+          hint: onLeave == null ? 'مالک ابتدا باید مالکیت را منتقل کند یا گفتگو را حذف کند.' : null,
+          selected: false,
+        ),
     ];
 
     return SafeArea(
