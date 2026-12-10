@@ -8734,7 +8734,10 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
         return;
       }
       await supabase.from('friend_requests').insert({
-        'requester_id': uid, 'recipient_id': targetId, 'status': 'pending',
+        'requester_id': uid,
+        'recipient_id': targetId,
+        'status': 'pending',
+        'greeting_text': 'سلام، خوشحال می‌شوم با هم دوست شویم.',
       });
       if (mounted) {
         setState(() => friendRequestPending = true);
@@ -9068,7 +9071,7 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
         if (mounted) setState(() => requests = []);
         return;
       }
-      final raw = await supabase.from('friend_requests').select('id,requester_id,created_at,status')
+      final raw = await supabase.from('friend_requests').select('id,requester_id,created_at,status,greeting_text')
           .eq('recipient_id', uid).eq('status', 'pending').order('created_at', ascending: false);
       final rows = List<Map<String, dynamic>>.from(raw);
       final ids = rows.map((r) => r['requester_id'].toString()).toSet().toList();
@@ -9143,6 +9146,25 @@ class _FriendRequestsPageState extends State<FriendRequestsPage> {
                               ));
                             },
                           ),
+                          if ((r['greeting_text'] ?? '').toString().trim().isNotEmpty)
+                            Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: scheme.primaryContainer.withValues(alpha: .45),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(Icons.waving_hand_rounded, size: 18, color: scheme.primary),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: Text(r['greeting_text'].toString(),
+                                    style: TextStyle(color: scheme.onSurface, fontSize: 13))),
+                                ],
+                              ),
+                            ),
                           Row(children: [
                             Expanded(child: FilledButton.icon(
                               onPressed: busy ? null : () => respond(r, true),
