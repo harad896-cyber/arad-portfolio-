@@ -13199,10 +13199,13 @@ class _ChatPageState extends State<ChatPage> {
           loading = false;
           _isSyncing = false;
         });
-        // Persist the latest server-confirmed messages for quick/offline reopening.
-        await _saveCachedChat(loaded);
-        await _restoreOfflineOutbox();
-        if (_offlineOutbox.isNotEmpty) unawaited(_flushOfflineOutbox());
+        // Keep cache writes and offline queue recovery out of the first
+        // visible frame; message history is already on screen at this point.
+        unawaited(_saveCachedChat(loaded));
+        unawaited(() async {
+          await _restoreOfflineOutbox();
+          if (_offlineOutbox.isNotEmpty) await _flushOfflineOutbox();
+        }());
         if (widget.targetMessageId != null && !_didJumpToTargetMessage) {
           _didJumpToTargetMessage = true;
           WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToTargetMessage());
@@ -13221,7 +13224,8 @@ class _ChatPageState extends State<ChatPage> {
           });
         }
       }
-      await markRead();
+      // Read receipts must not keep the chat refresh lock held after render.
+      unawaited(markRead());
     } catch (e) {
       if (mounted) {
         setState(() { loading = false; _isSyncing = false; });
