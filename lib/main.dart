@@ -16981,7 +16981,10 @@ class _ChatPageState extends State<ChatPage> {
         toolbarHeight: appTheme.studioCompactHeader ? 58 : 68,
         flexibleSpace: ClipRect(
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+            filter: ImageFilter.blur(
+              sigmaX: (3 + appTheme.studioGlass * 13).clamp(3, 16),
+              sigmaY: (3 + appTheme.studioGlass * 13).clamp(3, 16),
+            ),
             child: Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -17521,7 +17524,9 @@ class _ChatPageState extends State<ChatPage> {
                                 Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 1.2),
                                   child: AnimatedContainer(
-                                    duration: Duration(milliseconds: 100),
+                                    duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context))
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 100),
                                     width: 3,
                                     height: 5 + level.clamp(.06, 1.0).toDouble() * 20,
                                     decoration: BoxDecoration(
@@ -17574,7 +17579,10 @@ class _ChatPageState extends State<ChatPage> {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(22),
                   child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                    filter: ImageFilter.blur(
+                      sigmaX: (2 + appTheme.studioGlass * 10).clamp(2, 12),
+                      sigmaY: (2 + appTheme.studioGlass * 10).clamp(2, 12),
+                    ),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
                       decoration: BoxDecoration(
