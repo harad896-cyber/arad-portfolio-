@@ -149,10 +149,10 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             memberIds.contains(p['id'].toString()) && p['is_online'] == true).length;
         profiles = {for (final p in ps) p['id'].toString(): p};
         owner = access.role == 'owner';
-        admin = access.isManager || access.can('edit_group_info') || access.can('add_members') || access.can('remove_members') || access.can('delete_messages') || access.can('mute_members') || access.can('approve_join') || access.can('create_invite_link') || access.can('revoke_invite_link') || access.can('view_members');
-        canAddMembers = access.can('add_members');
-        canRemoveMembers = access.can('remove_members') || ms.any((m) => m['added_by']?.toString() == db.auth.currentUser?.id);
-        canEditGroup = access.can('edit_group_info');
+        admin = access.isManager;
+        canAddMembers = access.isManager || access.can('add_members');
+        canRemoveMembers = access.isManager || access.can('remove_members') || ms.any((m) => m['added_by']?.toString() == db.auth.currentUser?.id);
+        canEditGroup = access.isManager;
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
         canCreateInvite = access.can('create_invite_link');
@@ -869,8 +869,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       appBar: AppBar(
         title: const Text('پروفایل گروه'),
         actions: [
-          if (admin)
-            PopupMenuButton<String>(
+          PopupMenuButton<String>(
               tooltip: 'گزینه‌های گروه',
               onSelected: (value) {
                 if (value == 'leave') leaveGroup();
