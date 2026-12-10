@@ -10349,11 +10349,11 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             if(!mounted)return;
       setState(() {
         group=Map<String,dynamic>.from(c); members=enriched; myRole=resolvedRole; loadError=null;
-        canAddMembers=access.isManager || access.can('add_members');
-        canModerateMembers=access.isManager || (access.can('remove_members') && resolvedRole != 'member');
+        canAddMembers=access.role == 'owner' || access.can('add_members');
+        canModerateMembers=access.role == 'owner' || (access.can('remove_members') && resolvedRole != 'member');
         canRemoveMembers=canModerateMembers || enriched.any((m) => m['added_by']?.toString() == supabase.auth.currentUser?.id);
         canManageMembers=canAddMembers || canRemoveMembers;
-        canEditRules=access.isManager;
+        canEditRules=access.role == 'owner' || access.can('edit_group_info');
         loading=false;
       });
     } catch(e) {
@@ -14271,25 +14271,14 @@ class _ChatPageState extends State<ChatPage> {
                     final art = tab == 1 ? stickerArt[stickers.indexOf(item)] : item;
                     return Material(color: isSelected ? scheme.primaryContainer : scheme.surfaceContainerHighest.withValues(alpha: .55), borderRadius: BorderRadius.circular(13),
                       child: InkWell(borderRadius: BorderRadius.circular(13), onTap: () {
-                        if (tab == 0) {
-                          // Keyboard-like behavior: insert the tapped emoji at
-                          // the current cursor; sending remains the user's action.
-                          final current = text.value;
-                          final start = current.selection.start < 0
-                              ? current.text.length : current.selection.start;
-                          final end = current.selection.end < 0
-                              ? current.text.length : current.selection.end;
-                          text.value = TextEditingValue(
-                            text: current.text.replaceRange(start, end, item),
-                            selection: TextSelection.collapsed(offset: start + item.length),
-                          );
-                          if (mounted) setState(() {});
-                          HapticFeedback.selectionClick();
-                        } else {
-                          setSheetState(() {
-                            if (isSelected) { selected.remove(item); } else { selected.add(item); }
-                          });
-                        }
+                        setSheetState(() {
+                          if (isSelected) {
+                            selected.remove(item);
+                          } else {
+                            selected.add(item);
+                          }
+                        });
+                        HapticFeedback.selectionClick();
                       }, child: Stack(alignment: Alignment.center, children: [
                         Text(art, textAlign: TextAlign.center, style: TextStyle(fontSize: tab == 0 ? 27 : 34, shadows: tab == 1 ? const [Shadow(color: Color(0x667C3AED), blurRadius: 10, offset: Offset(0, 2))] : const [])),
                         if (isSelected) PositionedDirectional(top: 2, end: 2, child: Icon(Icons.check_circle, size: 13, color: scheme.primary)),
@@ -14307,10 +14296,24 @@ class _ChatPageState extends State<ChatPage> {
                     final chosen = List<String>.from(selected);
                     final selectedTab = tab;
                     if (selectedTab == 0) {
-                      // Emoji are inserted like a keyboard; the user presses
-                      // the normal send button when the message is ready.
+                      final current = text.value;
+                      final start = current.selection.isValid
+                          ? current.selection.start.clamp(0, current.text.length).toInt()
+                          : current.text.length;
+                      final end = current.selection.isValid
+                          ? current.selection.end.clamp(start, current.text.length).toInt()
+                          : current.text.length;
+                      final emojiText = chosen.join();
+                      text.value = TextEditingValue(
+                        text: current.text.replaceRange(start, end, emojiText),
+                        selection: TextSelection.collapsed(offset: start + emojiText.length),
+                      );
                       Navigator.pop(sheetContext);
-                      _composerFocus.requestFocus();
+                      if (mounted) {
+                        setState(() {});
+                        _composerFocus.requestFocus();
+                      }
+                      return;
                     } else {
                       // Deliver each selected sticker using the existing send path.
                       for (final item in chosen) {
