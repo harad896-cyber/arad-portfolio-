@@ -8584,7 +8584,6 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
         isContact = row != null;
         isBlocked = (blockRows as List).isNotEmpty;
       });
-      });
     } catch (_) {}
   }
 
