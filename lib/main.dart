@@ -16847,8 +16847,8 @@ class _ChatPageState extends State<ChatPage> {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    scheme.surface.withValues(alpha: .90),
                     scheme.surface.withValues(alpha: .78),
+                    scheme.surface.withValues(alpha: .66),
                   ],
                 ),
                 border: Border(
