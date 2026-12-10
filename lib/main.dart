@@ -15941,7 +15941,11 @@ class _ChatPageState extends State<ChatPage> {
             showMessageActions(m);
           },
           onLongPress: null,
-          onDoubleTap: null,
+          // Double-tap is the fast ❤️ reaction; a single tap still opens the
+          // full message action sheet without requiring a long press.
+          onDoubleTap: isDeletionNotice || !_canReactInConversation
+              ? null
+              : () => reactTo(m, '❤️'),
           child: Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
