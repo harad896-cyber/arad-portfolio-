@@ -866,7 +866,31 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     final desc = (g['description'] ?? '').toString().trim(); final image = (g['avatar_url'] ?? '').toString();
     final scheme = Theme.of(context).colorScheme;
     return DefaultTabController(length: 4, child: Scaffold(
-      appBar: AppBar(title: const Text('پروفایل گروه')),
+      appBar: AppBar(
+        title: const Text('پروفایل گروه'),
+        actions: [
+          if (admin)
+            PopupMenuButton<String>(
+              tooltip: 'گزینه‌های گروه',
+              onSelected: (value) {
+                if (value == 'leave') leaveGroup();
+                if (value == 'delete') deleteGroup();
+              },
+              itemBuilder: (_) => [
+                if (!owner)
+                  const PopupMenuItem(value: 'leave', child: ListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.logout_rounded), title: Text('خروج از گروه'),
+                  )),
+                if (owner)
+                  const PopupMenuItem(value: 'delete', child: ListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.delete_forever_rounded), title: Text('حذف گروه'),
+                  )),
+              ],
+            ),
+        ],
+      ),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
@@ -946,7 +970,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       bottomNavigationBar: SafeArea(top: false, child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
         child: Wrap(alignment: WrapAlignment.spaceEvenly, spacing: 4, runSpacing: 0, children: [
-          if (canManageInvite) TextButton.icon(
+          if (admin && canManageInvite) TextButton.icon(
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) =>
               ConversationInvitePage(conversationId: widget.conversationId, title: title, type: 'group'))).then((_) => load()),
             icon: const Icon(Icons.link_rounded, size: 18), label: const Text('لینک دعوت')),
@@ -954,8 +978,6 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             icon: const Icon(Icons.tune_rounded, size: 18), label: const Text('تنظیمات گروه')),
           if (owner) TextButton.icon(onPressed: deleteGroup,
             icon: const Icon(Icons.delete_outline_rounded, size: 18), label: const Text('حذف گروه')),
-          if (!owner) TextButton.icon(onPressed: leaveGroup,
-            icon: const Icon(Icons.logout_rounded, size: 18), label: const Text('خروج')),
         ]),
       )),
     ));
@@ -1064,12 +1086,13 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         profiles = {};
         loadError = null;
         owner = access.role == 'owner';
-        admin = access.isManager || access.can('edit_group_info') || access.can('add_members') || access.can('remove_members') || access.can('delete_messages') || access.can('mute_members') || access.can('approve_join') || access.can('create_invite_link') || access.can('revoke_invite_link') || access.can('view_members');
-        canAddMembers = access.can('add_members');
-        canRemoveMembers = access.can('remove_members');
-        canDeleteMessages = access.can('delete_messages');
-        canEditGroup = access.can('edit_group_info');
-        canChangeGroupRules = access.can('edit_group_info');
+        // Only owner/admin roles see or enter group-wide settings.
+        admin = access.isManager;
+        canAddMembers = access.isManager || access.can('add_members');
+        canRemoveMembers = access.isManager || access.can('remove_members');
+        canDeleteMessages = access.isManager || access.can('delete_messages');
+        canEditGroup = access.isManager;
+        canChangeGroupRules = access.isManager;
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
         canCreateInvite = access.can('create_invite_link');
@@ -1137,20 +1160,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     } catch (error) {
       // The core group controls remain usable if this optional list is offline.
       debugPrint('Group member restrictions unavailable: $error');
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant GroupManagementPage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.conversationId != widget.conversationId) {
-      group = null;
-      members = [];
-      profiles = {};
-      memberRestrictions = {};
-      loading = true;
-      loadError = null;
-      load();
     }
   }
 
