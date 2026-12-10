@@ -11684,6 +11684,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _groupOnlyAdminsCanPost = false;
   String _channelMode = 'one_way';
   ConversationAccess? _conversationAccess;
+  Map<String, String> _conversationMemberRoles = <String, String>{};
   String? _lastSecureInviteUrl;
   String? _lastSecureInviteId;
   bool get _canReactInConversation => _chatType == 'direct' || _conversationAccess?.can('react') == true;
@@ -12662,7 +12663,7 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _loadChatType() async {
     try {
       final r = await supabase.from('conversations')
-          .select('type,only_admins_can_post,channel_mode').eq('id', widget.id).maybeSingle()
+          .select('type,only_admins_can_post,channel_mode,created_by').eq('id', widget.id).maybeSingle()
           .timeout(const Duration(seconds: 6));
       if (!mounted || r == null) return;
       final resolvedType = (r['type'] ?? 'direct').toString();
@@ -12680,8 +12681,27 @@ class _ChatPageState extends State<ChatPage> {
         return;
       }
       final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
+      final memberRoles = <String, String>{};
+      if (resolvedType == 'group') {
+        try {
+          final roleRows = await supabase.from('conversation_members')
+              .select('user_id,role').eq('conversation_id', widget.id);
+          for (final row in List<Map<String, dynamic>>.from(roleRows as List)) {
+            final userId = row['user_id']?.toString();
+            final role = row['role']?.toString();
+            if (userId != null && userId.isNotEmpty && role != null) {
+              memberRoles[userId] = role;
+            }
+          }
+          final ownerId = r['created_by']?.toString();
+          if (ownerId != null && ownerId.isNotEmpty) memberRoles[ownerId] = 'owner';
+        } catch (roleError) {
+          debugPrint('Group role labels unavailable: $roleError');
+        }
+      }
       if (mounted) setState(() {
         _conversationAccess = access;
+        _conversationMemberRoles = memberRoles;
         _chatType = access.type;
         _canManageConversation = access.isManager;
         _canModerateConversation = access.can('add_members') || access.can('remove_members') || access.can('ban_members') || access.can('mute_members');
@@ -12693,6 +12713,7 @@ class _ChatPageState extends State<ChatPage> {
         _canManageConversation = false;
         _canModerateConversation = false;
         _conversationAccess = null;
+        _conversationMemberRoles = <String, String>{};
         _groupOnlyAdminsCanPost = false;
         _channelMode = 'one_way';
         _chatTypeReady = false;
@@ -15709,12 +15730,12 @@ class _ChatPageState extends State<ChatPage> {
     }
     final internalLinkMatch = RegExp(r'arad://(?:invite\?code=[^\s]+|group/[^\s]+|chat/[^\s]+)').firstMatch(body);
     final urlMatch = RegExp(r'https?://\S+').firstMatch(body);
-    final isGroup = _chatType != 'direct';
+    final isGroup = _chatType == 'group';
     // Show group sender details only at the beginning of a consecutive message run.
     // The previous row is supplied by the ListView builder. Avoid scanning the
     // complete timeline for every visible bubble (which made long chats O(n²)).
 
-    final showGroupSender = isGroup && !mine &&
+    final showGroupSender = isGroup &&
         (previousTimelineItem == null ||
          previousTimelineItem['__kind'] != 'message' ||
          '${previousTimelineItem['sender_id']}' != '${m['sender_id']}');
@@ -15916,7 +15937,17 @@ class _ChatPageState extends State<ChatPage> {
                           borderRadius: BorderRadius.circular(6),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 2),
-                            child: Text(sender, style: TextStyle(fontWeight: FontWeight.w900, color: scheme.primary)),
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 6,
+                              children: [
+                                Text(sender, style: TextStyle(fontWeight: FontWeight.w900, color: scheme.primary)),
+                                if (_conversationMemberRoles['${m['sender_id']}'] == 'owner')
+                                  Text('مالک', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: scheme.tertiary)),
+                                if (_conversationMemberRoles['${m['sender_id']}'] == 'admin')
+                                  Text('مدیر', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: scheme.primary)),
+                              ],
+                            ),
                           ),
                         ),
                       ),
