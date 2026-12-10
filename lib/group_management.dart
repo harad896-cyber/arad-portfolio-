@@ -978,33 +978,18 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         db.from('conversations')
             .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds,group_protect_content,group_hide_members')
             .eq('id', widget.conversationId).single(),
-        db.from('conversation_members')
-            .select('user_id,role,joined_at,added_by')
-            .eq('conversation_id', widget.conversationId).order('joined_at'),
         ConversationSecurityService(db).loadAccess(widget.conversationId),
       ]);
       final g = Map<String, dynamic>.from(results[0] as Map);
       if (g['type']?.toString() != 'group') {
         throw Exception('این شناسه مربوط به گروه نیست؛ مدیریت کانال مسیر جداگانه دارد.');
       }
-      final ms = List<Map<String, dynamic>>.from(results[1] as List);
-      final ids = ms.map((m) => m['user_id'].toString()).toList();
-      List<Map<String, dynamic>> ps = [];
-      if (ids.isNotEmpty) {
-        try {
-          ps = List<Map<String, dynamic>>.from(await db.from('profiles')
-              .select('id,display_name,username,avatar_url,is_verified').inFilter('id', ids));
-        } catch (_) {
-          ps = List<Map<String, dynamic>>.from(await db.from('profiles')
-              .select('id,display_name,username,avatar_url').inFilter('id', ids));
-        }
-      }
-      final access = results[2] as ConversationAccess;
+      final access = results[1] as ConversationAccess;
       if (!mounted) return;
       setState(() {
         group = g;
-        members = ms;
-        profiles = {for (final p in ps) p['id'].toString(): p};
+        members = [];
+        profiles = {};
         loadError = null;
         owner = access.role == 'owner';
         admin = access.isManager || access.can('edit_group_info') || access.can('add_members') || access.can('remove_members') || access.can('delete_messages') || access.can('mute_members') || access.can('approve_join') || access.can('create_invite_link') || access.can('revoke_invite_link') || access.can('view_members');
@@ -1020,14 +1005,47 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         memberRestrictions = {};
         loading = false;
       });
-      // Restrictions are secondary data. Load them after the management screen
-      // is visible so a slow RPC cannot delay the whole page.
-      _loadMemberRestrictions();
+      // Member lists and profile hydration are secondary to opening settings.
+      // Fetch them after the page is visible and only for authorized managers.
+      if (admin) _loadMembersAndProfiles();
     } catch (e) {
       if (mounted) {
         setState(() { loading = false; loadError = e.toString(); });
         toast('مدیریت گروه بارگذاری نشد؛ اتصال یا دسترسی گروه را بررسی کنید.');
       }
+    }
+  }
+
+  Future<void> _loadMembersAndProfiles() async {
+    final conversationId = widget.conversationId;
+    try {
+      final rows = await db.from('conversation_members')
+          .select('user_id,role,joined_at,added_by')
+          .eq('conversation_id', conversationId)
+          .order('joined_at');
+      final ms = List<Map<String, dynamic>>.from(rows);
+      final ids = ms.map((m) => m['user_id'].toString()).toList();
+      List<Map<String, dynamic>> ps = [];
+      if (ids.isNotEmpty) {
+        try {
+          ps = List<Map<String, dynamic>>.from(await db.from('profiles')
+              .select('id,display_name,username,avatar_url,is_verified')
+              .inFilter('id', ids));
+        } catch (_) {
+          ps = List<Map<String, dynamic>>.from(await db.from('profiles')
+              .select('id,display_name,username,avatar_url')
+              .inFilter('id', ids));
+        }
+      }
+      if (!mounted || widget.conversationId != conversationId ||
+          group?['id']?.toString() != conversationId) return;
+      setState(() {
+        members = ms;
+        profiles = {for (final p in ps) p['id'].toString(): p};
+      });
+      _loadMemberRestrictions();
+    } catch (error) {
+      debugPrint('Group member list unavailable: $error');
     }
   }
 
