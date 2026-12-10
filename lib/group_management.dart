@@ -145,7 +145,12 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
           .select('user_id,role,joined_at,added_by')
           .eq('conversation_id', conversationId)
           .order('joined_at');
-      final loadedMembers = List<Map<String, dynamic>>.from(rows);
+      final ownerId = (group?['created_by'] ?? '').toString();
+      final loadedMembers = List<Map<String, dynamic>>.from(rows).map((member) {
+        final copy = Map<String, dynamic>.from(member);
+        if (copy['user_id']?.toString() == ownerId) copy['role'] = 'owner';
+        return copy;
+      }).toList();
       final ids = loadedMembers.map((m) => m['user_id'].toString()).toSet().toList();
       List<Map<String, dynamic>> loadedProfiles = [];
       if (ids.isNotEmpty) {
@@ -1120,7 +1125,12 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           .select('user_id,role,joined_at,added_by')
           .eq('conversation_id', conversationId)
           .order('joined_at');
-      final ms = List<Map<String, dynamic>>.from(rows);
+      final ownerId = (group?['created_by'] ?? '').toString();
+      final ms = List<Map<String, dynamic>>.from(rows).map((member) {
+        final copy = Map<String, dynamic>.from(member);
+        if (copy['user_id']?.toString() == ownerId) copy['role'] = 'owner';
+        return copy;
+      }).toList();
       final ids = ms.map((m) => m['user_id'].toString()).toList();
       List<Map<String, dynamic>> ps = [];
       if (ids.isNotEmpty) {
