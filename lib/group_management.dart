@@ -119,7 +119,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         admin = access.isManager;
         canAddMembers = owner || access.can('add_members');
         canRemoveMembers = owner || access.can('remove_members');
-        canEditGroup = owner || access.can('edit_group_info');
+        canEditGroup = admin || access.can('edit_group_info');
         canMuteMembers = owner || access.can('mute_members');
         canApproveJoin = owner || access.can('approve_join');
         canCreateInvite = owner || access.can('create_invite_link');
@@ -1077,8 +1077,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         canAddMembers = owner || access.can('add_members');
         canRemoveMembers = owner || access.can('remove_members');
         canDeleteMessages = owner || access.can('delete_messages');
-        canEditGroup = owner || access.can('edit_group_info');
-        canChangeGroupRules = owner || access.can('edit_group_info');
+        canEditGroup = admin || access.can('edit_group_info');
+        canChangeGroupRules = admin || access.can('edit_group_info');
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
         canCreateInvite = access.can('create_invite_link');
