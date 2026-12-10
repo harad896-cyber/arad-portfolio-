@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'main.dart';
 
 class GapresanStudioPage extends StatefulWidget {
@@ -36,16 +34,15 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
   }
 
   Future<void> _load() async {
-    final p = await SharedPreferences.getInstance();
     if (!mounted) return;
     setState(() {
-      _fontScale = p.getDouble('studio_font_scale') ?? 1;
-      _glass = p.getDouble('studio_glass') ?? .72;
-      _bubble = p.getString('studio_bubble') ?? 'نرم';
-      _density = p.getString('studio_density') ?? 'متعادل';
-      _motion = p.getBool('studio_motion') ?? true;
-      _compactHeader = p.getBool('studio_compact_header') ?? false;
-      _showPreview = p.getBool('studio_preview') ?? true;
+      _fontScale = appAccessibility.textScale;
+      _glass = appTheme.studioGlass;
+      _bubble = appTheme.studioBubbleStyle;
+      _density = appTheme.studioDensity;
+      _motion = appTheme.studioMotion;
+      _compactHeader = appTheme.studioCompactHeader;
+      _showPreview = appTheme.studioPreview;
     });
   }
 
@@ -53,14 +50,15 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
     if (_saving) return;
     setState(() => _saving = true);
     try {
-      final p = await SharedPreferences.getInstance();
-      await p.setDouble('studio_font_scale', _fontScale);
-      await p.setDouble('studio_glass', _glass);
-      await p.setString('studio_bubble', _bubble);
-      await p.setString('studio_density', _density);
-      await p.setBool('studio_motion', _motion);
-      await p.setBool('studio_compact_header', _compactHeader);
-      await p.setBool('studio_preview', _showPreview);
+      await appAccessibility.setTextScale(_fontScale);
+      await appTheme.setStudioOptions(
+        bubbleStyle: _bubble,
+        density: _density,
+        glass: _glass,
+        motion: _motion,
+        compactHeader: _compactHeader,
+        preview: _showPreview,
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تنظیمات استودیو روی همین دستگاه ذخیره شد.')),
