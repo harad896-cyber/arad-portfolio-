@@ -10936,19 +10936,17 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
         (m) => '${m['user_id']}' == uid,
         orElse: () => <String, dynamic>{},
       );
-      var canManage = c['created_by']?.toString() == uid ||
-          ['owner', 'admin'].contains(myMembership['role']?.toString());
-      if (!canManage) {
+      var canManage = false;
+      if (type == 'group' || type == 'channel') {
+        // Use the same server-resolved role as the management pages. Group
+        // moderators and regular members must not see owner/admin settings.
         try {
-          final adminRow = await supabase
-              .from('conversation_admins')
-              .select('role')
-              .eq('conversation_id', widget.conversationId)
-              .eq('user_id', uid)
-              .maybeSingle();
-          canManage = adminRow != null;
-        } catch (_) {
-          // Older deployments may not have the optional admin registry table.
+          final access = await ConversationSecurityService(supabase)
+              .loadAccess(widget.conversationId);
+          canManage = access.isManager;
+        } catch (accessError) {
+          debugPrint('Conversation manager access unavailable: $accessError');
+          canManage = false;
         }
       }
       final ids = memberRows.map((m) => m['user_id']).toList();
