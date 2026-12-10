@@ -11885,6 +11885,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _hasLoadedOlderPage = false;
   bool _loadingOlderMessages = false;
   bool _didJumpToTargetMessage = false;
+  bool _hasEstablishedInitialScroll = false;
   bool _chatLoadInProgress = false;
   bool _chatLoadQueued = false;
   bool loading = true;
@@ -12989,6 +12990,13 @@ class _ChatPageState extends State<ChatPage> {
         timelineItems = cached.map((m) => <String, dynamic>{...m, '__kind': 'message'}).toList();
         loading = false;
       });
+      // Cached history is shown immediately, but the first frame starts at the
+      // top by default. Establish the normal chat position before live sync.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_messagesScroll.hasClients) return;
+        _messagesScroll.jumpTo(_messagesScroll.position.maxScrollExtent);
+        _hasEstablishedInitialScroll = true;
+      });
     } catch (_) {
       // A damaged cache must never prevent the live conversation from opening.
     }
@@ -13406,7 +13414,8 @@ class _ChatPageState extends State<ChatPage> {
       // Background sync must not pull the user away from the message being read.
       final hadScrollPosition = _messagesScroll.hasClients;
       final refreshPixels = hadScrollPosition ? _messagesScroll.position.pixels : 0.0;
-      final refreshWasAtLatest = !hadScrollPosition ||
+      final refreshWasAtLatest = !_hasEstablishedInitialScroll ||
+          !hadScrollPosition ||
           _messagesScroll.position.maxScrollExtent - refreshPixels < 80;
       if (mounted) {
         setState(() {
@@ -13442,6 +13451,7 @@ class _ChatPageState extends State<ChatPage> {
                     position.maxScrollExtent,
                   ).toDouble();
             if ((position.pixels - target).abs() > 1) position.jumpTo(target);
+            _hasEstablishedInitialScroll = true;
           });
         }
       }
@@ -13474,9 +13484,11 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted || targetId == null) return;
     final targetContext = _messageKeys[targetId]?.currentContext;
     if (targetContext != null) {
+      _hasEstablishedInitialScroll = true;
       Scrollable.ensureVisible(targetContext, duration: Duration(milliseconds: 420), curve: Curves.easeOutCubic, alignment: .5);
     } else if (_messagesScroll.hasClients) {
       _messagesScroll.animateTo(_messagesScroll.position.maxScrollExtent, duration: Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+      _hasEstablishedInitialScroll = true;
     }
   }
 
