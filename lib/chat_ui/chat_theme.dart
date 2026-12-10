@@ -34,13 +34,16 @@ class GapResanChatTheme {
           : (dark ? const Color(0xFF9AB8B2) : const Color(0xFFB8D0CA))
               .withValues(alpha: dark ? .20 : .55);
 
-  static BorderRadius bubbleRadius(bool mine, {bool grouped = false}) =>
-      BorderRadius.only(
-        topLeft: Radius.circular(!mine && grouped ? 8 : 23),
-        topRight: Radius.circular(mine && grouped ? 8 : 23),
-        bottomLeft: Radius.circular(mine ? 23 : 8),
-        bottomRight: Radius.circular(mine ? 8 : 23),
-      );
+  static BorderRadius bubbleRadius(bool mine, {bool grouped = false, String style = 'نرم'}) {
+    final base = style == 'مستطیل' ? 10.0 : style == 'گرد' ? 30.0 : 23.0;
+    final joined = style == 'مستطیل' ? 6.0 : 8.0;
+    return BorderRadius.only(
+      topLeft: Radius.circular(!mine && grouped ? joined : base),
+      topRight: Radius.circular(mine && grouped ? joined : base),
+      bottomLeft: Radius.circular(mine ? base : joined),
+      bottomRight: Radius.circular(mine ? joined : base),
+    );
+  }
 
   static List<BoxShadow> bubbleShadows({
     required bool mine,
