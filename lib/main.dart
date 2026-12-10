@@ -17683,7 +17683,7 @@ class _ChatPageState extends State<ChatPage> {
                                   ? TextInputAction.send
                                   : TextInputAction.newline,
                               decoration: InputDecoration(
-                                hintText: _canSendText ? trUi('پیام خود را بنویسید…') : (_canPostToConversation ? 'ارسال پیام متنی برای اعضا غیرفعال است' : 'ارسال در این گفتگو مجاز نیست'),
+                                hintText: (_chatType == 'group' && _groupOnlyAdminsCanPost && !_isConversationManager) ? 'گروه بسته است؛ فقط مالک و مدیران می‌توانند پیام بدهند' : (_canSendText ? trUi('پیام خود را بنویسید…') : (_canPostToConversation ? 'ارسال پیام متنی برای اعضا غیرفعال است' : 'ارسال در این گفتگو مجاز نیست')),
                                 filled: true,
                                 fillColor: Colors.transparent,
                                 hintStyle: TextStyle(
