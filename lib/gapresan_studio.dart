@@ -16,6 +16,8 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
     _StudioPreset('گرافیتی تیره', 0xFF64748B, true, Icons.nightlight_round),
     _StudioPreset('مرجانی روشن', 0xFFE87979, false, Icons.wb_sunny_outlined),
     _StudioPreset('طلایی گرم', 0xFFFF9B55, false, Icons.light_mode_outlined),
+    _StudioPreset('مینیمال روشن', 0xFF607D8B, false, Icons.layers_outlined),
+    _StudioPreset('نیمه‌شب', 0xFF3949AB, true, Icons.dark_mode_rounded),
   ];
 
   double _fontScale = 1;
@@ -26,6 +28,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
   bool _compactHeader = false;
   bool _showPreview = true;
   bool _saving = false;
+  bool _highContrast = false;
   String _presetFilter = 'همه';
 
   @override
@@ -44,6 +47,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
       _motion = appTheme.studioMotion;
       _compactHeader = appTheme.studioCompactHeader;
       _showPreview = appTheme.studioPreview;
+      _highContrast = appAccessibility.highContrast;
     });
   }
 
@@ -52,6 +56,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
     setState(() => _saving = true);
     try {
       await appAccessibility.setTextScale(_fontScale);
+      await appAccessibility.setHighContrast(_highContrast);
       await appTheme.setStudioOptions(
         bubbleStyle: _bubble,
         density: _density,
@@ -73,10 +78,44 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
     }
   }
 
+  Future<void> _reset() async {
+    setState(() {
+      _fontScale = 1;
+      _glass = .72;
+      _bubble = 'نرم';
+      _density = 'متعادل';
+      _motion = true;
+      _compactHeader = false;
+      _showPreview = true;
+      _highContrast = false;
+    });
+    await appTheme.setSeed(0xFF168C87);
+    await appTheme.setDark(true);
+    await appTheme.setStudioOptions(
+      bubbleStyle: 'نرم', density: 'متعادل', glass: .72,
+      motion: true, compactHeader: false, preview: true,
+    );
+    await appAccessibility.setTextScale(1);
+    await appAccessibility.setHighContrast(false);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تنظیمات ظاهری به حالت پیش‌فرض برگشت.')),
+      );
+    }
+  }
+
   Future<void> _apply(_StudioPreset preset) async {
     await appTheme.setSeed(preset.accent);
     await appTheme.setDark(preset.dark);
+    await appTheme.setStudioOptions(
+      bubbleStyle: 'نرم', density: 'متعادل', glass: .78,
+      motion: true, compactHeader: false, preview: true,
+    );
     if (!mounted) return;
+    setState(() {
+      _bubble = 'نرم'; _density = 'متعادل'; _glass = .78;
+      _motion = true; _compactHeader = false; _showPreview = true;
+    });
     setState(() {});
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('رنگ «${preset.name}» اعمال شد.')),
@@ -271,6 +310,37 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
               title: const Text('نمایش پیش‌نمایش زنده'),
             ),
           ])),
+          const SizedBox(height: 18),
+          _section('خوانایی و دسترس‌پذیری', 'برای متن واضح‌تر و استفاده راحت‌تر در صفحه‌های کوچک.'),
+          _card(child: Column(children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _highContrast,
+              onChanged: (v) => setState(() => _highContrast = v),
+              title: const Text('کنتراست بالا'),
+              subtitle: const Text('مرزبندی و خوانایی بیشتر نوشته‌ها'),
+            ),
+            const SizedBox(height: 4),
+            _label('اندازه نوشته', '${(_fontScale * 100).round()}٪'),
+            Slider(
+              value: _fontScale, min: .8, max: 1.3, divisions: 10,
+              onChanged: (v) => setState(() => _fontScale = v),
+            ),
+          ])),
+          const SizedBox(height: 18),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(
+              onPressed: _saving ? null : _reset,
+              icon: const Icon(Icons.restart_alt_rounded),
+              label: const Text('بازگشت به پیش‌فرض'),
+            )),
+            const SizedBox(width: 10),
+            Expanded(child: FilledButton.icon(
+              onPressed: _saving ? null : _save,
+              icon: const Icon(Icons.save_rounded),
+              label: const Text('ذخیره تغییرات'),
+            )),
+          ]),
           const SizedBox(height: 18),
           _section('پس‌زمینه‌های بیشتر', 'برای انتخاب عکس، انیمه، کهکشان، گربه و طرح‌های متحرک.'),
           OutlinedButton.icon(
