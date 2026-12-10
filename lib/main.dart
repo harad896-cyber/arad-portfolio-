@@ -7979,20 +7979,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
                       return Material(
                         color: unread
-                            ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .13 : .07), scheme.surface)
+                            ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .17 : .10), scheme.surface).withValues(alpha: dark ? .76 : .82)
                             : (isPinned
-                                ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .09 : .045), scheme.surface)
-                                : scheme.surface),
-                        elevation: 0,
-                        shadowColor: Colors.transparent,
-                        surfaceTintColor: Colors.transparent,
+                                ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .12 : .07), scheme.surface).withValues(alpha: dark ? .74 : .80)
+                                : scheme.surface.withValues(alpha: dark ? .68 : .76)),
+                        elevation: unread ? 2.5 : 1,
+                        shadowColor: scheme.primary.withValues(alpha: dark ? .18 : .10),
+                        surfaceTintColor: scheme.primary.withValues(alpha: .025),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(20),
                           side: BorderSide(
                             color: unread || isPinned
-                                ? scheme.primary.withValues(alpha: dark ? .65 : .42)
-                                : scheme.outlineVariant.withValues(alpha: dark ? .42 : .58),
-                            width: unread ? 1.35 : (isPinned ? 1.1 : .8),
+                                ? scheme.primary.withValues(alpha: dark ? .72 : .52)
+                                : scheme.outlineVariant.withValues(alpha: dark ? .50 : .64),
+                            width: unread ? 1.45 : (isPinned ? 1.2 : .9),
                           ),
                         ),
                         clipBehavior: Clip.antiAlias,
