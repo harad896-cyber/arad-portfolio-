@@ -1527,6 +1527,12 @@ class AppThemeController extends ChangeNotifier {
   Uint8List? backgroundImageBytes;
   bool backgroundEffects = true;
   String backgroundStyle = 'aurora';
+  String studioBubbleStyle = 'نرم';
+  String studioDensity = 'متعادل';
+  double studioGlass = .72;
+  bool studioMotion = true;
+  bool studioCompactHeader = false;
+  bool studioPreview = true;
   static const int _themeRevision = 8;
   int _loadGeneration = 0;
 
@@ -1582,6 +1588,12 @@ class AppThemeController extends ChangeNotifier {
     if (nextImageBytes == null) nextImagePath = null;
     final nextEffects = p.getBool('chat_background_effects_$key') ?? true;
     final nextStyle = p.getString('chat_background_style_$key') ?? 'aurora';
+    final nextBubbleStyle = p.getString('studio_bubble_$key') ?? 'نرم';
+    final nextDensity = p.getString('studio_density_$key') ?? 'متعادل';
+    final nextGlass = p.getDouble('studio_glass_$key') ?? .72;
+    final nextMotion = p.getBool('studio_motion_$key') ?? true;
+    final nextCompactHeader = p.getBool('studio_compact_header_$key') ?? false;
+    final nextPreview = p.getBool('studio_preview_$key') ?? true;
 
     if (generation != _loadGeneration || key != _scope) return;
     final changed = dark != nextDark ||
@@ -1590,7 +1602,10 @@ class AppThemeController extends ChangeNotifier {
         backgroundImagePath != nextImagePath ||
         !identical(backgroundImageBytes, nextImageBytes) ||
         backgroundEffects != nextEffects ||
-        backgroundStyle != nextStyle;
+        backgroundStyle != nextStyle ||
+        studioBubbleStyle != nextBubbleStyle || studioDensity != nextDensity ||
+        studioGlass != nextGlass || studioMotion != nextMotion ||
+        studioCompactHeader != nextCompactHeader || studioPreview != nextPreview;
     dark = nextDark;
     seed = nextSeed;
     backgroundSeed = nextBackgroundSeed;
@@ -1599,6 +1614,12 @@ class AppThemeController extends ChangeNotifier {
     backgroundImageBytes = nextImageBytes == null ? null : Uint8List.fromList(nextImageBytes);
     backgroundEffects = nextEffects;
     backgroundStyle = nextStyle;
+    studioBubbleStyle = nextBubbleStyle;
+    studioDensity = nextDensity;
+    studioGlass = nextGlass.clamp(.2, 1).toDouble();
+    studioMotion = nextMotion;
+    studioCompactHeader = nextCompactHeader;
+    studioPreview = nextPreview;
     if (changed) notifyListeners();
   }
   Future<void> setDark(bool value) async {
@@ -1654,6 +1675,17 @@ class AppThemeController extends ChangeNotifier {
     backgroundStyle = value;
     final p = await SharedPreferences.getInstance();
     await p.setString('chat_background_style_$_scope', value);
+    notifyListeners();
+  }
+  Future<void> setStudioOptions({String? bubbleStyle, String? density, double? glass, bool? motion, bool? compactHeader, bool? preview}) async {
+    final key = _scope;
+    final p = await SharedPreferences.getInstance();
+    if (bubbleStyle != null) { studioBubbleStyle = bubbleStyle; await p.setString('studio_bubble_$key', bubbleStyle); }
+    if (density != null) { studioDensity = density; await p.setString('studio_density_$key', density); }
+    if (glass != null) { studioGlass = glass.clamp(.2, 1).toDouble(); await p.setDouble('studio_glass_$key', studioGlass); }
+    if (motion != null) { studioMotion = motion; await p.setBool('studio_motion_$key', motion); }
+    if (compactHeader != null) { studioCompactHeader = compactHeader; await p.setBool('studio_compact_header_$key', compactHeader); }
+    if (preview != null) { studioPreview = preview; await p.setBool('studio_preview_$key', preview); }
     notifyListeners();
   }
   Future<void> setSeed(int value) async {
