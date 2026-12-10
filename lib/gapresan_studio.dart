@@ -26,6 +26,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
   bool _compactHeader = false;
   bool _showPreview = true;
   bool _saving = false;
+  String _presetFilter = 'همه';
 
   @override
   void initState() {
@@ -122,39 +123,97 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
           ),
           const SizedBox(height: 22),
           _section('قالب‌های آماده', 'با یک انتخاب، رنگ و حالت روشن یا تاریک برنامه تغییر می‌کند.'),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _presets.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 2.25),
-            itemBuilder: (context, index) {
-              final item = _presets[index];
-              final selected = appTheme.seed == item.accent && appTheme.dark == item.dark;
-              return Material(
-                color: Color(item.accent).withValues(alpha: .15),
-                borderRadius: BorderRadius.circular(17),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(17),
-                  onTap: () => _apply(item),
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(17),
-                      border: Border.all(color: selected ? Color(item.accent) : scheme.outlineVariant,
-                        width: selected ? 2 : 1),
-                    ),
-                    child: Row(children: [
-                      Icon(item.icon, color: Color(item.accent)),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(item.name, style: const TextStyle(fontWeight: FontWeight.w800))),
-                      if (selected) Icon(Icons.check_circle, color: Color(item.accent), size: 18),
-                    ]),
-                  ),
-                ),
-              );
-            },
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: 'همه', label: Text('همه')),
+              ButtonSegment(value: 'روشن', label: Text('روشن')),
+              ButtonSegment(value: 'تیره', label: Text('تیره')),
+            ],
+            selected: {_presetFilter},
+            onSelectionChanged: (value) => setState(() => _presetFilter = value.first),
           ),
+          const SizedBox(height: 12),
+          LayoutBuilder(builder: (context, constraints) {
+            final visiblePresets = _presets.where((preset) =>
+              _presetFilter == 'همه' ||
+              (_presetFilter == 'تیره' && preset.dark) ||
+              (_presetFilter == 'روشن' && !preset.dark)).toList();
+            final columns = constraints.maxWidth < 360 ? 1 : 2;
+            return GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: visiblePresets.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+                childAspectRatio: columns == 1 ? 2.7 : 1.55,
+              ),
+              itemBuilder: (context, index) {
+                final item = visiblePresets[index];
+                final selected = appTheme.seed == item.accent && appTheme.dark == item.dark;
+                final accent = Color(item.accent);
+                return Material(
+                  color: scheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(18),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => _apply(item),
+                    child: Container(
+                      padding: const EdgeInsets.all(13),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: selected ? accent : scheme.outlineVariant,
+                          width: selected ? 2 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(children: [
+                            Container(
+                              width: 38, height: 38,
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: .16),
+                                borderRadius: BorderRadius.circular(13),
+                              ),
+                              child: Icon(item.icon, color: accent, size: 21),
+                            ),
+                            const Spacer(),
+                            if (selected) Icon(Icons.check_circle_rounded, color: accent, size: 21),
+                          ]),
+                          Row(children: [
+                            Expanded(child: Text(item.name,
+                              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13))),
+                            Text(item.dark ? 'تیره' : 'روشن',
+                              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11)),
+                          ]),
+                          Row(children: [
+                            for (final shade in [
+                              accent,
+                              Color.lerp(accent, scheme.surface, .35)!,
+                              item.dark ? const Color(0xFF171C24) : const Color(0xFFF4F6F8),
+                            ])
+                              Container(
+                                width: 22, height: 6,
+                                margin: const EdgeInsetsDirectional.only(end: 5),
+                                decoration: BoxDecoration(
+                                  color: shade,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                          ]),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          }),
           const SizedBox(height: 22),
           _section('ویرایش نوشته و حباب پیام', 'تنظیمات دلخواه برای خوانایی و شکل گفتگو.'),
           _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
