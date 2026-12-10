@@ -6706,7 +6706,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // them with an RPC or creator-based fallback.
       final conversationResponse = await supabase
           .from('conversations')
-          .select('id,type,title,username,avatar_url,description,is_public,created_at')
+          .select('id,type,title,username,avatar_url,description,is_public,created_by,created_at')
           .inFilter('id', conversationIds)
           .timeout(const Duration(seconds: 10));
       final conversationRows = List<Map<String, dynamic>>.from(conversationResponse);
@@ -7051,6 +7051,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       showMsg(context, archived ? 'گفتگو از آرشیو خارج شد.' : 'گفتگو به آرشیو منتقل شد.');
     } catch(e) {
       if(mounted) showMsg(context, 'تغییر وضعیت آرشیو ناموفق بود: '+_friendlyError(e.toString()));
+    }
+  }
+
+  Future<void> _leaveGroupFromChatList(Map<String, dynamic> chat) async {
+    final id = chat['id']?.toString() ?? '';
+    final title = chat['title']?.toString() ?? 'گروه';
+    if (id.isEmpty || chat['type'] != 'group') return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('خروج از گروه'),
+        content: Text('از گروه «$title» خارج می‌شوید؟ این کار فقط عضویت حساب شما را حذف می‌کند.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('انصراف')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(dialog).colorScheme.error),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('خروج از گروه'),
+          ),
+        ],
+      ),
+    ) ?? false;
+    if (!confirmed || !mounted) return;
+    try {
+      await supabase.rpc('leave_conversation', params: {'p_conversation_id': id});
+      if (!mounted) return;
+      setState(() => chats.removeWhere((item) => item['id']?.toString() == id));
+      showMsg(context, 'از گروه خارج شدید.');
+      unawaited(load());
+    } catch (error) {
+      if (mounted) showMsg(context, 'خروج از گروه انجام نشد: ${_friendlyError(error.toString())}');
     }
   }
 
@@ -8084,6 +8115,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   if (action == 'unread') _toggleManualUnread(c);
                                   if (action == 'pin') _togglePin(c);
                                   if (action == 'mute') _toggleMute(c);
+                                  if (action == 'leave') _leaveGroupFromChatList(c);
                                 },
                                 itemBuilder: (_) => [
                                   PopupMenuItem(value: 'open', child: Text(trUi('باز کردن گفتگو'))),
@@ -8092,6 +8124,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   PopupMenuItem(value: 'pin', child: Text(isPinned ? 'برداشتن سنجاق' : 'سنجاق کردن گفتگو')),
                                   PopupMenuItem(value: 'mute', child: Text(muted ? 'فعال کردن اعلان‌ها' : 'بی‌صدا کردن اعلان‌ها')),
                                   PopupMenuItem(value: 'archive', child: Text(archived ? 'خارج کردن از آرشیو' : 'آرشیو گفتگو')),
+                                  if (type == 'group' &&
+                                      (c['created_by']?.toString() ?? '').isNotEmpty &&
+                                      c['created_by']?.toString() != supabase.auth.currentUser?.id)
+                                    PopupMenuItem(
+                                      value: 'leave',
+                                      child: ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: Icon(Icons.logout_rounded, color: scheme.error),
+                                        title: Text('خروج از گروه', style: TextStyle(color: scheme.error)),
+                                      ),
+                                    ),
                                 ],
                               ),
                             ]),
