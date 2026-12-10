@@ -150,9 +150,9 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         profiles = {for (final p in ps) p['id'].toString(): p};
         owner = access.role == 'owner';
         admin = access.isManager;
-        canAddMembers = access.isManager || access.can('add_members');
-        canRemoveMembers = access.isManager || access.can('remove_members') || ms.any((m) => m['added_by']?.toString() == db.auth.currentUser?.id);
-        canEditGroup = access.isManager;
+        canAddMembers = owner || access.can('add_members');
+        canRemoveMembers = owner || access.can('remove_members') || ms.any((m) => m['added_by']?.toString() == db.auth.currentUser?.id);
+        canEditGroup = owner || access.can('edit_group_info');
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
         canCreateInvite = access.can('create_invite_link');
@@ -1087,11 +1087,11 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         owner = access.role == 'owner';
         // Only owner/admin roles see or enter group-wide settings.
         admin = access.isManager;
-        canAddMembers = access.isManager || access.can('add_members');
-        canRemoveMembers = access.isManager || access.can('remove_members');
-        canDeleteMessages = access.isManager || access.can('delete_messages');
-        canEditGroup = access.isManager;
-        canChangeGroupRules = access.isManager;
+        canAddMembers = owner || access.can('add_members');
+        canRemoveMembers = owner || access.can('remove_members');
+        canDeleteMessages = owner || access.can('delete_messages');
+        canEditGroup = owner || access.can('edit_group_info');
+        canChangeGroupRules = owner || access.can('edit_group_info');
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
         canCreateInvite = access.can('create_invite_link');
