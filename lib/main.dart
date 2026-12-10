@@ -5356,32 +5356,21 @@ class _LoginPageState extends State<LoginPage>{
                           Container(
                             width: 88, height: 88,
                             decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: const LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [Color(0xFF55E6B0), Color(0xFF12A878), Color(0xFF087A69)],
-                              ),
-                              border: Border.all(color: Colors.white.withValues(alpha: .72), width: 2),
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: Colors.white.withValues(alpha: .68), width: 1.5),
                               boxShadow: [
-                                BoxShadow(color: const Color(0xFF35D6A0).withValues(alpha: .36), blurRadius: 30, spreadRadius: 2),
-                                BoxShadow(color: Colors.black.withValues(alpha: .18), blurRadius: 18, offset: const Offset(0, 9)),
+                                BoxShadow(color: scheme.primary.withValues(alpha: .28), blurRadius: 24),
+                                BoxShadow(color: Colors.black.withValues(alpha: .16), blurRadius: 14, offset: const Offset(0, 7)),
                               ],
                             ),
-                            child: Stack(alignment: Alignment.center, children: [
-                              const Icon(Icons.forum_rounded, size: 49, color: Colors.white),
-                              Positioned(
-                                right: 13, bottom: 14,
-                                child: Container(
-                                  width: 13, height: 13,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFB9FFE0),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: const Color(0xFF087A69), width: 2),
-                                  ),
-                                ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(22),
+                              child: Image.asset(
+                                'assets/app_icon.jpg',
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => const Icon(Icons.forum_rounded, size: 48, color: Colors.white),
                               ),
-                            ]),
+                            ),
                           ),
                           const SizedBox(height: 15),
                           const Text('گپ‌رسان', textAlign: TextAlign.center,
@@ -5483,22 +5472,6 @@ class _LoginPageState extends State<LoginPage>{
                               label: Text(trUi('ورود یا ثبت‌نام با شماره موبایل')),
                             ),
                           ),
-
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            Row(children: [
-                              const Expanded(child: Divider()),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 12),
-                                child: Text(trUi('یا'), style: const TextStyle(color: Color(0xFF718096), fontWeight: FontWeight.w600)),
-                              ),
-                              const Expanded(child: Divider()),
-                            ]),
-                            const SizedBox(height: 10),
-                          ],
                           const SizedBox(height: 8),
                           TextButton(onPressed: busy ? null : () => setState(() => signup = !signup),
                             child: Text(signup ? trUi('حساب دارم؛ ورود') : trUi('حساب ندارم؛ ثبت‌نام'))),
