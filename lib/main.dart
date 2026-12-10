@@ -8697,7 +8697,7 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
     }
   }
 
-  Future<void> _openChat() async {  Future<void> _openChat() async {
+  Future<void> _openChat() async {
     if (isBlocked) {
       showMsg(context, 'برای گفتگو، ابتدا مسدودی این کاربر را بردارید.');
       return;
