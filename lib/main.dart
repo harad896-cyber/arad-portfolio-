@@ -16881,6 +16881,26 @@ class _ChatPageState extends State<ChatPage> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final displayItems = _displayTimelineItems;
+    // Build stable timeline keys once per frame. The previous callback scanned
+    // every row and recreated candidate keys for each lookup, which became
+    // expensive when Flutter reconciled a long conversation after new messages.
+    final timelineKeys = List<Key>.generate(displayItems.length, (index) {
+      final item = displayItems[index];
+      final messageId = item['id']?.toString();
+      if (item['__kind'] == 'message' &&
+          messageId != null &&
+          messageId == widget.targetMessageId) {
+        return _messageKeys.putIfAbsent(messageId, () => GlobalKey());
+      }
+      return ValueKey<String>(
+        '${item['__kind']}:${item['id'] ?? item['system_action'] ?? item['label'] ?? ''}:'
+        '${item['created_at'] ?? index}:${item['actor_id'] ?? ''}:${item['target_user_id'] ?? ''}',
+      );
+    }, growable: false);
+    final timelineIndexByKey = <Key, int>{
+      for (var index = 0; index < timelineKeys.length; index++)
+        timelineKeys[index]: index,
+    };
     final showConversationQuickBar =
         (_chatType == 'group' || _chatType == 'channel') &&
         _conversationAccess != null;
@@ -17246,22 +17266,7 @@ class _ChatPageState extends State<ChatPage> {
                           children: [
                             ListView.builder(
                           controller: _messagesScroll,
-                          findChildIndexCallback: (key) {
-                            for (var index = 0; index < displayItems.length; index++) {
-                              final item = displayItems[index];
-                              final messageId = item['id']?.toString();
-                              final candidateKey = item['__kind'] == 'message' &&
-                                      messageId != null &&
-                                      messageId == widget.targetMessageId
-                                  ? _messageKeys.putIfAbsent(messageId, () => GlobalKey())
-                                  : ValueKey<String>(
-                                      '${item['__kind']}:${item['id'] ?? item['system_action'] ?? item['label'] ?? ''}:'
-                                      '${item['created_at'] ?? index}:${item['actor_id'] ?? ''}:${item['target_user_id'] ?? ''}',
-                                    );
-                              if (candidateKey == key) return index;
-                            }
-                            return null;
-                          },
+                          findChildIndexCallback: (key) => timelineIndexByKey[key],
                           // Keep child identity stable when older messages are
                           // prepended; otherwise Flutter may recycle visible rows.
                           physics: const BouncingScrollPhysics(
@@ -17287,23 +17292,9 @@ class _ChatPageState extends State<ChatPage> {
                                 : item['__kind'] == 'system'
                                     ? _systemTimelineTile(item)
                                     : item['__kind'] == 'call' ? _callHistoryTile(item) : _glassMessageBubble(item, previousTimelineItem: i > 0 ? displayItems[i - 1] : null);
-                            final messageId = item['id']?.toString();
-                            // Every timeline row keeps its own identity. The old
-                            // implementation moved one GlobalKey onto whichever
-                            // row happened to be last; when a new event arrived,
-                            // Flutter detached/recreated the previous last row and
-                            // could visibly jump the scroll position.
-                            // Only the explicitly requested deep-link target needs a
-                            // GlobalKey. ValueKeys are cheaper for the thousands of
-                            // ordinary timeline rows in a long conversation.
-                            final Key itemKey = item['__kind'] == 'message' &&
-                                    messageId != null &&
-                                    messageId == widget.targetMessageId
-                                ? _messageKeys.putIfAbsent(messageId, () => GlobalKey())
-                                : ValueKey<String>(
-                                    '${item['__kind']}:${item['id'] ?? item['system_action'] ?? item['label'] ?? ''}:'
-                                    '${item['created_at'] ?? i}:${item['actor_id'] ?? ''}:${item['target_user_id'] ?? ''}',
-                                  );
+                            // Reuse the exact key instance used by the index map
+                            // so list reconciliation stays O(1) per row lookup.
+                            final Key itemKey = timelineKeys[i];
                             // Isolate each timeline row's paint work so reactions,
                             // media progress and bubble animations don't repaint siblings.
                             return KeyedSubtree(
