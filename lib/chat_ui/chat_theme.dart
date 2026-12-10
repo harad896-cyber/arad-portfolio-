@@ -7,24 +7,24 @@ class GapResanChatTheme {
 
   static Color outgoingBubble(ColorScheme scheme, bool dark) =>
       Color.lerp(scheme.primary, scheme.tertiary, .08)!
-          .withValues(alpha: dark ? .78 : .86);
+          .withValues(alpha: dark ? .74 : .82);
 
   static Color incomingBubble(ColorScheme scheme, bool dark) =>
       (dark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLow)
-          .withValues(alpha: dark ? .56 : .70);
+          .withValues(alpha: dark ? .48 : .62);
 
   static Color headerSurface(ColorScheme scheme, bool dark) =>
-      scheme.surface.withValues(alpha: dark ? .70 : .78);
+      scheme.surface.withValues(alpha: dark ? .66 : .74);
 
   static Color composerSurface(ColorScheme scheme, bool dark) =>
       Color.lerp(
         scheme.surface,
         scheme.primaryContainer,
         dark ? .18 : .10,
-      )!.withValues(alpha: dark ? .62 : .72);
+      )!.withValues(alpha: dark ? .54 : .66);
 
   static Color composerBorder(ColorScheme scheme, bool dark) =>
-      scheme.primary.withValues(alpha: dark ? .38 : .26);
+      scheme.primary.withValues(alpha: dark ? .34 : .22);
 
   static BorderRadius bubbleRadius(bool mine, {bool grouped = false}) =>
       BorderRadius.only(
@@ -42,15 +42,15 @@ class GapResanChatTheme {
       [
         BoxShadow(
           color: (mine ? bubble : Colors.black)
-              .withValues(alpha: dark ? .20 : .065),
-          blurRadius: mine ? 11 : 8,
+              .withValues(alpha: dark ? .17 : .055),
+          blurRadius: mine ? 14 : 10,
           spreadRadius: -5,
           offset: const Offset(0, 3),
         ),
         if (!mine)
           BoxShadow(
             color: Colors.white.withValues(alpha: dark ? .025 : .48),
-            blurRadius: 1,
+            blurRadius: 2,
             offset: const Offset(0, -1),
           ),
       ];
