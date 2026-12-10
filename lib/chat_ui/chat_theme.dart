@@ -36,10 +36,10 @@ class GapResanChatTheme {
 
   static BorderRadius bubbleRadius(bool mine, {bool grouped = false}) =>
       BorderRadius.only(
-        topLeft: Radius.circular(!mine && grouped ? 10 : 22),
-        topRight: Radius.circular(mine && grouped ? 10 : 22),
-        bottomLeft: Radius.circular(mine ? 22 : 7),
-        bottomRight: Radius.circular(mine ? 7 : 22),
+        topLeft: Radius.circular(!mine && grouped ? 8 : 23),
+        topRight: Radius.circular(mine && grouped ? 8 : 23),
+        bottomLeft: Radius.circular(mine ? 23 : 8),
+        bottomRight: Radius.circular(mine ? 8 : 23),
       );
 
   static List<BoxShadow> bubbleShadows({
