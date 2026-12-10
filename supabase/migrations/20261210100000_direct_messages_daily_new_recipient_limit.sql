@@ -106,9 +106,9 @@ begin
   -- A recipient is "new" only when this sender's first-ever conversation
   -- message to that peer is being sent today. A peer who wrote first is
   -- already an established conversation and does not consume quota.
-  select count(*)::integer into v_new_recipients
+  select count(distinct peer_user_id)::integer into v_new_recipients
   from (
-    select c.id
+    select c.id, peer.user_id as peer_user_id
     from public.conversations c
     join public.conversation_members mine
       on mine.conversation_id=c.id and mine.user_id=v_uid
