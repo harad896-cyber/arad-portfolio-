@@ -188,6 +188,9 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
 
+      - name: Generate Gapresan launcher icon
+        run: dart run flutter_launcher_icons
+
       - name: Configure stable Android release signing
         id: android_signing
         shell: bash
