@@ -7432,6 +7432,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           _contactsFuture = null;
         }
         _observedAuthUserId = nextUserId;
+        unawaited(_preloadContacts());
         _bindIncomingCallChannel();
         unawaited(_pollIncomingCalls());
         unawaited(load());
@@ -8317,6 +8318,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         },
       )),
     ]);
+  }
+
+  Future<void> _preloadContacts() async {
+    if (supabase.auth.currentUser == null) return;
+    _contactsFuture ??= _loadContacts();
+    try {
+      await _contactsFuture;
+    } catch (error) {
+      // The contacts screen can retry on demand; never block home rendering.
+      debugPrint('Background contacts prefetch deferred: $error');
+    }
   }
 
   Future<List<Map<String,dynamic>>> _loadContacts() async {
