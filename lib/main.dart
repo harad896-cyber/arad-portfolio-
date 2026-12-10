@@ -11675,13 +11675,9 @@ class _ChatPageState extends State<ChatPage> {
     if (access == null) return false;
     if (_isConversationManager) return true;
 
-    // Channel publishing is role-based, never inferred from two-way comments.
-    if (_chatType == 'channel') {
-      if (access.role != 'publisher') return false;
-      return access.can('send_messages') ||
-          access.can('send_media') ||
-          access.can('send_stickers_gifs');
-    }
+    // Channels are broadcast-only for subscribers and publishers.
+    // Only the channel owner and admins may publish any content.
+    if (_chatType == 'channel') return false;
 
     return !_groupOnlyAdminsCanPost &&
         (access.can('send_messages') || access.can('send_media') ||
@@ -11695,9 +11691,9 @@ class _ChatPageState extends State<ChatPage> {
     if (access == null) return false;
     if (_isConversationManager) return true;
 
-    if (_chatType == 'channel') {
-      return access.role == 'publisher' && access.can('send_messages');
-    }
+    // No publisher/subscriber can send channel posts; owner/admin are
+    // handled by _isConversationManager above.
+    if (_chatType == 'channel') return false;
     if (_groupOnlyAdminsCanPost) return false;
     return access.can('send_messages');
   }
@@ -11709,9 +11705,7 @@ class _ChatPageState extends State<ChatPage> {
     if (access == null) return false;
     if (_isConversationManager) return true;
 
-    if (_chatType == 'channel') {
-      return access.role == 'publisher' && access.can('send_media');
-    }
+    if (_chatType == 'channel') return false;
     if (_groupOnlyAdminsCanPost) return false;
     return access.can('send_media');
   }
@@ -11723,9 +11717,7 @@ class _ChatPageState extends State<ChatPage> {
     if (access == null) return false;
     if (_isConversationManager) return true;
 
-    if (_chatType == 'channel') {
-      return access.role == 'publisher' && access.can('send_media');
-    }
+    if (_chatType == 'channel') return false;
     if (_groupOnlyAdminsCanPost) return false;
     return access.can('send_stickers_gifs');
   }
