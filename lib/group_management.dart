@@ -2062,6 +2062,14 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 if (admin)
                   SwitchListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    title: const Text('تأیید درخواست عضویت'),
+                    subtitle: const Text('پیوستن افراد جدید پس از تأیید مالک یا مدیر انجام شود.'),
+                    value: g['join_approval'] == true,
+                    onChanged: canChangeGroupRules && !busy ? (v) => updateSettings(approval: v) : null,
+                  ),
+                if (admin)
+                  SwitchListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                     title: const Text('افزودن اعضا توسط اعضا'),
                     value: g['only_admins_can_add'] != true,
                     onChanged: canChangeGroupRules && !busy ? (v) => updateSettings(adminsAdd: !v) : null,
@@ -2132,6 +2140,18 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 subtitle: Text(g['is_public'] == true ? 'عمومی' : 'خصوصی'),
                 trailing: const Icon(Icons.chevron_left_rounded),
                 onTap: busy ? null : () => changePublicVisibility(g['is_public'] != true),
+              ),
+            ),
+          ],
+          if (admin) ...[
+            const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.timer_outlined),
+                title: const Text('حذف خودکار پیام‌ها'),
+                subtitle: Text(autoDeleteLabel((g['auto_delete_seconds'] as num?)?.toInt() ?? 0)),
+                trailing: const Icon(Icons.chevron_left_rounded),
+                onTap: busy ? null : chooseAutoDelete,
               ),
             ),
           ],
