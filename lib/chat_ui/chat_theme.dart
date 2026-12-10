@@ -5,30 +5,31 @@ class GapResanChatTheme {
   GapResanChatTheme._();
 
   static Color outgoingBubble(ColorScheme scheme, bool dark) =>
-      Color.lerp(scheme.primary, scheme.tertiary, .10)!
-          .withValues(alpha: dark ? .88 : .94);
+      Color.lerp(scheme.primary, scheme.secondary, .08)!
+          .withValues(alpha: dark ? .90 : .96);
 
   static Color incomingBubble(ColorScheme scheme, bool dark) =>
-      (dark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLow)
-          .withValues(alpha: dark ? .76 : .90);
+      (dark ? const Color(0xFF1A2A3E) : const Color(0xFFF0F4FA))
+          .withValues(alpha: dark ? .94 : .98);
 
   static Color headerSurface(ColorScheme scheme, bool dark) =>
-      scheme.surface.withValues(alpha: dark ? .84 : .92);
+      (dark ? const Color(0xEE101D2D) : const Color(0xF5FFFFFF))
+          .withValues(alpha: dark ? .96 : .98);
 
   static Color composerSurface(ColorScheme scheme, bool dark) =>
       Color.lerp(
-        scheme.surface,
+        dark ? const Color(0xFF14243A) : const Color(0xFFFFFFFF),
         scheme.primaryContainer,
-        dark ? .35 : .28,
-      )!.withValues(alpha: dark ? .78 : .88);
+        dark ? .18 : .12,
+      )!.withValues(alpha: dark ? .96 : .98);
 
   static Color composerBorder(ColorScheme scheme, bool dark) =>
-      scheme.primary.withValues(alpha: dark ? .54 : .42);
+      scheme.primary.withValues(alpha: dark ? .30 : .22);
 
   static Color bubbleBorder(ColorScheme scheme, bool mine, bool dark) =>
       mine
-          ? Colors.white.withValues(alpha: dark ? .24 : .52)
-          : scheme.primary.withValues(alpha: dark ? .34 : .28);
+          ? Colors.white.withValues(alpha: dark ? .16 : .44)
+          : scheme.primary.withValues(alpha: dark ? .20 : .16);
 
   static BorderRadius bubbleRadius(bool mine, {bool grouped = false}) =>
       BorderRadius.only(
@@ -47,12 +48,12 @@ class GapResanChatTheme {
         BoxShadow(
           color: (mine ? bubble : Colors.black)
               .withValues(alpha: dark ? .20 : .075),
-          blurRadius: mine ? 18 : 13,
+          blurRadius: mine ? 14 : 10,
           spreadRadius: -5,
           offset: const Offset(0, 4),
         ),
         BoxShadow(
-          color: Colors.white.withValues(alpha: dark ? .055 : .58),
+          color: Colors.white.withValues(alpha: dark ? .045 : .48),
           blurRadius: 3,
           offset: const Offset(0, -1),
         ),
