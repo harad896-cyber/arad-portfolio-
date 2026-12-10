@@ -44,7 +44,7 @@ void main() {
       expect(ProfileValidation.validate(
         displayName: 'آراد',
         username: '',
-        bio: 'ب' * 71,
+        bio: List.filled(71, 'ب').join(),
         profileStatus: '',
         statusEmoji: '',
         nameEmoji: '',
