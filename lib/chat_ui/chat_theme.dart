@@ -1,60 +1,62 @@
 import 'package:flutter/material.dart';
 
-/// Shared frosted-glass visual tokens for GapResan conversations.
+/// Shared, lightweight glass tokens for GapResan conversations.
+/// Fixed surfaces use opaque colors for legibility; blur is reserved for
+/// stationary chrome so scrolling message bubbles stay inexpensive.
 class GapResanChatTheme {
   GapResanChatTheme._();
 
+  static const Color _teal = Color(0xFF168C87);
+  static const Color _darkOutgoing = Color(0xFF176B65);
+  static const Color _lightOutgoing = Color(0xFFD9F3EC);
+
   static Color outgoingBubble(ColorScheme scheme, bool dark) =>
-      Color.lerp(scheme.primary, scheme.secondary, .08)!
-          .withValues(alpha: dark ? .90 : .96);
+      (dark ? _darkOutgoing : _lightOutgoing)
+          .withValues(alpha: dark ? .96 : .99);
 
   static Color incomingBubble(ColorScheme scheme, bool dark) =>
-      (dark ? const Color(0xFF1A2A3E) : const Color(0xFFF0F4FA))
-          .withValues(alpha: dark ? .94 : .98);
+      (dark ? const Color(0xFF1A3035) : const Color(0xFFFBFDFC))
+          .withValues(alpha: dark ? .97 : .99);
 
   static Color headerSurface(ColorScheme scheme, bool dark) =>
-      (dark ? const Color(0xEE101D2D) : const Color(0xF5FFFFFF))
-          .withValues(alpha: dark ? .96 : .98);
+      (dark ? const Color(0xF510252A) : const Color(0xF7F8FCFA));
 
   static Color composerSurface(ColorScheme scheme, bool dark) =>
-      Color.lerp(
-        dark ? const Color(0xFF14243A) : const Color(0xFFFFFFFF),
-        scheme.primaryContainer,
-        dark ? .18 : .12,
-      )!.withValues(alpha: dark ? .96 : .98);
+      (dark ? const Color(0xF51A3035) : const Color(0xF7FFFFFF));
 
   static Color composerBorder(ColorScheme scheme, bool dark) =>
-      scheme.primary.withValues(alpha: dark ? .30 : .22);
+      _teal.withValues(alpha: dark ? .34 : .24);
 
   static Color bubbleBorder(ColorScheme scheme, bool mine, bool dark) =>
       mine
-          ? Colors.white.withValues(alpha: dark ? .16 : .44)
-          : scheme.primary.withValues(alpha: dark ? .20 : .16);
+          ? (dark ? const Color(0xFF8BE0D5) : const Color(0xFF58B8A7))
+              .withValues(alpha: dark ? .25 : .38)
+          : (dark ? const Color(0xFF9AB8B2) : const Color(0xFFB8D0CA))
+              .withValues(alpha: dark ? .20 : .55);
 
   static BorderRadius bubbleRadius(bool mine, {bool grouped = false}) =>
       BorderRadius.only(
-        topLeft: Radius.circular(!mine && grouped ? 10 : 23),
-        topRight: Radius.circular(mine && grouped ? 10 : 23),
-        bottomLeft: Radius.circular(mine ? 23 : 8),
-        bottomRight: Radius.circular(mine ? 8 : 23),
+        topLeft: Radius.circular(!mine && grouped ? 10 : 22),
+        topRight: Radius.circular(mine && grouped ? 10 : 22),
+        bottomLeft: Radius.circular(mine ? 22 : 7),
+        bottomRight: Radius.circular(mine ? 7 : 22),
       );
 
   static List<BoxShadow> bubbleShadows({
     required bool mine,
     required bool dark,
     required Color bubble,
-  }) =>
-      [
+  }) => [
         BoxShadow(
           color: (mine ? bubble : Colors.black)
-              .withValues(alpha: dark ? .20 : .075),
-          blurRadius: mine ? 14 : 10,
+              .withValues(alpha: dark ? .17 : .055),
+          blurRadius: mine ? 10 : 7,
           spreadRadius: -5,
-          offset: const Offset(0, 4),
+          offset: const Offset(0, 3),
         ),
         BoxShadow(
-          color: Colors.white.withValues(alpha: dark ? .045 : .48),
-          blurRadius: 3,
+          color: Colors.white.withValues(alpha: dark ? .035 : .62),
+          blurRadius: 2,
           offset: const Offset(0, -1),
         ),
       ];
@@ -97,7 +99,7 @@ class _ChatCatCompanionState extends State<ChatCatCompanion>
         height: 28,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: const Color(0xFFFFE2EE),
+          color: const Color(0xFFFFEAF1),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: const Color(0xFFE9A9C3).withValues(alpha: .8)),
           boxShadow: const [
