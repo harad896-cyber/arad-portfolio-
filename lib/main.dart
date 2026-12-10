@@ -14526,11 +14526,31 @@ class _ChatPageState extends State<ChatPage> {
     controller.dispose();
     if (value == null || value.isEmpty || value == (message['body']?.toString() ?? '')) return;
     try {
+      final editedAt = DateTime.now().toUtc().toIso8601String();
       await supabase.from('messages').update({
         'body': value,
-        'edited_at': DateTime.now().toUtc().toIso8601String(),
+        'edited_at': editedAt,
       }).eq('id', message['id']).eq('sender_id', supabase.auth.currentUser!.id);
-      await load();
+
+      // Update only the edited row locally. Reloading the whole conversation
+      // after a simple text edit caused avoidable network work and could disturb
+      // the reader's scroll position in long chats.
+      final editedId = message['id']?.toString();
+      if (editedId != null && mounted) {
+        setState(() {
+          messages = messages.map((item) =>
+            '${item['id']}' == editedId
+                ? <String, dynamic>{...item, 'body': value, 'edited_at': editedAt}
+                : item,
+          ).toList(growable: false);
+          timelineItems = timelineItems.map((item) =>
+            '${item['id']}' == editedId
+                ? <String, dynamic>{...item, 'body': value, 'edited_at': editedAt}
+                : item,
+          ).toList(growable: false);
+        });
+        unawaited(_saveCachedChat(messages));
+      }
     } catch (e) {
       if (mounted) showMsg(context, 'ویرایش پیام ناموفق بود: $e');
     }
