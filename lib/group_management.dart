@@ -88,85 +88,86 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       // Never infer add/edit rights from legacy UI flags or a partial member row.
       // Load only the data required to render the group profile immediately.
       // Audit, restrictions and shared media are secondary and load afterwards.
+      final conversationId = widget.conversationId;
       final initialReads = await Future.wait<dynamic>([
         db.from('conversations')
             .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds,group_protect_content,group_hide_members')
-            .eq('id', widget.conversationId)
+            .eq('id', conversationId)
             .single(),
-        db.from('conversation_members')
-            .select('user_id,role,joined_at,added_by')
-            .eq('conversation_id', widget.conversationId)
-            .order('joined_at'),
-        ConversationSecurityService(db).loadAccess(widget.conversationId),
+        ConversationSecurityService(db).loadAccess(conversationId),
       ]);
 
+      if (!mounted || widget.conversationId != conversationId) return;
       final g = Map<String, dynamic>.from(initialReads[0] as Map);
-      if (g['type']?.toString() != 'group') {
+      if (g['type']?.toString() != 'group' || g['id']?.toString() != conversationId) {
         throw Exception('این شناسه مربوط به گروه نیست؛ برای کانال از مدیریت کانال استفاده کنید.');
       }
-      final ms = List<Map<String, dynamic>>.from(initialReads[1] as List);
-      final access = initialReads[2] as ConversationAccess;
-      final events = <Map<String, dynamic>>[];
-      final restrictions = <Map<String, dynamic>>[];
+      final access = initialReads[1] as ConversationAccess;
 
-      final ids = ms.map((m) => m['user_id'].toString()).toSet();
-      for (final event in events) {
-        if (event['actor_id'] != null) ids.add(event['actor_id'].toString());
-        if (event['target_user_id'] != null) ids.add(event['target_user_id'].toString());
-      }
-      final idList = ids.toList();
-      List<Map<String, dynamic>> ps = [];
-      if (idList.isNotEmpty) {
-        try {
-          ps = List<Map<String, dynamic>>.from(
-            await db.from('profiles')
-                .select('id,display_name,username,avatar_url,is_verified,is_online,last_seen')
-                .inFilter('id', idList),
-          );
-        } catch (_) {
-          try {
-            ps = List<Map<String, dynamic>>.from(
-              await db.from('profiles')
-                  .select('id,display_name,username,avatar_url')
-                  .inFilter('id', idList),
-            );
-          } catch (_) {
-            ps = [];
-          }
-        }
-      }
-
-      if (!mounted) return;
       setState(() {
         group = g;
-        members = ms;
+        members = [];
         sharedItems = [];
         sharedAttachments = {};
-        auditEvents = events;
+        auditEvents = [];
         loadError = null;
-        final memberIds = ms.map((m) => m['user_id'].toString()).toSet();
-        onlineCount = ps.where((p) =>
-            memberIds.contains(p['id'].toString()) && p['is_online'] == true).length;
-        profiles = {for (final p in ps) p['id'].toString(): p};
+        onlineCount = 0;
+        profiles = {};
         owner = access.role == 'owner';
         admin = access.isManager;
         canAddMembers = owner || access.can('add_members');
-        canRemoveMembers = owner || access.can('remove_members') || ms.any((m) => m['added_by']?.toString() == db.auth.currentUser?.id);
+        canRemoveMembers = owner || access.can('remove_members');
         canEditGroup = owner || access.can('edit_group_info');
-        canMuteMembers = access.can('mute_members');
-        canApproveJoin = access.can('approve_join');
-        canCreateInvite = access.can('create_invite_link');
-        canRevokeInvite = access.can('revoke_invite_link');
-        memberRestrictions = {for (final r in restrictions) r['user_id'].toString(): r};
+        canMuteMembers = owner || access.can('mute_members');
+        canApproveJoin = owner || access.can('approve_join');
+        canCreateInvite = owner || access.can('create_invite_link');
+        canRevokeInvite = owner || access.can('revoke_invite_link');
+        memberRestrictions = {};
         loading = false;
       });
-      // Secondary panels must never delay opening the group for any conversation.
-      _loadSecondaryGroupData();
+      // Render the group header and controls as soon as the group + role are
+      // known. Member profiles, audit history and shared media hydrate later.
+      unawaited(_loadGroupMembersAndProfiles(conversationId));
+      unawaited(_loadSecondaryGroupData());
     } catch (e) {
       if (mounted) {
         setState(() { loading = false; loadError = e.toString(); });
         toast('پروفایل گروه بارگذاری نشد؛ اتصال یا دسترسی گروه را بررسی کنید.');
       }
+    }
+  }
+
+  Future<void> _loadGroupMembersAndProfiles(String conversationId) async {
+    try {
+      final rows = await db.from('conversation_members')
+          .select('user_id,role,joined_at,added_by')
+          .eq('conversation_id', conversationId)
+          .order('joined_at');
+      final loadedMembers = List<Map<String, dynamic>>.from(rows);
+      final ids = loadedMembers.map((m) => m['user_id'].toString()).toSet().toList();
+      List<Map<String, dynamic>> loadedProfiles = [];
+      if (ids.isNotEmpty) {
+        try {
+          loadedProfiles = List<Map<String, dynamic>>.from(await db.from('profiles')
+              .select('id,display_name,username,avatar_url,is_verified,is_online,last_seen')
+              .inFilter('id', ids));
+        } catch (_) {
+          loadedProfiles = List<Map<String, dynamic>>.from(await db.from('profiles')
+              .select('id,display_name,username,avatar_url')
+              .inFilter('id', ids));
+        }
+      }
+      if (!mounted || widget.conversationId != conversationId ||
+          group?['id']?.toString() != conversationId) return;
+      final memberIds = loadedMembers.map((m) => m['user_id'].toString()).toSet();
+      setState(() {
+        members = loadedMembers;
+        profiles = {for (final p in loadedProfiles) p['id'].toString(): p};
+        onlineCount = loadedProfiles.where((p) =>
+            memberIds.contains(p['id'].toString()) && p['is_online'] == true).length;
+      });
+    } catch (error) {
+      debugPrint('Group profile members deferred: $error');
     }
   }
 
