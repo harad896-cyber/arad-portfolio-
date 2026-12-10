@@ -104,7 +104,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
       final results = await Future.wait<dynamic>([
         db.rpc('get_conversation_permission_matrix', params: {'p_conversation_id': conversationId}),
         db.from('conversation_settings')
-            .select('allow_reactions,who_can_react,comments_enabled,who_can_comment')
+            .select('allow_reactions,who_can_react')
             .eq('conversation_id', conversationId).maybeSingle(),
         db.from('conversations').select('channel_mode').eq('id', conversationId).maybeSingle(),
         db.from(a.type == 'channel' ? 'channel_settings' : 'group_settings')
@@ -123,7 +123,9 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
       if (!mounted || widget.conversationId != conversationId) return;
       setState(() {
         access = a;
-        rows = list;
+        rows = a.type == 'channel'
+            ? list.where((row) => row['permission_key'] != 'comment' && row['permission_key'] != 'toggle_comments').toList()
+            : list;
         requests = pending;
         allowReactions = settings?['allow_reactions'] != false;
         whoCanReact = (settings?['who_can_react'] ?? 'all_members').toString();
@@ -150,10 +152,10 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
       return false;
     }
     if (role == 'subscriber' && !const {
-      'react','comment','mute_channel','leave_channel',
+      'react','mute_channel','leave_channel',
     }.contains(key)) return true;
     if (role == 'publisher' && !const {
-      'send_messages','send_media','edit_own_message','react','comment','mute_channel','leave_channel',
+      'send_messages','send_media','edit_own_message','react','mute_channel','leave_channel',
     }.contains(key)) return true;
     if (role == 'admin' && const {
       'add_admin','remove_admin','cross_post','delete_channel',
@@ -274,7 +276,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
           children: [
             Text(widget.title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
             const SizedBox(height: 6),
-            Text(isChannel ? (channelMode == 'two_way' ? 'در کانال دوطرفه هم انتشار پست فقط برای مالک، مدیر و ناشر است؛ دنبال‌کنندگان فقط در صورت فعال‌بودن دیدگاه‌ها نظر می‌گذارند.' : 'در کانال یک‌طرفه فقط مالک، مدیر و ناشر اجازه انتشار دارند. این محدودیت در دیتابیس هم اعمال می‌شود.') : 'مجوزهای اعضای گروه مستقل از مجوزهای کانال ذخیره می‌شوند.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            Text(isChannel ? (channelMode == 'two_way' ? 'در کانال دوطرفه هم انتشار پست فقط برای مالک، مدیر و ناشر است؛ مشترکان فقط اعلان‌ها را دریافت می‌کنند.' : 'در کانال یک‌طرفه فقط مالک، مدیر و ناشر اجازه انتشار دارند. این محدودیت در دیتابیس هم اعمال می‌شود.') : 'مجوزهای اعضای گروه مستقل از مجوزهای کانال ذخیره می‌شوند.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             const SizedBox(height: 12),
             Card(
               child: Padding(
