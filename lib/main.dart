@@ -8326,8 +8326,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     try {
       await _contactsFuture;
     } catch (error) {
-      // The contacts screen can retry on demand; never block home rendering.
+      // Clear a failed warm-up so opening the contacts screen can retry.
+      _contactsFuture = null;
       debugPrint('Background contacts prefetch deferred: $error');
+      if (mounted) setState(() {});
     }
   }
 
