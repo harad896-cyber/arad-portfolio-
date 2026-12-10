@@ -13624,7 +13624,7 @@ class _ChatPageState extends State<ChatPage> {
             messages = messages.where((m) => '${m['id']}' != 'pending-$clientId').toList();
             timelineItems = timelineItems.where((m) => '${m['id']}' != 'pending-$clientId').toList();
           });
-          showMsg(context, 'سرور پیام را نپذیرفت: ${_messageWriteErrorText(error)}');
+          showMsg(context, 'سرور پیام را نپذیرفت: ${_friendlyError(_messageWriteErrorText(error))}');
         }
       } else {
         // Keep the durable local copy visible for genuine offline/time-out
