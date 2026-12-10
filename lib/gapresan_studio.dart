@@ -1,0 +1,305 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'main.dart';
+
+class GapresanStudioPage extends StatefulWidget {
+  const GapresanStudioPage({super.key});
+
+  @override
+  State<GapresanStudioPage> createState() => _GapresanStudioPageState();
+}
+
+class _GapresanStudioPageState extends State<GapresanStudioPage> {
+  static const _presets = <_StudioPreset>[
+    _StudioPreset('آبی شیشه‌ای', 0xFF229ED9, true, Icons.blur_on_rounded),
+    _StudioPreset('زمردی آرام', 0xFF18A889, true, Icons.eco_rounded),
+    _StudioPreset('بنفش نئونی', 0xFF8B5CF6, true, Icons.auto_awesome_rounded),
+    _StudioPreset('گرافیتی تیره', 0xFF64748B, true, Icons.nightlight_round),
+    _StudioPreset('مرجانی روشن', 0xFFE87979, false, Icons.wb_sunny_outlined),
+    _StudioPreset('طلایی گرم', 0xFFFF9B55, false, Icons.light_mode_outlined),
+  ];
+
+  double _fontScale = 1;
+  double _glass = .72;
+  String _bubble = 'نرم';
+  String _density = 'متعادل';
+  bool _motion = true;
+  bool _compactHeader = false;
+  bool _showPreview = true;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final p = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _fontScale = p.getDouble('studio_font_scale') ?? 1;
+      _glass = p.getDouble('studio_glass') ?? .72;
+      _bubble = p.getString('studio_bubble') ?? 'نرم';
+      _density = p.getString('studio_density') ?? 'متعادل';
+      _motion = p.getBool('studio_motion') ?? true;
+      _compactHeader = p.getBool('studio_compact_header') ?? false;
+      _showPreview = p.getBool('studio_preview') ?? true;
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setDouble('studio_font_scale', _fontScale);
+      await p.setDouble('studio_glass', _glass);
+      await p.setString('studio_bubble', _bubble);
+      await p.setString('studio_density', _density);
+      await p.setBool('studio_motion', _motion);
+      await p.setBool('studio_compact_header', _compactHeader);
+      await p.setBool('studio_preview', _showPreview);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تنظیمات استودیو روی همین دستگاه ذخیره شد.')),
+      );
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ذخیره تنظیمات انجام نشد؛ دوباره تلاش کنید.')),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _apply(_StudioPreset preset) async {
+    await appTheme.setSeed(preset.accent);
+    await appTheme.setDark(preset.dark);
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('رنگ «${preset.name}» اعمال شد.')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('GAPRESAN STUDIO'),
+        actions: [
+          IconButton(
+            tooltip: 'ذخیره تنظیمات',
+            onPressed: _saving ? null : _save,
+            icon: const Icon(Icons.save_outlined),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              gradient: LinearGradient(
+                colors: [scheme.primary.withValues(alpha: .24), scheme.surfaceContainerHighest],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              border: Border.all(color: scheme.primary.withValues(alpha: .22)),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('استودیوی شخصی‌سازی گپ‌رسان',
+                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 6),
+              Text('قالب بساز، ظاهر گفتگو را تنظیم کن و تغییراتت را ذخیره کن.',
+                style: TextStyle(color: scheme.onSurfaceVariant, height: 1.5)),
+              const SizedBox(height: 14),
+              if (_showPreview) _preview(scheme),
+            ]),
+          ),
+          const SizedBox(height: 22),
+          _section('قالب‌های آماده', 'با یک انتخاب، رنگ و حالت روشن یا تاریک برنامه تغییر می‌کند.'),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: _presets.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 2.25),
+            itemBuilder: (context, index) {
+              final item = _presets[index];
+              final selected = appTheme.seed == item.accent && appTheme.dark == item.dark;
+              return Material(
+                color: Color(item.accent).withValues(alpha: .15),
+                borderRadius: BorderRadius.circular(17),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(17),
+                  onTap: () => _apply(item),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(17),
+                      border: Border.all(color: selected ? Color(item.accent) : scheme.outlineVariant,
+                        width: selected ? 2 : 1),
+                    ),
+                    child: Row(children: [
+                      Icon(item.icon, color: Color(item.accent)),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(item.name, style: const TextStyle(fontWeight: FontWeight.w800))),
+                      if (selected) Icon(Icons.check_circle, color: Color(item.accent), size: 18),
+                    ]),
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 22),
+          _section('ویرایش نوشته و حباب پیام', 'تنظیمات دلخواه برای خوانایی و شکل گفتگو.'),
+          _card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _label('اندازه نوشته', '${(_fontScale * 100).round()}٪'),
+            Slider(value: _fontScale, min: .85, max: 1.3, divisions: 9,
+              onChanged: (v) => setState(() => _fontScale = v)),
+            const SizedBox(height: 8),
+            _label('شکل حباب پیام'),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'گرد', label: Text('گرد')),
+                ButtonSegment(value: 'نرم', label: Text('نرم')),
+                ButtonSegment(value: 'مستطیل', label: Text('مستطیل')),
+              ],
+              selected: {_bubble},
+              onSelectionChanged: (v) => setState(() => _bubble = v.first),
+            ),
+            const SizedBox(height: 16),
+            _label('فشردگی فهرست گفتگو'),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'راحت', label: Text('راحت')),
+                ButtonSegment(value: 'متعادل', label: Text('متعادل')),
+                ButtonSegment(value: 'فشرده', label: Text('فشرده')),
+              ],
+              selected: {_density},
+              onSelectionChanged: (v) => setState(() => _density = v.first),
+            ),
+          ])),
+          const SizedBox(height: 18),
+          _section('افکت‌ها و حرکت', 'برای حفظ سرعت، افکت‌ها قابل خاموش‌کردن هستند.'),
+          _card(child: Column(children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _motion,
+              onChanged: (v) => setState(() => _motion = v),
+              title: const Text('حرکت‌های نرم'),
+              subtitle: const Text('انیمیشن‌های کوتاه و ظریف رابط کاربری'),
+            ),
+            Divider(color: scheme.outlineVariant),
+            _label('شدت شفافیت شیشه‌ای', '${(_glass * 100).round()}٪'),
+            Slider(value: _glass, min: .2, max: 1, divisions: 8,
+              onChanged: (v) => setState(() => _glass = v)),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _compactHeader,
+              onChanged: (v) => setState(() => _compactHeader = v),
+              title: const Text('سربرگ جمع‌وجور'),
+              subtitle: const Text('فضای بیشتر برای دیدن پیام‌ها'),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _showPreview,
+              onChanged: (v) => setState(() => _showPreview = v),
+              title: const Text('نمایش پیش‌نمایش زنده'),
+            ),
+          ])),
+          const SizedBox(height: 18),
+          _section('پس‌زمینه‌های بیشتر', 'برای انتخاب عکس، انیمه، کهکشان، گربه و طرح‌های متحرک.'),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.pushNamed(context, '/gapresan-chat-background'),
+            icon: const Icon(Icons.wallpaper_rounded),
+            label: const Text('باز کردن کتابخانه پس‌زمینه‌ها'),
+          ),
+          const SizedBox(height: 18),
+          FilledButton.icon(
+            onPressed: _saving ? null : _save,
+            icon: _saving
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.save_rounded),
+            label: Text(_saving ? 'در حال ذخیره…' : 'ذخیره تنظیمات استودیو'),
+          ),
+          const SizedBox(height: 8),
+          Text('یادآوری: قالب‌های رنگی و حالت روشن/تاریک اعمال می‌شوند. تنظیمات اندازه متن، شکل حباب، تراکم و شفافیت در این مرحله ذخیره می‌شوند؛ اتصال آن‌ها به همه اجزای رابط در مرحله یکپارچه‌سازی بعدی انجام می‌شود.',
+            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12, height: 1.5)),
+        ],
+      ),
+    );
+  }
+
+  Widget _preview(ColorScheme scheme) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: scheme.surface.withValues(alpha: _glass.clamp(.2, 1)),
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: scheme.outlineVariant),
+    ),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Row(children: [
+        CircleAvatar(radius: 15, child: Icon(Icons.person, size: 17)),
+        SizedBox(width: 8),
+        Text('گفتگوی نمونه', style: TextStyle(fontWeight: FontWeight.w800)),
+        Spacer(),
+        Icon(Icons.more_horiz_rounded),
+      ]),
+      const SizedBox(height: 12),
+      Align(alignment: AlignmentDirectional.centerStart, child: _bubbleTile('سلام! این پیش‌نمایش قالب گپ‌رسان است.', false, scheme)),
+      Align(alignment: AlignmentDirectional.centerEnd, child: _bubbleTile('زیبا، سریع و خوانا ✨', true, scheme)),
+    ]),
+  );
+
+  Widget _bubbleTile(String text, bool mine, ColorScheme scheme) => Container(
+    constraints: const BoxConstraints(maxWidth: 260),
+    margin: const EdgeInsets.only(bottom: 7),
+    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+    decoration: BoxDecoration(
+      color: mine ? scheme.primaryContainer : scheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(_bubble == 'مستطیل' ? 8 : _bubble == 'گرد' ? 28 : 18),
+      border: Border.all(color: scheme.outlineVariant),
+    ),
+    child: Text(text, style: TextStyle(fontSize: 13 * _fontScale,
+      color: mine ? scheme.onPrimaryContainer : scheme.onSurface)),
+  );
+
+  Widget _section(String title, String subtitle) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 3),
+      Text(subtitle, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.4)),
+    ]),
+  );
+
+  Widget _label(String title, [String? value]) => Row(children: [
+    Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800))),
+    if (value != null) Text(value, style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w800)),
+  ]);
+
+  Widget _card({required Widget child}) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+    ),
+    child: child,
+  );
+}
+
+class _StudioPreset {
+  final String name;
+  final int accent;
+  final bool dark;
+  final IconData icon;
+  const _StudioPreset(this.name, this.accent, this.dark, this.icon);
+}
