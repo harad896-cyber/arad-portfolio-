@@ -210,6 +210,24 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     }
   }
 
+  @override
+  void didUpdateWidget(covariant GroupProfilePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.conversationId != widget.conversationId) {
+      group = null;
+      members = [];
+      sharedItems = [];
+      sharedAttachments = {};
+      auditEvents = [];
+      profiles = {};
+      memberRestrictions = {};
+      onlineCount = 0;
+      loading = true;
+      loadError = null;
+      load();
+    }
+  }
+
   Future<void> showMembers() async {
     final search = TextEditingController();
     await showModalBottomSheet<void>(
