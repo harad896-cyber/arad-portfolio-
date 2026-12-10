@@ -15941,7 +15941,7 @@ class _ChatPageState extends State<ChatPage> {
             showMessageActions(m);
           },
           onLongPress: null,
-          onDoubleTap: !isDeletionNotice && _canReactInConversation ? () => reactTo(m, '❤️') : null,
+          onDoubleTap: null,
           child: Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
