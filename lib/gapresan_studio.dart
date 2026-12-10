@@ -320,12 +320,6 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
               title: const Text('کنتراست بالا'),
               subtitle: const Text('مرزبندی و خوانایی بیشتر نوشته‌ها'),
             ),
-            const SizedBox(height: 4),
-            _label('اندازه نوشته', '${(_fontScale * 100).round()}٪'),
-            Slider(
-              value: _fontScale, min: .8, max: 1.3, divisions: 10,
-              onChanged: (v) => setState(() => _fontScale = v),
-            ),
           ])),
           const SizedBox(height: 18),
           Row(children: [
@@ -347,14 +341,6 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
             onPressed: () => Navigator.pop(context),
             icon: const Icon(Icons.wallpaper_rounded),
             label: const Text('بازگشت به کتابخانه پس‌زمینه‌ها'),
-          ),
-          const SizedBox(height: 18),
-          FilledButton.icon(
-            onPressed: _saving ? null : _save,
-            icon: _saving
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.save_rounded),
-            label: Text(_saving ? 'در حال ذخیره…' : 'ذخیره تنظیمات استودیو'),
           ),
           const SizedBox(height: 8),
           Text('تنظیمات ذخیره‌شده روی گفتگو اعمال می‌شوند: اندازه متن، شکل و تراکم حباب‌ها، شفافیت سربرگ و کادر ارسال، و حرکت رابط کاربری.',
