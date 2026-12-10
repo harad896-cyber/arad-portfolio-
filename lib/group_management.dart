@@ -2059,7 +2059,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   value: g['group_allow_member_stickers_gifs'] != false,
                   onChanged: canChangeGroupRules && !busy ? (v) => updatePostingRules(stickersGifs: v) : null,
                 ),
-                if (owner)
+                if (admin)
                   SwitchListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                     title: const Text('افزودن اعضا توسط اعضا'),
@@ -2107,7 +2107,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               ),
             ),
           ],
-          if (owner) ...[
+          if (admin) ...[
             const SizedBox(height: 8),
             Card(
               clipBehavior: Clip.antiAlias,
