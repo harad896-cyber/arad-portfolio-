@@ -73,24 +73,48 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
     _ => role,
   };
 
+  @override
+  void didUpdateWidget(covariant ConversationPermissionMatrixPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.conversationId != widget.conversationId) {
+      // Permission values are conversation-scoped; clear the previous group's
+      // matrix before loading the newly selected group or channel.
+      access = null;
+      rows = [];
+      requests = [];
+      chatSettings = {};
+      allowReactions = true;
+      commentsEnabled = false;
+      channelMode = 'one_way';
+      whoCanReact = 'all_members';
+      whoCanComment = 'all_members';
+      loading = true;
+      error = null;
+      saving = false;
+      load();
+    }
+  }
+
   Future<void> load() async {
-    setState(() { loading = true; error = null; });
+    final conversationId = widget.conversationId;
+    if (mounted) setState(() { loading = true; error = null; });
     try {
       final service = ConversationSecurityService(db);
-      final a = await service.loadAccess(widget.conversationId);
+      final a = await service.loadAccess(conversationId);
+      if (!mounted || widget.conversationId != conversationId) return;
       if (!a.isManager) {
         if (!mounted) return;
         setState(() { access = a; rows = []; requests = []; loading = false; });
         return;
       }
       final results = await Future.wait<dynamic>([
-        db.rpc('get_conversation_permission_matrix', params: {'p_conversation_id': widget.conversationId}),
+        db.rpc('get_conversation_permission_matrix', params: {'p_conversation_id': conversationId}),
         db.from('conversation_settings')
             .select('allow_reactions,who_can_react,comments_enabled,who_can_comment')
-            .eq('conversation_id', widget.conversationId).maybeSingle(),
-        db.from('conversations').select('channel_mode').eq('id', widget.conversationId).maybeSingle(),
+            .eq('conversation_id', conversationId).maybeSingle(),
+        db.from('conversations').select('channel_mode').eq('id', conversationId).maybeSingle(),
         db.from(a.type == 'channel' ? 'channel_settings' : 'group_settings')
-            .select('permission_code,enabled').eq('chat_id', widget.conversationId),
+            .select('permission_code,enabled').eq('chat_id', conversationId),
       ]);
       final list = List<Map<String,dynamic>>.from(results[0] as List);
       final settings = results[1] as Map?;
@@ -100,9 +124,9 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
           item['permission_code'].toString(): item['enabled'] == true,
       };
       final pending = a.can('approve_join')
-          ? List<Map<String,dynamic>>.from(await db.rpc('list_conversation_join_requests', params: {'p_conversation_id': widget.conversationId}) as List)
+          ? List<Map<String,dynamic>>.from(await db.rpc('list_conversation_join_requests', params: {'p_conversation_id': conversationId}) as List)
           : <Map<String,dynamic>>[];
-      if (!mounted) return;
+      if (!mounted || widget.conversationId != conversationId) return;
       setState(() {
         access = a;
         rows = list;
