@@ -125,7 +125,7 @@ begin
     select 1 from public.messages prior
     where prior.conversation_id=new.conversation_id
   ) and v_new_recipients >= 5 then
-    raise exception using errcode='P0001',
+    raise exception using errcode='23514',
       message='daily_new_message_recipient_limit',
       detail='Daily limit is five new direct-message recipients.';
   end if;
