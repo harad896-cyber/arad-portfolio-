@@ -1520,14 +1520,14 @@ class LanguageController extends ChangeNotifier {
 
 class AppThemeController extends ChangeNotifier {
   bool dark = true;
-  int seed = 0xFF00C2A8;
+  int seed = 0xFF3B82F6;
   int backgroundSeed = 0xFF071A2D;
   String? backgroundImageBase64; // legacy SharedPreferences value; migrated on load.
   String? backgroundImagePath;
   Uint8List? backgroundImageBytes;
   bool backgroundEffects = true;
   String backgroundStyle = 'aurora';
-  static const int _themeRevision = 6;
+  static const int _themeRevision = 7;
   int _loadGeneration = 0;
 
   String get _scope {
@@ -1546,13 +1546,12 @@ class AppThemeController extends ChangeNotifier {
     if (generation != _loadGeneration || key != _scope) return;
 
     var nextDark = p.getBool('dark_mode_$key') ?? true;
-    var nextSeed = p.getInt('accent_seed_$key') ?? 0xFF00C2A8;
+    var nextSeed = p.getInt('accent_seed_$key') ?? 0xFF3B82F6;
     var nextBackgroundSeed = p.getInt('chat_background_seed_$key') ?? 0xFF071A2D;
     if ((p.getInt('theme_revision_$key') ?? 0) < _themeRevision) {
-      // One-time migration to the polished dark neon visual system.
-      nextDark = true;
-      nextSeed = 0xFF00C2A8;
-      nextBackgroundSeed = 0xFF071A2D;
+      // One-time migration to a calmer blue/slate palette; preserve the user's
+      // current light/dark mode and chosen chat wallpaper color.
+      nextSeed = 0xFF3B82F6;
       await p.setBool('dark_mode_$key', nextDark);
       await p.setInt('accent_seed_$key', nextSeed);
       await p.setInt('chat_background_seed_$key', nextBackgroundSeed);
@@ -1843,7 +1842,7 @@ class StartupLoadingApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       home: Scaffold(
-        backgroundColor: Color(0xFF071A2D),
+        backgroundColor: Color(0xFF0B1726),
         body: SafeArea(
           child: Center(
             child: Padding(
@@ -2039,9 +2038,9 @@ class AradMessenger extends StatelessWidget {
       builder: (context, child) {
         final notificationGatedChild = NotificationPermissionGate(child: child ?? const SizedBox.shrink());
         final dark = Theme.of(context).brightness == Brightness.dark;
-        final base = dark ? Color(0xFF10121A) : Color(0xFFF6F7FB);
-        final glowA = dark ? Color(0xFF171827) : Color(0xFFF0EDFA);
-        final glowB = dark ? Color(0xFF111D28) : Color(0xFFEDF4FB);
+        final base = dark ? Color(0xFF0B1422) : Color(0xFFF4F7FC);
+        final glowA = dark ? Color(0xFF14243A) : Color(0xFFEAF2FF);
+        final glowB = dark ? Color(0xFF102B43) : Color(0xFFEAF7FC);
         return _NetworkStatusBanner(
           child: DecoratedBox(
             decoration: BoxDecoration(
@@ -2106,7 +2105,7 @@ class AradMessenger extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(
           seedColor: Color(appTheme.seed),
           brightness: Brightness.light,
-          surface: Color(0xFFFCFCFE),
+          surface: Color(0xFFFFFFFF),
         ).copyWith(error: const Color(0xFFE05A63)),
         scaffoldBackgroundColor: Colors.transparent,
         visualDensity: VisualDensity.standard,
@@ -2121,10 +2120,10 @@ class AradMessenger extends StatelessWidget {
           elevation: 0,
           scrolledUnderElevation: 0,
           shadowColor: Color(appTheme.seed).withValues(alpha: .10),
-          backgroundColor: Color(0xFFFCFCFE).withValues(alpha: .84),
+          backgroundColor: Color(0xFFFFFFFF).withValues(alpha: .90),
           surfaceTintColor: Colors.transparent,
           centerTitle: false,
-          titleTextStyle: GoogleFonts.vazirmatn(fontSize: 19, fontWeight: FontWeight.w800, color: Color(0xFF171320)),
+          titleTextStyle: GoogleFonts.vazirmatn(fontSize: 19, fontWeight: FontWeight.w800, color: Color(0xFF17263A)),
           iconTheme: IconThemeData(color: Color(appTheme.seed)), 
         ),
         cardTheme: CardThemeData(
@@ -2143,23 +2142,23 @@ class AradMessenger extends StatelessWidget {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           tileColor: Color(0xFFFFFFFF).withValues(alpha: .78),
           selectedTileColor: Color(appTheme.seed).withValues(alpha: .13),
-          iconColor: Color(0xFF766A88),
+          iconColor: Color(0xFF60738C),
           minVerticalPadding: 10,
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: Color(0xFFF0F2F8),
+          fillColor: Color(0xFFF1F5FB),
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-          hintStyle: TextStyle(color: Color(0xFF6C7180), fontSize: 14),
-          labelStyle: TextStyle(color: Color(0xFF171320), fontSize: 14),
+          hintStyle: TextStyle(color: Color(0xFF718096), fontSize: 14),
+          labelStyle: TextStyle(color: Color(0xFF24364B), fontSize: 14),
           floatingLabelStyle: TextStyle(color: Color(appTheme.seed), fontWeight: FontWeight.w700),
-          helperStyle: TextStyle(color: Color(0xFF6C7180), fontSize: 12),
+          helperStyle: TextStyle(color: Color(0xFF718096), fontSize: 12),
           errorStyle: TextStyle(color: Color(0xFFB42318), fontSize: 12),
           prefixIconColor: Color(appTheme.seed),
           suffixIconColor: Color(0xFF6C7180),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(16)),
-            borderSide: BorderSide(color: Color(0xFFE2E6F0)),
+            borderSide: BorderSide(color: Color(0xFFDCE5F0)),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(16)),
@@ -2200,7 +2199,7 @@ class AradMessenger extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(
           seedColor: Color(appTheme.seed),
           brightness: Brightness.dark,
-          surface: Color(0xFF071A2D),
+          surface: Color(0xFF0B1726),
         ).copyWith(error: const Color(0xFFE05A63)),
         scaffoldBackgroundColor: Colors.transparent,
         visualDensity: VisualDensity.standard,
@@ -2222,7 +2221,7 @@ class AradMessenger extends StatelessWidget {
         cardTheme: CardThemeData(
           elevation: 0,
           shadowColor: Colors.transparent,
-          color: Color(0xFF0D2336),
+          color: Color(0xFF122238),
           surfaceTintColor: Colors.transparent,
           margin: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
@@ -2233,29 +2232,29 @@ class AradMessenger extends StatelessWidget {
         listTileTheme: ListTileThemeData(
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          tileColor: Color(0xFF0D2336),
+          tileColor: Color(0xFF122238),
           selectedTileColor: Color(appTheme.seed).withValues(alpha: .25),
-          iconColor: Color(0xFFBDB1D0),
+          iconColor: Color(0xFF9FB2C9),
           minVerticalPadding: 10,
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: Color(0xFF0B2032),
+          fillColor: Color(0xFF101F32),
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-          hintStyle: TextStyle(color: Color(0xFF9DAFC0), fontSize: 14),
-          labelStyle: TextStyle(color: Color(0xFFE8EDF5), fontSize: 14),
+          hintStyle: TextStyle(color: Color(0xFF9FB2C9), fontSize: 14),
+          labelStyle: TextStyle(color: Color(0xFFE7EEF8), fontSize: 14),
           floatingLabelStyle: TextStyle(color: Color(appTheme.seed), fontWeight: FontWeight.w700),
-          helperStyle: TextStyle(color: Color(0xFF9DAFC0), fontSize: 12),
+          helperStyle: TextStyle(color: Color(0xFF9FB2C9), fontSize: 12),
           errorStyle: TextStyle(color: Color(0xFFFF8A8A), fontSize: 12),
           prefixIconColor: Color(appTheme.seed),
-          suffixIconColor: Color(0xFF9DAFC0),
+          suffixIconColor: Color(0xFF9FB2C9),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(16)),
-            borderSide: BorderSide(color: Color(0xFF263653))
+            borderSide: BorderSide(color: Color(0xFF263B55))
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(16)),
-            borderSide: BorderSide(color: Color(0xFF2A3349)),
+            borderSide: BorderSide(color: Color(0xFF2A405B)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(16)),
@@ -14454,15 +14453,13 @@ class _ChatPageState extends State<ChatPage> {
     });
 
     try {
-      await supabase.from('message_reactions').delete()
-          .eq('message_id', messageId).eq('user_id', uid);
-      if (!sameReaction) {
-        await supabase.from('message_reactions').insert({
-          'message_id': messageId, 'user_id': uid, 'reaction': emoji,
-        });
-      }
-      // Reconcile only this message's reactions. Fetching all chat metadata here
-      // used to cause a visible pause after every tap.
+      // The server derives auth.uid(), validates membership and effective REACT
+      // permission, and performs the toggle atomically (no client user_id).
+      await supabase.rpc('toggle_message_reaction', params: {
+        'p_message_id': messageId,
+        'p_reaction': emoji,
+      });
+      // Reconcile only this message to keep the chat timeline responsive.
       final fresh = List<Map<String, dynamic>>.from(
         await supabase.from('message_reactions')
           .select('message_id,user_id,reaction,created_at')
