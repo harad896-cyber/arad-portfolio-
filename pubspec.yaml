@@ -1,7 +1,7 @@
 name: arad_messenger
 description: A secure real-time messenger built with Flutter and Supabase.
 publish_to: 'none'
-version: 1.0.20+37
+version: 1.0.21+38
 environment:
   sdk: '>=3.9.0 <4.0.0'
   flutter: '>=3.47.2'
@@ -41,8 +41,14 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
   assets:
     - assets/app_icon.jpg
+
+flutter_launcher_icons:
+  android: true
+  image_path: assets/app_icon.jpg
+  min_sdk_android: 23
