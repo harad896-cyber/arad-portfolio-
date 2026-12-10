@@ -15992,11 +15992,11 @@ class _ChatPageState extends State<ChatPage> {
             ] else if (!mine && isGroup) SizedBox(width: 38),
             Flexible(
               child: AnimatedContainer(
-                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220),
+                duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context)) ? Duration.zero : const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
                 constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (isGroup ? .79 : .82)),
-                margin: EdgeInsets.only(bottom: groupedWithPrevious ? 3 : 8),
-                padding: const EdgeInsets.fromLTRB(15, 11, 13, 9),
+                margin: EdgeInsets.only(bottom: groupedWithPrevious ? (appTheme.studioDensity == 'فشرده' ? 1 : 3) : (appTheme.studioDensity == 'راحت' ? 11 : 7)),
+                padding: EdgeInsets.fromLTRB(15, appTheme.studioDensity == 'راحت' ? 13 : appTheme.studioDensity == 'فشرده' ? 8 : 11, 13, appTheme.studioDensity == 'راحت' ? 11 : appTheme.studioDensity == 'فشرده' ? 7 : 9),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
@@ -16974,11 +16974,11 @@ class _ChatPageState extends State<ChatPage> {
       resizeToAvoidBottomInset: false,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        backgroundColor: GapResanChatTheme.headerSurface(scheme, dark),
+        backgroundColor: GapResanChatTheme.headerSurface(scheme, dark, glass: appTheme.studioGlass),
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
-        toolbarHeight: 68,
+        toolbarHeight: appTheme.studioCompactHeader ? 58 : 68,
         flexibleSpace: ClipRect(
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
@@ -17582,9 +17582,9 @@ class _ChatPageState extends State<ChatPage> {
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: [
-                            GapResanChatTheme.composerSurface(scheme, dark),
+                            GapResanChatTheme.composerSurface(scheme, dark, glass: appTheme.studioGlass),
                             scheme.primary.withValues(alpha: dark ? .12 : .07),
-                            GapResanChatTheme.composerSurface(scheme, dark).withValues(alpha: dark ? .90 : .96),
+                            GapResanChatTheme.composerSurface(scheme, dark, glass: appTheme.studioGlass).withValues(alpha: dark ? .90 : .96),
                           ],
                         ),
                         borderRadius: BorderRadius.circular(22),
