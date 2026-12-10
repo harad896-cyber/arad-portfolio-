@@ -964,8 +964,6 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             icon: const Icon(Icons.link_rounded, size: 18), label: const Text('لینک دعوت')),
           if (admin) TextButton.icon(onPressed: openManagement,
             icon: const Icon(Icons.tune_rounded, size: 18), label: const Text('تنظیمات گروه')),
-          if (owner) TextButton.icon(onPressed: deleteGroup,
-            icon: const Icon(Icons.delete_outline_rounded, size: 18), label: const Text('حذف گروه')),
         ]),
       )),
     ));
