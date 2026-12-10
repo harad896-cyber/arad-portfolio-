@@ -140,7 +140,9 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
         loading = false;
       });
     } catch (e) {
-      if (mounted) setState(() { error = e.toString(); loading = false; });
+      if (mounted && widget.conversationId == conversationId) {
+        setState(() { error = e.toString(); loading = false; });
+      }
     }
   }
 
