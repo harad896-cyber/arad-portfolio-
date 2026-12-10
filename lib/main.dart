@@ -42,7 +42,6 @@ import 'channel_management.dart';
 import 'invite.dart';
 import 'conversation_security_service.dart';
 import 'conversation_action_bar.dart';
-import 'channel_post_comments_sheet.dart';
 import 'conversation_permission_matrix_page.dart';
 import 'conversation_add_members_page.dart';
 import 'profile_page.dart' hide PostgrestException;
@@ -10353,7 +10352,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         canModerateMembers=access.role == 'owner' || (access.can('remove_members') && resolvedRole != 'member');
         canRemoveMembers=canModerateMembers || enriched.any((m) => m['added_by']?.toString() == supabase.auth.currentUser?.id);
         canManageMembers=canAddMembers || canRemoveMembers;
-        canEditRules=access.role == 'owner' || access.can('edit_group_info');
+        canEditRules=access.role == 'owner' || access.role == 'admin';
         loading=false;
       });
     } catch(e) {
@@ -15858,18 +15857,12 @@ class _ChatPageState extends State<ChatPage> {
       child: ReplySwipeToReply(
         onReply: () => setReply(m),
         child: GestureDetector(
-          // A normal tap quietly dismisses the group quick bar; long-press
-          // remains the deliberate message-actions gesture.
-          onTap: () {
-            if (_showConversationQuickBar &&
-                (_chatType == 'group' || _chatType == 'channel')) {
-              setState(() => _showConversationQuickBar = false);
-            }
-          },
-          onLongPress: isDeletionNotice ? null : () {
+          // A single tap opens message actions and reactions; long-press is not required.
+          onTap: isDeletionNotice ? null : () {
             if (_composerFocus.hasFocus) _composerFocus.unfocus();
             showMessageActions(m);
           },
+          onLongPress: null,
           onDoubleTap: !isDeletionNotice && _canReactInConversation ? () => reactTo(m, '❤️') : null,
           child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -15948,18 +15941,6 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                     _replyPreview(m),
                     content,
-                    if (_chatType == 'channel' &&
-                        _conversationAccess?.can('comments_enabled') == true &&
-                        m['message_type'] != 'system')
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          onPressed: () => _openChannelPostComments(m),
-                          icon: const Icon(Icons.mode_comment_outlined, size: 15),
-                          label: const Text('دیدگاه‌ها', style: TextStyle(fontSize: 11)),
-                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2)),
-                        ),
-                      ),
                     SizedBox(height: 3),
                     GestureDetector(
                       onTap: mine && m['__queued'] == true
@@ -16805,21 +16786,6 @@ class _ChatPageState extends State<ChatPage> {
     _scrollToLatestForKeyboard();
   }
 
-  Future<void> _openChannelPostComments(Map<String,dynamic> message) async {
-    if (_chatType != 'channel' || _conversationAccess?.can('comments_enabled') != true) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => ChannelPostCommentsSheet(
-        conversationId: widget.id,
-        postId: message['id'].toString(),
-        canComment: _conversationAccess?.can('comment') ?? false,
-        canDeleteAny: _conversationAccess?.can('delete_messages') ?? false,
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
