@@ -10385,8 +10385,14 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         }
       }
       final byId = {for(final p in profiles) p['id'].toString():p};
+      final ownerId = c['created_by']?.toString();
+      int memberRank(Map<String, dynamic> row) {
+        if (row['user_id']?.toString() == ownerId || row['role'] == 'owner') return 0;
+        if (row['role'] == 'admin') return 1;
+        return 2;
+      }
       final enriched = rows.map((m)=>{...m,'_profile':byId[m['user_id'].toString()] ?? <String,dynamic>{}}).toList()
-        ..sort((a,b) => (a['role']=='owner' ? 0 : a['role']=='admin' ? 1 : 2).compareTo(b['role']=='owner' ? 0 : b['role']=='admin' ? 1 : 2));
+        ..sort((a,b) => memberRank(a).compareTo(memberRank(b)));
       final access = await ConversationSecurityService(supabase).loadAccess(widget.conversationId);
       final resolvedRole = access.role;
             if(!mounted)return;
@@ -10825,8 +10831,9 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
           children: members.map((m) {
             final p = (m['_profile'] as Map?)?.cast<String, dynamic>() ?? {};
             final role = '${m['role'] ?? 'member'}';
-            final roleLabel = role == 'owner' ? 'مالک' : role == 'admin' ? 'مدیر' : 'عضو';
             final memberId = m['user_id']?.toString();
+            final isOwner = role == 'owner' || memberId == group['created_by']?.toString();
+            final roleLabel = isOwner ? 'مالک' : role == 'admin' ? 'مدیر' : 'عضو';
             final currentId = supabase.auth.currentUser?.id;
             final canModerate = (canModerateMembers || m['added_by']?.toString() == currentId) &&
                 memberId != currentId &&
@@ -10847,7 +10854,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
                     visualDensity: VisualDensity.compact,
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     avatar: Icon(
-                      role == 'owner'
+                      isOwner
                           ? Icons.workspace_premium_rounded
                           : role == 'admin'
                               ? Icons.admin_panel_settings_rounded
