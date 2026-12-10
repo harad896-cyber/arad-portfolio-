@@ -16920,12 +16920,16 @@ class _ChatPageState extends State<ChatPage> {
                 case 'link':
                   _copyGroupLink();
                   break;
+                case 'report':
+                  _reportConversation();
+                  break;
               }
             },
             itemBuilder: (_) => [
               PopupMenuItem(value: 'search', child: ListTile(dense: true, leading: Icon(Icons.search_rounded), title: Text(trUi('جستجوی پیام‌ها')))),
               PopupMenuItem(value: 'media', child: ListTile(dense: true, leading: Icon(Icons.photo_library_outlined), title: Text(trUi('رسانه‌ها و فایل‌ها')))),
               PopupMenuItem(value: 'info', child: ListTile(dense: true, leading: Icon(Icons.info_outline_rounded), title: Text(trUi('اطلاعات گفتگو')))),
+              PopupMenuItem(value: 'report', child: ListTile(dense: true, leading: Icon(Icons.flag_outlined, color: scheme.error), title: Text('گزارش گفتگو', style: TextStyle(color: scheme.error)))),
               if (_chatType == 'group' || _chatType == 'channel') ...[
                 if (_canManageConversation || _canModerateConversation)
                   PopupMenuItem(value: 'manage', child: ListTile(dense: true, leading: Icon(Icons.admin_panel_settings_rounded), title: Text(_chatType == 'channel' ? 'مدیریت کانال' : 'مدیریت گروه'))),
