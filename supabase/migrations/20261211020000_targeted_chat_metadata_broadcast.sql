@@ -74,7 +74,8 @@ on realtime.messages
 for select
 to authenticated
 using (
-  exists (
+  extension = 'broadcast'
+  and exists (
     select 1
       from public.conversation_members as cm
      where cm.user_id = (select auth.uid())
