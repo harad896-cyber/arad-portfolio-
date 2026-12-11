@@ -6941,6 +6941,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           loading = false;
           homeLoadError = null;
         });
+        unawaited(_precacheChatAvatars(nextChats));
       }
       try {
         final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
@@ -6969,6 +6970,40 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         unawaited(load());
       }
     }
+  }
+
+  // Warm only the first visible avatars after the chat rows are published.
+  // Flutter's global ImageCache then serves the same NetworkImage in the list
+  // and the destination chat header without introducing another package.
+  Future<void> _precacheChatAvatars(List<Map<String, dynamic>> rows) async {
+    final urls = <String>{};
+    for (final row in rows.take(12)) {
+      final type = (row['type'] ?? 'direct').toString();
+      final peer = row['_peer'] is Map
+          ? Map<String, dynamic>.from(row['_peer'] as Map)
+          : <String, dynamic>{};
+      final url = (type == 'direct'
+              ? (peer['avatar_url'] ?? row['avatar_url'] ?? '')
+              : (row['avatar_url'] ?? ''))
+          .toString()
+          .trim();
+      if (url.startsWith('http')) urls.add(url);
+    }
+    if (urls.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      for (final url in urls) {
+        if (!mounted) break;
+        try {
+          await precacheImage(
+            ResizeImage(NetworkImage(url), width: 128, height: 128),
+            context,
+          );
+        } catch (_) {
+          // Avatar failure must never delay or interrupt the chat list.
+        }
+      }
+    });
   }
 
   Future<void> _loadChatListPreferences(String uid) async {
@@ -8104,13 +8139,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                     loadingBuilder: (context, child, progress) => progress == null
                                                         ? child
                                                         : Container(
-                                                            color: scheme.primaryContainer,
+                                                            color: scheme.primaryContainer.withValues(alpha: .72),
                                                             alignment: Alignment.center,
-                                                            child: SizedBox(
-                                                              width: 16,
-                                                              height: 16,
-                                                              child: CircularProgressIndicator(strokeWidth: 1.6, color: scheme.primary),
-                                                            ),
+                                                            child: Icon(icon, color: scheme.primary.withValues(alpha: .58), size: 23),
                                                           ),
                                                   ),
                                           ),
@@ -11597,6 +11628,51 @@ class _KeyboardInsetPaddingState extends State<_KeyboardInsetPadding> {
   }
 }
 
+class _ChatMessageSkeleton extends StatelessWidget {
+  final bool mine;
+  const _ChatMessageSkeleton({required this.mine});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final fill = scheme.onSurface.withValues(alpha: .055);
+    final border = BorderRadius.circular(18);
+    return Align(
+      alignment: mine ? Alignment.centerLeft : Alignment.centerRight,
+      child: Container(
+        width: MediaQuery.sizeOf(context).width * (mine ? .64 : .72),
+        margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+        padding: const EdgeInsets.fromLTRB(13, 11, 13, 9),
+        decoration: BoxDecoration(
+          color: scheme.surface.withValues(alpha: .82),
+          borderRadius: border,
+          border: Border.all(color: scheme.outlineVariant.withValues(alpha: .32)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!mine) ...[
+              Container(width: 82, height: 8, decoration: BoxDecoration(color: scheme.primary.withValues(alpha: .13), borderRadius: BorderRadius.circular(8))),
+              const SizedBox(height: 9),
+            ],
+            Container(width: double.infinity, height: 9, decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(8))),
+            const SizedBox(height: 7),
+            FractionallySizedBox(
+              widthFactor: mine ? .62 : .78,
+              child: Container(height: 9, decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(8))),
+            ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: AlignmentDirectional.bottomEnd,
+              child: Container(width: 34, height: 6, decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(8))),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class ChatPage extends StatefulWidget {
   final String id;
   final String title;
@@ -13171,6 +13247,30 @@ class _ChatPageState extends State<ChatPage> {
       final hydratedMessages = loaded.length > _chatPageSize
           ? loaded.sublist(loaded.length - _chatPageSize)
           : loaded;
+      final ids = hydratedMessages.map((m) => '${m['id']}').toList();
+      final messageMetaFuture = ids.isEmpty
+          ? Future.wait<dynamic>([
+              Future.value(<Map<String, dynamic>>[]),
+              Future.value(<Map<String, dynamic>>[]),
+              Future.value(<Map<String, dynamic>>[]),
+            ])
+          : Future.wait<dynamic>([
+              supabase.from('message_read_receipts')
+                  .select('message_id,reader_id,read_at').inFilter('message_id', ids)
+                  .timeout(const Duration(seconds: 5))
+                  .then<dynamic>((value) => value)
+                  .catchError((_) => <Map<String, dynamic>>[]),
+              supabase.from('message_reactions')
+                  .select('message_id,user_id,reaction,created_at').inFilter('message_id', ids)
+                  .timeout(const Duration(seconds: 5))
+                  .then<dynamic>((value) => value)
+                  .catchError((_) => <Map<String, dynamic>>[]),
+              supabase.from('message_attachments')
+                  .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms').inFilter('message_id', ids)
+                  .timeout(const Duration(seconds: 5))
+                  .then<dynamic>((value) => value)
+                  .catchError((_) => <Map<String, dynamic>>[]),
+            ]);
 
       if (uid != null && hydratedMessages.isNotEmpty) {
         final incomingIds = hydratedMessages
@@ -13270,30 +13370,14 @@ class _ChatPageState extends State<ChatPage> {
           profiles = {};
         }
       }
-      final ids = hydratedMessages.map((m) => '${m['id']}').toList();
       final loadedReactions = <String, List<Map<String, dynamic>>>{...reactions};
       final loadedReadReceipts = <String, List<Map<String, dynamic>>>{...readReceipts};
       final loadedAttachments = <String, Map<String, dynamic>>{...attachments};
       if (ids.isNotEmpty) {
-        // Receipts, reactions and attachment metadata are independent lookups
-        // for the same page of messages. Fetch together to shorten chat refreshes.
-        final messageMeta = await Future.wait<dynamic>([
-          supabase.from('message_read_receipts')
-              .select('message_id,reader_id,read_at').inFilter('message_id', ids)
-              .timeout(Duration(seconds: 5))
-              .then<dynamic>((value) => value)
-              .catchError((_) => <Map<String, dynamic>>[]),
-          supabase.from('message_reactions')
-              .select('message_id,user_id,reaction,created_at').inFilter('message_id', ids)
-              .timeout(Duration(seconds: 5))
-              .then<dynamic>((value) => value)
-              .catchError((_) => <Map<String, dynamic>>[]),
-          supabase.from('message_attachments')
-              .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms').inFilter('message_id', ids)
-              .timeout(Duration(seconds: 5))
-              .then<dynamic>((value) => value)
-              .catchError((_) => <Map<String, dynamic>>[]),
-        ]);
+        // This future was started immediately after the message page arrived,
+        // so receipts/reactions/attachments hydrate while profiles and group
+        // metadata are being resolved rather than serially after them.
+        final messageMeta = await messageMetaFuture;
         for (final receipt in List<Map<String, dynamic>>.from(messageMeta[0] as List)) {
           loadedReadReceipts.putIfAbsent('${receipt['message_id']}', () => []).add(receipt);
         }
@@ -17381,7 +17465,12 @@ class _ChatPageState extends State<ChatPage> {
                   if (_composerFocus.hasFocus) FocusScope.of(context).unfocus();
                 },
                 child: loading
-                  ? Center(child: CircularProgressIndicator())
+                  ? ListView.builder(
+                      physics: const NeverScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(10, 12, 10, 68),
+                      itemCount: 7,
+                      itemBuilder: (_, index) => _ChatMessageSkeleton(mine: index.isOdd),
+                    )
                   : displayItems.isEmpty
                       ? ListView(
                           controller: _messagesScroll,
