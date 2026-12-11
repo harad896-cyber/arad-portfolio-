@@ -12126,6 +12126,7 @@ class _ChatPageState extends State<ChatPage> {
   Map<String, List<Map<String, dynamic>>> reactions = {};
   Map<String, List<Map<String, dynamic>>> readReceipts = {};
   Map<String, Map<String, dynamic>> attachments = {};
+  final Map<String, Set<String>> _pendingRealtimeMetadata = <String, Set<String>>{};
   RealtimeChannel? channel;
   RealtimeChannel? _metadataChannel;
   final ScrollController _messagesScroll = ScrollController();
@@ -16622,25 +16623,53 @@ class _ChatPageState extends State<ChatPage> {
         : Map<String, dynamic>.from(payload);
     final messageId = rawPayload['message_id']?.toString() ?? '';
     final table = rawPayload['table_name']?.toString() ?? '';
-    if (messageId.isEmpty ||
+    if (messageId.isEmpty || !_isChatMetadataTable(table)) return;
+
+    // The metadata Broadcast and the messages Postgres event travel on
+    // different channels. Buffer a notice if it wins the race; the message
+    // INSERT handler drains it as soon as the new bubble is appended.
+    if (!messages.any((message) => '${message['id']}' == messageId)) {
+      _pendingRealtimeMetadata.putIfAbsent(messageId, () => <String>{}).add(table);
+      while (_pendingRealtimeMetadata.length > 128) {
+        _pendingRealtimeMetadata.remove(_pendingRealtimeMetadata.keys.first);
+      }
+      return;
+    }
+    _refreshRealtimeMetadataForMessage(messageId, {table});
+  }
+
+  bool _isChatMetadataTable(String table) =>
+      table == 'message_reactions' ||
+      table == 'message_read_receipts' ||
+      table == 'message_attachments';
+
+  void _flushPendingRealtimeMetadata(String messageId) {
+    final tables = _pendingRealtimeMetadata.remove(messageId);
+    if (tables != null && tables.isNotEmpty) {
+      _refreshRealtimeMetadataForMessage(messageId, tables);
+    }
+  }
+
+  void _refreshRealtimeMetadataForMessage(
+    String messageId,
+    Set<String> tables,
+  ) {
+    if (!mounted || messageId.isEmpty ||
         !messages.any((message) => '${message['id']}' == messageId)) {
       return;
     }
-
     final syntheticPayload = <String, dynamic>{
       'newRecord': <String, dynamic>{'message_id': messageId},
       'oldRecord': <String, dynamic>{'message_id': messageId},
     };
-    switch (table) {
-      case 'message_reactions':
-        _scheduleReactionRefresh(syntheticPayload);
-        break;
-      case 'message_read_receipts':
-        _scheduleMessageMetadataRefresh(syntheticPayload, receipts: true);
-        break;
-      case 'message_attachments':
-        _scheduleMessageMetadataRefresh(syntheticPayload, receipts: false);
-        break;
+    if (tables.contains('message_reactions')) {
+      _scheduleReactionRefresh(syntheticPayload);
+    }
+    if (tables.contains('message_read_receipts')) {
+      _scheduleMessageMetadataRefresh(syntheticPayload, receipts: true);
+    }
+    if (tables.contains('message_attachments')) {
+      _scheduleMessageMetadataRefresh(syntheticPayload, receipts: false);
     }
   }
 
@@ -16942,6 +16971,7 @@ class _ChatPageState extends State<ChatPage> {
       });
 
       unawaited(_saveCachedChat(messages));
+      _flushPendingRealtimeMetadata(messageId);
       if (wasAtLatest) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _messagesScroll.hasClients) {
@@ -17230,6 +17260,7 @@ class _ChatPageState extends State<ChatPage> {
     _callHistoryRefreshDebounce?.cancel();
     _groupAuditRefreshDebounce?.cancel();
     _pendingDeliveryMessageIds.clear();
+    _pendingRealtimeMetadata.clear();
     for (final timer in _reactionRefreshTimers.values) {
       timer.cancel();
     }
