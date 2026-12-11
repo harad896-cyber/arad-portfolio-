@@ -5270,18 +5270,16 @@ class _LoginPageState extends State<LoginPage>{
           'از گوگل ID token دریافت نشد. شناسه Web OAuth و تنظیمات OAuth اندروید را بررسی کنید.',
         );
       }
-      // The Google ID token is sufficient for Supabase native sign-in.
-      // Request an access token for richer profile access, but do not block
-      // authentication when Google declines or cannot grant optional scopes.
-      String? accessToken;
-      try {
-        const googleScopes = <String>['email', 'profile'];
-        final authorization =
-            await account.authorizationClient.authorizationForScopes(googleScopes) ??
-            await account.authorizationClient.authorizeScopes(googleScopes);
-        accessToken = authorization.accessToken;
-      } catch (_) {
-        accessToken = null;
+      // Supabase's native Google flow needs both tokens.
+      const googleScopes = <String>['email', 'profile'];
+      final authorization =
+          await account.authorizationClient.authorizationForScopes(googleScopes) ??
+          await account.authorizationClient.authorizeScopes(googleScopes);
+      final accessToken = authorization.accessToken;
+      if (accessToken.isEmpty) {
+        throw AuthException(
+          'از گوگل access token دریافت نشد. مجوزهای OAuth و دسترسی email/profile را بررسی کنید.',
+        );
       }
       await supabase.auth.signInWithIdToken(
         provider: OAuthProvider.google,
