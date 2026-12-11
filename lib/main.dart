@@ -6733,7 +6733,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 : 'گفتگوهای ذخیره‌شده نمایش داده می‌شوند؛ برای همگام‌سازی دوباره تلاش کنید.';
           });
         }
-        await _loadChatListPreferences(uid);
+        // Preferences are secondary to the visible chat list; load them without
+      // holding the main list-refresh lock or delaying subsequent refreshes.
+      unawaited(_loadChatListPreferences(uid));
         return;
       }
 
@@ -13495,47 +13497,60 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) unawaited(_saveCachedChat(loaded));
       final conversation = await conversationFuture;
       final senderIds = hydratedMessages.map((m) => '${m['sender_id']}').toSet();
-      List<Map<String, dynamic>> groupMembers = [];
-      List<Map<String, dynamic>> groupEvents = [];
-      if (conversation['type'] == 'group') {
-        // Member roster and audit history are also independent; neither should
-        // block the other before profiles can be requested.
-        final groupReads = await Future.wait<dynamic>([
-          supabase.from('conversation_members')
-              .select('user_id,role,joined_at').eq('conversation_id', widget.id)
-              .timeout(Duration(seconds: 5))
+
+      // Fetch group roster/audit data or direct-chat peer membership in parallel.
+      // These are independent of message metadata and call history; serial reads
+      // here added another full network round-trip before the chat could render.
+      final groupReadsFuture = conversation['type'] == 'group'
+          ? Future.wait<dynamic>([
+              supabase.from('conversation_members')
+                  .select('user_id,role,joined_at').eq('conversation_id', widget.id)
+                  .timeout(const Duration(seconds: 5))
+                  .then<dynamic>((value) => value)
+                  .catchError((_) => <Map<String, dynamic>>[]),
+              supabase.from('group_audit_logs')
+                  .select('id,actor_id,action,target_user_id,details,created_at')
+                  .eq('conversation_id', widget.id)
+                  .order('created_at', ascending: true).limit(100)
+                  .timeout(const Duration(seconds: 5))
+                  .then<dynamic>((value) => value)
+                  .catchError((_) => <Map<String, dynamic>>[]),
+            ])
+          : Future<dynamic>.value(<dynamic>[
+              <Map<String, dynamic>>[],
+              <Map<String, dynamic>>[],
+            ]);
+      final directMembersFuture = conversation['type'] == 'direct' && uid != null
+          ? supabase.from('conversation_members')
+              .select('user_id').eq('conversation_id', widget.id)
+              .timeout(const Duration(seconds: 5))
               .then<dynamic>((value) => value)
-              .catchError((_) => <Map<String, dynamic>>[]),
-          supabase.from('group_audit_logs')
-              .select('id,actor_id,action,target_user_id,details,created_at')
-              .eq('conversation_id', widget.id).order('created_at', ascending: true).limit(100)
-              .timeout(Duration(seconds: 5))
-              .then<dynamic>((value) => value)
-              .catchError((_) => <Map<String, dynamic>>[]),
-        ]);
-        groupMembers = List<Map<String, dynamic>>.from(groupReads[0] as List);
-        groupEvents = List<Map<String, dynamic>>.from(groupReads[1] as List);
-        for (final event in groupEvents) {
-          if (event['actor_id'] != null) senderIds.add(event['actor_id'].toString());
-          if (event['target_user_id'] != null) senderIds.add(event['target_user_id'].toString());
-        }
-        for (final member in groupMembers) {
-          if (member['user_id'] != null) senderIds.add(member['user_id'].toString());
-        }
+              .catchError((_) => <Map<String, dynamic>>[])
+          : Future<dynamic>.value(<Map<String, dynamic>>[]);
+      final conversationAuxiliaryReads = await Future.wait<dynamic>([
+        groupReadsFuture,
+        directMembersFuture,
+      ]);
+
+      final groupReads = conversationAuxiliaryReads[0] as List;
+      final groupMembers = List<Map<String, dynamic>>.from(groupReads[0] as List);
+      final groupEvents = List<Map<String, dynamic>>.from(groupReads[1] as List);
+      for (final event in groupEvents) {
+        if (event['actor_id'] != null) senderIds.add(event['actor_id'].toString());
+        if (event['target_user_id'] != null) senderIds.add(event['target_user_id'].toString());
+      }
+      for (final member in groupMembers) {
+        if (member['user_id'] != null) senderIds.add(member['user_id'].toString());
       }
       if (conversation['type'] == 'group' && conversation['created_by'] != null) {
         senderIds.add(conversation['created_by'].toString());
       }
       var directPeerId = '';
       if (conversation['type'] == 'direct' && uid != null) {
-        try {
-          final directMembers = await supabase.from('conversation_members')
-              .select('user_id').eq('conversation_id', widget.id)
-              .timeout(Duration(seconds: 5));
-          directPeerId = (directMembers as List).map((m) => '${m['user_id'] ?? ''}')
-              .firstWhere((id) => id.isNotEmpty && id != uid, orElse: () => '');
-          if (directPeerId.isNotEmpty) senderIds.add(directPeerId);
-        } catch (_) {}
+        final directMembers = conversationAuxiliaryReads[1] as List;
+        directPeerId = directMembers.map((m) => '${m['user_id'] ?? ''}')
+            .firstWhere((id) => id.isNotEmpty && id != uid, orElse: () => '');
+        if (directPeerId.isNotEmpty) senderIds.add(directPeerId);
       }
       // Reuse sender profiles already hydrated in this ChatPage. A history
       // refresh should request only profiles that are not in the local map.
