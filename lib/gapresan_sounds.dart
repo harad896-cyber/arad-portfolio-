@@ -30,6 +30,22 @@ class GapresanSounds {
     // some Android devices when fed a BytesSource.
     await _player.setPlayerMode(PlayerMode.mediaPlayer);
     await _ringPlayer.setPlayerMode(PlayerMode.mediaPlayer);
+    // Route short UI effects through Android's notification/sonification stream
+    // rather than the media stream, which may be muted independently on phones.
+    await _player.setAudioContext(AudioContext(
+      android: AudioContextAndroid(
+        contentType: AndroidContentType.sonification,
+        usageType: AndroidUsageType.notificationCommunicationInstant,
+        audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+      ),
+    ));
+    await _ringPlayer.setAudioContext(AudioContext(
+      android: AudioContextAndroid(
+        contentType: AndroidContentType.sonification,
+        usageType: AndroidUsageType.notificationRingtone,
+        audioFocus: AndroidAudioFocus.gainTransient,
+      ),
+    ));
     await _player.setReleaseMode(ReleaseMode.stop);
     await _ringPlayer.setReleaseMode(ReleaseMode.stop);
     _initialized = true;
@@ -44,7 +60,10 @@ class GapresanSounds {
       await _player.stop();
       await _player.setVolume((_volume * spec.$3).clamp(0.0, 1.0).toDouble());
       await _player.play(BytesSource(_wav(spec.$1, spec.$2)));
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      debugPrint('Gapresan sound playback failed (${sound.name}): $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
   }
 
   static (List<int>, int, double) _specFor(GapSound sound) => switch (sound) {
