@@ -16479,6 +16479,9 @@ class _ChatPageState extends State<ChatPage> {
 
   Timer? _chatReloadDebounce;
   Timer? _conversationAccessRefreshTimer;
+  Timer? _readSyncDebounce;
+  Timer? _deliveryReceiptDebounce;
+  final Set<String> _pendingDeliveryMessageIds = <String>{};
   final Map<String, Timer> _reactionRefreshTimers = <String, Timer>{};
 
   void _scheduleReactionRefresh(dynamic payload) {
@@ -16515,6 +16518,35 @@ class _ChatPageState extends State<ChatPage> {
     _conversationAccessRefreshTimer?.cancel();
     _conversationAccessRefreshTimer = Timer(const Duration(milliseconds: 420), () {
       if (mounted) unawaited(_loadChatType());
+    });
+  }
+
+  // Coalesce bursts of incoming messages into one delivered-receipt RPC.
+  void _scheduleDeliveryReceipt(String messageId) {
+    if (messageId.isEmpty || !mounted) return;
+    _pendingDeliveryMessageIds.add(messageId);
+    _deliveryReceiptDebounce?.cancel();
+    _deliveryReceiptDebounce = Timer(const Duration(milliseconds: 320), () async {
+      final ids = _pendingDeliveryMessageIds.toList(growable: false);
+      _pendingDeliveryMessageIds.clear();
+      if (!mounted || ids.isEmpty) return;
+      try {
+        await supabase.rpc('mark_conversation_messages_delivered', params: {
+          'p_conversation_id': widget.id,
+          'p_message_ids': ids,
+        }).timeout(const Duration(seconds: 4));
+      } catch (error) {
+        debugPrint('Realtime delivery receipt deferred: $error');
+      }
+    });
+  }
+
+  // Read state is conversation-wide, so one debounced update is sufficient
+  // for a burst; do not issue two read RPCs for every arriving message.
+  void _scheduleReadSync() {
+    _readSyncDebounce?.cancel();
+    _readSyncDebounce = Timer(const Duration(milliseconds: 850), () {
+      if (mounted) unawaited(markRead());
     });
   }
 
@@ -16672,17 +16704,8 @@ class _ChatPageState extends State<ChatPage> {
                   : GapSound.incoming;
           unawaited(GapresanSounds.play(incomingSound));
         }
-        unawaited(() async {
-          try {
-            await supabase.rpc('mark_conversation_messages_delivered', params: {
-              'p_conversation_id': widget.id,
-              'p_message_ids': [messageId],
-            }).timeout(const Duration(seconds: 4));
-          } catch (error) {
-            debugPrint('Realtime delivery receipt deferred: $error');
-          }
-          await markRead();
-        }());
+        _scheduleDeliveryReceipt(messageId);
+        _scheduleReadSync();
       }
     } catch (error) {
       debugPrint('Realtime message insert reconciliation failed: $error');
@@ -16921,6 +16944,9 @@ class _ChatPageState extends State<ChatPage> {
     }
     _chatReloadDebounce?.cancel();
     _conversationAccessRefreshTimer?.cancel();
+    _readSyncDebounce?.cancel();
+    _deliveryReceiptDebounce?.cancel();
+    _pendingDeliveryMessageIds.clear();
     for (final timer in _reactionRefreshTimers.values) {
       timer.cancel();
     }
