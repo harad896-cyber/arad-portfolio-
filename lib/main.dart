@@ -16561,6 +16561,24 @@ class _ChatPageState extends State<ChatPage> {
     });
   }
 
+  Future<void> _flushPendingChatReceiptsOnDispose() async {
+    final ids = _pendingDeliveryMessageIds.toList(growable: false);
+    _pendingDeliveryMessageIds.clear();
+    if (ids.isNotEmpty) {
+      try {
+        await supabase.rpc('mark_conversation_messages_delivered', params: {
+          'p_conversation_id': widget.id,
+          'p_message_ids': ids,
+        }).timeout(const Duration(seconds: 4));
+      } catch (error) {
+        debugPrint('Final delivery receipt flush deferred: $error');
+      }
+    }
+    if (_readSyncDebounce?.isActive == true) {
+      await markRead();
+    }
+  }
+
   void _scheduleChatReload() {
     _chatReloadDebounce?.cancel();
     // Do not cancel the connectivity listener here: it is responsible for
@@ -16946,6 +16964,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     _chatDisposed = true;
+    unawaited(_flushPendingChatReceiptsOnDispose());
     appTheme.removeListener(_onAppThemeChanged);
     final openCount = _openChatConversationCounts[widget.id] ?? 0;
     if (openCount <= 1) {
