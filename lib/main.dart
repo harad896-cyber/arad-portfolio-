@@ -7432,7 +7432,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }) async {
     // Reuse the type already present in the local HomePage chat list.
     // Avoid an extra conversations SELECT for every incoming message.
-    final type = (conversationType ?? '').toLowerCase();
+    var type = (conversationType ?? '').toLowerCase();
+    // A newly joined conversation may not be in the local list yet. Only in
+    // that uncommon case, resolve its type from the database.
+    if (type.isEmpty) {
+      try {
+        final row = await supabase.from('conversations')
+            .select('type').eq('id', conversationId).maybeSingle();
+        type = (row?['type'] ?? 'direct').toString().toLowerCase();
+      } catch (_) {
+        type = 'direct';
+      }
+    }
     await GapresanSounds.play(
       type == 'group'
           ? GapSound.group
@@ -7676,7 +7687,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             final chatType = chats
                 .where((chat) => '${chat['id']}' == conversationId)
                 .map((chat) => chat['type']?.toString() ?? 'direct')
-                .firstWhere((_) => true, orElse: () => 'direct');
+                .firstWhere((_) => true, orElse: () => '');
             unawaited(_playIncomingConversationSound(
               conversationId,
               conversationType: chatType,
