@@ -16975,6 +16975,48 @@ class _ChatPageState extends State<ChatPage> {
   }
 
 
+  void _handleReadReceiptRealtime(dynamic payload) {
+    try {
+      final row = payload is Map
+          ? (payload['newRecord'] is Map && (payload['newRecord'] as Map).isNotEmpty
+              ? payload['newRecord']
+              : payload['oldRecord'])
+          : (() {
+              final newer = payload.newRecord;
+              final older = payload.oldRecord;
+              return newer is Map && newer.isNotEmpty ? newer : older;
+            })();
+      if (row is! Map) return;
+      final messageId = row['message_id']?.toString();
+      if (messageId == null || messageId.isEmpty) return;
+
+      // Apply INSERT/UPDATE immediately from the Realtime payload so the
+      // sender's checkmark does not wait for a follow-up SELECT round-trip.
+      final isNewRow = payload is Map
+          ? payload['newRecord'] is Map && (payload['newRecord'] as Map).isNotEmpty
+          : payload.newRecord is Map && (payload.newRecord as Map).isNotEmpty;
+      if (isNewRow && messages.any((message) => '${message['id']}' == messageId)) {
+        final receipt = Map<String, dynamic>.from(row);
+        final current = List<Map<String, dynamic>>.from(
+          readReceipts[messageId] ?? const <Map<String, dynamic>>[],
+        );
+        final readerId = receipt['reader_id']?.toString();
+        final index = current.indexWhere((item) =>
+            item['reader_id']?.toString() == readerId);
+        if (index >= 0) {
+          current[index] = receipt;
+        } else {
+          current.add(receipt);
+        }
+        if (mounted) setState(() => readReceipts[messageId] = current);
+      }
+      _scheduleMessageMetadataRefresh(payload, receipts: true);
+    } catch (error) {
+      debugPrint('Realtime read receipt apply failed: $error');
+      _scheduleMessageMetadataRefresh(payload, receipts: true);
+    }
+  }
+
   void _scheduleMessageMetadataRefresh(dynamic payload, {required bool receipts}) {
     try {
       final row = payload is Map
@@ -17183,7 +17225,7 @@ class _ChatPageState extends State<ChatPage> {
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'message_read_receipts',
-        callback: (payload) => _scheduleMessageMetadataRefresh(payload, receipts: true),
+        callback: _handleReadReceiptRealtime,
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.all,
