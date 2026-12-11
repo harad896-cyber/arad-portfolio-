@@ -6606,6 +6606,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   RealtimeChannel? _homeChannel;
   String? _homeRealtimeUserId;
   Set<String> _homeRealtimeConversationIds = <String>{};
+  int _homeChannelGeneration = 0;
   Timer? _homeRefreshTimer;
   bool _homeLoadInProgress = false;
   bool _homeLoadQueued = false;
@@ -7641,6 +7642,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
+  void _clearHomeRealtimeChannel() {
+    final previous = _homeChannel;
+    _homeChannel = null;
+    _homeRealtimeUserId = null;
+    _homeRealtimeConversationIds.clear();
+    if (previous != null) unawaited(supabase.removeChannel(previous));
+  }
+
   // Keep the home socket scoped to the signed-in user's memberships and the
   // conversation IDs currently present in the local chat list. Never subscribe
   // to the whole public messages table from HomePage.
@@ -7657,13 +7666,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
 
-    final previous = _homeChannel;
-    _homeChannel = null;
-    if (previous != null) unawaited(supabase.removeChannel(previous));
+    _clearHomeRealtimeChannel();
     _homeRealtimeUserId = uid;
     _homeRealtimeConversationIds = ids;
 
-    var nextChannel = supabase.channel('home-$uid');
+    final channelGeneration = ++_homeChannelGeneration;
+    var nextChannel = supabase.channel('home-$uid-$channelGeneration');
     // Membership events are private to this account and trigger a single
     // debounced list refresh when a chat is added or removed.
     nextChannel = nextChannel
@@ -7762,11 +7770,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         final oldCallChannel = _callChannel;
         _callChannel = null;
         if (oldCallChannel != null) unawaited(supabase.removeChannel(oldCallChannel));
-        final oldHomeChannel = _homeChannel;
-        _homeChannel = null;
-        _homeRealtimeUserId = null;
-        _homeRealtimeConversationIds.clear();
-        if (oldHomeChannel != null) unawaited(supabase.removeChannel(oldHomeChannel));
+        _clearHomeRealtimeChannel();
         if (mounted) {
           setState(() {
             chats = [];
@@ -7789,6 +7793,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (sessionReady) {
         if (accountChanged && mounted) {
           _homeRealtimeMessageIds.clear();
+          // Remove the previous account's private listeners before loading the
+          // next account, not merely after its first successful network query.
+          _clearHomeRealtimeChannel();
           // Clear the previous account immediately; do not leave its private
           // chat list visible while the next account is being hydrated.
           setState(() {
@@ -7956,11 +7963,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _homeRefreshTimer?.cancel();
     _incomingCallPollTimer?.cancel();
     _inviteLinkSubscription?.cancel();
-    final homeChannel = _homeChannel;
-    _homeChannel = null;
-    _homeRealtimeUserId = null;
-    _homeRealtimeConversationIds.clear();
-    if (homeChannel != null) unawaited(supabase.removeChannel(homeChannel));
+    _clearHomeRealtimeChannel();
     final callChannel = _callChannel;
     _callChannel = null;
     if (callChannel != null) unawaited(supabase.removeChannel(callChannel));
