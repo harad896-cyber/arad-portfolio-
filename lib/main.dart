@@ -11878,6 +11878,7 @@ class _ChatPageState extends State<ChatPage> {
   final List<Map<String, dynamic>> _offlineOutbox = <Map<String, dynamic>>[];
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   bool _flushingOutbox = false;
+  final Set<String> _retryingClientMessageIds = <String>{};
   bool _peerTyping = false;
   bool _localTypingActive = false;
   Timer? _typingStopTimer;
@@ -12139,6 +12140,82 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+
+  Future<void> _retryQueuedMessage(Map<String, dynamic> message) async {
+    final clientId = message['client_message_id']?.toString() ?? '';
+    if (clientId.isEmpty || _retryingClientMessageIds.contains(clientId)) return;
+
+    Map<String, dynamic>? queuedItem;
+    for (final item in _offlineOutbox) {
+      if (item['client_message_id']?.toString() == clientId) {
+        queuedItem = Map<String, dynamic>.from(item);
+        break;
+      }
+    }
+    if (queuedItem == null) return;
+    if (!_canSendText) {
+      showMsg(context, 'مجوز ارسال پیام متنی در این گفتگو فعال نیست.');
+      return;
+    }
+
+    _retryingClientMessageIds.add(clientId);
+    if (mounted) {
+      setState(() {
+        messages = messages.map((row) =>
+          row['client_message_id']?.toString() == clientId
+              ? <String, dynamic>{...row, '__queued': false}
+              : row).toList();
+        timelineItems = timelineItems.map((row) =>
+          row['client_message_id']?.toString() == clientId
+              ? <String, dynamic>{...row, '__queued': false}
+              : row).toList();
+      });
+    }
+
+    try {
+      final connectivity = await Connectivity().checkConnectivity();
+      if (connectivity.contains(ConnectivityResult.none)) {
+        throw Exception('offline');
+      }
+      // _deliverOfflineMessage resolves uncertain writes by client_message_id;
+      // retrying never creates a second logical message.
+      await _deliverOfflineMessage(queuedItem);
+      unawaited(GapresanSounds.play(GapSound.sent));
+    } catch (error) {
+      if (_isPermanentMessageWriteError(error)) {
+        _offlineOutbox.removeWhere(
+          (item) => item['client_message_id']?.toString() == clientId,
+        );
+        try { await _persistOfflineOutbox(); } catch (_) {}
+        if (mounted) {
+          setState(() {
+            messages = messages.where((row) =>
+              row['client_message_id']?.toString() != clientId).toList();
+            timelineItems = timelineItems.where((row) =>
+              row['client_message_id']?.toString() != clientId).toList();
+          });
+          showMsg(context,
+            'سرور پیام را نپذیرفت: ${_friendlyError(_messageWriteErrorText(error))}');
+        }
+      } else {
+        if (mounted) {
+          setState(() {
+            messages = messages.map((row) =>
+              row['client_message_id']?.toString() == clientId
+                  ? <String, dynamic>{...row, '__queued': true}
+                  : row).toList();
+            timelineItems = timelineItems.map((row) =>
+              row['client_message_id']?.toString() == clientId
+                  ? <String, dynamic>{...row, '__queued': true}
+                  : row).toList();
+          });
+        }
+      }
+      debugPrint('Queued message retry deferred: $error');
+    } finally {
+      _retryingClientMessageIds.remove(clientId);
+    }
+  }
 
   Widget _offlineModeBanner() {
     final scheme = Theme.of(context).colorScheme;
@@ -16127,38 +16204,60 @@ class _ChatPageState extends State<ChatPage> {
                         ],
                         if (mine) ...[
                           SizedBox(width: 4),
-                          Icon(
-                            m['__pending'] == true
-                                ? Icons.schedule_rounded
-                                : (isRead || isDelivered)
-                                    ? Icons.done_all_rounded
-                                    : Icons.done_rounded,
-                            size: 15,
-                            color: isRead
-                                ? scheme.onPrimary
-                                : isDelivered
-                                    ? scheme.onPrimary.withValues(alpha: .76)
-                                    : textColor.withValues(alpha: .7),
-                          ),
-                          SizedBox(width: 2),
-                          Text(
-                            m['__pending'] == true
-                                ? (m['__queued'] == true ? trUi('در صف ارسال • برای تلاش دوباره لمس کنید') : trUi('در حال ارسال'))
-                                : isRead
-                                    ? (_chatType == 'group' && receiptList != null
-                                        ? '${trUi('دیده‌شده')} ${receiptList.length}'
-                                        : trUi('خوانده شد'))
-                                    : isDelivered
-                                        ? trUi('تحویل شد')
-                                        : trUi('ارسال شد'),
-                            style: TextStyle(
-                              fontSize: 9,
-                              color: isRead || isDelivered
+                          if (m['__pending'] == true && m['__queued'] == true)
+                            InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => _retryQueuedMessage(m),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.error_outline_rounded,
+                                      size: 15, color: scheme.error),
+                                    SizedBox(width: 3),
+                                    Text(trUi('در صف ارسال • تلاش دوباره'),
+                                      style: TextStyle(fontSize: 9,
+                                        color: scheme.error,
+                                        fontWeight: FontWeight.w700)),
+                                  ],
+                                ),
+                              ),
+                            )
+                          else ...[
+                            Icon(
+                              m['__pending'] == true
+                                  ? Icons.schedule_rounded
+                                  : (isRead || isDelivered)
+                                      ? Icons.done_all_rounded
+                                      : Icons.done_rounded,
+                              size: 15,
+                              color: isRead
                                   ? scheme.onPrimary
-                                  : textColor.withValues(alpha: .72),
-                              fontWeight: FontWeight.w600,
+                                  : isDelivered
+                                      ? scheme.onPrimary.withValues(alpha: .76)
+                                      : textColor.withValues(alpha: .7),
                             ),
-                          ),
+                            SizedBox(width: 2),
+                            Text(
+                              m['__pending'] == true
+                                  ? trUi('در حال ارسال')
+                                  : isRead
+                                      ? (_chatType == 'group' && receiptList != null
+                                          ? '${trUi('دیده‌شده')} ${receiptList.length}'
+                                          : trUi('خوانده شد'))
+                                      : isDelivered
+                                          ? trUi('تحویل شد')
+                                          : trUi('ارسال شد'),
+                              style: TextStyle(
+                                fontSize: 9,
+                                color: isRead || isDelivered
+                                    ? scheme.onPrimary
+                                    : textColor.withValues(alpha: .72),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ],
                         ],
                       ),
