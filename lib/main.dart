@@ -6734,8 +6734,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           });
         }
         // Preferences are secondary to the visible chat list; load them without
-      // holding the main list-refresh lock or delaying subsequent refreshes.
-      unawaited(_loadChatListPreferences(uid));
+        // holding the main list-refresh lock or delaying subsequent refreshes.
+        unawaited(_loadChatListPreferences(uid));
         return;
       }
 
@@ -6767,7 +6767,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 : 'گفتگوهای ذخیره‌شده نمایش داده می‌شوند؛ همگام‌سازی سرور ناموفق بود.';
           });
         }
-        await _loadChatListPreferences(uid);
+        unawaited(_loadChatListPreferences(uid));
         return;
       }
 
@@ -6956,7 +6956,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       } catch (cacheError) {
         debugPrint('Conversation cache save failed: $cacheError');
       }
-      await _loadChatListPreferences(uid);
+      unawaited(_loadChatListPreferences(uid));
     } catch (error) {
       if (error is PostgrestException) {
         debugPrint('Chat list Supabase failure user=${uid == null ? 'none' : uid.substring(0, uid.length > 8 ? 8 : uid.length)} code=${error.code} message=${error.message} details=${error.details}');
