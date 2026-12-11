@@ -13297,17 +13297,12 @@ class _ChatPageState extends State<ChatPage> {
       // receipts, reactions, attachments, call records, or group audit data.
       // A failure in any of those secondary requests must never leave a chat
       // looking empty when its messages were already fetched successfully.
-      if (mounted) {
-        setState(() {
-          messages = List<Map<String, dynamic>>.from(loaded);
-          timelineItems = loaded
-              .map((message) => <String, dynamic>{...message, '__kind': 'message'})
-              .toList();
-          loading = false;
-          _isSyncing = false;
-        });
-        unawaited(_saveCachedChat(loaded));
-      }
+      // Keep the cold-open skeleton visible until the first page's sender
+      // profiles, receipts, reactions and attachments are ready. This avoids
+      // painting plain bubbles and then shifting their metadata into place.
+      // A previously cached chat is still shown immediately while this refresh
+      // runs, so returning to a conversation never waits on these requests.
+      if (mounted) unawaited(_saveCachedChat(loaded));
       final conversation = await conversationFuture;
       final senderIds = hydratedMessages.map((m) => '${m['sender_id']}').toSet();
       List<Map<String, dynamic>> groupMembers = [];
