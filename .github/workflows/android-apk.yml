@@ -163,6 +163,14 @@ jobs:
         with:
           cache-read-only: false
 
+      - name: Cache Android NDK
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/lib/android/sdk/ndk/28.2.13676358
+          key: ${{ runner.os }}-android-ndk-28.2.13676358
+          restore-keys: |
+            ${{ runner.os }}-android-ndk-
+
       - name: Install Android NDK (retry transient SDK download failures)
         shell: bash
         run: |
@@ -170,16 +178,20 @@ jobs:
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           NDK_VERSION="28.2.13676358"
+          if [ -x "$SDK_ROOT/ndk/$NDK_VERSION/ndk-build" ]; then
+            echo "Android NDK $NDK_VERSION restored from cache."
+            exit 0
+          fi
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
           for attempt in 1 2 3; do
-            rm -rf "$SDK_ROOT/ndk/$NDK_VERSION" "$SDK_ROOT/.temp"/*
-            set +o pipefail
-            yes | "$SDKMANAGER" --licenses >/dev/null
-            set -o pipefail
-            if "$SDKMANAGER" --install "ndk;$NDK_VERSION"; then
-              test -x "$SDK_ROOT/ndk/$NDK_VERSION/ndk-build"
+            if "$SDKMANAGER" --install "ndk;$NDK_VERSION" && [ -x "$SDK_ROOT/ndk/$NDK_VERSION/ndk-build" ]; then
+              echo "Android NDK $NDK_VERSION installed successfully."
               exit 0
             fi
-            echo "NDK installation attempt $attempt failed; retrying..."
+            echo "NDK installation attempt $attempt failed; cleaning partial install and retrying..."
+            rm -rf "$SDK_ROOT/ndk/$NDK_VERSION"
             sleep $((attempt * 10))
           done
           echo "Unable to install Android NDK $NDK_VERSION after 3 attempts."
