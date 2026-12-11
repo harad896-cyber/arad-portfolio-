@@ -7973,10 +7973,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _homeAuthSubscription?.cancel();
+    unawaited(_homeAuthSubscription?.cancel());
     _homeRefreshTimer?.cancel();
     _incomingCallPollTimer?.cancel();
-    _inviteLinkSubscription?.cancel();
+    unawaited(_inviteLinkSubscription?.cancel());
     _clearHomeRealtimeChannel();
     final callChannel = _callChannel;
     _callChannel = null;
