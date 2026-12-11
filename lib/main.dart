@@ -3904,8 +3904,7 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
       id: id,
       title: (row['title'] ?? 'گفتگو').toString(),
     )));
-    // Home Realtime keeps previews and unread counts current while the chat is
-    // open. Avoid a second full chat-list fetch just because the route closed.
+    if (mounted) await _load(showLoading: false);
   }
 
   @override
@@ -7220,13 +7219,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         return;
       }
       if (!mounted) return;
+      _markHomeConversationReadLocally(conversationId);
       await Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => ChatPage(id: conversationId, title: title),
         ),
       );
-      if (mounted) unawaited(load());
     } catch (error) {
       if (mounted) {
         showMsg(context, 'بازکردن نتیجهٔ جستجو ناموفق بود: ${_friendlyError(error.toString())}');
@@ -7452,6 +7451,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
   }
 
+  void _markHomeConversationReadLocally(String conversationId) {
+    final index = chats.indexWhere((chat) => '${chat['id']}' == conversationId);
+    if (index < 0) return;
+    final unread = int.tryParse('${chats[index]['unread_count'] ?? 0}') ?? 0;
+    if (unread <= 0) return;
+    final next = List<Map<String, dynamic>>.from(chats);
+    next[index] = <String, dynamic>{...next[index], 'unread_count': 0};
+    if (mounted) setState(() => chats = next);
+    final uid = supabase.auth.currentUser?.id;
+    if (uid != null) {
+      unawaited(() async {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          if (supabase.auth.currentUser?.id == uid) {
+            await prefs.setString('arad_home_chats_cache_$uid', jsonEncode(next));
+          }
+        } catch (_) {}
+      }());
+    }
+  }
+
   // Message inserts update only their own chat row instead of re-running the
   // complete membership/conversation/preview/unread/profile query chain.
   void _applyHomeRealtimeMessage(
@@ -7460,7 +7480,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }) {
     final conversationId = row['conversation_id']?.toString() ?? '';
     final messageId = row['id']?.toString() ?? '';
-    if (conversationId.isEmpty || messageId.isEmpty) return;
+    if (messageId.isEmpty) return;
+    if (deleted && conversationId.isEmpty) {
+      final latestIndex = chats.indexWhere((chat) =>
+          '${(chat['_last'] as Map?)?['id'] ?? ''}' == messageId);
+      if (latestIndex >= 0) _scheduleHomeRefresh();
+      return;
+    }
+    if (conversationId.isEmpty) return;
     if (!deleted) {
       if (!_homeRealtimeMessageIds.add(messageId)) return;
       if (_homeRealtimeMessageIds.length > 256) {
@@ -7579,6 +7606,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _homeAuthSubscription = supabase.auth.onAuthStateChange.listen((state) {
       final nextUserId = state.session?.user.id;
       if (nextUserId == null) {
+        _homeRealtimeMessageIds.clear();
         _observedAuthUserId = null;
         final oldCallChannel = _callChannel;
         _callChannel = null;
@@ -7604,6 +7632,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           accountChanged;
       if (sessionReady) {
         if (accountChanged && mounted) {
+          _homeRealtimeMessageIds.clear();
           // Clear the previous account immediately; do not leave its private
           // chat list visible while the next account is being hydrated.
           setState(() {
@@ -8240,7 +8269,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         child: InkWell(
                           onTap: () {
                             HapticFeedback.selectionClick();
-                            Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(id: id, title: title))).then((_) => load());
+                            _markHomeConversationReadLocally(id);
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(id: id, title: title)));
                           },
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
@@ -8316,7 +8346,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                 tooltip: 'گزینه‌های گفتگو',
                                 icon: Icon(Icons.more_horiz_rounded, size: 21),
                                 onSelected: (action) {
-                                  if (action == 'open') Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(id: id, title: title))).then((_) => load());
+                                  if (action == 'open') {
+                                    _markHomeConversationReadLocally(id);
+                                    Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(id: id, title: title)));
+                                  }
                                   if (action == 'info') Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoPage(conversationId: id, fallbackTitle: title)));
                                   if (action == 'archive') _toggleArchive(c);
                                   if (action == 'unread') _toggleManualUnread(c);
@@ -8389,13 +8422,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ? contact['_local_name'].toString()
           : (contact['display_name'] ?? contact['username'] ?? 'گفتگو').toString();
       if (!mounted) return;
+      _markHomeConversationReadLocally(conversationId);
       await Navigator.push(context, MaterialPageRoute(
         builder: (_) => ChatPage(id: conversationId, title: title),
       ));
-      if (mounted) {
-        setState(() => _contactsFuture = null);
-        unawaited(load());
-      }
+      if (mounted) setState(() => _contactsFuture = null);
     } catch (error) {
       if (error is PostgrestException) {
         debugPrint('Open contact chat Supabase failure code=${error.code} message=${error.message} details=${error.details}');
@@ -16524,7 +16555,10 @@ class _ChatPageState extends State<ChatPage> {
       if (raw is! Map || raw.isEmpty) return;
       final deleted = Map<String, dynamic>.from(raw);
       final id = deleted['id']?.toString() ?? '';
-      if (id.isEmpty || deleted['conversation_id']?.toString() != widget.id) return;
+      // Supabase DELETE payloads may contain only the primary key. Message IDs
+      // are globally unique, so membership in this page's loaded window is the
+      // safe conversation-local test when conversation_id is absent.
+      if (id.isEmpty || !messages.any((message) => '${message['id']}' == id)) return;
       if (!mounted) return;
       setState(() {
         messages.removeWhere((message) => '${message['id']}' == id);
