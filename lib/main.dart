@@ -11965,51 +11965,6 @@ class _KeyboardInsetPaddingState extends State<_KeyboardInsetPadding> {
   }
 }
 
-class _ChatMessageSkeleton extends StatelessWidget {
-  final bool mine;
-  const _ChatMessageSkeleton({required this.mine});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final fill = scheme.onSurface.withValues(alpha: .055);
-    final border = BorderRadius.circular(18);
-    return Align(
-      alignment: mine ? Alignment.centerLeft : Alignment.centerRight,
-      child: Container(
-        width: MediaQuery.sizeOf(context).width * (mine ? .64 : .72),
-        margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-        padding: const EdgeInsets.fromLTRB(13, 11, 13, 9),
-        decoration: BoxDecoration(
-          color: scheme.surface.withValues(alpha: .82),
-          borderRadius: border,
-          border: Border.all(color: scheme.outlineVariant.withValues(alpha: .32)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (!mine) ...[
-              Container(width: 82, height: 8, decoration: BoxDecoration(color: scheme.primary.withValues(alpha: .13), borderRadius: BorderRadius.circular(8))),
-              const SizedBox(height: 9),
-            ],
-            Container(width: double.infinity, height: 9, decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(8))),
-            const SizedBox(height: 7),
-            FractionallySizedBox(
-              widthFactor: mine ? .62 : .78,
-              child: Container(height: 9, decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(8))),
-            ),
-            const SizedBox(height: 10),
-            Align(
-              alignment: AlignmentDirectional.bottomEnd,
-              child: Container(width: 34, height: 6, decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(8))),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class ChatPage extends StatefulWidget {
   final String id;
   final String title;
@@ -12170,14 +12125,12 @@ class _ChatPageState extends State<ChatPage> {
   Map<String, List<Map<String, dynamic>>> reactions = {};
   Map<String, List<Map<String, dynamic>>> readReceipts = {};
   Map<String, Map<String, dynamic>> attachments = {};
-  final Map<String, Set<String>> _pendingRealtimeMetadata = <String, Set<String>>{};
   RealtimeChannel? channel;
-  RealtimeChannel? _metadataChannel;
   final ScrollController _messagesScroll = ScrollController();
   final FocusNode _composerFocus = FocusNode();
   final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
   // Fetch a small first window; older history is requested only near the top.
-  static const int _chatPageSize = 20;
+  static const int _chatPageSize = 15;
   String? _olderCursorCreatedAt;
   String? _olderCursorId;
   int? _olderCursorSeq;
@@ -13546,6 +13499,18 @@ class _ChatPageState extends State<ChatPage> {
             // Continue with local tombstones and the remaining server messages.
           }
         }
+      }
+      // Publish the first message page before optional metadata hydration so
+      // slow profiles, receipts and call history cannot hold the chat screen blank.
+      if (mounted && messages.isEmpty && loaded.isNotEmpty) {
+        setState(() {
+          messages = List<Map<String, dynamic>>.from(loaded);
+          timelineItems = loaded
+              .map((m) => <String, dynamic>{...m, '__kind': 'message'})
+              .toList();
+          loading = false;
+        });
+        unawaited(_saveCachedChat(loaded));
       }
       // Realtime refreshes fetch the newest page again. Keep older pages already
       // loaded in this screen so incoming messages do not collapse the history.
@@ -16665,63 +16630,6 @@ class _ChatPageState extends State<ChatPage> {
   final Set<String> _pendingDeliveryMessageIds = <String>{};
   final Map<String, Timer> _reactionRefreshTimers = <String, Timer>{};
 
-  void _handleChatMetadataBroadcast(dynamic payload) {
-    if (!mounted || payload is! Map) return;
-    final rawPayload = payload['payload'] is Map
-        ? Map<String, dynamic>.from(payload['payload'] as Map)
-        : Map<String, dynamic>.from(payload);
-    final messageId = rawPayload['message_id']?.toString() ?? '';
-    final table = rawPayload['table_name']?.toString() ?? '';
-    if (messageId.isEmpty || !_isChatMetadataTable(table)) return;
-
-    // The metadata Broadcast and the messages Postgres event travel on
-    // different channels. Buffer a notice if it wins the race; the message
-    // INSERT handler drains it as soon as the new bubble is appended.
-    if (!messages.any((message) => '${message['id']}' == messageId)) {
-      _pendingRealtimeMetadata.putIfAbsent(messageId, () => <String>{}).add(table);
-      while (_pendingRealtimeMetadata.length > 128) {
-        _pendingRealtimeMetadata.remove(_pendingRealtimeMetadata.keys.first);
-      }
-      return;
-    }
-    _refreshRealtimeMetadataForMessage(messageId, {table});
-  }
-
-  bool _isChatMetadataTable(String table) =>
-      table == 'message_reactions' ||
-      table == 'message_read_receipts' ||
-      table == 'message_attachments';
-
-  void _flushPendingRealtimeMetadata(String messageId) {
-    final tables = _pendingRealtimeMetadata.remove(messageId);
-    if (tables != null && tables.isNotEmpty) {
-      _refreshRealtimeMetadataForMessage(messageId, tables);
-    }
-  }
-
-  void _refreshRealtimeMetadataForMessage(
-    String messageId,
-    Set<String> tables,
-  ) {
-    if (!mounted || messageId.isEmpty ||
-        !messages.any((message) => '${message['id']}' == messageId)) {
-      return;
-    }
-    final syntheticPayload = <String, dynamic>{
-      'newRecord': <String, dynamic>{'message_id': messageId},
-      'oldRecord': <String, dynamic>{'message_id': messageId},
-    };
-    if (tables.contains('message_reactions')) {
-      _scheduleReactionRefresh(syntheticPayload);
-    }
-    if (tables.contains('message_read_receipts')) {
-      _scheduleMessageMetadataRefresh(syntheticPayload, receipts: true);
-    }
-    if (tables.contains('message_attachments')) {
-      _scheduleMessageMetadataRefresh(syntheticPayload, receipts: false);
-    }
-  }
-
   void _scheduleReactionRefresh(dynamic payload) {
     try {
       final row = payload is Map
@@ -17020,7 +16928,6 @@ class _ChatPageState extends State<ChatPage> {
       });
 
       unawaited(_saveCachedChat(messages));
-      _flushPendingRealtimeMetadata(messageId);
       if (wasAtLatest) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _messagesScroll.hasClients) {
@@ -17272,23 +17179,25 @@ class _ChatPageState extends State<ChatPage> {
           unawaited(_saveCachedChat(messages));
         },
       )
-      .subscribe();
-
-    // Private conversation topic receives compact metadata notices for all
-    // loaded and future messages; pagination does not require channel restarts.
-    _metadataChannel = supabase.channel(
-      'conversation:${widget.id}:message-metadata',
-      opts: const RealtimeChannelConfig(private: true),
-    )
-      .onBroadcast(
-        event: 'message_metadata',
-        callback: _handleChatMetadataBroadcast,
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'message_read_receipts',
+        callback: (payload) => _scheduleMessageMetadataRefresh(payload, receipts: true),
       )
-      .subscribe((status, error) {
-        if (error != null) {
-          debugPrint('Chat metadata Broadcast subscription failed: $error');
-        }
-      });
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'message_reactions',
+        callback: _scheduleReactionRefresh,
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'message_attachments',
+        callback: (payload) => _scheduleMessageMetadataRefresh(payload, receipts: false),
+      )
+      .subscribe();
   }
 
   @override
@@ -17309,7 +17218,6 @@ class _ChatPageState extends State<ChatPage> {
     _callHistoryRefreshDebounce?.cancel();
     _groupAuditRefreshDebounce?.cancel();
     _pendingDeliveryMessageIds.clear();
-    _pendingRealtimeMetadata.clear();
     for (final timer in _reactionRefreshTimers.values) {
       timer.cancel();
     }
@@ -17329,8 +17237,6 @@ class _ChatPageState extends State<ChatPage> {
     unawaited(_voiceAmplitudeSub?.cancel());
     _voiceAmplitudeSub = null;
     if (channel != null) unawaited(supabase.removeChannel(channel!));
-    if (_metadataChannel != null) unawaited(supabase.removeChannel(_metadataChannel!));
-    _metadataChannel = null;
     _voiceRecorder.dispose();
     _voicePlayer.dispose();
     _messagesScroll.removeListener(_onMessagesScroll);
@@ -18064,12 +17970,7 @@ class _ChatPageState extends State<ChatPage> {
                   if (_composerFocus.hasFocus) FocusScope.of(context).unfocus();
                 },
                 child: loading
-                  ? ListView.builder(
-                      physics: const NeverScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(10, 12, 10, 68),
-                      itemCount: 4,
-                       itemBuilder: (_, index) => _ChatMessageSkeleton(mine: index.isOdd),
-                    )
+                  ? const Center(child: CircularProgressIndicator())
                   : displayItems.isEmpty
                       ? ListView(
                           controller: _messagesScroll,
