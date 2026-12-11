@@ -17,14 +17,22 @@ class GapresanSounds {
   static double _volume = .72;
   static Timer? _ringTimer;
   static bool _ringing = false;
+  static bool _initialized = false;
   static bool _muted(String key) => _prefs?.getBool('sound_$key') == false;
 
   static Future<void> initialize() async {
+    if (_initialized) return;
     _prefs ??= await SharedPreferences.getInstance();
     _enabled = _prefs?.getBool('sound_enabled') ?? true;
     _volume = _prefs?.getDouble('sound_volume') ?? .72;
-    await _player.setPlayerMode(PlayerMode.lowLatency);
+    // Use Android's regular media player for in-memory WAV sources. Low-latency
+    // mode is optimized for short sound-pool samples and can silently fail on
+    // some Android devices when fed a BytesSource.
+    await _player.setPlayerMode(PlayerMode.mediaPlayer);
     await _ringPlayer.setPlayerMode(PlayerMode.mediaPlayer);
+    await _player.setReleaseMode(ReleaseMode.stop);
+    await _ringPlayer.setReleaseMode(ReleaseMode.stop);
+    _initialized = true;
   }
 
   static Future<void> play(GapSound sound) async {
@@ -33,8 +41,9 @@ class GapresanSounds {
       final key = sound.name;
       if (!_enabled || _muted(key)) return;
       final spec = _specFor(sound);
-      await _player.setVolume(_volume * spec.$3);
-      await _player.play(BytesSource(_wav(spec.$1, spec.$2)), mode: PlayerMode.lowLatency);
+      await _player.stop();
+      await _player.setVolume((_volume * spec.$3).clamp(0.0, 1.0).toDouble());
+      await _player.play(BytesSource(_wav(spec.$1, spec.$2)));
     } catch (_) {}
   }
 
@@ -92,7 +101,6 @@ class GapresanSounds {
       await _ringPlayer.setVolume((_volume * math.max(.88, spec.$3)).clamp(0.0, 1.0).toDouble());
       await _ringPlayer.play(
         BytesSource(_wav(spec.$1, spec.$2)),
-        mode: PlayerMode.mediaPlayer,
       );
     } catch (error) {
       debugPrint('Gapresan ringtone playback failed: $error');
