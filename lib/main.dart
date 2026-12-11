@@ -13592,6 +13592,7 @@ class _ChatPageState extends State<ChatPage> {
           },
         ...groupEvents.map((event) => <String, dynamic>{
           '__kind': 'system',
+          '__audit_id': event['id'],
           'system_action': event['action'],
           'actor_id': event['actor_id'],
           'target_user_id': event['target_user_id'],
@@ -16492,6 +16493,8 @@ class _ChatPageState extends State<ChatPage> {
   Timer? _conversationAccessRefreshTimer;
   Timer? _readSyncDebounce;
   Timer? _deliveryReceiptDebounce;
+  Timer? _callHistoryRefreshDebounce;
+  Timer? _groupAuditRefreshDebounce;
   final Set<String> _pendingDeliveryMessageIds = <String>{};
   final Map<String, Timer> _reactionRefreshTimers = <String, Timer>{};
 
@@ -16584,7 +16587,98 @@ class _ChatPageState extends State<ChatPage> {
     // Do not cancel the connectivity listener here: it is responsible for
     // flushing queued offline messages when the device reconnects. Realtime
     // refreshes and network-state monitoring have independent lifecycles.
-    _chatReloadDebounce = Timer(Duration(milliseconds: 350), () { if (mounted) unawaited(load()); });
+    _chatReloadDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) unawaited(load());
+    });
+  }
+
+  // Call events update only the call slice of the timeline. They must not
+  // trigger a full message/history/profile/receipt hydration cycle.
+  void _scheduleCallHistoryRefresh() {
+    _callHistoryRefreshDebounce?.cancel();
+    _callHistoryRefreshDebounce = Timer(const Duration(milliseconds: 350), () async {
+      if (!mounted) return;
+      try {
+        final rows = List<Map<String, dynamic>>.from(
+          await supabase.from('call_sessions')
+            .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at,deleted_at')
+            .eq('conversation_id', widget.id)
+            .order('created_at', ascending: true)
+            .limit(80)
+            .timeout(const Duration(seconds: 5)),
+        );
+        if (!mounted) return;
+        setState(() {
+          callSessions = rows;
+          timelineItems = [
+            ...timelineItems.where((item) => item['__kind'] != 'call'),
+            ...rows.map((row) => <String, dynamic>{
+              ...row,
+              '__kind': 'call',
+              'created_at': row['created_at'] ?? row['started_at'],
+            }),
+          ]..sort(_compareTimelineItems);
+        });
+      } catch (error) {
+        debugPrint('Call history realtime refresh deferred: $error');
+      }
+    });
+  }
+
+  // A new audit entry is rare and affects only the system-event timeline.
+  // Fetch one row instead of reloading the whole conversation.
+  void _scheduleGroupAuditRefresh() {
+    _groupAuditRefreshDebounce?.cancel();
+    _groupAuditRefreshDebounce = Timer(const Duration(milliseconds: 350), () async {
+      if (!mounted) return;
+      try {
+        final event = await supabase.from('group_audit_logs')
+          .select('id,actor_id,action,target_user_id,details,created_at')
+          .eq('conversation_id', widget.id)
+          .order('created_at', ascending: false)
+          .limit(1)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 5));
+        if (!mounted || event == null) return;
+        final auditId = event['id']?.toString() ?? '';
+        if (auditId.isEmpty || timelineItems.any((item) => item['__audit_id']?.toString() == auditId)) return;
+        final profileIds = <String>{
+          event['actor_id']?.toString() ?? '',
+          event['target_user_id']?.toString() ?? '',
+        }.where((id) => id.isNotEmpty && !profiles.containsKey(id)).toList();
+        final nextProfiles = <String, Map<String, dynamic>>{};
+        if (profileIds.isNotEmpty) {
+          try {
+            final profileRows = await supabase.from('profiles')
+              .select('id,display_name,username,avatar_url,is_online,last_seen')
+              .inFilter('id', profileIds)
+              .timeout(const Duration(seconds: 4));
+            for (final row in List<Map<String, dynamic>>.from(profileRows)) {
+              nextProfiles['${row['id']}'] = row;
+            }
+          } catch (_) {
+            // The audit entry itself is still useful with fallback names.
+          }
+        }
+        if (!mounted) return;
+        setState(() {
+          profiles = {...profiles, ...nextProfiles};
+          timelineItems = [
+            ...timelineItems,
+            <String, dynamic>{
+              '__kind': 'system',
+              '__audit_id': auditId,
+              'system_action': event['action'],
+              'actor_id': event['actor_id'],
+              'target_user_id': event['target_user_id'],
+              'created_at': event['created_at'],
+            },
+          ]..sort(_compareTimelineItems);
+        });
+      } catch (error) {
+        debugPrint('Group audit realtime refresh deferred: $error');
+      }
+    });
   }
 
   void _applyRealtimeMessageUpdate(dynamic payload) {
@@ -16877,14 +16971,14 @@ class _ChatPageState extends State<ChatPage> {
         schema: 'public',
         table: 'call_sessions',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (_) => _scheduleCallHistoryRefresh(),
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.update,
         schema: 'public',
         table: 'call_sessions',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (_) => _scheduleCallHistoryRefresh(),
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.insert,
@@ -16926,7 +17020,7 @@ class _ChatPageState extends State<ChatPage> {
         schema: 'public',
         table: 'group_audit_logs',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => _scheduleChatReload(),
+        callback: (_) => _scheduleGroupAuditRefresh(),
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.insert,
@@ -16976,6 +17070,8 @@ class _ChatPageState extends State<ChatPage> {
     _conversationAccessRefreshTimer?.cancel();
     _readSyncDebounce?.cancel();
     _deliveryReceiptDebounce?.cancel();
+    _callHistoryRefreshDebounce?.cancel();
+    _groupAuditRefreshDebounce?.cancel();
     _pendingDeliveryMessageIds.clear();
     for (final timer in _reactionRefreshTimers.values) {
       timer.cancel();
