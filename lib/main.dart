@@ -3830,6 +3830,9 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
   bool loading = true;
   String? error;
   int _generation = 0;
+  int _realtimeGeneration = 0;
+  String? _realtimeUserId;
+  final Set<String> _realtimeConversationIds = <String>{};
   Timer? _refreshTimer;
   RealtimeChannel? _channel;
 
@@ -3837,12 +3840,41 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
   void initState() {
     super.initState();
     unawaited(_load());
-    _channel = supabase.channel('notification-center-${supabase.auth.currentUser?.id ?? 'guest'}')
-      .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'messages', callback: (_) => _scheduleRefresh())
-      // Unread totals change on message INSERT; delivery/read metadata and
-      // message edits do not need another full unread-summary RPC.
-      .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'conversation_members', callback: (_) => _scheduleRefresh())
-      .subscribe();
+  }
+
+  // Scope realtime to this account's conversations; never listen to the
+  // entire public messages table from the notification center.
+  void _bindRealtimeForConversations(String userId, Iterable<String> values) {
+    final ids = values.where((id) => id.isNotEmpty).toSet();
+    if (_realtimeUserId == userId &&
+        _realtimeConversationIds.length == ids.length &&
+        _realtimeConversationIds.containsAll(ids)) return;
+    final previous = _channel;
+    _channel = null;
+    if (previous != null) unawaited(supabase.removeChannel(previous));
+    _realtimeUserId = userId;
+    _realtimeConversationIds..clear()..addAll(ids);
+    final generation = ++_realtimeGeneration;
+    var next = supabase.channel('notification-center-$userId-$generation');
+    next = next.onPostgresChanges(
+      event: PostgresChangeEvent.insert,
+      schema: 'public',
+      table: 'conversation_members',
+      filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: userId),
+      callback: (_) => _scheduleRefresh(),
+    );
+    final orderedIds = ids.toList(growable: false)..sort();
+    for (var offset = 0; offset < orderedIds.length; offset += 100) {
+      final chunk = orderedIds.skip(offset).take(100).toList(growable: false);
+      next = next.onPostgresChanges(
+        event: PostgresChangeEvent.insert,
+        schema: 'public',
+        table: 'messages',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.inFilter, column: 'conversation_id', value: chunk),
+        callback: (_) => _scheduleRefresh(),
+      );
+    }
+    _channel = next.subscribe();
   }
 
   void _scheduleRefresh() {
@@ -3860,6 +3892,14 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
     try {
       final raw = await supabase.rpc('get_home_conversations').timeout(Duration(seconds: 10));
       final conversations = List<Map<String, dynamic>>.from(raw as List);
+      final userId = supabase.auth.currentUser?.id;
+      if (userId != null) {
+        _bindRealtimeForConversations(
+          userId,
+          conversations.map((row) =>
+              (row['conversation_id'] ?? row['id'] ?? '').toString()),
+        );
+      }
       final next = <Map<String, dynamic>>[];
       for (final row in conversations) {
         final unread = int.tryParse('${row['unread_count'] ?? 0}') ?? 0;
@@ -3912,6 +3952,10 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
   void dispose() {
     _refreshTimer?.cancel();
     if (_channel != null) unawaited(supabase.removeChannel(_channel!));
+    _channel = null;
+    _realtimeUserId = null;
+    _realtimeConversationIds.clear();
+    _realtimeGeneration++;
     super.dispose();
   }
 
@@ -8307,7 +8351,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             return false;
           },
           child: loading
-            ? ListView.builder(padding: const EdgeInsets.fromLTRB(12, 5, 12, 96), itemCount: 7, itemBuilder: (_, __) => const _ChatSkeleton())
+            ? ListView.builder(padding: const EdgeInsets.fromLTRB(12, 5, 12, 96), itemCount: 4, itemBuilder: (_, __) => const _ChatSkeleton())
             : homeLoadError != null && chats.isEmpty
                 ? Center(child: Padding(
                     padding: const EdgeInsets.all(28),
@@ -12133,7 +12177,7 @@ class _ChatPageState extends State<ChatPage> {
   final FocusNode _composerFocus = FocusNode();
   final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
   // Fetch a small first window; older history is requested only near the top.
-  static const int _chatPageSize = 30;
+  static const int _chatPageSize = 20;
   String? _olderCursorCreatedAt;
   String? _olderCursorId;
   int? _olderCursorSeq;
@@ -18045,7 +18089,7 @@ class _ChatPageState extends State<ChatPage> {
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
                           // Warm a modest viewport ahead so normal flings feel
                           // continuous without eagerly building the full history.
-                          cacheExtent: 640,
+                          cacheExtent: 360,
                           // Keep a real breathing zone below the last bubble.
                           // It scales with the IME instead of using a fixed value,
                           // so tall keyboards cannot cover the final message.
