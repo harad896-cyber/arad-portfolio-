@@ -3846,7 +3846,9 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
 
   void _scheduleRefresh() {
     _refreshTimer?.cancel();
-    _refreshTimer = Timer(Duration(milliseconds: 350), () {
+    // Several message/receipt events may arrive together; coalesce them into
+    // one unread-summary refresh rather than issuing an RPC per event.
+    _refreshTimer = Timer(const Duration(milliseconds: 900), () {
       if (mounted) unawaited(_load(showLoading: false));
     });
   }
@@ -3902,7 +3904,8 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
       id: id,
       title: (row['title'] ?? 'گفتگو').toString(),
     )));
-    if (mounted) await _load(showLoading: false);
+    // Home Realtime keeps previews and unread counts current while the chat is
+    // open. Avoid a second full chat-list fetch just because the route closed.
   }
 
   @override
@@ -6608,6 +6611,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Timer? _incomingCallPollTimer;
   bool _incomingCallPollBusy = false;
   final Set<String> _handledIncomingCalls = <String>{};
+  final Set<String> _homeRealtimeMessageIds = <String>{};
   final AppLinks _appLinks = AppLinks();
   StreamSubscription<Uri>? _inviteLinkSubscription;
   final Map<String, DateTime> _recentInviteCodes = <String, DateTime>{};
@@ -7457,6 +7461,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final conversationId = row['conversation_id']?.toString() ?? '';
     final messageId = row['id']?.toString() ?? '';
     if (conversationId.isEmpty || messageId.isEmpty) return;
+    if (!deleted) {
+      if (!_homeRealtimeMessageIds.add(messageId)) return;
+      if (_homeRealtimeMessageIds.length > 256) {
+        _homeRealtimeMessageIds.remove(_homeRealtimeMessageIds.first);
+      }
+    }
     final index = chats.indexWhere((chat) => '${chat['id']}' == conversationId);
     if (index < 0) {
       _scheduleHomeRefresh();
@@ -16740,16 +16750,13 @@ class _ChatPageState extends State<ChatPage> {
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
         callback: (payload) => _applyRealtimeMessageUpdate(payload),
       )
-      // Remove only the affected bubble instead of reloading the full timeline.
+      // DELETE change payloads cannot be server-filtered reliably by
+      // conversation_id; the handler checks oldRecord.conversation_id before
+      // touching local state, so other chats never trigger a history reload.
       .onPostgresChanges(
         event: PostgresChangeEvent.delete,
         schema: 'public',
         table: 'messages',
-        filter: PostgresChangeFilter(
-          type: PostgresChangeFilterType.eq,
-          column: 'conversation_id',
-          value: widget.id,
-        ),
         callback: (payload) => _applyRealtimeMessageDelete(payload),
       )
       .onPostgresChanges(
