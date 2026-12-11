@@ -7712,20 +7712,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           },
         );
 
-    // Supabase Postgres DELETE events do not support server-side row filters.
-    // Message removals in this app are soft-deletes (UPDATE deleted_at), so
-    // INSERT/UPDATE subscriptions are safely scoped by conversation_id.
-    for (final conversationId in ids) {
+    // Supabase supports up to 100 IDs in one server-side IN filter. Chunk
+    // larger chat lists so Home uses a few targeted handlers instead of
+    // creating two message listeners for every individual conversation.
+    final conversationIdList = ids.toList(growable: false)..sort();
+    for (var offset = 0; offset < conversationIdList.length; offset += 100) {
+      final chunk = conversationIdList.skip(offset).take(100).toList(growable: false);
+      final conversationFilter = PostgresChangeFilter(
+        type: PostgresChangeFilterType.inFilter,
+        column: 'conversation_id',
+        value: chunk,
+      );
+      final conversationRowFilter = PostgresChangeFilter(
+        type: PostgresChangeFilterType.inFilter,
+        column: 'id',
+        value: chunk,
+      );
       nextChannel = nextChannel
           .onPostgresChanges(
             event: PostgresChangeEvent.insert,
             schema: 'public',
             table: 'messages',
-            filter: PostgresChangeFilter(
-              type: PostgresChangeFilterType.eq,
-              column: 'conversation_id',
-              value: conversationId,
-            ),
+            filter: conversationFilter,
             callback: (payload) {
               final raw = payload.newRecord;
               if (raw is Map && raw.isNotEmpty) {
@@ -7739,11 +7747,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             event: PostgresChangeEvent.update,
             schema: 'public',
             table: 'messages',
-            filter: PostgresChangeFilter(
-              type: PostgresChangeFilterType.eq,
-              column: 'conversation_id',
-              value: conversationId,
-            ),
+            filter: conversationFilter,
             callback: (payload) {
               final raw = payload.newRecord;
               if (raw is Map && raw.isNotEmpty) {
@@ -7757,11 +7761,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             event: PostgresChangeEvent.update,
             schema: 'public',
             table: 'conversations',
-            filter: PostgresChangeFilter(
-              type: PostgresChangeFilterType.eq,
-              column: 'id',
-              value: conversationId,
-            ),
+            filter: conversationRowFilter,
             callback: (_) => _scheduleHomeRefresh(),
           );
     }
