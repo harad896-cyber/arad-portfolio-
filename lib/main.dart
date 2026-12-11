@@ -7684,7 +7684,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             column: 'user_id',
             value: uid,
           ),
-          callback: (_) => _scheduleHomeRefresh(),
+          callback: (payload) {
+            final raw = payload.newRecord is Map && (payload.newRecord as Map).isNotEmpty
+                ? payload.newRecord
+                : payload.oldRecord;
+            if (raw is Map && raw['user_id']?.toString() == uid) {
+              _scheduleHomeRefresh();
+            }
+          },
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -7695,7 +7702,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             column: 'user_id',
             value: uid,
           ),
-          callback: (_) => _scheduleHomeRefresh(),
+          callback: (payload) {
+            final raw = payload.newRecord is Map && (payload.newRecord as Map).isNotEmpty
+                ? payload.newRecord
+                : payload.oldRecord;
+            if (raw is Map && raw['user_id']?.toString() == uid) {
+              _scheduleHomeRefresh();
+            }
+          },
         );
 
     // Supabase Postgres DELETE events do not support server-side row filters.
