@@ -13697,6 +13697,9 @@ class _ChatPageState extends State<ChatPage> {
       showMsg(context, 'مجوز ارسال پیام متنی در این گفتگو فعال نیست.');
       return;
     }
+    // Small tactile confirmation belongs to the user's send action, not to
+    // Realtime echoes (which can arrive more than once on reconnect).
+    unawaited(HapticFeedback.lightImpact());
 
     // New direct recipients are limited authoritatively by the Supabase insert trigger (5/day).
     // Existing direct conversations are not charged against that daily quota.
@@ -13759,6 +13762,9 @@ class _ChatPageState extends State<ChatPage> {
         throw Exception('offline');
       }
       await _deliverOfflineMessage(queuedItem);
+      // Play the sent tone only after the server confirms (or resolves) the
+      // idempotent write; queued/offline messages remain silent until delivery.
+      unawaited(GapresanSounds.play(GapSound.sent));
     } catch (error) {
       if (_isPermanentMessageWriteError(error)) {
         // Permission/schema failures are not network outages. Do not leave a
@@ -16354,7 +16360,12 @@ class _ChatPageState extends State<ChatPage> {
         // Audible, brief in-app alert for a newly received message. Respect
         // the per-conversation mute setting and avoid duplicate home alerts.
         if (!_chatNotificationsMuted) {
-          unawaited(SystemSound.play(SystemSoundType.alert));
+          final incomingSound = _chatType == 'group'
+              ? GapSound.group
+              : _chatType == 'channel'
+                  ? GapSound.channel
+                  : GapSound.incoming;
+          unawaited(GapresanSounds.play(incomingSound));
         }
         unawaited(() async {
           try {
