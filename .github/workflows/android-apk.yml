@@ -205,23 +205,27 @@ jobs:
           from pathlib import Path
           import re
 
-          path = Path("android/app/build.gradle.kts")
-          if not path.is_file():
-              raise SystemExit("android/app/build.gradle.kts is missing")
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          path = next((p for p in candidates if p.is_file()), None)
+          if path is None:
+              raise SystemExit("Neither android/app/build.gradle.kts nor android/app/build.gradle exists")
           source = path.read_text()
-          version = 'ndkVersion = "28.2.13676358"'
-          if re.search(r"(?m)^\\s*ndkVersion\\s*=", source):
-              source = re.sub(r"(?m)^\\s*ndkVersion\\s*=.*$", "    " + version, source, count=1)
+          is_kotlin = path.suffix == ".kts"
+          assignment = 'ndkVersion = "28.2.13676358"' if is_kotlin else 'ndkVersion "28.2.13676358"'
+          pattern = r"(?m)^\s*ndkVersion\s*(?:=\s*)?.*$"
+          if re.search(pattern, source):
+              source = re.sub(pattern, "    " + assignment, source, count=1)
           else:
-              match = re.search(r"android\\s*\\{", source)
+              match = re.search(r"(?m)^\s*android\s*\{", source)
               if not match:
-                  raise SystemExit("Could not find android { } block to pin NDK")
-              source = source[:match.end()] + "\\n    " + version + source[match.end():]
+                  raise SystemExit(f"Could not find android {{ }} block in {path}")
+              source = source[:match.end()] + "\n    " + assignment + source[match.end():]
           path.write_text(source)
-          print("Gradle NDK pinned to 28.2.13676358")
+          print(f"Gradle NDK pinned in {path} to 28.2.13676358")
           PY
-          test -f android/app/build.gradle.kts
-          grep -n 'ndkVersion = "28.2.13676358"' android/app/build.gradle.kts
+          grep -n '28.2.13676358' android/app/build.gradle* 
+          test -d "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/ndk/28.2.13676358"
+          test -f "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/ndk/28.2.13676358/source.properties"
 
       - name: Resolve dependencies
         run: flutter pub get
