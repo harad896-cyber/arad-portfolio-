@@ -3839,7 +3839,8 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
     unawaited(_load());
     _channel = supabase.channel('notification-center-${supabase.auth.currentUser?.id ?? 'guest'}')
       .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'messages', callback: (_) => _scheduleRefresh())
-      .onPostgresChanges(event: PostgresChangeEvent.update, schema: 'public', table: 'messages', callback: (_) => _scheduleRefresh())
+      // Unread totals change on message INSERT; delivery/read metadata and
+      // message edits do not need another full unread-summary RPC.
       .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'conversation_members', callback: (_) => _scheduleRefresh())
       .subscribe();
   }
@@ -7425,23 +7426,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await load();
   }
 
-  Future<void> _playIncomingConversationSound(String conversationId) async {
-    try {
-      final conversation = await supabase.from('conversations')
-          .select('type')
-          .eq('id', conversationId)
-          .maybeSingle();
-      final type = (conversation?['type'] ?? 'direct').toString().toLowerCase();
-      await GapresanSounds.play(
-        type == 'group'
-            ? GapSound.group
-            : type == 'channel'
-                ? GapSound.channel
-                : GapSound.incoming,
-      );
-    } catch (_) {
-      await GapresanSounds.play(GapSound.incoming);
-    }
+  Future<void> _playIncomingConversationSound(
+    String conversationId, {
+    String? conversationType,
+  }) async {
+    // Reuse the type already present in the local HomePage chat list.
+    // Avoid an extra conversations SELECT for every incoming message.
+    final type = (conversationType ?? '').toLowerCase();
+    await GapresanSounds.play(
+      type == 'group'
+          ? GapSound.group
+          : type == 'channel'
+              ? GapSound.channel
+              : GapSound.incoming,
+    );
   }
 
   void _scheduleHomeRefresh() {
@@ -7675,7 +7673,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               conversationId.isNotEmpty &&
               !mutedChatIds.contains(conversationId) &&
               !((_openChatConversationCounts[conversationId] ?? 0) > 0)) {
-            unawaited(_playIncomingConversationSound(conversationId));
+            final chatType = chats
+                .where((chat) => '${chat['id']}' == conversationId)
+                .map((chat) => chat['type']?.toString() ?? 'direct')
+                .firstWhere((_) => true, orElse: () => 'direct');
+            unawaited(_playIncomingConversationSound(
+              conversationId,
+              conversationType: chatType,
+            ));
             if (mounted) {
               ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                 SnackBar(
@@ -13521,7 +13526,11 @@ class _ChatPageState extends State<ChatPage> {
           if (directPeerId.isNotEmpty) senderIds.add(directPeerId);
         } catch (_) {}
       }
-      final senderIdList = senderIds.toList();
+      // Reuse sender profiles already hydrated in this ChatPage. A history
+      // refresh should request only profiles that are not in the local map.
+      final senderIdList = senderIds
+          .where((id) => id.isNotEmpty && !profiles.containsKey(id))
+          .toList();
       if (senderIdList.isNotEmpty) {
         // Profile hydration is supplementary. A profile RLS/schema/network
         // failure must never discard the messages already fetched above.
