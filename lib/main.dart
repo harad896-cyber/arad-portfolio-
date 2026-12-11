@@ -7443,9 +7443,119 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _scheduleHomeRefresh() {
     _homeRefreshTimer?.cancel();
-    _homeRefreshTimer = Timer(Duration(milliseconds: 260), () {
+    _homeRefreshTimer = Timer(const Duration(milliseconds: 500), () {
       if (mounted) load();
     });
+  }
+
+  // Message inserts update only their own chat row instead of re-running the
+  // complete membership/conversation/preview/unread/profile query chain.
+  void _applyHomeRealtimeMessage(
+    Map<String, dynamic> row, {
+    bool deleted = false,
+  }) {
+    final conversationId = row['conversation_id']?.toString() ?? '';
+    final messageId = row['id']?.toString() ?? '';
+    if (conversationId.isEmpty || messageId.isEmpty) return;
+    final index = chats.indexWhere((chat) => '${chat['id']}' == conversationId);
+    if (index < 0) {
+      _scheduleHomeRefresh();
+      return;
+    }
+
+    final current = chats[index];
+    final last = current['_last'] is Map
+        ? Map<String, dynamic>.from(current['_last'] as Map)
+        : <String, dynamic>{};
+    final lastId = last['id']?.toString() ?? '';
+    if (deleted) {
+      if (lastId == messageId) _scheduleHomeRefresh();
+      return;
+    }
+    if (row['deleted_at'] != null) {
+      if (lastId == messageId) _scheduleHomeRefresh();
+      return;
+    }
+
+    final incomingAt = DateTime.tryParse('${row['created_at'] ?? ''}');
+    final lastAt = DateTime.tryParse('${last['created_at'] ?? ''}');
+    final isCurrentPreview = lastId == messageId;
+    final shouldReplacePreview = isCurrentPreview || last.isEmpty ||
+        (incomingAt != null && (lastAt == null || !incomingAt.isBefore(lastAt)));
+
+    final uid = supabase.auth.currentUser?.id ?? '';
+    final senderId = row['sender_id']?.toString() ?? '';
+    final isIncoming = senderId.isNotEmpty && senderId != uid;
+    final isOpen = (_openChatConversationCounts[conversationId] ?? 0) > 0;
+    final next = List<Map<String, dynamic>>.from(chats);
+    final updated = Map<String, dynamic>.from(current);
+
+    if (shouldReplacePreview) {
+      final message = Map<String, dynamic>.from(row);
+      updated['_last'] = message;
+      final body = (message['body'] ?? '').toString().trim();
+      updated['_preview'] = body.isNotEmpty
+          ? body
+          : (message['message_type'] ?? 'پیام').toString();
+    }
+    if (isIncoming && !isOpen && !isCurrentPreview) {
+      final unread = int.tryParse('${updated['unread_count'] ?? 0}') ?? 0;
+      updated['unread_count'] = unread + 1;
+    }
+
+    next[index] = updated;
+    next.sort((a, b) {
+      final at = (a['_last']?['created_at'] ?? a['created_at'] ?? '').toString();
+      final bt = (b['_last']?['created_at'] ?? b['created_at'] ?? '').toString();
+      return bt.compareTo(at);
+    });
+    if (mounted) setState(() => chats = next);
+
+    final cacheUid = supabase.auth.currentUser?.id;
+    if (cacheUid != null) {
+      unawaited(() async {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          if (supabase.auth.currentUser?.id == cacheUid) {
+            await prefs.setString('arad_home_chats_cache_$cacheUid', jsonEncode(next));
+          }
+        } catch (error) {
+          debugPrint('Realtime chat-list cache write deferred: $error');
+        }
+      }());
+    }
+  }
+
+  void _applyHomeRealtimeMessageUpdate(Map<String, dynamic> row) {
+    final conversationId = row['conversation_id']?.toString() ?? '';
+    final messageId = row['id']?.toString() ?? '';
+    if (conversationId.isEmpty || messageId.isEmpty) return;
+    final index = chats.indexWhere((chat) => '${chat['id']}' == conversationId);
+    if (index < 0) return;
+    final current = chats[index];
+    final last = current['_last'] is Map
+        ? Map<String, dynamic>.from(current['_last'] as Map)
+        : <String, dynamic>{};
+    if ('${last['id'] ?? ''}' != messageId) {
+      if (row['deleted_at'] != null) _scheduleHomeRefresh();
+      return;
+    }
+    if (row['deleted_at'] != null) {
+      _scheduleHomeRefresh();
+      return;
+    }
+    final updatedMessage = <String, dynamic>{...last, ...row};
+    final body = (updatedMessage['body'] ?? '').toString().trim();
+    final updatedChat = <String, dynamic>{
+      ...current,
+      '_last': updatedMessage,
+      '_preview': body.isNotEmpty
+          ? body
+          : (updatedMessage['message_type'] ?? 'پیام').toString(),
+    };
+    final next = List<Map<String, dynamic>>.from(chats);
+    next[index] = updatedChat;
+    if (mounted) setState(() => chats = next);
   }
 
   @override
@@ -7512,8 +7622,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         schema: 'public',
         table: 'messages',
         callback: (payload) {
-          _scheduleHomeRefresh();
           final row = payload.newRecord;
+          if (row is Map && row.isNotEmpty) {
+            _applyHomeRealtimeMessage(Map<String, dynamic>.from(row));
+          }
           final senderId = row is Map ? row['sender_id']?.toString() ?? '' : '';
           final conversationId = row is Map ? row['conversation_id']?.toString() ?? '' : '';
           final currentUserId = supabase.auth.currentUser?.id ?? '';
@@ -7538,7 +7650,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           }
         },
       )
-      .onPostgresChanges(event: PostgresChangeEvent.update, schema: 'public', table: 'messages', callback: (_) => _scheduleHomeRefresh())
+      .onPostgresChanges(
+        event: PostgresChangeEvent.update,
+        schema: 'public',
+        table: 'messages',
+        callback: (payload) {
+          final row = payload.newRecord;
+          if (row is Map && row.isNotEmpty) {
+            _applyHomeRealtimeMessageUpdate(Map<String, dynamic>.from(row));
+          }
+        },
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.delete,
+        schema: 'public',
+        table: 'messages',
+        callback: (payload) {
+          final row = payload.oldRecord;
+          if (row is Map && row.isNotEmpty) {
+            _applyHomeRealtimeMessage(Map<String, dynamic>.from(row), deleted: true);
+          }
+        },
+      )
       .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'conversation_members', callback: (_) => _scheduleHomeRefresh())
       .onPostgresChanges(event: PostgresChangeEvent.delete, schema: 'public', table: 'conversation_members', callback: (_) => _scheduleHomeRefresh())
       .onPostgresChanges(event: PostgresChangeEvent.update, schema: 'public', table: 'conversations', callback: (_) => _scheduleHomeRefresh())
@@ -7688,8 +7821,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _homeRefreshTimer?.cancel();
     _incomingCallPollTimer?.cancel();
     _inviteLinkSubscription?.cancel();
-    if (_homeChannel != null) supabase.removeChannel(_homeChannel!);
-    if (_callChannel != null) supabase.removeChannel(_callChannel!);
+    if (_homeChannel != null) unawaited(supabase.removeChannel(_homeChannel!));
+    if (_callChannel != null) unawaited(supabase.removeChannel(_callChannel!));
     super.dispose();
   }
 
@@ -16612,6 +16745,11 @@ class _ChatPageState extends State<ChatPage> {
         event: PostgresChangeEvent.delete,
         schema: 'public',
         table: 'messages',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'conversation_id',
+          value: widget.id,
+        ),
         callback: (payload) => _applyRealtimeMessageDelete(payload),
       )
       .onPostgresChanges(
@@ -16692,7 +16830,32 @@ class _ChatPageState extends State<ChatPage> {
         event: PostgresChangeEvent.insert,
         schema: 'public',
         table: 'message_user_deletions',
-        callback: (_) => _scheduleChatReload(),
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'user_id',
+          value: supabase.auth.currentUser?.id ?? '',
+        ),
+        callback: (payload) {
+          final raw = payload.newRecord;
+          if (raw is! Map || raw.isEmpty) return;
+          final row = Map<String, dynamic>.from(raw);
+          final messageId = row['message_id']?.toString() ?? '';
+          if (messageId.isEmpty ||
+              row['user_id']?.toString() != supabase.auth.currentUser?.id ||
+              !messages.any((message) => '${message['id']}' == messageId)) {
+            return;
+          }
+          if (!mounted) return;
+          setState(() {
+            messages.removeWhere((message) => '${message['id']}' == messageId);
+            timelineItems.removeWhere((item) =>
+                item['__kind'] == 'message' && '${item['id']}' == messageId);
+            reactions.remove(messageId);
+            readReceipts.remove(messageId);
+            attachments.remove(messageId);
+          });
+          unawaited(_saveCachedChat(messages));
+        },
       )
       .subscribe();  }
 
@@ -16726,7 +16889,7 @@ class _ChatPageState extends State<ChatPage> {
     _voiceStartedAt = null;
     unawaited(_voiceAmplitudeSub?.cancel());
     _voiceAmplitudeSub = null;
-    if (channel != null) supabase.removeChannel(channel!);
+    if (channel != null) unawaited(supabase.removeChannel(channel!));
     _voiceRecorder.dispose();
     _voicePlayer.dispose();
     _messagesScroll.removeListener(_onMessagesScroll);
