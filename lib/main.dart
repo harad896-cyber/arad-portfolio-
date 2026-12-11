@@ -12127,6 +12127,7 @@ class _ChatPageState extends State<ChatPage> {
   Map<String, List<Map<String, dynamic>>> readReceipts = {};
   Map<String, Map<String, dynamic>> attachments = {};
   RealtimeChannel? channel;
+  RealtimeChannel? _metadataChannel;
   final ScrollController _messagesScroll = ScrollController();
   final FocusNode _composerFocus = FocusNode();
   final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
@@ -16614,11 +16615,46 @@ class _ChatPageState extends State<ChatPage> {
   final Set<String> _pendingDeliveryMessageIds = <String>{};
   final Map<String, Timer> _reactionRefreshTimers = <String, Timer>{};
 
+  void _handleChatMetadataBroadcast(dynamic payload) {
+    if (!mounted || payload is! Map) return;
+    final rawPayload = payload['payload'] is Map
+        ? Map<String, dynamic>.from(payload['payload'] as Map)
+        : Map<String, dynamic>.from(payload);
+    final messageId = rawPayload['message_id']?.toString() ?? '';
+    final table = rawPayload['table_name']?.toString() ?? '';
+    if (messageId.isEmpty ||
+        !messages.any((message) => '${message['id']}' == messageId)) {
+      return;
+    }
+
+    final syntheticPayload = <String, dynamic>{
+      'newRecord': <String, dynamic>{'message_id': messageId},
+      'oldRecord': <String, dynamic>{'message_id': messageId},
+    };
+    switch (table) {
+      case 'message_reactions':
+        _scheduleReactionRefresh(syntheticPayload);
+        break;
+      case 'message_read_receipts':
+        _scheduleMessageMetadataRefresh(syntheticPayload, receipts: true);
+        break;
+      case 'message_attachments':
+        _scheduleMessageMetadataRefresh(syntheticPayload, receipts: false);
+        break;
+    }
+  }
+
   void _scheduleReactionRefresh(dynamic payload) {
     try {
-      final newer = payload.newRecord;
-      final older = payload.oldRecord;
-      final row = newer is Map && newer.isNotEmpty ? newer : older;
+      final row = payload is Map
+          ? (payload['newRecord'] is Map && (payload['newRecord'] as Map).isNotEmpty
+              ? payload['newRecord']
+              : payload['oldRecord'])
+          : (() {
+              final newer = payload.newRecord;
+              final older = payload.oldRecord;
+              return newer is Map && newer.isNotEmpty ? newer : older;
+            })();
       if (row is! Map) return;
       final messageId = row['message_id']?.toString();
       if (messageId == null || messageId.isEmpty ||
@@ -16955,9 +16991,15 @@ class _ChatPageState extends State<ChatPage> {
 
   void _scheduleMessageMetadataRefresh(dynamic payload, {required bool receipts}) {
     try {
-      final newer = payload.newRecord;
-      final older = payload.oldRecord;
-      final row = newer is Map && newer.isNotEmpty ? newer : older;
+      final row = payload is Map
+          ? (payload['newRecord'] is Map && (payload['newRecord'] as Map).isNotEmpty
+              ? payload['newRecord']
+              : payload['oldRecord'])
+          : (() {
+              final newer = payload.newRecord;
+              final older = payload.oldRecord;
+              return newer is Map && newer.isNotEmpty ? newer : older;
+            })();
       if (row is! Map) return;
       final messageId = row['message_id']?.toString();
       if (messageId == null || messageId.isEmpty ||
@@ -17065,24 +17107,6 @@ class _ChatPageState extends State<ChatPage> {
         callback: (payload) => _applyRealtimeMessageDelete(payload),
       )
       .onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'message_reactions',
-        callback: (payload) => _scheduleReactionRefresh(payload),
-      )
-      .onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'message_read_receipts',
-        callback: (payload) => _scheduleMessageMetadataRefresh(payload, receipts: true),
-      )
-      .onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'message_attachments',
-        callback: (payload) => _scheduleMessageMetadataRefresh(payload, receipts: false),
-      )
-      .onPostgresChanges(
         event: PostgresChangeEvent.insert,
         schema: 'public',
         table: 'call_sessions',
@@ -17169,7 +17193,24 @@ class _ChatPageState extends State<ChatPage> {
           unawaited(_saveCachedChat(messages));
         },
       )
-      .subscribe();  }
+      .subscribe();
+
+    // Private conversation topic receives compact metadata notices for all
+    // loaded and future messages; pagination does not require channel restarts.
+    _metadataChannel = supabase.channel(
+      'conversation:${widget.id}:message-metadata',
+      opts: const RealtimeChannelConfig(private: true),
+    )
+      .onBroadcast(
+        event: 'message_metadata',
+        callback: _handleChatMetadataBroadcast,
+      )
+      .subscribe((status, error) {
+        if (error != null) {
+          debugPrint('Chat metadata Broadcast subscription failed: $error');
+        }
+      });
+  }
 
   @override
   void dispose() {
@@ -17208,6 +17249,8 @@ class _ChatPageState extends State<ChatPage> {
     unawaited(_voiceAmplitudeSub?.cancel());
     _voiceAmplitudeSub = null;
     if (channel != null) unawaited(supabase.removeChannel(channel!));
+    if (_metadataChannel != null) unawaited(supabase.removeChannel(_metadataChannel!));
+    _metadataChannel = null;
     _voiceRecorder.dispose();
     _voicePlayer.dispose();
     _messagesScroll.removeListener(_onMessagesScroll);
