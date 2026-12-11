@@ -197,6 +197,32 @@ jobs:
           echo "Unable to install Android NDK $NDK_VERSION after 3 attempts."
           exit 1
 
+      - name: Pin Gradle to the cached Android NDK version
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/app/build.gradle.kts")
+          if not path.is_file():
+              raise SystemExit("android/app/build.gradle.kts is missing")
+          source = path.read_text()
+          version = 'ndkVersion = "28.2.13676358"'
+          if re.search(r"(?m)^\\s*ndkVersion\\s*=", source):
+              source = re.sub(r"(?m)^\\s*ndkVersion\\s*=.*$", "    " + version, source, count=1)
+          else:
+              match = re.search(r"android\\s*\\{", source)
+              if not match:
+                  raise SystemExit("Could not find android { } block to pin NDK")
+              source = source[:match.end()] + "\\n    " + version + source[match.end():]
+          path.write_text(source)
+          print("Gradle NDK pinned to 28.2.13676358")
+          PY
+          test -f android/app/build.gradle.kts
+          grep -n 'ndkVersion = "28.2.13676358"' android/app/build.gradle.kts
+
       - name: Resolve dependencies
         run: flutter pub get
 
