@@ -11761,7 +11761,8 @@ class _ChatPageState extends State<ChatPage> {
   final ScrollController _messagesScroll = ScrollController();
   final FocusNode _composerFocus = FocusNode();
   final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
-  static const int _chatPageSize = 120;
+  // Fetch a small first window; older history is requested only near the top.
+  static const int _chatPageSize = 30;
   String? _olderCursorCreatedAt;
   String? _olderCursorId;
   int? _olderCursorSeq;
@@ -12250,8 +12251,6 @@ class _ChatPageState extends State<ChatPage> {
     final cursorTime = _olderCursorCreatedAt;
     final cursorId = _olderCursorId;
     final cursorSeq = _olderCursorSeq;
-    final previousMaxExtent = _messagesScroll.hasClients
-        ? _messagesScroll.position.maxScrollExtent : 0.0;
     setState(() => _loadingOlderMessages = true);
     var rawRows = <Map<String, dynamic>>[];
     try {
@@ -12349,6 +12348,14 @@ class _ChatPageState extends State<ChatPage> {
             '${row['id']}': row,
         };
         if (!mounted) return;
+        // Take the viewport snapshot after all network/metadata work, not when
+        // the request starts: the reader may continue scrolling while it loads.
+        final viewportBeforePrepend = _messagesScroll.hasClients
+            ? (
+                pixels: _messagesScroll.position.pixels,
+                maxExtent: _messagesScroll.position.maxScrollExtent,
+              )
+            : null;
         setState(() {
           messages = [...older, ...messages]..sort(_compareChatMessages);
           timelineItems = [
@@ -12366,10 +12373,18 @@ class _ChatPageState extends State<ChatPage> {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_messagesScroll.hasClients) return;
           final position = _messagesScroll.position;
-          final addedExtent = position.maxScrollExtent - previousMaxExtent;
-          final target = (position.pixels + addedExtent)
-              .clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
-          if ((position.pixels - target).abs() > 1) _messagesScroll.jumpTo(target);
+          final before = viewportBeforePrepend;
+          if (before == null || !position.hasContentDimensions) return;
+          // reverse:false means prepended rows increase maxScrollExtent while
+          // the visible content shifts by the same amount. Restore the old
+          // viewport plus that delta so the exact message being read stays put.
+          final addedExtent = position.maxScrollExtent - before.maxExtent;
+          final target = (before.pixels + addedExtent)
+              .clamp(position.minScrollExtent, position.maxScrollExtent)
+              .toDouble();
+          if ((position.pixels - target).abs() > 1) {
+            _messagesScroll.jumpTo(target);
+          }
         });
       } else if (mounted) {
         setState(() => _loadingOlderMessages = false);
@@ -12433,7 +12448,10 @@ class _ChatPageState extends State<ChatPage> {
     // viewport has settled, then make one short animated correction. Repeated
     // jumpTo calls during every inset frame were causing the timeline to snap.
     _keyboardScrollTimer?.cancel();
-    _keyboardScrollTimer = Timer(const Duration(milliseconds: 90), () {
+    // Wait until AnimatedPadding and the platform IME have completed their
+    // inset animation; then perform one small correction instead of chasing
+    // every keyboard frame.
+    _keyboardScrollTimer = Timer(const Duration(milliseconds: 220), () {
       if (!mounted || !_composerFocus.hasFocus || !_messagesScroll.hasClients) return;
       final position = _messagesScroll.position;
       if (!position.hasContentDimensions) return;
@@ -12441,7 +12459,7 @@ class _ChatPageState extends State<ChatPage> {
       if ((position.pixels - target).abs() < 2) return;
       _messagesScroll.animateTo(
         target,
-        duration: const Duration(milliseconds: 140),
+        duration: const Duration(milliseconds: 120),
         curve: Curves.easeOutCubic,
       );
     });
