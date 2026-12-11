@@ -12914,6 +12914,11 @@ class _ChatPageState extends State<ChatPage> {
         return null;
       }
     }();
+    // Keep the per-chat signed URL cache bounded when older pages are
+    // browsed; a long media-heavy conversation must not retain every path.
+    if (_attachmentUrlCache.length >= 64) {
+      _attachmentUrlCache.remove(_attachmentUrlCache.keys.first);
+    }
     // Refresh before the signed URL's one-hour expiry.
     _attachmentUrlCache[path] = (
       future: future,
