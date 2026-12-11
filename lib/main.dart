@@ -18062,8 +18062,8 @@ class _ChatPageState extends State<ChatPage> {
                   ? ListView.builder(
                       physics: const NeverScrollableScrollPhysics(),
                       padding: const EdgeInsets.fromLTRB(10, 12, 10, 68),
-                      itemCount: 7,
-                      itemBuilder: (_, index) => _ChatMessageSkeleton(mine: index.isOdd),
+                      itemCount: 4,
+                       itemBuilder: (_, index) => _ChatMessageSkeleton(mine: index.isOdd),
                     )
                   : displayItems.isEmpty
                       ? ListView(
