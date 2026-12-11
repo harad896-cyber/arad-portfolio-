@@ -157,14 +157,23 @@ jobs:
           PY
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test --no-pub
-      - name: Confirm Google Web client ID configuration
-        run: echo "Google Web client ID configured for this APK build"
+      - name: Verify Google Web OAuth client configuration
+        run: |
+          GOOGLE_CLIENT_ID="1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path('android/app/google-services.json').read_text())
+          ids = [item.get('client_id') for client in data.get('client', []) for item in client.get('oauth_client', []) if item.get('client_type') == 3]
+          expected = '1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com'
+          if expected not in ids:
+              raise SystemExit('Google Web OAuth client ID does not match google-services.json')
+          print('Google Web OAuth client ID matches Firebase configuration.')
+          PY
       - name: Build release APK with the pubspec version
-        env:
-          GOOGLE_SERVER_CLIENT_ID: ${{ secrets.GOOGLE_SERVER_CLIENT_ID }}
         run: |
           APP_VERSION="$(awk '/^version:/ {print $2; exit}' pubspec.yaml | tr -d "'\"")"
-          GOOGLE_CLIENT_ID="${GOOGLE_SERVER_CLIENT_ID:-691342224287-dmh8p55v2oenfjqffg1upfoho4g5klml.apps.googleusercontent.com}"
+          GOOGLE_CLIENT_ID="1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com"
           test -n "$APP_VERSION"
           flutter build apk --release --no-pub --build-number=$((1000000 + ${{ github.run_number }})) \
             --dart-define="APP_VERSION=$APP_VERSION" \
