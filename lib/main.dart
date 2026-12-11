@@ -6604,6 +6604,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Set<String> mutedChatIds = <String>{};
   Future<List<Map<String, dynamic>>>? _contactsFuture;
   RealtimeChannel? _homeChannel;
+  String? _homeRealtimeUserId;
+  Set<String> _homeRealtimeConversationIds = <String>{};
   Timer? _homeRefreshTimer;
   bool _homeLoadInProgress = false;
   bool _homeLoadQueued = false;
@@ -6947,6 +6949,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           loading = false;
           homeLoadError = null;
         });
+        _bindHomeRealtimeChannel();
         unawaited(_precacheChatAvatars(nextChats));
       }
       try {
@@ -7606,6 +7609,143 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (mounted) setState(() => chats = next);
   }
 
+  void _handleHomeRealtimeMessageInsert(Map<String, dynamic> row) {
+    _applyHomeRealtimeMessage(row);
+    final senderId = row['sender_id']?.toString() ?? '';
+    final conversationId = row['conversation_id']?.toString() ?? '';
+    final currentUserId = supabase.auth.currentUser?.id ?? '';
+    if (senderId.isEmpty ||
+        senderId == currentUserId ||
+        conversationId.isEmpty ||
+        mutedChatIds.contains(conversationId) ||
+        (_openChatConversationCounts[conversationId] ?? 0) > 0) {
+      return;
+    }
+    final chatType = chats
+        .where((chat) => '${chat['id']}' == conversationId)
+        .map((chat) => chat['type']?.toString() ?? 'direct')
+        .firstWhere((_) => true, orElse: () => '');
+    unawaited(_playIncomingConversationSound(
+      conversationId,
+      conversationType: chatType,
+    ));
+    if (mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: const Text('پیام جدید دریافت شد'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+          margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        ),
+      );
+    }
+  }
+
+  // Keep the home socket scoped to the signed-in user's memberships and the
+  // conversation IDs currently present in the local chat list. Never subscribe
+  // to the whole public messages table from HomePage.
+  void _bindHomeRealtimeChannel() {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || !mounted) return;
+    final ids = chats
+        .map((chat) => chat['id']?.toString() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (_homeRealtimeUserId == uid &&
+        _homeRealtimeConversationIds.length == ids.length &&
+        _homeRealtimeConversationIds.containsAll(ids)) {
+      return;
+    }
+
+    final previous = _homeChannel;
+    _homeChannel = null;
+    if (previous != null) unawaited(supabase.removeChannel(previous));
+    _homeRealtimeUserId = uid;
+    _homeRealtimeConversationIds = ids;
+
+    var nextChannel = supabase.channel('home-$uid');
+    // Membership events are private to this account and trigger a single
+    // debounced list refresh when a chat is added or removed.
+    nextChannel = nextChannel
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'conversation_members',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'user_id',
+            value: uid,
+          ),
+          callback: (_) => _scheduleHomeRefresh(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'chat_mutes',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'user_id',
+            value: uid,
+          ),
+          callback: (_) => _scheduleHomeRefresh(),
+        );
+
+    // Supabase Postgres DELETE events do not support server-side row filters.
+    // Message removals in this app are soft-deletes (UPDATE deleted_at), so
+    // INSERT/UPDATE subscriptions are safely scoped by conversation_id.
+    for (final conversationId in ids) {
+      nextChannel = nextChannel
+          .onPostgresChanges(
+            event: PostgresChangeEvent.insert,
+            schema: 'public',
+            table: 'messages',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'conversation_id',
+              value: conversationId,
+            ),
+            callback: (payload) {
+              final raw = payload.newRecord;
+              if (raw is Map && raw.isNotEmpty) {
+                _handleHomeRealtimeMessageInsert(
+                  Map<String, dynamic>.from(raw),
+                );
+              }
+            },
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.update,
+            schema: 'public',
+            table: 'messages',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'conversation_id',
+              value: conversationId,
+            ),
+            callback: (payload) {
+              final raw = payload.newRecord;
+              if (raw is Map && raw.isNotEmpty) {
+                _applyHomeRealtimeMessageUpdate(
+                  Map<String, dynamic>.from(raw),
+                );
+              }
+            },
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.update,
+            schema: 'public',
+            table: 'conversations',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'id',
+              value: conversationId,
+            ),
+            callback: (_) => _scheduleHomeRefresh(),
+          );
+    }
+    _homeChannel = nextChannel.subscribe();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -7622,6 +7762,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         final oldCallChannel = _callChannel;
         _callChannel = null;
         if (oldCallChannel != null) unawaited(supabase.removeChannel(oldCallChannel));
+        final oldHomeChannel = _homeChannel;
+        _homeChannel = null;
+        _homeRealtimeUserId = null;
+        _homeRealtimeConversationIds.clear();
+        if (oldHomeChannel != null) unawaited(supabase.removeChannel(oldHomeChannel));
         if (mounted) {
           setState(() {
             chats = [];
@@ -7666,74 +7811,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
     });
     unawaited(_initInviteLinks());
-    _homeChannel = supabase.channel('home-' + (supabase.auth.currentUser?.id ?? 'guest'))
-      .onPostgresChanges(
-        event: PostgresChangeEvent.insert,
-        schema: 'public',
-        table: 'messages',
-        callback: (payload) {
-          final row = payload.newRecord;
-          if (row is Map && row.isNotEmpty) {
-            _applyHomeRealtimeMessage(Map<String, dynamic>.from(row));
-          }
-          final senderId = row is Map ? row['sender_id']?.toString() ?? '' : '';
-          final conversationId = row is Map ? row['conversation_id']?.toString() ?? '' : '';
-          final currentUserId = supabase.auth.currentUser?.id ?? '';
-          // A short native alert is played only for messages from other people,
-          // while the app is active, and only when that chat is not muted/open.
-          if (senderId.isNotEmpty &&
-              senderId != currentUserId &&
-              conversationId.isNotEmpty &&
-              !mutedChatIds.contains(conversationId) &&
-              !((_openChatConversationCounts[conversationId] ?? 0) > 0)) {
-            final chatType = chats
-                .where((chat) => '${chat['id']}' == conversationId)
-                .map((chat) => chat['type']?.toString() ?? 'direct')
-                .firstWhere((_) => true, orElse: () => '');
-            unawaited(_playIncomingConversationSound(
-              conversationId,
-              conversationType: chatType,
-            ));
-            if (mounted) {
-              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                SnackBar(
-                  content: const Text('پیام جدید دریافت شد'),
-                  behavior: SnackBarBehavior.floating,
-                  duration: const Duration(seconds: 2),
-                  margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                ),
-              );
-            }
-          }
-        },
-      )
-      .onPostgresChanges(
-        event: PostgresChangeEvent.update,
-        schema: 'public',
-        table: 'messages',
-        callback: (payload) {
-          final row = payload.newRecord;
-          if (row is Map && row.isNotEmpty) {
-            _applyHomeRealtimeMessageUpdate(Map<String, dynamic>.from(row));
-          }
-        },
-      )
-      .onPostgresChanges(
-        event: PostgresChangeEvent.delete,
-        schema: 'public',
-        table: 'messages',
-        callback: (payload) {
-          final row = payload.oldRecord;
-          if (row is Map && row.isNotEmpty) {
-            _applyHomeRealtimeMessage(Map<String, dynamic>.from(row), deleted: true);
-          }
-        },
-      )
-      .onPostgresChanges(event: PostgresChangeEvent.insert, schema: 'public', table: 'conversation_members', callback: (_) => _scheduleHomeRefresh())
-      .onPostgresChanges(event: PostgresChangeEvent.delete, schema: 'public', table: 'conversation_members', callback: (_) => _scheduleHomeRefresh())
-      .onPostgresChanges(event: PostgresChangeEvent.update, schema: 'public', table: 'conversations', callback: (_) => _scheduleHomeRefresh())
-      .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'chat_mutes', callback: (_) => _scheduleHomeRefresh())
-      .subscribe();
+    _bindHomeRealtimeChannel();
     // Bind only after a real authenticated user exists. A channel created as
     // "guest" before session restoration cannot receive that user's private calls.
     _bindIncomingCallChannel();
@@ -7878,8 +7956,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _homeRefreshTimer?.cancel();
     _incomingCallPollTimer?.cancel();
     _inviteLinkSubscription?.cancel();
-    if (_homeChannel != null) unawaited(supabase.removeChannel(_homeChannel!));
-    if (_callChannel != null) unawaited(supabase.removeChannel(_callChannel!));
+    final homeChannel = _homeChannel;
+    _homeChannel = null;
+    _homeRealtimeUserId = null;
+    _homeRealtimeConversationIds.clear();
+    if (homeChannel != null) unawaited(supabase.removeChannel(homeChannel));
+    final callChannel = _callChannel;
+    _callChannel = null;
+    if (callChannel != null) unawaited(supabase.removeChannel(callChannel));
     super.dispose();
   }
 
