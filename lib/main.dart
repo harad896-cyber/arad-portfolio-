@@ -12199,6 +12199,8 @@ class _ChatPageState extends State<ChatPage> {
   bool _focusMode = false;
   bool _enterToSend = false;
   Map<String, dynamic>? replyToMessage;
+  String? _highlightedMessageId;
+  Timer? _replyHighlightTimer;
   final AudioRecorder _voiceRecorder = AudioRecorder();
   final AudioPlayer _voicePlayer = AudioPlayer();
   bool recordingVoice = false;
@@ -13861,6 +13863,7 @@ class _ChatPageState extends State<ChatPage> {
         !id.startsWith('pending-')) {
       try {
         final row = await supabase.from('messages').select()
+            .eq('conversation_id', widget.id)
             .eq('id', id).maybeSingle().timeout(const Duration(seconds: 6));
         if (row != null && mounted) {
           final message = Map<String, dynamic>.from(row);
@@ -13890,7 +13893,16 @@ class _ChatPageState extends State<ChatPage> {
       itemCount: _timelineItemCount,
       targetContext: () => _messageKeys[id]?.currentContext,
     );
-    if (revealed && mounted) HapticFeedback.selectionClick();
+    if (revealed && mounted) {
+      _replyHighlightTimer?.cancel();
+      setState(() => _highlightedMessageId = id);
+      _replyHighlightTimer = Timer(const Duration(milliseconds: 1100), () {
+        if (mounted && _highlightedMessageId == id) {
+          setState(() => _highlightedMessageId = null);
+        }
+      });
+      HapticFeedback.selectionClick();
+    }
   }
 
   void _jumpToTargetMessage() {
@@ -15263,7 +15275,32 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void setReply(Map<String, dynamic> message) {
-    setState(() => replyToMessage = message);
+    final messageId = message['id']?.toString() ?? '';
+    if (messageId.isEmpty || messageId.startsWith('pending-')) {
+      if (mounted) showMsg(context, 'این پیام هنوز در سرور ثبت نشده است.');
+      return;
+    }
+    if (!mounted) return;
+    setState(() => replyToMessage = Map<String, dynamic>.from(message));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _composerFocus.requestFocus();
+      _scrollToLatestForKeyboard();
+    });
+  }
+
+  String _replyMessageLabel(Map<String, dynamic> message) {
+    final type = (message['message_type'] ?? 'text').toString().toLowerCase();
+    final body = (message['body'] ?? '').toString().trim();
+    switch (type) {
+      case 'image': return body.isEmpty ? '🖼 تصویر' : '🖼 $body';
+      case 'audio': return body.isEmpty ? '🎤 پیام صوتی' : '🎤 $body';
+      case 'video': return body.isEmpty ? '🎬 ویدئو' : '🎬 $body';
+      case 'file': return body.isEmpty ? '📎 فایل' : '📎 $body';
+      case 'sticker':
+      case 'stickers': return body.isEmpty ? '✨ استیکر' : body;
+      default: return body.isEmpty ? 'پیام' : body;
+    }
   }
 
   Future<void> _scheduleCurrentTextMessage() async {
@@ -16229,7 +16266,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _replyPreview(Map<String, dynamic> message) {
-    final id = '${message['reply_to'] ?? ''}';
+    final id = '${message['reply_to'] ?? message['reply_to_id'] ?? ''}';
     if (id.isEmpty) return const SizedBox.shrink();
     Map<String, dynamic>? parent;
     for (final item in messages) {
@@ -16248,7 +16285,7 @@ class _ChatPageState extends State<ChatPage> {
     }
     return ReplyQuote(
       senderName: _senderName(parent),
-      body: '${parent['body'] ?? 'پیام'}',
+      body: _replyMessageLabel(parent),
       onTap: () => _scrollToMessage(id),
       accent: Theme.of(context).colorScheme.primary,
     );
@@ -16661,6 +16698,7 @@ class _ChatPageState extends State<ChatPage> {
     Map<String, dynamic>? previousTimelineItem,
   }) {
     final mine = m['sender_id'] == supabase.auth.currentUser?.id;
+    final isReplyHighlighted = _highlightedMessageId == '${m['id']}';
     final receiptList = readReceipts['${m['id']}'];
     final isRead = (receiptList?.isNotEmpty ?? false) || m['read_at'] != null;
     final isDelivered = _chatType == 'direct' && !isRead && m['delivered_at'] != null;
@@ -16851,6 +16889,15 @@ class _ChatPageState extends State<ChatPage> {
             HapticFeedback.mediumImpact();
             showMessageActions(m);
           },
+          onHorizontalDragEnd: isDeletionNotice || m['__pending'] == true
+              ? null
+              : (details) {
+                  final velocity = details.primaryVelocity ?? 0;
+                  if (velocity > 260) {
+                    HapticFeedback.selectionClick();
+                    setReply(m);
+                  }
+                },
           onDoubleTap: isDeletionNotice || !_canReactInConversation
               ? null
               : () => reactTo(m, '❤️'),
@@ -16889,10 +16936,16 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                   borderRadius: GapResanChatTheme.bubbleRadius(mine, grouped: groupedWithPrevious, style: appTheme.studioBubbleStyle),
                   border: Border.all(
-                    color: GapResanChatTheme.bubbleBorder(scheme, mine, dark),
-                    width: 1.15,
+                    color: isReplyHighlighted
+                        ? scheme.tertiary
+                        : GapResanChatTheme.bubbleBorder(scheme, mine, dark),
+                    width: isReplyHighlighted ? 2.4 : 1.15,
                   ),
-                  boxShadow: GapResanChatTheme.bubbleShadows(mine: mine, dark: dark, bubble: myBubble),
+                  boxShadow: [
+                    ...GapResanChatTheme.bubbleShadows(mine: mine, dark: dark, bubble: myBubble),
+                    if (isReplyHighlighted)
+                      BoxShadow(color: scheme.tertiary.withValues(alpha: .34), blurRadius: 22, spreadRadius: 2),
+                  ],
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -17696,6 +17749,7 @@ class _ChatPageState extends State<ChatPage> {
       _openChatConversationCounts[widget.id] = openCount - 1;
     }
     _chatReloadDebounce?.cancel();
+    _replyHighlightTimer?.cancel();
     _conversationAccessRefreshTimer?.cancel();
     _readSyncDebounce?.cancel();
     _deliveryReceiptDebounce?.cancel();
@@ -18626,7 +18680,7 @@ class _ChatPageState extends State<ChatPage> {
                         Expanded(
                           child: ReplyQuote(
                             senderName: _senderName(replyToMessage!),
-                            body: '${replyToMessage!['body'] ?? ''}',
+                            body: _replyMessageLabel(replyToMessage!),
                             accent: scheme.primary,
                             compact: true,
                           ),
