@@ -18988,9 +18988,19 @@ class _ChatPageState extends State<ChatPage> {
                           ),
                         ],
                       ),
-                            );
-                            },
-                          ),
+                          if (_mediaUploadInProgress)
+                            Positioned(
+                              left: 14,
+                              right: 14,
+                              bottom: 0,
+                              child: Tooltip(
+                                message: _mediaUploadLabel,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(3),
+                                  child: const LinearProgressIndicator(minHeight: 2),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
