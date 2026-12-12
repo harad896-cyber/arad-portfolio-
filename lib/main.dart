@@ -16958,43 +16958,32 @@ class _ChatPageState extends State<ChatPage> {
 
   void _handleReadReceiptRealtime(dynamic payload) {
     try {
-      final row = payload is Map
-          ? (payload['newRecord'] is Map && (payload['newRecord'] as Map).isNotEmpty
-              ? payload['newRecord']
-              : payload['oldRecord'])
-          : (() {
-              final newer = payload.newRecord;
-              final older = payload.oldRecord;
-              return newer is Map && newer.isNotEmpty ? newer : older;
-            })();
+      final newer = payload.newRecord;
+      final older = payload.oldRecord;
+      final hasNewRow = newer is Map && newer.isNotEmpty;
+      final row = hasNewRow ? newer : older;
       if (row is! Map) return;
-      final messageId = row['message_id']?.toString();
-      if (messageId == null || messageId.isEmpty) return;
-
-      // Apply INSERT/UPDATE immediately from the Realtime payload so the
-      // sender's checkmark does not wait for a follow-up SELECT round-trip.
-      final isNewRow = payload is Map
-          ? payload['newRecord'] is Map && (payload['newRecord'] as Map).isNotEmpty
-          : payload.newRecord is Map && (payload.newRecord as Map).isNotEmpty;
-      if (isNewRow && messages.any((message) => '${message['id']}' == messageId)) {
-        final receipt = Map<String, dynamic>.from(row);
+      final messageId = row['message_id']?.toString() ?? '';
+      final readerId = row['reader_id']?.toString() ?? '';
+      if (messageId.isEmpty || readerId.isEmpty ||
+          !messages.any((message) => '${message['id']}' == messageId) ||
+          !mounted) return;
+      final receipt = Map<String, dynamic>.from(row);
+      setState(() {
         final current = List<Map<String, dynamic>>.from(
           readReceipts[messageId] ?? const <Map<String, dynamic>>[],
         );
-        final readerId = receipt['reader_id']?.toString();
-        final index = current.indexWhere((item) =>
-            item['reader_id']?.toString() == readerId);
-        if (index >= 0) {
-          current[index] = receipt;
+        current.removeWhere((item) => item['reader_id']?.toString() == readerId);
+        if (hasNewRow) current.add(receipt);
+        if (current.isEmpty) {
+          readReceipts.remove(messageId);
         } else {
-          current.add(receipt);
+          readReceipts[messageId] = current;
         }
-        if (mounted) setState(() => readReceipts[messageId] = current);
-      }
-
-    } catch (error) {
-      debugPrint('Realtime read receipt apply failed: $error');
-      _scheduleMessageMetadataRefresh(payload, receipts: true);
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Gapresan read receipt realtime error: $error');
+      debugPrintStack(stackTrace: stackTrace);
     }
   }
 
@@ -17931,7 +17920,9 @@ class _ChatPageState extends State<ChatPage> {
               ),
             )
           : null,
-      body: _KeyboardInsetPadding(
+      body: SafeArea(
+        top: false,
+        child: _KeyboardInsetPadding(
         onChanged: _onKeyboardInsetChanged,
         child: Container(
         decoration: BoxDecoration(
@@ -18582,6 +18573,7 @@ class _ChatPageState extends State<ChatPage> {
             ],
             ),
           ],
+        ),
         ),
         ),
       ),
