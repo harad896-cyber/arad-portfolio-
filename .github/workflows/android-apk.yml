@@ -133,6 +133,15 @@ jobs:
           name = "android.permission.POST_NOTIFICATIONS"
           if not any(node.get(f"{{{android}}}name") == name for node in root.findall("uses-permission")):
               ET.SubElement(root, "uses-permission", {f"{{{android}}}name": name})
+          app = root.find("application")
+          if app is None:
+              raise SystemExit("Android application element is missing")
+          channel_name = "com.google.firebase.messaging.default_notification_channel_id"
+          if not any(node.get(f"{{{android}}}name") == channel_name for node in app.findall("meta-data")):
+              ET.SubElement(app, "meta-data", {
+                  f"{{{android}}}name": channel_name,
+                  f"{{{android}}}value": "direct_messages",
+              })
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
           PY
 
