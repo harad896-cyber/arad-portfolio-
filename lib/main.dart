@@ -15683,46 +15683,22 @@ class _ChatPageState extends State<ChatPage> {
     if (_composerFocus.hasFocus) _composerFocus.unfocus();
     FocusManager.instance.primaryFocus?.unfocus();
     final scheme = Theme.of(context).colorScheme;
-    await showGeneralDialog<void>(
+    await showModalBottomSheet<void>(
       context: context,
-      barrierLabel: 'عملیات پیام',
-      barrierDismissible: true,
-      barrierColor: Colors.black54,
-      transitionDuration: Duration(milliseconds: 220),
-      pageBuilder: (context, animation, secondaryAnimation) => Align(
-        alignment: Alignment.bottomCenter,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: false,
+      useSafeArea: true,
+      showDragHandle: false,
+      builder: (sheetContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         child: Material(
-          color: Colors.transparent,
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: _messageActionsContent(context, message),
-              ),
-            ),
-          ),
+          color: scheme.surfaceContainerHigh,
+          elevation: 12,
+          borderRadius: BorderRadius.circular(26),
+          clipBehavior: Clip.antiAlias,
+          child: _messageActionsContent(sheetContext, message),
         ),
       ),
-      transitionBuilder: (context, animation, secondaryAnimation, child) {
-        final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-        return FadeTransition(
-          opacity: curved,
-          child: SlideTransition(
-            position: Tween<Offset>(
-              begin: Offset(0, .18),
-              end: Offset.zero,
-            ).animate(curved),
-            child: ScaleTransition(
-              scale: Tween<double>(begin: .96, end: 1).animate(curved),
-              child: child,
-            ),
-          ),
-        );
-      },
     );
   }
 
@@ -15782,8 +15758,11 @@ class _ChatPageState extends State<ChatPage> {
         Row(children: [
           action(Icons.reply_rounded, 'پاسخ', () => setReply(message)),
           action(Icons.bookmark_add_rounded, 'ذخیره', () => saveMessage(message)),
-          action(Icons.forward_rounded, 'فوروارد', () => forwardMessage(message)),
-          if (body.trim().isNotEmpty) action(Icons.share_rounded, 'اشتراک', () async {
+          if (body.trim().isNotEmpty) action(Icons.copy_rounded, 'کپی', () async {
+            await Clipboard.setData(ClipboardData(text: body));
+            if (mounted) showMsg(this.context, trUi('متن پیام کپی شد.'));
+          }),
+          if (body.trim().isNotEmpty) action(Icons.share_rounded, 'اشتراک‌گذاری', () async {
             var shareText = body;
             if (shareText.startsWith('[[ARAD_FORWARD]]')) {
               final lineEnd = shareText.indexOf('\\n');
@@ -15794,15 +15773,11 @@ class _ChatPageState extends State<ChatPage> {
         ]),
         SizedBox(height: 2),
         Row(children: [
-          if (body.trim().isNotEmpty)
-            action(Icons.copy_rounded, 'کپی متن', () async {
-              await Clipboard.setData(ClipboardData(text: body));
-              if (mounted) showMsg(this.context, trUi('متن پیام کپی شد.'));
-            }),
+          action(Icons.add_reaction_outlined, 'واکنش', () => _showMoreReactions(message)),
           if (canEdit) action(Icons.edit_outlined, 'ویرایش', () => editMessage(message)),
+          if (mine) action(Icons.delete_outline_rounded, 'حذف', () => deleteForEveryone(message)),
           if (_chatType == 'group' && !mine)
             action(Icons.shield_outlined, 'مدیریت عضو', () => _showGroupMemberActions(message)),
-          action(Icons.delete_outline_rounded, 'حذف', () => _chooseDeleteScope(message)),
         ]),
       ]),
     );
@@ -16479,19 +16454,12 @@ class _ChatPageState extends State<ChatPage> {
 
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: ReplySwipeToReply(
-        onReply: () => setReply(m),
-        child: GestureDetector(
-          // A single tap opens message actions and reactions; long-press is not required.
-          onTap: isDeletionNotice ? null : () {
-            if (_composerFocus.hasFocus) _composerFocus.unfocus();
+      child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onLongPress: isDeletionNotice ? null : () {
+            HapticFeedback.mediumImpact();
             showMessageActions(m);
           },
-          // Long-press reply is handled by the ListView row wrapper.
-          // Keep a single recognizer to avoid nested gesture competition.
-          onLongPress: null,
-          // Double-tap is the fast ❤️ reaction; a single tap still opens the
-          // full message action sheet without requiring a long press.
           onDoubleTap: isDeletionNotice || !_canReactInConversation
               ? null
               : () => reactTo(m, '❤️'),
@@ -16663,7 +16631,6 @@ class _ChatPageState extends State<ChatPage> {
           ],
           ),
         ),
-      ),
     );
   }
 
