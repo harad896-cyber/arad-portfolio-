@@ -8,6 +8,16 @@ const double kSpace12 = 12;
 const double kSpace16 = 16;
 const double kSpace24 = 24;
 
+// Compatibility wrapper for older screens: no skeleton placeholders are rendered.
+class AppSkeletonList extends StatelessWidget {
+  final int count;
+  const AppSkeletonList({super.key, this.count = 6});
+
+  @override
+  Widget build(BuildContext context) =>
+      const Center(child: CircularProgressIndicator());
+}
+
 class AppEmptyState extends StatelessWidget {
   final IconData icon;
   final String title;
