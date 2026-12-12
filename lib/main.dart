@@ -18188,14 +18188,7 @@ class _ChatPageState extends State<ChatPage> {
                             final Key itemKey = timelineKeys[i];
                             // Isolate each timeline row's paint work so reactions,
                             // media progress and bubble animations don't repaint siblings.
-                            final row = item['__kind'] == 'message'
-                                ? KeyedSubtree(
-                                    key: _messageKeys.putIfAbsent(
-                                      item['id'].toString(), () => GlobalKey(),
-                                    ),
-                                    child: child,
-                                  )
-                                : child;
+                            final row = child;
                             return KeyedSubtree(
                               key: itemKey,
                               child: RepaintBoundary(child: row),
