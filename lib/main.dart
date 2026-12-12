@@ -2597,8 +2597,17 @@ class _ProfessionalSettingsPageState extends State<ProfessionalSettingsPage>{
   }
   void _showThemeSheet()=>showModalBottomSheet(context:context,builder:(_)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
     Padding(padding:EdgeInsets.all(18),child:Text(trUi('ظاهر برنامه'),style:TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
-    RadioListTile<String>(value:'تاریک',groupValue:theme,onChanged:(v)async{if(v==null)return;await appTheme.setDark(true);await saveUserSettings({'theme_mode':'dark'});if(mounted){setState(()=>theme=v);Navigator.pop(context);}},title:Text(trUi('تاریک'))),
-    RadioListTile<String>(value:'روشن',groupValue:theme,onChanged:(v)async{if(v==null)return;await appTheme.setDark(false);await saveUserSettings({'theme_mode':'light'});if(mounted){setState(()=>theme=v);Navigator.pop(context);}},title:Text(trUi('روشن'))),
+    SwitchListTile(
+      value: appTheme.dark,
+      title: Text(trUi('حالت تاریک')),
+      subtitle: Text(appTheme.dark ? trUi('ظاهر تیره فعال است') : trUi('ظاهر روشن فعال است')),
+      secondary: Icon(appTheme.dark ? Icons.dark_mode_rounded : Icons.light_mode_rounded),
+      onChanged: (value) async {
+        await appTheme.setDark(value);
+        await saveUserSettings({'theme_mode': value ? 'dark' : 'light'});
+        if (mounted) setState(() => theme = value ? 'تاریک' : 'روشن');
+      },
+    ),
   ])));
   void _showLanguageSheet() => showModalBottomSheet(
     context: context,
