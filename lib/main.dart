@@ -47,6 +47,7 @@ import 'conversation_action_bar.dart';
 import 'conversation_permission_matrix_page.dart';
 import 'conversation_add_members_page.dart';
 import 'profile_page.dart' hide PostgrestException;
+import 'profile/profile_bio_line.dart';
 import 'profile_live_background.dart';
 import 'live_motion_backdrop.dart';
 import 'chat_background_page.dart';
@@ -8524,16 +8525,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   Expanded(child: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: unread ? scheme.onSurface : scheme.onSurfaceVariant, fontWeight: unread ? FontWeight.w700 : FontWeight.w400, fontSize: 12))),
                                   if (unread) Container(constraints: BoxConstraints(minWidth: 21), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(10)), child: Text(unreadCount > 0 ? unreadCount.toString() : '•', textAlign: TextAlign.center, style: TextStyle(color: scheme.onPrimary, fontSize: 10, fontWeight: FontWeight.w900))),
                                 ]),
-                                if (type == 'direct' && (peer?['bio'] ?? '').toString().trim().isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Text(
-                                      peer!['bio'].toString().trim(),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant.withValues(alpha: .82)),
-                                    ),
-                                  ),
+                                if (type == 'direct')
+                                  ProfileBioLine(value: (peer?['bio'] ?? '').toString()),
                               ])),
                               SizedBox(width: 4),
                               PopupMenuButton<String>(
