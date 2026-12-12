@@ -15,7 +15,7 @@ class ChatMessageNavigator {
   }) {
     if (maxScrollExtent <= 0 || itemCount <= 1) return 0;
     final safeIndex = itemIndex.clamp(0, itemCount - 1);
-    return maxScrollExtent * safeIndex / (itemCount - 1);
+    return (maxScrollExtent * safeIndex / (itemCount - 1)).toDouble();
   }
 
   static Future<bool> reveal({
@@ -35,7 +35,7 @@ class ChatMessageNavigator {
         itemCount: itemCount,
       );
       await controller.animateTo(
-        offset.clamp(position.minScrollExtent, position.maxScrollExtent),
+        offset.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble(),
         duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
       );
