@@ -10,69 +10,218 @@ import 'secret_chat.dart';
 class AdvancedFeaturesPage extends StatelessWidget {
   const AdvancedFeaturesPage({super.key});
 
+  static const _features = <_FeatureSpec>[
+    _FeatureSpec(Icons.wallpaper_rounded, 'پس‌زمینه‌های زنده', 'فضای گفتگو را با حال‌وهوای دلخواهت بساز', 'شخصی‌سازی', Color(0xFF9B8CFF), '01', _FeatureDestination.backgrounds),
+    _FeatureSpec(Icons.folder_copy_rounded, 'پوشه‌های هوشمند', 'گپ‌ها را مرتب و همیشه دم‌دست نگه دار', 'بهره‌وری', Color(0xFF43D6B2), '02', _FeatureDestination.folders),
+    _FeatureSpec(Icons.lock_person_rounded, 'گفتگوی محرمانه', 'برای گفتگوهای خصوصی، فضای جدا باز کن', 'حریم خصوصی', Color(0xFFFFC46B), '03', _FeatureDestination.secret),
+    _FeatureSpec(Icons.timer_rounded, 'پیام‌های زمان‌دار', 'برای پیام‌های تازه، زمان انقضا تعیین کن', 'کنترل پیام', Color(0xFF63B8FF), '04', _FeatureDestination.expiry),
+  ];
+
+  Widget _open(BuildContext context, _FeatureDestination destination) {
+    switch (destination) {
+      case _FeatureDestination.backgrounds: return const ChatBackgroundPage();
+      case _FeatureDestination.folders: return const ChatFolderManagerPage();
+      case _FeatureDestination.secret: return const _SecretChatEntryPage();
+      case _FeatureDestination.expiry: return const MessageAutoDeletePage();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final items = <({IconData icon, String title, String subtitle, Widget page})>[
-      (
-        icon: Icons.wallpaper_outlined,
-        title: 'پس‌زمینهٔ گفتگو',
-        subtitle: 'انتخاب رنگ، عکس و افکت‌های واقعی گفتگو',
-        page: const ChatBackgroundPage(),
-      ),
-      (
-        icon: Icons.folder_copy_outlined,
-        title: 'پوشه‌های گفتگو',
-        subtitle: 'ساخت و دسته‌بندی گفتگوها برای حساب شما',
-        page: const ChatFolderManagerPage(),
-      ),
-      (
-        icon: Icons.lock_rounded,
-        title: 'گفتگوی محرمانه',
-        subtitle: 'باز کردن گفتگوی دونفره در حالت محرمانه',
-        page: const _SecretChatEntryPage(),
-      ),
-      (
-        icon: Icons.timer_outlined,
-        title: 'حذف خودکار پیام‌ها',
-        subtitle: 'تنظیم زمان انقضای پیام‌های جدید',
-        page: const MessageAutoDeletePage(),
-      ),
-    ];
-
+    final colors = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('قابلیت‌های فعال')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Text(
-                'قابلیت‌هایی که از این بخش باز می‌شوند به صفحه و عملکرد واقعی متصل هستند.',
-                style: Theme.of(context).textTheme.bodyLarge,
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          ...items.map((item) => Card(
-            clipBehavior: Clip.antiAlias,
-            child: ListTile(
-              leading: CircleAvatar(child: Icon(item.icon)),
-              title: Text(item.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text(item.subtitle),
-              trailing: const Icon(Icons.chevron_left_rounded),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => item.page),
-              ),
-            ),
-          )),
-          const SizedBox(height: 8),
-          Text(
-            'قفل برنامه و گزینه‌های دیگری که هنوز کامل فعال نیستند عمداً نمایش داده نشده‌اند.',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
+      backgroundColor: const Color(0xFF080D19),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF080D19),
+        foregroundColor: Colors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        titleSpacing: 20,
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('فضای اختصاصی تو', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.white)),
+            SizedBox(height: 2),
+            Text('GAPRESAN STUDIO', style: TextStyle(fontSize: 9, letterSpacing: 2.2, fontWeight: FontWeight.w800, color: Color(0xFF8995B3))),
+          ],
+        ),
+        actions: [
+          Container(
+            margin: const EdgeInsetsDirectional.only(end: 16),
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: .07), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white.withValues(alpha: .10))),
+            child: const Icon(Icons.auto_awesome_rounded, color: Color(0xFFB6A9FF), size: 19),
           ),
         ],
+      ),
+      body: CustomScrollView(
+        physics: const BouncingScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 25),
+            child: _StudioHero(),
+          )),
+          SliverToBoxAdapter(child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 13),
+            child: Row(children: [
+              const Expanded(child: Text('ابزارهای تجربه تو', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900))),
+              Text('۴ قابلیت', style: TextStyle(color: colors.onSurfaceVariant.withValues(alpha: .9), fontSize: 11, fontWeight: FontWeight.w700)),
+            ]),
+          )),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+            sliver: SliverLayoutBuilder(builder: (context, constraints) {
+              final columns = constraints.crossAxisExtent >= 620 ? 3 : 2;
+              return SliverGrid(
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final item = _features[index];
+                  return _StudioFeatureCard(
+                    spec: item,
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _open(context, item.destination))),
+                  );
+                }, childCount: _features.length),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  mainAxisExtent: 184,
+                ),
+              );
+            }),
+          ),
+          SliverToBoxAdapter(child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 30),
+            child: Container(
+              padding: const EdgeInsets.all(15),
+              decoration: BoxDecoration(
+                color: const Color(0xFF111A2B),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white.withValues(alpha: .07)),
+              ),
+              child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.verified_user_rounded, color: Color(0xFF65D7B5), size: 20),
+                SizedBox(width: 11),
+                Expanded(child: Text('ابزارها به قابلیت‌های موجود گپ‌رسان متصل‌اند؛ تنظیمات و اطلاعات گفتگوهای فعلی حفظ می‌شوند.', style: TextStyle(color: Color(0xFFAAB5CA), height: 1.65, fontSize: 11.5))),
+              ]),
+            ),
+          )),
+        ],
+      ),
+    );
+  }
+}
+
+enum _FeatureDestination { backgrounds, folders, secret, expiry }
+
+class _FeatureSpec {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String category;
+  final Color accent;
+  final String number;
+  final _FeatureDestination destination;
+  const _FeatureSpec(this.icon, this.title, this.subtitle, this.category, this.accent, this.number, this.destination);
+}
+
+class _StudioHero extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 208,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF202C50), Color(0xFF121B32), Color(0xFF101626)]),
+        border: Border.all(color: const Color(0xFF8998D8).withValues(alpha: .22)),
+        boxShadow: [BoxShadow(color: const Color(0xFF5968D8).withValues(alpha: .17), blurRadius: 35, offset: const Offset(0, 16))],
+      ),
+      child: Stack(children: [
+        Positioned(top: -74, left: -45, child: Container(width: 220, height: 220, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFF9B8CFF).withValues(alpha: .18), width: 1.2)))),
+        Positioned(top: -42, left: -12, child: Container(width: 154, height: 154, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFF9B8CFF).withValues(alpha: .12), width: 1.2)))),
+        Positioned(top: 25, left: 25, child: Icon(Icons.blur_on_rounded, size: 90, color: Colors.white.withValues(alpha: .035))),
+        Padding(
+          padding: const EdgeInsets.all(21),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(width: 38, height: 38, decoration: BoxDecoration(color: const Color(0xFF9B8CFF).withValues(alpha: .18), borderRadius: BorderRadius.circular(13)), child: const Icon(Icons.auto_awesome_rounded, color: Color(0xFFC5BCFF), size: 20)),
+              const SizedBox(width: 10),
+              const Text('YOUR MESSENGER, REIMAGINED', style: TextStyle(color: Color(0xFFB7C2E4), fontSize: 9, letterSpacing: 1.25, fontWeight: FontWeight.w800)),
+              const Spacer(),
+              Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5), decoration: BoxDecoration(color: const Color(0xFF8F80F4).withValues(alpha: .16), borderRadius: BorderRadius.circular(30), border: Border.all(color: const Color(0xFFB4A9FF).withValues(alpha: .25))), child: const Text('PLUS', style: TextStyle(color: Color(0xFFD4CEFF), fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 1))),
+            ]),
+            const Spacer(),
+            const Text('گپ‌رسان؛\nفراتر از یک گفتگو', style: TextStyle(color: Colors.white, fontSize: 23, height: 1.35, fontWeight: FontWeight.w900, letterSpacing: -.4)),
+            const SizedBox(height: 7),
+            const Text('فضای گفتگو را مطابق سلیقه و نیازت تنظیم کن.', style: TextStyle(color: Color(0xFFB6C0D6), fontSize: 11.5)),
+            const SizedBox(height: 13),
+            Row(children: [
+              _HeroPill(icon: Icons.tune_rounded, text: 'شخصی‌سازی'),
+              const SizedBox(width: 7),
+              _HeroPill(icon: Icons.shield_moon_rounded, text: 'حریم خصوصی'),
+              const SizedBox(width: 7),
+              _HeroPill(icon: Icons.bolt_rounded, text: 'هوشمند'),
+            ]),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _HeroPill extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _HeroPill({required this.icon, required this.text});
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    decoration: BoxDecoration(color: Colors.white.withValues(alpha: .07), borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.white.withValues(alpha: .08))),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, color: const Color(0xFFC1C9E2), size: 12), const SizedBox(width: 5), Text(text, style: const TextStyle(color: Color(0xFFD5DCEF), fontSize: 9, fontWeight: FontWeight.w700))]),
+  );
+}
+
+class _StudioFeatureCard extends StatelessWidget {
+  final _FeatureSpec spec;
+  final VoidCallback onTap;
+  const _StudioFeatureCard({required this.spec, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFF111A2A),
+      borderRadius: BorderRadius.circular(23),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(23),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(23),
+            border: Border.all(color: spec.accent.withValues(alpha: .20)),
+            gradient: LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color.lerp(const Color(0xFF1B2740), spec.accent, .10)!, const Color(0xFF101827)]),
+          ),
+          child: Stack(children: [
+            Positioned(top: -23, left: -23, child: Container(width: 95, height: 95, decoration: BoxDecoration(shape: BoxShape.circle, color: spec.accent.withValues(alpha: .055)))),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Container(width: 43, height: 43, decoration: BoxDecoration(color: spec.accent.withValues(alpha: .14), borderRadius: BorderRadius.circular(15), border: Border.all(color: spec.accent.withValues(alpha: .23))), child: Icon(spec.icon, color: spec.accent, size: 22)),
+                  const Spacer(),
+                  Text(spec.number, style: TextStyle(color: spec.accent.withValues(alpha: .55), fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                ]),
+                const Spacer(),
+                Text(spec.category, style: TextStyle(color: spec.accent, fontSize: 9.5, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 5),
+                Text(spec.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 5),
+                Text(spec.subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF9EABC2), fontSize: 10.5, height: 1.45)),
+                const SizedBox(height: 9),
+                Row(children: [Text('ورود به ابزار', style: TextStyle(color: spec.accent, fontSize: 10, fontWeight: FontWeight.w800)), const SizedBox(width: 5), Icon(Icons.arrow_forward_rounded, color: spec.accent, size: 14)]),
+              ]),
+            ),
+          ]),
+        ),
       ),
     );
   }

@@ -1,0 +1,408 @@
+# Rebuild after swipe-to-reply-only ChatPage update
+# Rebuild after ChatPage reply/schedule wiring commit
+# Rebuild after refreshing the stable Android signing secret (2026-12-09).
+name: Build Gapresan Android APK
+
+on:
+  push:
+    branches:
+      - feature/gapresan-dice-prototype
+    paths:
+      - 'lib/**'
+      - 'assets/**'
+      - 'pubspec.yaml'
+      - 'android/**'
+      - 'lib/gapresan_push_service.dart'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gapresan-android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build installable Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Gapresan
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+          cache: true
+
+      - name: Generate missing Android platform files
+        run: |
+          if [ ! -f android/app/src/main/AndroidManifest.xml ] || { [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; }; then
+            flutter create --platforms=android --org com.gapresan --project-name arad_messenger .
+          fi
+
+      - name: Configure Firebase Google Services plugin
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s android/app/google-services.json
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          settings = Path("android/settings.gradle.kts")
+          source = settings.read_text()
+          plugin = '    id("com.google.gms.google-services") version "4.4.4" apply false'
+          if "com.google.gms.google-services" not in source:
+              match = re.search(r"plugins\s*\{", source)
+              if not match:
+                  raise SystemExit("Could not find plugins block in settings.gradle.kts")
+              source = source[:match.end()] + "\n" + plugin + source[match.end():]
+              settings.write_text(source)
+
+          app = Path("android/app/build.gradle.kts")
+          source = app.read_text()
+          apply = '    id("com.google.gms.google-services")'
+          if "com.google.gms.google-services" not in source:
+              match = re.search(r"plugins\s*\{", source)
+              if not match:
+                  raise SystemExit("Could not find plugins block in app/build.gradle.kts")
+              source = source[:match.end()] + "\n" + apply + source[match.end():]
+              app.write_text(source)
+          print("Firebase Google Services plugin configured")
+          PY
+
+      - name: Configure Android auth recovery deep link
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          android = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", android)
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          activity = None
+          for node in root.findall(".//activity"):
+              if node.get(f"{{{android}}}name", "").endswith("MainActivity"):
+                  activity = node
+                  break
+          if activity is None:
+              raise SystemExit("MainActivity not found in Android manifest")
+          exists = any(
+              data.get(f"{{{android}}}scheme") == "arad"
+              and data.get(f"{{{android}}}host") == "auth-callback"
+              for intent in activity.findall("intent-filter")
+              for data in intent.findall("data")
+          )
+          if not exists:
+              intent = ET.SubElement(activity, "intent-filter")
+              ET.SubElement(intent, "action", {f"{{{android}}}name": "android.intent.action.VIEW"})
+              ET.SubElement(intent, "category", {f"{{{android}}}name": "android.intent.category.DEFAULT"})
+              ET.SubElement(intent, "category", {f"{{{android}}}name": "android.intent.category.BROWSABLE"})
+              ET.SubElement(intent, "data", {
+                  f"{{{android}}}scheme": "arad",
+                  f"{{{android}}}host": "auth-callback",
+              })
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          print("Android password recovery deep link configured")
+          PY
+
+      - name: Declare Android notification permission
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          android = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", android)
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          for name in (
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.RECORD_AUDIO",
+          ):
+              if not any(node.get(f"{{{android}}}name") == name for node in root.findall("uses-permission")):
+                  ET.SubElement(root, "uses-permission", {f"{{{android}}}name": name})
+          app = root.find("application")
+          if app is None:
+              raise SystemExit("Android application element is missing")
+          channel_name = "com.google.firebase.messaging.default_notification_channel_id"
+          if not any(node.get(f"{{{android}}}name") == channel_name for node in app.findall("meta-data")):
+              ET.SubElement(app, "meta-data", {
+                  f"{{{android}}}name": channel_name,
+                  f"{{{android}}}value": "direct_messages",
+              })
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          PY
+
+      - name: Ensure Android Gradle plugin repositories
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/settings.gradle.kts")
+          if not path.exists():
+              raise SystemExit("Generated Android settings.gradle.kts is missing")
+          source = path.read_text()
+          match = re.search(r"(pluginManagement\s*\{[\s\S]*?repositories\s*\{)([\s\S]*?)(\n\s*\})", source)
+          if not match:
+              raise SystemExit("Could not locate pluginManagement.repositories in Android settings")
+          body = match.group(2)
+          required = ("google()", "mavenCentral()", "gradlePluginPortal()")
+          additions = [repo for repo in required if not re.search(r"(?m)^\s*" + re.escape(repo) + r"\s*$", body)]
+          if additions:
+              body = body.rstrip() + "\n        " + "\n        ".join(additions) + "\n      "
+              source = source[:match.start(2)] + body + source[match.end(2):]
+              path.write_text(source)
+          print("Android plugin repositories:", ", ".join(required))
+          PY
+
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Cache Android NDK
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/lib/android/sdk/ndk/28.2.13676358
+          key: ${{ runner.os }}-android-ndk-28.2.13676358
+          restore-keys: |
+            ${{ runner.os }}-android-ndk-
+
+      - name: Install Android NDK (retry transient SDK download failures)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          NDK_VERSION="28.2.13676358"
+          if [ -x "$SDK_ROOT/ndk/$NDK_VERSION/ndk-build" ]; then
+            echo "Android NDK $NDK_VERSION restored from cache."
+            exit 0
+          fi
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if "$SDKMANAGER" --install "ndk;$NDK_VERSION" && [ -x "$SDK_ROOT/ndk/$NDK_VERSION/ndk-build" ]; then
+              echo "Android NDK $NDK_VERSION installed successfully."
+              exit 0
+            fi
+            echo "NDK installation attempt $attempt failed; cleaning partial install and retrying..."
+            rm -rf "$SDK_ROOT/ndk/$NDK_VERSION"
+            sleep $((attempt * 10))
+          done
+          echo "Unable to install Android NDK $NDK_VERSION after 3 attempts."
+          exit 1
+
+      - name: Pin Gradle to the cached Android NDK version
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          path = next((p for p in candidates if p.is_file()), None)
+          if path is None:
+              raise SystemExit("Neither android/app/build.gradle.kts nor android/app/build.gradle exists")
+          source = path.read_text()
+          is_kotlin = path.suffix == ".kts"
+          assignment = 'ndkVersion = "28.2.13676358"' if is_kotlin else 'ndkVersion "28.2.13676358"'
+          pattern = r"(?m)^\s*ndkVersion\s*(?:=\s*)?.*$"
+          if re.search(pattern, source):
+              source = re.sub(pattern, "    " + assignment, source, count=1)
+          else:
+              match = re.search(r"(?m)^\s*android\s*\{", source)
+              if not match:
+                  raise SystemExit(f"Could not find android {{ }} block in {path}")
+              source = source[:match.end()] + "\n    " + assignment + source[match.end():]
+          path.write_text(source)
+          print(f"Gradle NDK pinned in {path} to 28.2.13676358")
+          PY
+          grep -n '28.2.13676358' android/app/build.gradle* 
+          test -d "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/ndk/28.2.13676358"
+          test -f "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/ndk/28.2.13676358/source.properties"
+
+      - name: Configure local notification Android desugaring
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("android/app/build.gradle.kts")
+          source = path.read_text()
+          if "isCoreLibraryDesugaringEnabled" not in source:
+              if "compileOptions {" in source:
+                  source = source.replace(
+                      "compileOptions {",
+                      """compileOptions {
+                  isCoreLibraryDesugaringEnabled = true
+                  sourceCompatibility = JavaVersion.VERSION_11
+                  targetCompatibility = JavaVersion.VERSION_11""",
+                      1,
+                  )
+              else:
+                  source = source.replace(
+                      "android {",
+                      """android {
+              compileOptions {
+                  isCoreLibraryDesugaringEnabled = true
+                  sourceCompatibility = JavaVersion.VERSION_11
+                  targetCompatibility = JavaVersion.VERSION_11
+              }""",
+                      1,
+                  )
+          if "coreLibraryDesugaring(" not in source:
+              source += """
+          dependencies {
+              coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+          }
+          """
+          path.write_text(source)
+          print("flutter_local_notifications Android desugaring configured")
+          PY
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Generate Gapresan launcher icon
+        run: dart run flutter_launcher_icons
+
+      - name: Configure stable Android release signing
+        id: android_signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "${ANDROID_KEYSTORE_BASE64}" ]] || missing+=("ANDROID_KEYSTORE_BASE64")
+          [[ -n "${ANDROID_KEYSTORE_PASSWORD}" ]] || missing+=("ANDROID_KEYSTORE_PASSWORD")
+          [[ -n "${ANDROID_KEY_ALIAS}" ]] || missing+=("ANDROID_KEY_ALIAS")
+          [[ -n "${ANDROID_KEY_PASSWORD}" ]] || missing+=("ANDROID_KEY_PASSWORD")
+          if (( ${#missing[@]} )); then
+            printf 'Missing GitHub Actions secret(s): %s\n' "${missing[*]}"
+            echo "::error::One or more Android signing secrets are missing or unavailable to this workflow."
+            exit 1
+          fi
+          if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/gapresan-release.jks; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 cannot be decoded."
+            exit 1
+          fi
+          test -s android/app/gapresan-release.jks
+          EXPECTED_KEYSTORE_SHA256="94fdbac49a50abcaf9b80e2d65dd7daba5c39a7b4e996cdb812ea29ead5cab81"
+          ACTUAL_KEYSTORE_SHA256="$(sha256sum android/app/gapresan-release.jks | awk '{print $1}')"
+          echo "Decoded keystore SHA-256: $ACTUAL_KEYSTORE_SHA256"
+          if [[ "$ACTUAL_KEYSTORE_SHA256" != "$EXPECTED_KEYSTORE_SHA256" ]]; then
+            echo "::error::Decoded keystore SHA-256 does not match the original file."
+            exit 1
+          fi
+          if ! keytool -list -keystore android/app/gapresan-release.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" > /tmp/gapresan-keytool-output.txt 2>&1; then
+            cat /tmp/gapresan-keytool-output.txt
+            exit 1
+          fi
+          echo "Stable release keystore and alias verified."
+          cat >> android/app/build.gradle.kts <<'KOTLIN'
+
+          // Stable Gapresan release signing. The keystore is supplied via GitHub Actions secrets.
+          android {
+              signingConfigs {
+                  create("gapresanRelease") {
+                      storeFile = file("gapresan-release.jks")
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("gapresanRelease")
+                  }
+              }
+          }
+          KOTLIN
+          echo "stable_signing=true" >> "$GITHUB_OUTPUT"
+          echo "Stable release signing configured."
+
+      - name: Build release APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APP_VERSION="$(grep '^version:' pubspec.yaml | awk '{print $2}')"
+          # Keep Android versionCode monotonic and above all earlier CI test builds.
+          # pubspec.yaml currently carries build number 24, which can be rejected
+          # as a downgrade after a prior CI build with a larger versionCode.
+          ANDROID_VERSION_CODE="$((2000000 + GITHUB_RUN_NUMBER))"
+          echo "App version: $APP_VERSION"
+          echo "Android versionCode: $ANDROID_VERSION_CODE"
+          flutter build apk --release --target-platform android-arm64 --build-number="$ANDROID_VERSION_CODE" --dart-define="APP_VERSION=$APP_VERSION" --dart-define="GOOGLE_SERVER_CLIENT_ID=1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com"
+
+      - name: Verify APK package and stable signature
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$APK"
+          ls -lh "$APK"
+          file "$APK"
+          AAPT="$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$AAPT"
+          PACKAGE="$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
+          echo "APK applicationId: $PACKAGE"
+          test "$PACKAGE" = "com.gapresan.arad_messenger"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING" | grep -q "native-code: .arm64-v8a."
+          echo "$BADGING" | grep -E "^(sdkVersion|targetSdkVersion|native-code):"
+          APKSIGNER="$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --print-certs "$APK" | tee apk-signing-certificate.txt
+          ACTUAL_SHA1="$(sed -n -E 's/^(Signer #1 certificate SHA-1 digest|V[0-9]+ Signer: certificate SHA-1 digest): //p' apk-signing-certificate.txt | tr -d ':' | tr '[:lower:]' '[:upper:]' | head -n 1)"
+          EXPECTED_SHA1="A330F9633932337CCBC6F0CBDB58E0181BE9BC94"
+          echo "APK signing SHA-1: $ACTUAL_SHA1"
+          test "$ACTUAL_SHA1" = "$EXPECTED_SHA1"
+
+      - name: Upload Android APK artifact (ZIP fallback)
+        uses: actions/upload-artifact@v4
+        with:
+          name: gapresan-android-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish direct APK download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: gapresan-android-build-${{ github.run_number }}
+          name: Gapresan Android build ${{ github.run_number }}
+          body: "Installable Gapresan Android APK. This direct APK asset avoids extracting the GitHub Actions ZIP artifact."
+          prerelease: true
+          files: build/app/outputs/flutter-apk/app-release.apk
+          fail_on_unmatched_files: true
