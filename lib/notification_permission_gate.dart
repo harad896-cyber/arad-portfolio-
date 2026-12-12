@@ -61,6 +61,9 @@ class _NotificationPermissionGateState extends State<NotificationPermissionGate>
                 if (dialogContext.mounted) Navigator.pop(dialogContext);
                 final result = await Permission.notification.request();
                 await prefs.setBool('notification_permission_explained_v1', true);
+                if (result.isGranted) {
+                  await GapresanPushService.instance.registerCurrentDevice();
+                }
                 if (result.isPermanentlyDenied || result.isRestricted) {
                   await openAppSettings();
                 }
