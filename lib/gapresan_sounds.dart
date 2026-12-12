@@ -25,29 +25,36 @@ class GapresanSounds {
     _prefs ??= await SharedPreferences.getInstance();
     _enabled = _prefs?.getBool('sound_enabled') ?? true;
     _volume = _prefs?.getDouble('sound_volume') ?? .72;
-    // Use Android's regular media player for in-memory WAV sources. Low-latency
-    // mode is optimized for short sound-pool samples and can silently fail on
-    // some Android devices when fed a BytesSource.
-    await _player.setPlayerMode(PlayerMode.mediaPlayer);
-    await _ringPlayer.setPlayerMode(PlayerMode.mediaPlayer);
-    // Route short UI effects through Android's notification/sonification stream
-    // rather than the media stream, which may be muted independently on phones.
-    await _player.setAudioContext(AudioContext(
-      android: AudioContextAndroid(
-        contentType: AndroidContentType.sonification,
-        usageType: AndroidUsageType.notificationCommunicationInstant,
-        audioFocus: AndroidAudioFocus.gainTransientMayDuck,
-      ),
-    ));
-    await _ringPlayer.setAudioContext(AudioContext(
-      android: AudioContextAndroid(
-        contentType: AndroidContentType.sonification,
-        usageType: AndroidUsageType.notificationRingtone,
-        audioFocus: AndroidAudioFocus.gainTransient,
-      ),
-    ));
-    await _player.setReleaseMode(ReleaseMode.stop);
-    await _ringPlayer.setReleaseMode(ReleaseMode.stop);
+    // A failed AudioContext call must not prevent the player from being used.
+    // Log each Android audio setup error separately, then continue with defaults.
+    try {
+      await _player.setPlayerMode(PlayerMode.mediaPlayer);
+      await _player.setAudioContext(AudioContext(
+        android: AudioContextAndroid(
+          contentType: AndroidContentType.sonification,
+          usageType: AndroidUsageType.notificationCommunicationInstant,
+          audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+        ),
+      ));
+      await _player.setReleaseMode(ReleaseMode.stop);
+    } catch (error, stackTrace) {
+      debugPrint('Gapresan message AudioPlayer setup failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+    try {
+      await _ringPlayer.setPlayerMode(PlayerMode.mediaPlayer);
+      await _ringPlayer.setAudioContext(AudioContext(
+        android: AudioContextAndroid(
+          contentType: AndroidContentType.sonification,
+          usageType: AndroidUsageType.notificationRingtone,
+          audioFocus: AndroidAudioFocus.gainTransient,
+        ),
+      ));
+      await _ringPlayer.setReleaseMode(ReleaseMode.stop);
+    } catch (error, stackTrace) {
+      debugPrint('Gapresan ringtone AudioPlayer setup failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
     _initialized = true;
   }
 
@@ -121,8 +128,9 @@ class GapresanSounds {
       await _ringPlayer.play(
         BytesSource(_wav(spec.$1, spec.$2)),
       );
-    } catch (error) {
-      debugPrint('Gapresan ringtone playback failed: $error');
+    } catch (error, stackTrace) {
+      debugPrint('Gapresan ringtone playback failed ($sound): $error');
+      debugPrintStack(stackTrace: stackTrace);
     }
   }
 
