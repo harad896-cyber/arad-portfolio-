@@ -96,5 +96,25 @@ void main() {
         lessThan(0),
       );
     });
+    test('uses client message ids to keep optimistic rows in a stable order', () {
+      final first = {
+        'client_message_id': 'client-a',
+        'created_at': '2026-12-12T10:00:00Z',
+      };
+      final second = {
+        'client_message_id': 'client-b',
+        'created_at': '2026-12-12T10:00:00Z',
+      };
+
+      expect(
+        ChatMessageOrdering.compareMessages(first, second, preferSequence: false),
+        lessThan(0),
+      );
+      expect(
+        ChatMessageOrdering.compareTimelineItems(second, first, preferSequence: false),
+        greaterThan(0),
+      );
+    });
+
   });
 }
