@@ -14606,6 +14606,16 @@ class _ChatPageState extends State<ChatPage> {
     if (n.endsWith('.mp4')) return 'video/mp4';
     if (n.endsWith('.mov')) return 'video/quicktime';
     if (n.endsWith('.pdf')) return 'application/pdf';
+    if (n.endsWith('.doc')) return 'application/msword';
+    if (n.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    if (n.endsWith('.xls')) return 'application/vnd.ms-excel';
+    if (n.endsWith('.xlsx')) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    if (n.endsWith('.ppt')) return 'application/vnd.ms-powerpoint';
+    if (n.endsWith('.pptx')) return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    if (n.endsWith('.txt')) return 'text/plain';
+    if (n.endsWith('.csv')) return 'text/csv';
+    if (n.endsWith('.zip')) return 'application/zip';
+    if (n.endsWith('.rar')) return 'application/vnd.rar';
     return 'application/octet-stream';
   }
 
@@ -16473,6 +16483,33 @@ class _ChatPageState extends State<ChatPage> {
     return _ChatVideoAttachment(storagePath: path);
   }
 
+  Future<void> _openFileAttachment(Map<String, dynamic> message) async {
+    final attachment = attachments['${message['id']}'];
+    final storagePath = attachment?['storage_path']?.toString() ?? '';
+    final fileName = (attachment?['file_name'] ?? message['body'] ?? 'فایل').toString();
+    if (storagePath.isEmpty) {
+      if (mounted) showMsg(context, 'فایل هنوز روی سرور ذخیره نشده است؛ پس از تکمیل ارسال دوباره تلاش کنید.');
+      return;
+    }
+    try {
+      final signedUrl = await supabase.storage
+          .from('chat-media')
+          .createSignedUrl(storagePath, 60 * 60);
+      final uri = Uri.tryParse(signedUrl);
+      if (uri == null || !uri.hasScheme) {
+        throw StateError('پیوند امن فایل معتبر نیست.');
+      }
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
+        showMsg(context, 'برنامه‌ای برای بازکردن این فایل پیدا نشد. فایل را با مرورگر یا برنامهٔ Word باز کنید.');
+      }
+    } catch (error) {
+      if (mounted) {
+        showMsg(context, 'بازکردن «$fileName» ناموفق بود: ${_friendlyError(error.toString())}');
+      }
+    }
+  }
+
   Widget _fileAttachment(Map<String, dynamic> m) {
     final a = attachments['${m['id']}'];
     final name = (a?['file_name'] ?? m['body'] ?? 'فایل').toString();
@@ -16493,12 +16530,48 @@ class _ChatPageState extends State<ChatPage> {
         },
       );
     }
-    final icon = mime == 'application/pdf' ? Icons.picture_as_pdf_rounded : Icons.insert_drive_file_rounded;
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(icon, size: 32),
-      SizedBox(width: 8),
-      Flexible(child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Theme.of(context).colorScheme.onSurface))),
-    ]);
+    final lowerName = name.toLowerCase();
+    final icon = mime == 'application/pdf' || lowerName.endsWith('.pdf')
+        ? Icons.picture_as_pdf_rounded
+        : (lowerName.endsWith('.doc') || lowerName.endsWith('.docx'))
+            ? Icons.description_rounded
+            : (lowerName.endsWith('.xls') || lowerName.endsWith('.xlsx'))
+                ? Icons.table_chart_rounded
+                : (lowerName.endsWith('.ppt') || lowerName.endsWith('.pptx'))
+                    ? Icons.slideshow_rounded
+                    : Icons.insert_drive_file_rounded;
+    final size = (a?['file_size'] as num?)?.toInt() ?? 0;
+    final sizeLabel = size <= 0
+        ? 'برای بازکردن لمس کنید'
+        : size < 1024 * 1024
+            ? '${(size / 1024).ceil()} KB • برای بازکردن لمس کنید'
+            : '${(size / (1024 * 1024)).toStringAsFixed(1)} MB • برای بازکردن لمس کنید';
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _openFileAttachment(m),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 34, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 10),
+            Flexible(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 3),
+                Text(sizeLabel, style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ],
+            )),
+            const SizedBox(width: 6),
+            Icon(Icons.open_in_new_rounded, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ]),
+        ),
+      ),
+    );
   }
 
   String _callDuration(Map<String, dynamic> c) {
