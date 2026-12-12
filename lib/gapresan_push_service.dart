@@ -11,9 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// currently authenticated Supabase user; no broadcast topic is used.
 @pragma('vm:entry-point')
 Future<void> gapresanFirebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  if (Firebase.apps.isEmpty) {
-    await Firebase.initializeApp();
-  }
+  await GapresanPushService.ensureFirebaseInitialized();
 }
 
 class GapresanPushService {
@@ -23,11 +21,18 @@ class GapresanPushService {
   StreamSubscription<String>? _tokenSubscription;
   StreamSubscription<AuthState>? _authSubscription;
   bool _initialized = false;
+  static Future<void>? _firebaseInitialization;
+
+  static Future<void> ensureFirebaseInitialized() async {
+    if (Firebase.apps.isNotEmpty) return;
+    _firebaseInitialization ??= Firebase.initializeApp().then((_) {});
+    await _firebaseInitialization;
+  }
 
   Future<void> initialize() async {
     if (kIsWeb || _initialized) return;
     try {
-      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+      await ensureFirebaseInitialized();
       FirebaseMessaging.onBackgroundMessage(gapresanFirebaseMessagingBackgroundHandler);
       _initialized = true;
       _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((_) {
