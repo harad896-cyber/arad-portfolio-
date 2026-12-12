@@ -12131,7 +12131,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _showConversationQuickBar = true;
   bool _focusMode = false;
   bool _enterToSend = false;
-  Map<String, dynamic>? replyMessage;
+  Map<String, dynamic>? replyToMessage;
   final AudioRecorder _voiceRecorder = AudioRecorder();
   final AudioPlayer _voicePlayer = AudioPlayer();
   bool recordingVoice = false;
@@ -14110,7 +14110,7 @@ class _ChatPageState extends State<ChatPage> {
     // New direct recipients are limited authoritatively by the Supabase insert trigger (5/day).
     // Existing direct conversations are not charged against that daily quota.
     final clientId = _newClientMessageId();
-    final replyId = replyMessage?['id'];
+    final replyId = replyToMessage?['id'];
     final createdAt = DateTime.now().toUtc().toIso8601String();
     final queuedItem = <String, dynamic>{
       'client_message_id': clientId,
@@ -14140,7 +14140,7 @@ class _ChatPageState extends State<ChatPage> {
     // sacrificing the durable offline retry guarantee.
     if (mounted) {
       setState(() {
-        replyMessage = null;
+        replyToMessage = null;
         sending = true;
         messages = [...messages, optimistic];
         timelineItems = [...timelineItems, {...optimistic, '__kind': 'message'}]
@@ -14273,7 +14273,7 @@ class _ChatPageState extends State<ChatPage> {
       final msg = await _insertChatMessage(
         body: f.name,
         messageType: isAudio ? 'audio' : (isImage ? 'image' : 'file'),
-        replyTo: replyMessage?['id']?.toString(),
+        replyTo: replyToMessage?['id']?.toString(),
       );
       createdMessageId = msg['id']?.toString();
       await supabase.from('message_attachments').insert({
@@ -14283,7 +14283,7 @@ class _ChatPageState extends State<ChatPage> {
         'file_size': f.size,
         'mime_type': mime,
       });
-      if (mounted) setState(() => replyMessage = null);
+      if (mounted) setState(() => replyToMessage = null);
       await load();
       _restoreComposerFocus();
     } catch (e) {
@@ -14437,7 +14437,7 @@ class _ChatPageState extends State<ChatPage> {
       final msg = await _insertChatMessage(
         body: 'پیام صوتی',
         messageType: 'audio',
-        replyTo: replyMessage?['id']?.toString(),
+        replyTo: replyToMessage?['id']?.toString(),
       );
       await supabase.from('message_attachments').insert({
         'message_id': msg['id'],
@@ -14447,7 +14447,7 @@ class _ChatPageState extends State<ChatPage> {
         'file_size': bytes.length,
         'duration_ms': durationMilliseconds,
       });
-      if (mounted) setState(() => replyMessage = null);
+      if (mounted) setState(() => replyToMessage = null);
       await load();
       _restoreComposerFocus();
     } catch (e) {
@@ -14488,7 +14488,7 @@ class _ChatPageState extends State<ChatPage> {
       final msg = await _insertChatMessage(
         body: video.name,
         messageType: 'video',
-        replyTo: replyMessage?['id']?.toString(),
+        replyTo: replyToMessage?['id']?.toString(),
       );
       await supabase.from('message_attachments').insert({
         'message_id': msg['id'],
@@ -14497,7 +14497,7 @@ class _ChatPageState extends State<ChatPage> {
         'mime_type': videoMime.startsWith('video/') ? videoMime : 'video/mp4',
         'file_size': bytes.length,
       });
-      if (mounted) setState(() => replyMessage = null);
+      if (mounted) setState(() => replyToMessage = null);
       await load();
       _restoreComposerFocus();
     } catch (e) {
@@ -14521,10 +14521,10 @@ class _ChatPageState extends State<ChatPage> {
       final msg = await _insertChatMessage(
         body: image.name,
         messageType: 'image',
-        replyTo: replyMessage?['id']?.toString(),
+        replyTo: replyToMessage?['id']?.toString(),
       );
       await supabase.from('message_attachments').insert({'message_id': msg['id'], 'storage_path': path, 'file_name': image.name, 'mime_type': 'image/jpeg', 'file_size': bytes.length});
-      if (mounted) setState(() => replyMessage = null);
+      if (mounted) setState(() => replyToMessage = null);
       await load();
       _restoreComposerFocus();
     } catch (e) { if (mounted) showMsg(context, 'ارسال عکس دوربین ناموفق بود: $e'); }
@@ -14583,7 +14583,7 @@ class _ChatPageState extends State<ChatPage> {
       final msg = await _insertChatMessage(
         body: image.name,
         messageType: 'image',
-        replyTo: replyMessage?['id']?.toString(),
+        replyTo: replyToMessage?['id']?.toString(),
       );
       await supabase.from('message_attachments').insert({
         'message_id': msg['id'],
@@ -14592,7 +14592,7 @@ class _ChatPageState extends State<ChatPage> {
         'mime_type': 'image/jpeg',
         'file_size': bytes.length,
       });
-      if (mounted) setState(() => replyMessage = null);
+      if (mounted) setState(() => replyToMessage = null);
       await load();
       _restoreComposerFocus();
     } catch (e) {
@@ -14939,7 +14939,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void setReply(Map<String, dynamic> message) {
-    setState(() => replyMessage = message);
+    setState(() => replyToMessage = message);
   }
 
   Future<void> _scheduleCurrentTextMessage() async {
@@ -14955,11 +14955,11 @@ class _ChatPageState extends State<ChatPage> {
       conversationId: widget.id,
       senderId: uid,
       body: body,
-      replyTo: replyMessage?['id']?.toString(),
+      replyTo: replyToMessage?['id']?.toString(),
     );
     if (!mounted || !scheduled) return;
     text.clear();
-    setState(() => replyMessage = null);
+    setState(() => replyToMessage = null);
     _scheduleComposerDraftSave();
   }
 
@@ -18064,11 +18064,23 @@ class _ChatPageState extends State<ChatPage> {
                             // Isolate each timeline row's paint work so reactions,
                             // media progress and bubble animations don't repaint siblings.
                             final row = item['__kind'] == 'message'
-                                ? GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onLongPress: () {
-                                      HapticFeedback.mediumImpact();
-                                      setReply(item);
+                                ? Dismissible(
+                                    key: ValueKey('reply-${item['id'] ?? i}'),
+                                    direction: DismissDirection.startToEnd,
+                                    background: Container(
+                                      alignment: AlignmentDirectional.centerStart,
+                                      padding: const EdgeInsetsDirectional.only(start: 20),
+                                      color: scheme.primary.withValues(alpha: .10),
+                                      child: Icon(Icons.reply_rounded, color: scheme.primary),
+                                    ),
+                                    // A reply gesture must not delete/remove the message row.
+                                    // Returning false lets Dismissible settle back in place.
+                                    confirmDismiss: (_) async {
+                                      HapticFeedback.selectionClick();
+                                      if (mounted) {
+                                        setState(() => replyToMessage = item);
+                                      }
+                                      return false;
                                     },
                                     child: child,
                                   )
@@ -18136,7 +18148,7 @@ class _ChatPageState extends State<ChatPage> {
                   },
                 ),
               ),
-            if (!recordingVoice && replyMessage != null)
+            if (!recordingVoice && replyToMessage != null)
               ClipRRect(
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
                 child: BackdropFilter(
@@ -18154,14 +18166,14 @@ class _ChatPageState extends State<ChatPage> {
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            '${_senderName(replyMessage!)}: ${replyMessage!['body'] ?? ''}',
+                            '${_senderName(replyToMessage!)}: ${replyToMessage!['body'] ?? ''}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontWeight: FontWeight.w600),
                           ),
                         ),
                         IconButton(
-                          onPressed: () => setState(() => replyMessage = null),
+                          onPressed: () => setState(() => replyToMessage = null),
                           icon: Icon(Icons.close),
                         ),
                       ],
@@ -18511,21 +18523,13 @@ class _ChatPageState extends State<ChatPage> {
                             valueListenable: text,
                             builder: (context, value, _) {
                               if (value.text.trim().isNotEmpty) {
-                                return GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onLongPress: sending || !_canSendText
-                                      ? null
-                                      : () {
-                                          HapticFeedback.mediumImpact();
-                                          _scheduleCurrentTextMessage();
-                                        },
-                                  child: Material(
-                                    color: scheme.primary,
-                                    shape: const CircleBorder(),
-                                    child: InkWell(
-                                      customBorder: const CircleBorder(),
-                                      onTap: sending || !_canSendText ? null : sendText,
-                                      child: SizedBox(
+                                return Material(
+                                  color: scheme.primary,
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: sending || !_canSendText ? null : sendText,
+                                    child: SizedBox(
                                       width: 48,
                                       height: 48,
                                       child: Center(
@@ -18534,7 +18538,6 @@ class _ChatPageState extends State<ChatPage> {
                                             : const Icon(Icons.send_rounded, size: 24, color: Colors.white),
                                       ),
                                       ),
-                                    ),
                                   ),
                                 );
                               }
