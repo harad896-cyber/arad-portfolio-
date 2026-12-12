@@ -13224,6 +13224,7 @@ class _ChatPageState extends State<ChatPage> {
       });
       if (resolvedType != 'group' && resolvedType != 'channel') {
         if (mounted) setState(() { _groupOnlyAdminsCanPost = false; _chatTypeReady = true; });
+        unawaited(_flushOfflineMediaOutbox());
         return;
       }
       final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
@@ -13253,6 +13254,7 @@ class _ChatPageState extends State<ChatPage> {
         _canModerateConversation = access.can('add_members') || access.can('remove_members') || access.can('ban_members') || access.can('mute_members');
         _chatTypeReady = true;
       });
+      unawaited(_flushOfflineMediaOutbox());
     } catch (error) {
       debugPrint('Chat type/management access could not be resolved: $error');
       if (mounted) setState(() {
