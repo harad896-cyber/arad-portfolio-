@@ -46,15 +46,34 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
     });
   }
 
+  Future<void>? _loadingAudio;
+
   Future<void> ensureLoaded() async {
     if (_disposed) throw StateError('پخش‌کننده بسته شده است');
     if (loaded) return;
+
+    // Seeking and tapping play can arrive almost together. Share one download
+    // and one native source setup instead of racing multiple setSource calls.
+    final pending = _loadingAudio;
+    if (pending != null) {
+      await pending;
+      return;
+    }
+
+    final task = _loadAudioOnce();
+    _loadingAudio = task;
+    try {
+      await task;
+    } finally {
+      if (identical(_loadingAudio, task)) _loadingAudio = null;
+    }
+  }
+
+  Future<void> _loadAudioOnce() async {
     final bytes = await widget.loadAudio();
     // A message bubble can leave the screen while its audio is downloading.
-    // Do not start a new native player operation after that widget is disposed.
     if (_disposed) return;
     if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
-    // audioplayers defaults to its media playback mode; keep the package default.
     await player.setReleaseMode(ReleaseMode.stop);
     await player.setVolume(1.0);
     await player.setSource(BytesSource(bytes, mimeType: widget.mimeType));
