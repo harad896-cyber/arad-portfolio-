@@ -18,10 +18,27 @@ class GapresanSounds {
   static Timer? _ringTimer;
   static bool _ringing = false;
   static bool _initialized = false;
+  static Future<void>? _initializing;
+  static bool _ringToneInFlight = false;
   static bool _muted(String key) => _prefs?.getBool('sound_$key') == false;
 
   static Future<void> initialize() async {
     if (_initialized) return;
+    final pending = _initializing;
+    if (pending != null) {
+      await pending;
+      return;
+    }
+    final task = _initializeOnce();
+    _initializing = task;
+    try {
+      await task;
+    } finally {
+      if (identical(_initializing, task)) _initializing = null;
+    }
+  }
+
+  static Future<void> _initializeOnce() async {
     _prefs ??= await SharedPreferences.getInstance();
     _enabled = _prefs?.getBool('sound_enabled') ?? true;
     _volume = _prefs?.getDouble('sound_volume') ?? .72;
@@ -121,16 +138,20 @@ class GapresanSounds {
   static Future<void> setSoundEnabled(String key,bool value) async { await initialize(); await _prefs!.setBool('sound_$key',value); }
   static Future<bool> enabledFor(String key) async { await initialize(); return _prefs!.getBool('sound_$key') ?? true; }
   static Future<void> _playRingtoneTone(GapSound sound) async {
-    if (!_ringing || !_enabled || _muted(sound.name)) return;
+    if (!_ringing || !_enabled || _muted(sound.name) || _ringToneInFlight) return;
+    _ringToneInFlight = true;
     try {
       final spec = _specFor(sound);
       await _ringPlayer.setVolume((_volume * math.max(.88, spec.$3)).clamp(0.0, 1.0).toDouble());
-      await _ringPlayer.play(
-        BytesSource(_wav(spec.$1, spec.$2)),
-      );
+      if (!_ringing) return;
+      await _ringPlayer.stop();
+      if (!_ringing) return;
+      await _ringPlayer.play(BytesSource(_wav(spec.$1, spec.$2)));
     } catch (error, stackTrace) {
       debugPrint('Gapresan ringtone playback failed ($sound): $error');
       debugPrintStack(stackTrace: stackTrace);
+    } finally {
+      _ringToneInFlight = false;
     }
   }
 
