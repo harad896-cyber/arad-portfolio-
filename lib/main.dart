@@ -10,6 +10,7 @@ import 'dart:ui';
 
 import 'chat_core/chat_core_feature_flags.dart';
 import 'chat_core/chat_message_ordering.dart';
+import 'chat_core/reply_quote.dart';
 import 'chat_core/phone_number_validation.dart';
 
 import 'package:app_links/app_links.dart';
@@ -13825,6 +13826,45 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _scrollToMessage(String messageId) async {
+    final id = messageId.trim();
+    if (id.isEmpty || !mounted) return;
+    var target = _messageKeys[id]?.currentContext;
+    if (target == null && !id.startsWith('pending-')) {
+      try {
+        final row = await supabase.from('messages').select()
+            .eq('id', id).maybeSingle().timeout(const Duration(seconds: 6));
+        if (row != null && mounted) {
+          final message = Map<String, dynamic>.from(row);
+          setState(() {
+            if (!messages.any((item) => '${item['id']}' == id)) {
+              messages = [...messages, message]..sort(_compareChatMessages);
+            }
+            if (!timelineItems.any((item) => item['__kind'] == 'message' && '${item['id']}' == id)) {
+              timelineItems = [...timelineItems, {...message, '__kind': 'message'}]
+                ..sort(_compareTimelineItems);
+            }
+          });
+        }
+      } catch (error) {
+        debugPrint('Reply target lookup failed: $error');
+      }
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      target = _messageKeys[id]?.currentContext;
+      if (target == null) return;
+      await Scrollable.ensureVisible(
+        target!,
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
+        alignment: .48,
+      );
+      if (!mounted) return;
+      HapticFeedback.selectionClick();
+    });
+  }
+
   void _jumpToTargetMessage() {
     final targetId = widget.targetMessageId;
     if (!mounted || targetId == null) return;
@@ -15952,13 +15992,19 @@ class _ChatPageState extends State<ChatPage> {
         break;
       }
     }
-    if (parent == null) return const SizedBox.shrink();
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 7),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(10)),
-      child: Text('${_senderName(parent!)}: ${parent['body'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+    if (parent == null) {
+      return ReplyQuote(
+        senderName: 'پیام اصلی',
+        body: 'برای رفتن به پیام اصلی لمس کنید',
+        onTap: () => _scrollToMessage(id),
+        accent: Theme.of(context).colorScheme.primary,
+      );
+    }
+    return ReplyQuote(
+      senderName: _senderName(parent),
+      body: '${parent['body'] ?? 'پیام'}',
+      onTap: () => _scrollToMessage(id),
+      accent: Theme.of(context).colorScheme.primary,
     );
   }
 
@@ -17694,9 +17740,7 @@ class _ChatPageState extends State<ChatPage> {
     final timelineKeys = List<Key>.generate(displayItems.length, (index) {
       final item = displayItems[index];
       final messageId = item['id']?.toString();
-      if (item['__kind'] == 'message' &&
-          messageId != null &&
-          messageId == widget.targetMessageId) {
+      if (item['__kind'] == 'message' && messageId != null) {
         return _messageKeys.putIfAbsent(messageId, () => GlobalKey());
       }
       return ValueKey<String>(
@@ -18145,12 +18189,10 @@ class _ChatPageState extends State<ChatPage> {
                             // Isolate each timeline row's paint work so reactions,
                             // media progress and bubble animations don't repaint siblings.
                             final row = item['__kind'] == 'message'
-                                ? GestureDetector(
-                                    behavior: HitTestBehavior.translucent,
-                                    onLongPress: () {
-                                      HapticFeedback.selectionClick();
-                                      if (mounted) setState(() => replyToMessage = item);
-                                    },
+                                ? KeyedSubtree(
+                                    key: _messageKeys.putIfAbsent(
+                                      item['id'].toString(), () => GlobalKey(),
+                                    ),
                                     child: child,
                                   )
                                 : child;
@@ -18231,17 +18273,16 @@ class _ChatPageState extends State<ChatPage> {
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.reply_rounded, size: 20, color: scheme.primary),
-                        SizedBox(width: 8),
                         Expanded(
-                          child: Text(
-                            '${_senderName(replyToMessage!)}: ${replyToMessage!['body'] ?? ''}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontWeight: FontWeight.w600),
+                          child: ReplyQuote(
+                            senderName: _senderName(replyToMessage!),
+                            body: '${replyToMessage!['body'] ?? ''}',
+                            accent: scheme.primary,
+                            compact: true,
                           ),
                         ),
                         IconButton(
+                          tooltip: trUi('لغو پاسخ'),
                           onPressed: () => setState(() => replyToMessage = null),
                           icon: Icon(Icons.close),
                         ),
