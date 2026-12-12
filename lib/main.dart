@@ -13,6 +13,7 @@ import 'chat_core/chat_message_ordering.dart';
 import 'chat_core/chat_message_navigator.dart';
 import 'chat_core/reply_quote.dart';
 import 'chat_core/offline_message_queue.dart';
+import 'chat_core/chat_media_upload_queue.dart';
 import 'chat_core/phone_number_validation.dart';
 
 import 'package:app_links/app_links.dart';
@@ -12293,6 +12294,11 @@ class _ChatPageState extends State<ChatPage> {
   final Set<String> _locallyHiddenMessageIds = <String>{};
   bool _localHiddenIdsLoaded = false;
   final List<Map<String, dynamic>> _offlineOutbox = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> _offlineMediaOutbox = <Map<String, dynamic>>[];
+  bool _flushingMediaOutbox = false;
+  bool _mediaUploadInProgress = false;
+  String _mediaUploadLabel = '';
+  bool _voiceHoldGestureActive = false;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   bool _flushingOutbox = false;
   bool _peerTyping = false;
@@ -14319,6 +14325,265 @@ class _ChatPageState extends State<ChatPage> {
           }
         });
       }
+    }
+  }
+
+  String get _offlineMediaOutboxKey {
+    final uid = supabase.auth.currentUser?.id ?? 'guest';
+    return 'arad_media_outbox_v1_${uid}_${widget.id}';
+  }
+
+  void _showPendingMediaMessage(Map<String, dynamic> item) {
+    final clientId = item['client_message_id']?.toString() ?? '';
+    if (clientId.isEmpty) return;
+    final pendingId = 'pending-$clientId';
+    final pending = <String, dynamic>{
+      'id': pendingId,
+      'conversation_id': widget.id,
+      'sender_id': item['sender_id'],
+      'body': item['file_name'] ?? 'پیوست',
+      'message_type': item['message_type'] ?? 'file',
+      'reply_to': item['reply_to'],
+      'created_at': item['created_at'],
+      'client_message_id': clientId,
+      '__pending': true,
+      '__queued': true,
+      '__media_upload': true,
+    };
+    final localBytes = item['local_bytes'];
+    attachments[pendingId] = <String, dynamic>{
+      'storage_path': '',
+      'file_name': item['file_name'],
+      'mime_type': item['mime_type'],
+      'file_size': item['file_size'],
+      'duration_ms': item['duration_ms'],
+      if (localBytes is Uint8List) 'local_bytes': localBytes,
+    };
+    if (!mounted) return;
+    setState(() {
+      messages = [
+        ...messages.where((row) => '${row['id']}' != pendingId),
+        pending,
+      ]..sort(_compareChatMessages);
+      timelineItems = [
+        ...timelineItems.where((row) => '${row['id']}' != pendingId),
+        <String, dynamic>{...pending, '__kind': 'message'},
+      ]..sort(_compareTimelineItems);
+    });
+  }
+
+  Future<void> _restoreOfflineMediaOutbox() async {
+    try {
+      final restored = await ChatMediaUploadQueue.restore(_offlineMediaOutboxKey);
+      _offlineMediaOutbox
+        ..clear()
+        ..addAll(restored);
+      if (!mounted) return;
+      for (final item in restored) {
+        _showPendingMediaMessage(item);
+      }
+      if (restored.isNotEmpty) unawaited(_flushOfflineMediaOutbox());
+    } catch (error) {
+      debugPrint('Offline media queue restore failed: $error');
+    }
+  }
+
+  Future<void> _queueMediaForRetry({
+    required Uint8List bytes,
+    required String fileName,
+    required String mimeType,
+    required String messageType,
+    int? durationMs,
+    String? clientMessageId,
+  }) async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) throw StateError('برای صف‌کردن پیوست ابتدا وارد حساب شوید.');
+    final clientId = clientMessageId ?? _newClientMessageId();
+    final item = await ChatMediaUploadQueue.enqueue(
+      key: _offlineMediaOutboxKey,
+      clientMessageId: clientId,
+      bytes: bytes,
+      fileName: fileName,
+      mimeType: mimeType,
+      messageType: messageType,
+      senderId: uid,
+      createdAt: DateTime.now().toUtc().toIso8601String(),
+      replyTo: replyToMessage?['id']?.toString(),
+      durationMs: durationMs,
+    );
+    if (!_offlineMediaOutbox.any((row) => row['client_message_id'] == clientId)) {
+      _offlineMediaOutbox.add(item);
+    }
+    _showPendingMediaMessage(item);
+    if (mounted) showMsg(context, 'پیوست به صف آفلاین اضافه شد و پس از اتصال ارسال می‌شود.');
+  }
+
+  Future<void> _commitUploadedMedia(Map<String, dynamic> item) async {
+    final clientId = item['client_message_id']?.toString() ?? '';
+    final rawBytes = item['local_bytes'];
+    if (clientId.isEmpty || rawBytes is! Uint8List || rawBytes.isEmpty) {
+      throw StateError('اطلاعات پیوست در صف کامل نیست.');
+    }
+    final fileName = (item['file_name'] ?? 'attachment').toString();
+    final safeName = fileName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    final storagePath = '${widget.id}/${clientId}_${safeName.isEmpty ? 'attachment' : safeName}';
+    final mime = (item['mime_type'] ?? 'application/octet-stream').toString();
+    await supabase.storage.from('chat-media').uploadBinary(
+      storagePath,
+      rawBytes,
+      fileOptions: FileOptions(contentType: mime, upsert: true),
+    );
+    final saved = await _insertChatMessage(
+      body: fileName,
+      messageType: (item['message_type'] ?? 'file').toString(),
+      replyTo: item['reply_to']?.toString(),
+      clientMessageId: clientId,
+    );
+    final attachmentRow = <String, dynamic>{
+      'message_id': saved['id'],
+      'storage_path': storagePath,
+      'file_name': fileName,
+      'mime_type': mime,
+      'file_size': item['file_size'] ?? rawBytes.length,
+      if (item['duration_ms'] != null) 'duration_ms': item['duration_ms'],
+    };
+    final existing = await supabase.from('message_attachments')
+        .select('message_id')
+        .eq('message_id', saved['id'])
+        .maybeSingle();
+    if (existing == null) {
+      await supabase.from('message_attachments').insert(attachmentRow);
+    } else {
+      await supabase.from('message_attachments')
+          .update(attachmentRow)
+          .eq('message_id', saved['id']);
+    }
+    await ChatMediaUploadQueue.remove(_offlineMediaOutboxKey, clientId);
+    _offlineMediaOutbox.removeWhere((row) => row['client_message_id'] == clientId);
+    if (!mounted) return;
+    final pendingId = 'pending-$clientId';
+    setState(() {
+      attachments.remove(pendingId);
+      attachments['${saved['id']}'] = attachmentRow;
+      messages = [
+        ...messages.where((row) => '${row['id']}' != pendingId && '${row['id']}' != '${saved['id']}'),
+        saved,
+      ]..sort(_compareChatMessages);
+      timelineItems = [
+        ...timelineItems.where((row) => '${row['id']}' != pendingId && '${row['id']}' != '${saved['id']}'),
+        <String, dynamic>{...saved, '__kind': 'message'},
+      ]..sort(_compareTimelineItems);
+      replyToMessage = null;
+    });
+    unawaited(_saveCachedChat(messages));
+  }
+
+  Future<void> _flushOfflineMediaOutbox() async {
+    if (_flushingMediaOutbox || _offlineMediaOutbox.isEmpty || !mounted || !_canSendMedia) return;
+    _flushingMediaOutbox = true;
+    try {
+      final connectivity = await Connectivity().checkConnectivity();
+      if (connectivity.contains(ConnectivityResult.none)) return;
+      for (final item in List<Map<String, dynamic>>.from(_offlineMediaOutbox)) {
+        if (!mounted) break;
+        try {
+          if (mounted) {
+            setState(() {
+              sending = true;
+              _mediaUploadInProgress = true;
+              _mediaUploadLabel = 'در حال ارسال ${item['file_name'] ?? 'پیوست'}';
+            });
+          }
+          await _commitUploadedMedia(item);
+        } catch (error) {
+          debugPrint('Queued media upload remains pending: $error');
+          break;
+        } finally {
+          if (mounted) setState(() {
+            sending = false;
+            _mediaUploadInProgress = false;
+            _mediaUploadLabel = '';
+          });
+        }
+      }
+    } catch (error) {
+      debugPrint('Offline media sync deferred: $error');
+    } finally {
+      _flushingMediaOutbox = false;
+    }
+  }
+
+  Future<void> _sendMediaBytes({
+    required Uint8List bytes,
+    required String fileName,
+    required String mimeType,
+    required String messageType,
+    int? durationMs,
+  }) async {
+    if (!_canSendMedia) {
+      showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.');
+      return;
+    }
+    if (bytes.isEmpty) throw StateError('فایل خالی است.');
+    if (sending) return;
+    final clientId = _newClientMessageId();
+    final connectivity = await Connectivity().checkConnectivity();
+    if (connectivity.contains(ConnectivityResult.none)) {
+      await _queueMediaForRetry(
+        bytes: bytes,
+        fileName: fileName,
+        mimeType: mimeType,
+        messageType: messageType,
+        durationMs: durationMs,
+        clientMessageId: clientId,
+      );
+      return;
+    }
+    if (mounted) setState(() {
+      sending = true;
+      _mediaUploadInProgress = true;
+      _mediaUploadLabel = 'در حال بارگذاری ${fileName.isEmpty ? 'پیوست' : fileName}';
+    });
+    try {
+      await _commitUploadedMedia(<String, dynamic>{
+        'client_message_id': clientId,
+        'file_name': fileName,
+        'mime_type': mimeType,
+        'message_type': messageType,
+        'sender_id': supabase.auth.currentUser?.id,
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+        'reply_to': replyToMessage?['id']?.toString(),
+        'duration_ms': durationMs,
+        'file_size': bytes.length,
+        'local_bytes': bytes,
+      });
+      if (mounted) {
+        await load();
+        _restoreComposerFocus();
+      }
+    } catch (error) {
+      final nowOnline = await Connectivity().checkConnectivity();
+      final networkFailure = _isNetworkFailure(error) ||
+          error.toString().toLowerCase().contains('timeout') ||
+          nowOnline.contains(ConnectivityResult.none);
+      if (networkFailure) {
+        await _queueMediaForRetry(
+          bytes: bytes,
+          fileName: fileName,
+          mimeType: mimeType,
+          messageType: messageType,
+          durationMs: durationMs,
+          clientMessageId: clientId,
+        );
+      } else {
+        if (mounted) showMsg(context, 'ارسال پیوست ناموفق بود: ${_friendlyError(error.toString())}');
+      }
+    } finally {
+      if (mounted) setState(() {
+        sending = false;
+        _mediaUploadInProgress = false;
+        _mediaUploadLabel = '';
+      });
     }
   }
 
