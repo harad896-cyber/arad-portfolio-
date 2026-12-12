@@ -45,22 +45,41 @@ class ChatMediaUploadQueue {
     final raw = prefs.getString(key);
     final List<Map<String, dynamic>> items = [];
     if (raw != null && raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          items.addAll(decoded.whereType<Map>().map(
-            (row) => Map<String, dynamic>.from(row),
-          ));
-        }
-      } catch (_) {
-        // A damaged index must not prevent saving the current attachment.
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        throw StateError('فهرست فایل‌های آفلاین معتبر نیست؛ برای جلوگیری از حذف فایل‌های قبلی، ذخیره انجام نشد.');
       }
+      items.addAll(decoded.whereType<Map>().map(
+        (row) => Map<String, dynamic>.from(row),
+      ));
     }
-    if (!items.any((row) => row['client_message_id'] == clientMessageId)) {
+
+    final existingIndex = items.indexWhere(
+      (row) => row['client_message_id'] == clientMessageId,
+    );
+    if (existingIndex >= 0) {
+      items[existingIndex] = item;
+    } else {
       items.add(item);
     }
-    await prefs.setString(blobKey, base64Encode(bytes));
-    await prefs.setString(key, jsonEncode(items));
+
+    // Write the payload first, then publish its index entry. If the index
+    // write fails, restore the previous payload so an existing queued item
+    // cannot be left pointing at partially updated bytes.
+    final previousBlob = prefs.getString(blobKey);
+    final blobSaved = await prefs.setString(blobKey, base64Encode(bytes));
+    if (!blobSaved) throw StateError('ذخیره فایل آفلاین روی گوشی ناموفق بود.');
+    try {
+      final indexSaved = await prefs.setString(key, jsonEncode(items));
+      if (!indexSaved) throw StateError('ثبت فایل در صف آفلاین ناموفق بود.');
+    } catch (_) {
+      if (previousBlob == null) {
+        await prefs.remove(blobKey);
+      } else {
+        await prefs.setString(blobKey, previousBlob);
+      }
+      rethrow;
+    }
     return <String, dynamic>{...item, 'local_bytes': bytes};
   }
 
@@ -95,21 +114,31 @@ class ChatMediaUploadQueue {
     final raw = prefs.getString(key);
     if (raw == null || raw.isEmpty) return;
     final decoded = jsonDecode(raw);
-    if (decoded is! List) return;
+    if (decoded is! List) {
+      throw StateError('فهرست فایل‌های آفلاین معتبر نیست؛ فایل‌ها حذف نشدند.');
+    }
     final remaining = <Map<String, dynamic>>[];
+    final blobKeysToRemove = <String>[];
     for (final value in decoded.whereType<Map>()) {
       final item = Map<String, dynamic>.from(value);
       if (item['client_message_id'] == clientMessageId) {
         final blobKey = item['blob_key']?.toString();
-        if (blobKey != null && blobKey.isNotEmpty) await prefs.remove(blobKey);
+        if (blobKey != null && blobKey.isNotEmpty) blobKeysToRemove.add(blobKey);
       } else {
         remaining.add(item);
       }
     }
+
+    // Commit the index change before deleting bytes. A failed index write
+    // must not leave a visible queue row whose payload has already vanished.
     if (remaining.isEmpty) {
       await prefs.remove(key);
     } else {
-      await prefs.setString(key, jsonEncode(remaining));
+      final saved = await prefs.setString(key, jsonEncode(remaining));
+      if (!saved) throw StateError('به‌روزرسانی صف فایل‌ها ناموفق بود.');
+    }
+    for (final blobKey in blobKeysToRemove) {
+      await prefs.remove(blobKey);
     }
   }
 }
