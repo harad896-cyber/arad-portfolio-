@@ -62,6 +62,7 @@ import 'voice_message_player.dart';
 import 'gapresan_sounds.dart';
 import 'notification_permission_gate.dart';
 import 'gapresan_push_service.dart';
+import 'gapresan_notification_service.dart';
 import 'polish_widgets.dart';
 import 'wallpaper_storage.dart';
 import 'advanced_features.dart';
@@ -1733,6 +1734,22 @@ final appTheme = AppThemeController();
 // Track open chat routes so foreground message notifications can float above
 // another chat without duplicating a toast for the conversation already open.
 final Map<String, int> _openChatConversationCounts = <String, int>{};
+final GlobalKey<NavigatorState> gapresanNavigatorKey = GlobalKey<NavigatorState>();
+
+Future<void> _openPushNotificationTarget(Map<String, dynamic> data) async {
+  final conversationId = (data['conversation_id'] ?? '').toString().trim();
+  final messageId = (data['message_id'] ?? '').toString().trim();
+  if (conversationId.isEmpty || messageId.isEmpty) return;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final context = gapresanNavigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    unawaited(openAradLink(context, Uri(
+      scheme: 'arad',
+      host: 'chat',
+      pathSegments: [conversationId, 'message', messageId],
+    )));
+  });
+}
 
 final aradLanguageController = LanguageController();
 
@@ -1898,6 +1915,9 @@ Future<void> main() async {
   }
 
   runApp(AradMessenger());
+  unawaited(GapresanNotificationService.instance.initialize(
+    onNotificationTap: _openPushNotificationTarget,
+  ));
 }
 
 class StartupLoadingApp extends StatelessWidget {
@@ -2092,6 +2112,7 @@ class AradMessenger extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(animation: Listenable.merge([appTheme, aradLanguageController, appAccessibility]), builder: (context, _) => MaterialApp(
+      navigatorKey: gapresanNavigatorKey,
       locale: aradLanguageController.locale,
       supportedLocales: AppStrings.supported.map((x) => Locale(x)),
       // Flutter's built-in Material widgets do not ship prs/ps delegates; use Persian
