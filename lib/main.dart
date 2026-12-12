@@ -16721,7 +16721,9 @@ class _ChatPageState extends State<ChatPage> {
     } else if (m['message_type'] == 'video') {
       content = _videoAttachment(m);
     } else if (m['message_type'] == 'audio') {
-      content = _voicePlayButton(m['id'].toString(), mine: mine);
+      // Render uploaded voice notes through the waveform player, using the
+      // attachment's MIME type, duration and private Storage path.
+      content = _fileAttachment(m);
     } else if (m['message_type'] == 'file') {
       content = _fileAttachment(m);
     } else if (internalLinkMatch != null && internalLinkMatch.start == 0) {
@@ -17473,7 +17475,9 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted && _offlineMode != offline) setState(() => _offlineMode = offline);
       if (!offline) {
         if (wasOffline) unawaited(load());
+        // Resume both text and media queues as soon as connectivity returns.
         unawaited(_flushOfflineOutbox());
+        unawaited(_flushOfflineMediaOutbox());
       }
     }, onError: (Object error) {
       debugPrint('Chat connectivity listener failed: $error');
