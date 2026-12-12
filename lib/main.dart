@@ -6109,19 +6109,6 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                             'اگر ایمیل حاوی لینک تأیید است، روی آن بزنید؛ اگر کد دریافت کردید، کد را وارد کنید.',
                             textAlign: TextAlign.center,
                           ),
-                          if (_mediaUploadInProgress)
-                            Positioned(
-                              left: 14,
-                              right: 14,
-                              bottom: 0,
-                              child: Tooltip(
-                                message: _mediaUploadLabel,
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(3),
-                                  child: const LinearProgressIndicator(minHeight: 2),
-                                ),
-                              ),
-                            ),
                         ],
                       ),
                     ),
