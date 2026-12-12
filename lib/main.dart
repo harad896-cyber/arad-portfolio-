@@ -3968,7 +3968,7 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
         actions: [IconButton(tooltip: 'تازه‌سازی', onPressed: () => _load(), icon: Icon(Icons.refresh_rounded))],
       ),
       body: loading
-          ? AppSkeletonList(count: 5)
+          ? const Center(child: CircularProgressIndicator())
           : error != null
               ? Center(child: Padding(
                   padding: const EdgeInsets.all(24),
@@ -4430,7 +4430,7 @@ class _SecurityCenterPageState extends State<SecurityCenterPage> {
         ],
       ),
       body: loading
-          ? AppSkeletonList(count: 4)
+          ? const Center(child: CircularProgressIndicator())
           : error != null
               ? Center(child: Padding(
                   padding: const EdgeInsets.all(24),
@@ -5306,8 +5306,11 @@ class _LoginPageState extends State<LoginPage>{
           'تنظیم ورود گوگل کامل نیست: شناسه Web Client در ساخت APK تنظیم نشده است.',
         );
       }
+      debugPrint('Gapresan Google Login: initializing native Google client; serverClientId=${googleServerClientId.isNotEmpty}');
       await _ensureGoogleSignInInitialized();
+      debugPrint('Gapresan Google Login: opening account chooser');
       final account = await googleSignIn.authenticate();
+      debugPrint('Gapresan Google Login: account selected');
       final idToken = account.authentication.idToken;
       if (idToken == null || idToken.isEmpty) {
         throw AuthException(
@@ -5325,6 +5328,7 @@ class _LoginPageState extends State<LoginPage>{
           'از گوگل access token دریافت نشد. مجوزهای OAuth و دسترسی email/profile را بررسی کنید.',
         );
       }
+      debugPrint('Gapresan Google Login: exchanging Google tokens with Supabase');
       await supabase.auth.signInWithIdToken(
         provider: OAuthProvider.google,
         idToken: idToken,
@@ -5338,9 +5342,13 @@ class _LoginPageState extends State<LoginPage>{
           (route) => false,
         );
       }
-    } on AuthException catch (e) {
+    } on AuthException catch (e, stackTrace) {
+      debugPrint('Gapresan Google Login AuthException: ${e.message}');
+      debugPrintStack(stackTrace: stackTrace);
       if (mounted) showMsg(context, 'ورود با گوگل ناموفق بود: ${e.message}');
-    } catch (e) {
+    } catch (e, stackTrace) {
+      debugPrint('Gapresan Google Login unexpected error: $e');
+      debugPrintStack(stackTrace: stackTrace);
       if (mounted) showMsg(context, 'ورود با گوگل ناموفق بود: ${_friendlyError(e.toString())}');
     } finally {
       if (mounted) setState(() => busy = false);
@@ -6290,33 +6298,6 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
 }
 
 
-class _ChatSkeleton extends StatelessWidget {
-  const _ChatSkeleton();
-  @override
-  Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
-    Widget bar(double w, double h) => Container(
-      width: w, height: h,
-      decoration: BoxDecoration(
-        color: s.onSurface.withValues(alpha: .07),
-        borderRadius: BorderRadius.circular(kAppRadius),
-      ),
-    );
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(children: [
-          CircleAvatar(radius: 25, backgroundColor: s.onSurface.withValues(alpha: .07)),
-          SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            bar(140, 14), SizedBox(height: 9), bar(210, 11),
-          ])),
-        ]),
-      ),
-    );
-  }
-}
 
 String _homeTime(dynamic value) {
   final dt = DateTime.tryParse('$value')?.toLocal();
@@ -8351,7 +8332,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             return false;
           },
           child: loading
-            ? ListView.builder(padding: const EdgeInsets.fromLTRB(12, 5, 12, 96), itemCount: 4, itemBuilder: (_, __) => const _ChatSkeleton())
+            ? const Center(child: CircularProgressIndicator())
             : homeLoadError != null && chats.isEmpty
                 ? Center(child: Padding(
                     padding: const EdgeInsets.all(28),
@@ -9475,7 +9456,7 @@ class UserSearchDelegate extends SearchDelegate<Map<String, dynamic>?> {
       future: _loadResults(q),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return AppSkeletonList(count: 5);
+          return const Center(child: CircularProgressIndicator());
         }
         if (snapshot.hasError) {
           return Column(
@@ -9779,7 +9760,7 @@ class ContactSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
     return FutureBuilder<List<Map<String, dynamic>>>(
       future: _resultsFor(normalized),
       builder: (context, snap) {
-        if (snap.connectionState == ConnectionState.waiting) return AppSkeletonList(count: 5);
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
         if (snap.hasError) {
           return AppEmptyState(icon: Icons.cloud_off_rounded, title: 'جستجو انجام نشد', subtitle: _friendlyError('${snap.error}'));
         }
@@ -10138,7 +10119,7 @@ class _ContactsToolsPageState extends State<ContactsToolsPage> {
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return AppSkeletonList(count: 6);
+          return const Center(child: CircularProgressIndicator());
         }
         if (snapshot.hasError) {
           return Center(
@@ -17010,7 +16991,7 @@ class _ChatPageState extends State<ChatPage> {
         }
         if (mounted) setState(() => readReceipts[messageId] = current);
       }
-      _scheduleMessageMetadataRefresh(payload, receipts: true);
+
     } catch (error) {
       debugPrint('Realtime read receipt apply failed: $error');
       _scheduleMessageMetadataRefresh(payload, receipts: true);
