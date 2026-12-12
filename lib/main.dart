@@ -10,6 +10,7 @@ import 'dart:ui';
 
 import 'chat_core/chat_core_feature_flags.dart';
 import 'chat_core/chat_message_ordering.dart';
+import 'chat_core/chat_message_navigator.dart';
 import 'chat_core/reply_quote.dart';
 import 'chat_core/offline_message_queue.dart';
 import 'chat_core/phone_number_validation.dart';
@@ -12153,6 +12154,8 @@ class _ChatPageState extends State<ChatPage> {
   final ScrollController _messagesScroll = ScrollController();
   final FocusNode _composerFocus = FocusNode();
   final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
+  final Map<String, int> _timelineIndexByMessageId = <String, int>{};
+  int _timelineItemCount = 0;
   // Fetch a small first window; older history is requested only near the top.
   static const int _chatPageSize = 15;
   String? _olderCursorCreatedAt;
@@ -13690,7 +13693,7 @@ class _ChatPageState extends State<ChatPage> {
         // failure must never discard the messages already fetched above.
         try {
           final people = await supabase.from('profiles')
-              .select('id,display_name,username,avatar_url,is_online,last_seen')
+              .select('id,display_name,username,avatar_url,bio,is_online,last_seen')
               .inFilter('id', senderIdList)
               .timeout(Duration(seconds: 6));
           profiles = {
@@ -13819,8 +13822,12 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _scrollToMessage(String messageId) async {
     final id = messageId.trim();
     if (id.isEmpty || !mounted) return;
-    var target = _messageKeys[id]?.currentContext;
-    if (target == null && !id.startsWith('pending-')) {
+
+    // A row outside ListView's built viewport has no BuildContext yet. Hydrate
+    // its record first, then use the current timeline index to bring it into
+    // the lazy list's cache before asking Flutter to reveal its exact bounds.
+    if (!_timelineIndexByMessageId.containsKey(id) &&
+        !id.startsWith('pending-')) {
       try {
         final row = await supabase.from('messages').select()
             .eq('id', id).maybeSingle().timeout(const Duration(seconds: 6));
@@ -13830,7 +13837,8 @@ class _ChatPageState extends State<ChatPage> {
             if (!messages.any((item) => '${item['id']}' == id)) {
               messages = [...messages, message]..sort(_compareChatMessages);
             }
-            if (!timelineItems.any((item) => item['__kind'] == 'message' && '${item['id']}' == id)) {
+            if (!timelineItems.any((item) =>
+                item['__kind'] == 'message' && '${item['id']}' == id)) {
               timelineItems = [...timelineItems, {...message, '__kind': 'message'}]
                 ..sort(_compareTimelineItems);
             }
@@ -13840,19 +13848,18 @@ class _ChatPageState extends State<ChatPage> {
         debugPrint('Reply target lookup failed: $error');
       }
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      target = _messageKeys[id]?.currentContext;
-      if (target == null) return;
-      await Scrollable.ensureVisible(
-        target!,
-        duration: const Duration(milliseconds: 420),
-        curve: Curves.easeOutCubic,
-        alignment: .48,
-      );
-      if (!mounted) return;
-      HapticFeedback.selectionClick();
-    });
+
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !_messagesScroll.hasClients) return;
+    final index = _timelineIndexByMessageId[id];
+    if (index == null) return;
+    final revealed = await ChatMessageNavigator.reveal(
+      controller: _messagesScroll,
+      itemIndex: index,
+      itemCount: _timelineItemCount,
+      targetContext: () => _messageKeys[id]?.currentContext,
+    );
+    if (revealed && mounted) HapticFeedback.selectionClick();
   }
 
   void _jumpToTargetMessage() {
@@ -16837,7 +16844,7 @@ class _ChatPageState extends State<ChatPage> {
         if (profileIds.isNotEmpty) {
           try {
             final profileRows = await supabase.from('profiles')
-              .select('id,display_name,username,avatar_url,is_online,last_seen')
+              .select('id,display_name,username,avatar_url,bio,is_online,last_seen')
               .inFilter('id', profileIds)
               .timeout(const Duration(seconds: 4));
             for (final row in List<Map<String, dynamic>>.from(profileRows)) {
@@ -16989,7 +16996,7 @@ class _ChatPageState extends State<ChatPage> {
         unawaited(() async {
           try {
             final profile = await supabase.from('profiles')
-                .select('id,display_name,username,avatar_url,is_online,last_seen')
+                .select('id,display_name,username,avatar_url,bio,is_online,last_seen')
                 .eq('id', senderId)
                 .maybeSingle()
                 .timeout(const Duration(seconds: 5));
@@ -17724,6 +17731,15 @@ class _ChatPageState extends State<ChatPage> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final displayItems = _displayTimelineItems;
+    _timelineItemCount = displayItems.length;
+    _timelineIndexByMessageId
+      ..clear()
+      ..addEntries([
+        for (var index = 0; index < displayItems.length; index++)
+          if (displayItems[index]['__kind'] == 'message' &&
+              displayItems[index]['id'] != null)
+            MapEntry(displayItems[index]['id'].toString(), index),
+      ]);
     // Build stable timeline keys once per frame. The previous callback scanned
     // every row and recreated candidate keys for each lookup, which became
     // expensive when Flutter reconciled a long conversation after new messages.
