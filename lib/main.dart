@@ -18426,9 +18426,6 @@ class _ChatPageState extends State<ChatPage> {
                               onChanged: (value) {
                                 _broadcastTyping(value);
                                 _updateMentionSuggestions(value);
-                                // Rebuild the composer immediately so the right-hand
-                                // action switches between microphone and send.
-                                if (mounted) setState(() {});
                               },
                               // Send-button taps must not unfocus the composer or dismiss the keyboard.
                               onTapOutside: (_) {},
@@ -18468,48 +18465,53 @@ class _ChatPageState extends State<ChatPage> {
                           ),
                           // Telegram-style single action at the far right:
                           // send replaces the microphone as soon as text is entered.
-                          if (text.text.trim().isNotEmpty)
-                            IconButton(
-                              tooltip: trUi('ارسال پیام'),
-                              style: IconButton.styleFrom(
-                                backgroundColor: scheme.primary,
-                                foregroundColor: Colors.white,
-                                shape: CircleBorder(),
-                                minimumSize: Size(48, 48),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.all(11),
-                              ),
-                              onPressed: sending || !_canSendText ? null : sendText,
-                              icon: sending
-                                  ? SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                  : Icon(Icons.send_rounded, size: 24),
-                            )
-                          else
-                            IconButton(
-                              style: IconButton.styleFrom(
-                                backgroundColor: scheme.primary,
-                                foregroundColor: Colors.white,
-                                shape: CircleBorder(),
-                                minimumSize: Size(48, 48),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.all(11),
-                              ),
-                              onPressed: !_canSendMedia || _voiceStarting
-                                  ? null
-                                  : (recordingVoice
-                                      ? (sending || _voiceFinishing || voiceLocked ? null : () => _finishVoiceRecording())
-                                      : toggleVoiceRecording),
-                              tooltip: _voiceStarting
-                                  ? 'در حال آماده‌سازی میکروفون'
-                                  : (recordingVoice
-                                      ? (voiceLocked ? 'ضبط قفل است؛ از دکمه ارسال استفاده کنید' : 'پایان ضبط و ارسال ویس')
-                                      : trUi('ضبط ویس')),
-                              icon: _voiceStarting
-                                  ? SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                  : Icon(recordingVoice ? Icons.send_rounded : Icons.mic_rounded, color: Colors.white, size: 27),
-                            ),
+                          ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: text,
+                            builder: (context, value, _) {
+                              if (value.text.trim().isNotEmpty) {
+                                return IconButton(
+                                  tooltip: trUi('ارسال پیام'),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: scheme.primary,
+                                    foregroundColor: Colors.white,
+                                    shape: const CircleBorder(),
+                                    minimumSize: const Size(48, 48),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.all(11),
+                                  ),
+                                  onPressed: sending || !_canSendText ? null : sendText,
+                                  icon: sending
+                                      ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                      : const Icon(Icons.send_rounded, size: 24),
+                                );
+                              }
+                              return IconButton(
+                                style: IconButton.styleFrom(
+                                  backgroundColor: scheme.primary,
+                                  foregroundColor: Colors.white,
+                                  shape: const CircleBorder(),
+                                  minimumSize: const Size(48, 48),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.all(11),
+                                ),
+                                onPressed: !_canSendMedia || _voiceStarting
+                                    ? null
+                                    : (recordingVoice
+                                        ? (sending || _voiceFinishing || voiceLocked ? null : () => _finishVoiceRecording())
+                                        : toggleVoiceRecording),
+                                tooltip: _voiceStarting
+                                    ? 'در حال آماده‌سازی میکروفون'
+                                    : (recordingVoice
+                                        ? (voiceLocked ? 'ضبط قفل است؛ از دکمه ارسال استفاده کنید' : 'پایان ضبط و ارسال ویس')
+                                        : trUi('ضبط ویس')),
+                                icon: _voiceStarting
+                                    ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                    : Icon(recordingVoice ? Icons.send_rounded : Icons.mic_rounded, color: Colors.white, size: 27),
+                              );
+                            },
+                          ),
                         ],
                       ),
                     ),
