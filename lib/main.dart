@@ -12707,7 +12707,7 @@ class _ChatPageState extends State<ChatPage> {
               .then<dynamic>((value) => value).catchError((_) => <Map<String, dynamic>>[]),
           if (senderIds.isNotEmpty)
             supabase.from('profiles')
-                .select('id,display_name,username,avatar_url,is_online,last_seen')
+                .select('id,display_name,username,avatar_url,bio,is_online,last_seen')
                 .inFilter('id', senderIds).timeout(const Duration(seconds: 5))
                 .then<dynamic>((value) => value).catchError((_) => <Map<String, dynamic>>[])
           else
