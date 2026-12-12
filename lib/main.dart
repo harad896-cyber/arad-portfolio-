@@ -14608,54 +14608,28 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> sendFile() async {
     if (!_canSendMedia) { showMsg(context, 'مجوز ارسال فایل و رسانه در این گفتگو فعال نیست.'); return; }
     if (sending) return;
-    String? uploadedPath;
-    String? createdMessageId;
     setState(() => sending = true);
     try {
-      // Lock the action before opening the picker to prevent multiple pickers
-      // and duplicate uploads when the user taps the attachment button quickly.
       final result = await FilePicker.platform.pickFiles(withData: true);
       if (result == null || !mounted) return;
-      final f = result.files.single;
-      final localPath = f.path;
-      final bytes = f.bytes ?? (localPath == null || localPath.isEmpty
+      final file = result.files.single;
+      final localPath = file.path;
+      final bytes = file.bytes ?? (localPath == null || localPath.isEmpty
           ? null
           : await XFile(localPath).readAsBytes());
       if (bytes == null || bytes.isEmpty) throw Exception('خواندن فایل ناموفق بود');
-      final mime = _mimeType(f.name);
-      final isAudio = mime.startsWith('audio/');
-      final isImage = mime.startsWith('image/');
-      final safeName = f.name.trim().replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-      final path = '${widget.id}/${DateTime.now().microsecondsSinceEpoch}_${safeName.isEmpty ? 'attachment' : safeName}';
-      uploadedPath = path;
-      await supabase.storage.from('chat-media').uploadBinary(
-        path, bytes, fileOptions: FileOptions(contentType: mime, upsert: false));
-      if (!mounted) return;
-      final msg = await _insertChatMessage(
-        body: f.name,
-        messageType: isAudio ? 'audio' : (isImage ? 'image' : 'file'),
-        replyTo: replyToMessage?['id']?.toString(),
+      final mime = _mimeType(file.name);
+      if (mounted) setState(() => sending = false);
+      await _sendMediaBytes(
+        bytes: bytes,
+        fileName: file.name,
+        mimeType: mime,
+        messageType: mime.startsWith('audio/')
+            ? 'audio'
+            : (mime.startsWith('image/') ? 'image' : 'file'),
       );
-      createdMessageId = msg['id']?.toString();
-      await supabase.from('message_attachments').insert({
-        'message_id': msg['id'],
-        'storage_path': path,
-        'file_name': f.name,
-        'file_size': f.size,
-        'mime_type': mime,
-      });
-      if (mounted) setState(() => replyToMessage = null);
-      await load();
-      _restoreComposerFocus();
-    } catch (e) {
-      // Avoid leaving an orphaned object/message when a later upload step fails.
-      if (createdMessageId != null) {
-        try { await supabase.from('messages').delete().eq('id', createdMessageId!); } catch (_) {}
-      }
-      if (uploadedPath != null) {
-        try { await supabase.storage.from('chat-media').remove([uploadedPath!]); } catch (_) {}
-      }
-      if (mounted) showMsg(context, 'فایل ارسال نشد: ${_friendlyError(e.toString())}');
+    } catch (error) {
+      if (mounted) showMsg(context, 'فایل ارسال نشد: ${_friendlyError(error.toString())}');
     } finally {
       if (mounted) setState(() => sending = false);
     }
@@ -14786,33 +14760,15 @@ class _ChatPageState extends State<ChatPage> {
       final bytes = await XFile(path).readAsBytes();
       if (_chatDisposed || !mounted) return;
       if (bytes.isEmpty) throw Exception('فایل ویس خالی است');
-      if (mounted) setState(() => sending = true);
       final voiceMime = kIsWeb ? 'audio/webm' : 'audio/mp4';
       final voiceExtension = kIsWeb ? 'webm' : 'm4a';
-      final storagePath = '${widget.id}/voice_${DateTime.now().millisecondsSinceEpoch}.$voiceExtension';
-      await supabase.storage.from('chat-media').uploadBinary(
-        storagePath,
-        bytes,
-        fileOptions: FileOptions(contentType: voiceMime, upsert: false),
-      );
-      final msg = await _insertChatMessage(
-        body: 'پیام صوتی',
+      await _sendMediaBytes(
+        bytes: bytes,
+        fileName: 'voice_${DateTime.now().millisecondsSinceEpoch}.$voiceExtension',
+        mimeType: voiceMime,
         messageType: 'audio',
-        replyTo: replyToMessage?['id']?.toString(),
+        durationMs: durationMilliseconds,
       );
-      await supabase.from('message_attachments').insert({
-        'message_id': msg['id'],
-        'storage_path': storagePath,
-        'file_name': storagePath.split('/').last,
-        'mime_type': voiceMime,
-        'file_size': bytes.length,
-        'duration_ms': durationMilliseconds,
-      });
-      if (mounted) setState(() => replyToMessage = null);
-      await load();
-      _restoreComposerFocus();
-    } catch (e) {
-      if (mounted) showMsg(context, 'ارسال ویس ناموفق بود: ${_friendlyError(e.toString())}');
     } finally {
       _voiceFinishing = false;
       if (mounted) setState(() => sending = false);
@@ -14872,24 +14828,25 @@ class _ChatPageState extends State<ChatPage> {
     if (!_canSendMedia) { showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.'); return; }
     if (sending) return;
     try {
-      final image = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 92, maxWidth: 2200, maxHeight: 2200);
-      if (image == null) return;
+      final image = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        imageQuality: 92,
+        maxWidth: 2200,
+        maxHeight: 2200,
+      );
+      if (image == null || !mounted) return;
       final bytes = await image.readAsBytes();
       if (bytes.isEmpty) throw Exception('تصویر خالی است');
-      final path = '${widget.id}/${DateTime.now().millisecondsSinceEpoch}_camera_${image.name}';
-      setState(() => sending = true);
-      await supabase.storage.from('chat-media').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: 'image/jpeg', upsert: false));
-      final msg = await _insertChatMessage(
-        body: image.name,
+      final mime = _mimeType(image.name);
+      await _sendMediaBytes(
+        bytes: bytes,
+        fileName: image.name,
+        mimeType: mime.startsWith('image/') ? mime : 'image/jpeg',
         messageType: 'image',
-        replyTo: replyToMessage?['id']?.toString(),
       );
-      await supabase.from('message_attachments').insert({'message_id': msg['id'], 'storage_path': path, 'file_name': image.name, 'mime_type': 'image/jpeg', 'file_size': bytes.length});
-      if (mounted) setState(() => replyToMessage = null);
-      await load();
-      _restoreComposerFocus();
-    } catch (e) { if (mounted) showMsg(context, 'ارسال عکس دوربین ناموفق بود: $e'); }
-    finally { if (mounted) setState(() => sending = false); }
+    } catch (error) {
+      if (mounted) showMsg(context, 'ارسال تصویر دوربین ناموفق بود: ${_friendlyError(error.toString())}');
+    }
   }
 
   Future<void> _showAttachmentPanel() async {
@@ -14934,32 +14891,24 @@ class _ChatPageState extends State<ChatPage> {
     if (!_canSendMedia) { showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.'); return; }
     if (sending) return;
     try {
-      final image = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 92, maxWidth: 2200, maxHeight: 2200);
-      if (image == null) return;
+      final image = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 92,
+        maxWidth: 2200,
+        maxHeight: 2200,
+      );
+      if (image == null || !mounted) return;
       final bytes = await image.readAsBytes();
       if (bytes.isEmpty) throw Exception('تصویر خالی است');
-      final path = '${widget.id}/${DateTime.now().millisecondsSinceEpoch}_${image.name}';
-      setState(() => sending = true);
-      await supabase.storage.from('chat-media').uploadBinary(path, bytes, fileOptions: FileOptions(contentType: 'image/jpeg', upsert: false));
-      final msg = await _insertChatMessage(
-        body: image.name,
+      final mime = _mimeType(image.name);
+      await _sendMediaBytes(
+        bytes: bytes,
+        fileName: image.name,
+        mimeType: mime.startsWith('image/') ? mime : 'image/jpeg',
         messageType: 'image',
-        replyTo: replyToMessage?['id']?.toString(),
       );
-      await supabase.from('message_attachments').insert({
-        'message_id': msg['id'],
-        'storage_path': path,
-        'file_name': image.name,
-        'mime_type': 'image/jpeg',
-        'file_size': bytes.length,
-      });
-      if (mounted) setState(() => replyToMessage = null);
-      await load();
-      _restoreComposerFocus();
-    } catch (e) {
-      if (mounted) showMsg(context, 'تصویر ارسال نشد: $e');
-    } finally {
-      if (mounted) setState(() => sending = false);
+    } catch (error) {
+      if (mounted) showMsg(context, 'تصویر ارسال نشد: ${_friendlyError(error.toString())}');
     }
   }
 
