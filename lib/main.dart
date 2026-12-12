@@ -6109,6 +6109,19 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                             'اگر ایمیل حاوی لینک تأیید است، روی آن بزنید؛ اگر کد دریافت کردید، کد را وارد کنید.',
                             textAlign: TextAlign.center,
                           ),
+                          if (_mediaUploadInProgress)
+                            Positioned(
+                              left: 14,
+                              right: 14,
+                              bottom: 0,
+                              child: Tooltip(
+                                message: _mediaUploadLabel,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(3),
+                                  child: const LinearProgressIndicator(minHeight: 2),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -18921,7 +18934,7 @@ class _ChatPageState extends State<ChatPage> {
                                             ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                                             : const Icon(Icons.send_rounded, size: 24, color: Colors.white),
                                       ),
-                                      ),
+                                    ),
                                   ),
                                 );
                               }
@@ -18966,19 +18979,9 @@ class _ChatPageState extends State<ChatPage> {
                                       ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                                       : Icon(recordingVoice ? Icons.send_rounded : Icons.mic_rounded, color: Colors.white, size: 27),
                                 ),
-                            if (_mediaUploadInProgress)
-                            Positioned(
-                              left: 14,
-                              right: 14,
-                              bottom: 0,
-                              child: Tooltip(
-                                message: _mediaUploadLabel,
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(3),
-                                  child: const LinearProgressIndicator(minHeight: 2),
-                                ),
-                              ),
-                            ),
+                              );
+                            },
+                          ),
                         ],
                       ),
                             );
