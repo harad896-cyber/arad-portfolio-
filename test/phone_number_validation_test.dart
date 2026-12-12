@@ -13,7 +13,7 @@ void main() {
       expect(isValidE164PhoneNumber('+0123456789'), isFalse);
       expect(isValidE164PhoneNumber('+123'), isFalse);
       expect(isValidE164PhoneNumber('+12345678901234567'), isFalse);
-      expect(isValidE164PhoneNumber('+49 151 23456789'), isTrue);
+      expect(isValidE164PhoneNumber('+49 151 23456789'), isFalse);
     });
   });
 }
