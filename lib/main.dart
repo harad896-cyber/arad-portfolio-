@@ -18057,7 +18057,7 @@ class _ChatPageState extends State<ChatPage> {
           // BoxDecoration forbids setting both color and gradient. The old
           // combination asserted during chat rendering, hiding the wallpaper
           // and its ambient effects on some builds.
-          color: appTheme.backgroundEffects ? null : Color(appTheme.backgroundSeed),
+          color: appTheme.backgroundEffects ? null : Color.lerp(scheme.surface, Color(appTheme.backgroundSeed), dark ? .18 : .10),
           image: _conversationWallpaperBytes != null || _resolvedChatBackgroundImage() == null ? null : DecorationImage(
             image: _resolvedChatBackgroundImage()!,
             fit: BoxFit.cover,
