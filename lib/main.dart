@@ -51,6 +51,7 @@ import 'chat_background_page.dart';
 import 'chat_wallpaper_pattern.dart';
 import 'chat_ui/chat_theme.dart';
 import 'chat_ui/chat_empty_state.dart';
+import 'chat_ui/scheduled_messages_sheet.dart';
 import 'call_session.dart';
 import 'voice_message_player.dart';
 import 'gapresan_sounds.dart';
@@ -14941,6 +14942,31 @@ class _ChatPageState extends State<ChatPage> {
     setState(() => replyMessage = message);
   }
 
+  Future<void> _scheduleCurrentTextMessage() async {
+    final body = text.text.trim();
+    final uid = supabase.auth.currentUser?.id;
+    if (body.isEmpty || uid == null || sending) return;
+    if (!_canSendText) {
+      showMsg(context, 'مجوز زمان‌بندی پیام در این گفتگو فعال نیست.');
+      return;
+    }
+    final scheduled = await ScheduledMessagesSheet.scheduleText(
+      context: context,
+      conversationId: widget.id,
+      senderId: uid,
+      body: body,
+      replyTo: replyMessage?['id']?.toString(),
+    );
+    if (!mounted || !scheduled) return;
+    text.clear();
+    setState(() => replyMessage = null);
+    _scheduleComposerDraftSave();
+  }
+
+  void _openScheduledMessages() {
+    ScheduledMessagesSheet.show(context, widget.id);
+  }
+
   Future<void> editMessage(Map<String, dynamic> message) async {
     if (message['sender_id'] != supabase.auth.currentUser?.id || message['message_type'] != 'text') return;
     final controller = TextEditingController(text: message['body']?.toString() ?? '');
@@ -16424,7 +16450,7 @@ class _ChatPageState extends State<ChatPage> {
             if (_composerFocus.hasFocus) _composerFocus.unfocus();
             showMessageActions(m);
           },
-          onLongPress: null,
+          onLongPress: isDeletionNotice ? null : () => showMessageActions(m),
           // Double-tap is the fast ❤️ reaction; a single tap still opens the
           // full message action sheet without requiring a long press.
           onDoubleTap: isDeletionNotice || !_canReactInConversation
@@ -17778,6 +17804,9 @@ class _ChatPageState extends State<ChatPage> {
                 case 'saved':
                   Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage()));
                   break;
+                case 'scheduled':
+                  _openScheduledMessages();
+                  break;
                 case 'link':
                   _copyGroupLink();
                   break;
@@ -17805,6 +17834,7 @@ class _ChatPageState extends State<ChatPage> {
               PopupMenuItem(value: 'appearance', child: ListTile(dense: true, leading: Icon(Icons.wallpaper_rounded), title: Text('پس‌زمینه و ظاهر چت'))),
               PopupMenuItem(value: 'notifications', child: ListTile(dense: true, leading: Icon(_chatNotificationsMuted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined), title: Text(_chatNotificationsMuted ? 'فعال‌کردن اعلان‌ها' : 'بی‌صداکردن این گفتگو'))),
               PopupMenuItem(value: 'saved', child: ListTile(dense: true, leading: Icon(Icons.bookmark_border_rounded), title: Text(trUi('پیام‌های ذخیره‌شده')))),
+              PopupMenuItem(value: 'scheduled', child: ListTile(dense: true, leading: Icon(Icons.schedule_send_rounded), title: Text('پیام‌های زمان‌بندی‌شده'))),
             ],
           ),
         ],
@@ -18469,21 +18499,24 @@ class _ChatPageState extends State<ChatPage> {
                             valueListenable: text,
                             builder: (context, value, _) {
                               if (value.text.trim().isNotEmpty) {
-                                return IconButton(
-                                  tooltip: trUi('ارسال پیام'),
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: scheme.primary,
-                                    foregroundColor: Colors.white,
-                                    shape: const CircleBorder(),
-                                    minimumSize: const Size(48, 48),
-                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.all(11),
+                                return GestureDetector(
+                                  onLongPress: sending || !_canSendText ? null : _scheduleCurrentTextMessage,
+                                  child: IconButton(
+                                    tooltip: trUi('ارسال پیام؛ نگه‌داشتن برای زمان‌بندی'),
+                                    style: IconButton.styleFrom(
+                                      backgroundColor: scheme.primary,
+                                      foregroundColor: Colors.white,
+                                      shape: const CircleBorder(),
+                                      minimumSize: const Size(48, 48),
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.all(11),
+                                    ),
+                                    onPressed: sending || !_canSendText ? null : sendText,
+                                    icon: sending
+                                        ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                        : const Icon(Icons.send_rounded, size: 24),
                                   ),
-                                  onPressed: sending || !_canSendText ? null : sendText,
-                                  icon: sending
-                                      ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                      : const Icon(Icons.send_rounded, size: 24),
                                 );
                               }
                               return IconButton(
