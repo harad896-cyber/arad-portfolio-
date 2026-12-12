@@ -11,6 +11,7 @@ import 'dart:ui';
 import 'chat_core/chat_core_feature_flags.dart';
 import 'chat_core/chat_message_ordering.dart';
 import 'chat_core/reply_quote.dart';
+import 'chat_core/offline_message_queue.dart';
 import 'chat_core/phone_number_validation.dart';
 
 import 'package:app_links/app_links.dart';
@@ -6952,7 +6953,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         try {
           final profileResponse = await supabase
               .from('profiles')
-              .select('id,username,display_name,avatar_url,is_online')
+              .select('id,username,display_name,avatar_url,bio,is_online')
               .inFilter('id', peerIds)
               .timeout(const Duration(seconds: 8));
           for (final row in List<Map<String, dynamic>>.from(profileResponse as List)) {
@@ -8523,6 +8524,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   Expanded(child: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: unread ? scheme.onSurface : scheme.onSurfaceVariant, fontWeight: unread ? FontWeight.w700 : FontWeight.w400, fontSize: 12))),
                                   if (unread) Container(constraints: BoxConstraints(minWidth: 21), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(10)), child: Text(unreadCount > 0 ? unreadCount.toString() : '•', textAlign: TextAlign.center, style: TextStyle(color: scheme.onPrimary, fontSize: 10, fontWeight: FontWeight.w900))),
                                 ]),
+                                if (type == 'direct' && (peer?['bio'] ?? '').toString().trim().isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Text(
+                                      peer!['bio'].toString().trim(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant.withValues(alpha: .82)),
+                                    ),
+                                  ),
                               ])),
                               SizedBox(width: 4),
                               PopupMenuButton<String>(
@@ -12310,34 +12321,20 @@ class _ChatPageState extends State<ChatPage> {
     return 'arad_message_outbox_v1_${uid}_${widget.id}';
   }
 
-  String _newClientMessageId() {
-    final random = math.Random.secure();
-    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
-  }
+  String _newClientMessageId() =>
+      OfflineMessageQueue.createClientMessageId();
 
   Future<void> _persistOfflineOutbox() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_offlineOutboxKey, jsonEncode(_offlineOutbox));
-    } catch (error) {
-      debugPrint('Offline message queue persistence failed: $error');
-    }
+    await OfflineMessageQueue.persist(_offlineOutboxKey, _offlineOutbox);
   }
 
   Future<void> _restoreOfflineOutbox() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_offlineOutboxKey);
-      if (raw == null || raw.isEmpty) return;
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return;
+      final restored = await OfflineMessageQueue.restore(_offlineOutboxKey);
+      if (restored == null) return;
       _offlineOutbox
         ..clear()
-        ..addAll(decoded.whereType<Map>().map((row) => Map<String, dynamic>.from(row)));
+        ..addAll(restored);
       if (!mounted || _offlineOutbox.isEmpty) return;
       final knownIds = messages.map((m) => '${m['id']}').toSet();
       final knownClientIds = messages
