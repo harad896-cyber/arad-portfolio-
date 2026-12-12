@@ -149,6 +149,39 @@ jobs:
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
       # Build one universal APK. The same test key is reused on every CI run.
+      - name: Enable Android core library desugaring
+          shell: bash
+          run: |
+            set -euo pipefail
+            python3 - <<'PY'
+            from pathlib import Path
+            import re
+            candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+            path = next((p for p in candidates if p.is_file()), None)
+            if path is None:
+                raise SystemExit("Android app Gradle file not found")
+            src = path.read_text()
+            kotlin = path.suffix == ".kts"
+            if kotlin:
+                if "isCoreLibraryDesugaringEnabled" not in src:
+                    if re.search(r"(?m)^\\s*compileOptions\\s*\\{", src):
+                        src = re.sub(r"(?m)^(\\s*)compileOptions\\s*\\{", r"\\1compileOptions {\\n\\1    isCoreLibraryDesugaringEnabled = true", src, count=1)
+                    else:
+                        src = re.sub(r"(?m)^(\\s*)android\\s*\\{", r"\\1android {\\n\\1    compileOptions { isCoreLibraryDesugaringEnabled = true }", src, count=1)
+                if "coreLibraryDesugaring(" not in src:
+                    src += '\\n\\ndependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\\n}\\n'
+            else:
+                if "coreLibraryDesugaringEnabled" not in src:
+                    if re.search(r"(?m)^\\s*compileOptions\\s*\\{", src):
+                        src = re.sub(r"(?m)^(\\s*)compileOptions\\s*\\{", r"\\1compileOptions {\\n\\1    coreLibraryDesugaringEnabled true", src, count=1)
+                    else:
+                        src = re.sub(r"(?m)^(\\s*)android\\s*\\{", r"\\1android {\\n\\1    compileOptions { coreLibraryDesugaringEnabled true }", src, count=1)
+                if "coreLibraryDesugaring " not in src and "coreLibraryDesugaring(" not in src:
+                    src += "\\n\\ndependencies {\\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\\n}\\n"
+            path.write_text(src)
+            print(f"Core library desugaring enabled in {path}")
+            PY
+
       - name: Build universal release APK
         # Give every test release a strictly increasing Android versionCode so
         # phones do not reject it as an attempted downgrade.
