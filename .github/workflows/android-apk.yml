@@ -1,6 +1,7 @@
 # Rebuild after swipe-to-reply-only ChatPage update
 # Rebuild after ChatPage reply/schedule wiring commit
 # Rebuild after refreshing the stable Android signing secret (2026-12-09).
+# Ensure core-library desugaring is configured for notification plugins.
 name: Build Gapresan Android APK
 
 on:
