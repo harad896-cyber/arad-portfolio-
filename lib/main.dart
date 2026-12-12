@@ -18081,16 +18081,15 @@ class _ChatPageState extends State<ChatPage> {
               Positioned.fill(
                 child: RepaintBoundary(
                   child: ClipRect(
-                    child: ImageFiltered(
-                      imageFilter: ImageFilter.blur(sigmaX: 7, sigmaY: 7),
-                      child: Opacity(
-                        opacity: dark ? .34 : .38,
-                        child: Image.memory(
-                          _conversationWallpaperBytes!,
-                          fit: BoxFit.cover,
-                          gaplessPlayback: true,
-                          filterQuality: FilterQuality.low,
-                        ),
+                    child: Opacity(
+                      // Keep the user's selected wallpaper crisp and clearly
+                      // visible behind message bubbles; avoid an expensive blur.
+                      opacity: dark ? .52 : .76,
+                      child: Image.memory(
+                        _conversationWallpaperBytes!,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                        filterQuality: FilterQuality.medium,
                       ),
                     ),
                   ),
@@ -18179,23 +18178,11 @@ class _ChatPageState extends State<ChatPage> {
                             // Isolate each timeline row's paint work so reactions,
                             // media progress and bubble animations don't repaint siblings.
                             final row = item['__kind'] == 'message'
-                                ? Dismissible(
-                                    key: ValueKey('reply-${item['id'] ?? i}'),
-                                    direction: DismissDirection.startToEnd,
-                                    background: Container(
-                                      alignment: AlignmentDirectional.centerStart,
-                                      padding: const EdgeInsetsDirectional.only(start: 20),
-                                      color: scheme.primary.withValues(alpha: .10),
-                                      child: Icon(Icons.reply_rounded, color: scheme.primary),
-                                    ),
-                                    // A reply gesture must not delete/remove the message row.
-                                    // Returning false lets Dismissible settle back in place.
-                                    confirmDismiss: (_) async {
+                                ? GestureDetector(
+                                    behavior: HitTestBehavior.translucent,
+                                    onLongPress: () {
                                       HapticFeedback.selectionClick();
-                                      if (mounted) {
-                                        setState(() => replyToMessage = item);
-                                      }
-                                      return false;
+                                      if (mounted) setState(() => replyToMessage = item);
                                     },
                                     child: child,
                                   )
