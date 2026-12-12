@@ -12979,7 +12979,8 @@ class _ChatPageState extends State<ChatPage> {
     final a = attachments[messageId];
     final durationMs = (a?['duration_ms'] as num?)?.toInt() ?? 0;
     final path = a?['storage_path']?.toString() ?? '';
-    if (path.isEmpty) {
+    final localBytes = a?['local_bytes'];
+    if (path.isEmpty && localBytes is! Uint8List) {
       return SizedBox(width: 250, child: Text(trUi('فایل صوتی در دسترس نیست.')));
     }
     return VoiceMessagePlayer(
@@ -12987,6 +12988,7 @@ class _ChatPageState extends State<ChatPage> {
       mine: mine,
       mimeType: (a?['mime_type'] ?? 'audio/mp4').toString(),
       loadAudio: () async {
+        if (localBytes is Uint8List && localBytes.isNotEmpty) return localBytes;
         final bytes = await supabase.storage.from('chat-media').download(path);
         if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
         return bytes;
@@ -16402,6 +16404,37 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _imageAttachment(Map<String, dynamic> m) {
     final a = attachments['${m['id']}'];
+    final localBytes = a?['local_bytes'];
+    if (localBytes is Uint8List && localBytes.isNotEmpty) {
+      return GestureDetector(
+        onTap: () => showDialog<void>(
+          context: context,
+          barrierColor: Colors.black.withValues(alpha: .90),
+          builder: (dialogContext) => Dialog(
+            backgroundColor: Colors.transparent,
+            insetPadding: const EdgeInsets.all(10),
+            child: GestureDetector(
+              onTap: () => Navigator.pop(dialogContext),
+              child: InteractiveViewer(
+                minScale: .8,
+                maxScale: 5,
+                child: Image.memory(localBytes, fit: BoxFit.contain),
+              ),
+            ),
+          ),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: Image.memory(
+            localBytes,
+            width: 220,
+            height: 180,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+          ),
+        ),
+      );
+    }
     final path = a?['storage_path']?.toString() ?? '';
     if (path.isEmpty) return Icon(Icons.image_rounded, size: 42);
     return FutureBuilder<String?>(
@@ -16443,13 +16476,16 @@ class _ChatPageState extends State<ChatPage> {
     final name = (a?['file_name'] ?? m['body'] ?? 'فایل').toString();
     final mime = (a?['mime_type'] ?? '').toString();
     final path = a?['storage_path']?.toString();
-    if (mime.startsWith('audio/') && path != null && path.isNotEmpty) {
+    final localBytes = a?['local_bytes'];
+    if (mime.startsWith('audio/') &&
+        ((path != null && path.isNotEmpty) || localBytes is Uint8List)) {
       return VoiceMessagePlayer(
         initialDurationMs: int.tryParse('${a?['duration_ms'] ?? 0}') ?? 0,
         mine: m['sender_id'] == supabase.auth.currentUser?.id,
         mimeType: mime,
         loadAudio: () async {
-          final bytes = await supabase.storage.from('chat-media').download(path);
+          if (localBytes is Uint8List && localBytes.isNotEmpty) return localBytes;
+          final bytes = await supabase.storage.from('chat-media').download(path!);
           if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
           return bytes;
         },
@@ -17429,8 +17465,9 @@ class _ChatPageState extends State<ChatPage> {
     }, onError: (Object error) {
       debugPrint('Chat connectivity listener failed: $error');
     });
-    load();
+    unawaited(load().then((_) => _restoreOfflineMediaOutbox()));
     unawaited(_flushOfflineOutbox());
+    unawaited(_flushOfflineMediaOutbox());
     _loadChatType();
     channel = supabase.channel('chat-${widget.id}')
       .onBroadcast(
@@ -18707,7 +18744,10 @@ class _ChatPageState extends State<ChatPage> {
                           ),
                         ],
                       ),
-                      child: Row(
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           IconButton(
@@ -18885,30 +18925,63 @@ class _ChatPageState extends State<ChatPage> {
                                   ),
                                 );
                               }
-                              return IconButton(
-                                style: IconButton.styleFrom(
-                                  backgroundColor: scheme.primary,
-                                  foregroundColor: Colors.white,
-                                  shape: const CircleBorder(),
-                                  minimumSize: const Size(48, 48),
-                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                  visualDensity: VisualDensity.compact,
-                                  padding: const EdgeInsets.all(11),
-                                ),
-                                onPressed: !_canSendMedia || _voiceStarting
+                              return GestureDetector(
+                                onLongPressStart: !_canSendMedia || _voiceStarting
                                     ? null
-                                    : (recordingVoice
-                                        ? (sending || _voiceFinishing || voiceLocked ? null : () => _finishVoiceRecording())
-                                        : toggleVoiceRecording),
-                                tooltip: _voiceStarting
-                                    ? 'در حال آماده‌سازی میکروفون'
-                                    : (recordingVoice
-                                        ? (voiceLocked ? 'ضبط قفل است؛ از دکمه ارسال استفاده کنید' : 'پایان ضبط و ارسال ویس')
-                                        : trUi('ضبط ویس')),
-                                icon: _voiceStarting
-                                    ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                    : Icon(recordingVoice ? Icons.send_rounded : Icons.mic_rounded, color: Colors.white, size: 27),
-                              );
+                                    : (_) {
+                                        _voiceHoldGestureActive = true;
+                                        unawaited(_startVoiceRecording());
+                                      },
+                                onLongPressEnd: (_) {
+                                  if (!_voiceHoldGestureActive) return;
+                                  _voiceHoldGestureActive = false;
+                                  if (recordingVoice) unawaited(_finishVoiceRecording());
+                                },
+                                onLongPressCancel: () {
+                                  if (!_voiceHoldGestureActive) return;
+                                  _voiceHoldGestureActive = false;
+                                  if (recordingVoice) unawaited(_finishVoiceRecording(cancel: true));
+                                },
+                                child: IconButton(
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: scheme.primary,
+                                    foregroundColor: Colors.white,
+                                    shape: const CircleBorder(),
+                                    minimumSize: const Size(48, 48),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.all(11),
+                                  ),
+                                  onPressed: !_canSendMedia || _voiceStarting || _voiceHoldGestureActive
+                                      ? null
+                                      : (recordingVoice
+                                          ? (sending || _voiceFinishing || voiceLocked ? null : () => _finishVoiceRecording())
+                                          : toggleVoiceRecording),
+                                  tooltip: _voiceStarting
+                                      ? 'در حال آماده‌سازی میکروفون'
+                                      : (recordingVoice
+                                          ? (voiceLocked ? 'ضبط قفل است؛ از دکمه ارسال استفاده کنید' : 'پایان ضبط و ارسال ویس')
+                                          : 'برای ضبط نگه دارید'),
+                                  icon: _voiceStarting
+                                      ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                      : Icon(recordingVoice ? Icons.send_rounded : Icons.mic_rounded, color: Colors.white, size: 27),
+                                ),
+                            if (_mediaUploadInProgress)
+                            Positioned(
+                              left: 14,
+                              right: 14,
+                              bottom: 0,
+                              child: Tooltip(
+                                message: _mediaUploadLabel,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(3),
+                                  child: const LinearProgressIndicator(minHeight: 2),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                            );
                             },
                           ),
                         ],
