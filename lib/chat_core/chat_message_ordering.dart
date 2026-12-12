@@ -15,6 +15,14 @@ class ChatMessageOrdering {
       DateTime.tryParse('${row['created_at'] ?? ''}') ??
       DateTime.fromMillisecondsSinceEpoch(0);
 
+  static String _stableId(Map<String, dynamic> row) =>
+      (row['id'] ??
+              row['client_message_id'] ??
+              row['system_action'] ??
+              row['local_id'] ??
+              '')
+          .toString();
+
   static int compareMessages(
     Map<String, dynamic> a,
     Map<String, dynamic> b, {
@@ -30,7 +38,7 @@ class ChatMessageOrdering {
 
     final byDate = _createdAt(a).compareTo(_createdAt(b));
     if (byDate != 0) return byDate;
-    return '${a['id'] ?? ''}'.compareTo('${b['id'] ?? ''}');
+    return _stableId(a).compareTo(_stableId(b));
   }
 
   static int compareTimelineItems(
@@ -48,8 +56,6 @@ class ChatMessageOrdering {
 
     final byDate = _createdAt(a).compareTo(_createdAt(b));
     if (byDate != 0) return byDate;
-    final aId = a['id'] ?? a['system_action'] ?? '';
-    final bId = b['id'] ?? b['system_action'] ?? '';
-    return aId.toString().compareTo(bId.toString());
+    return _stableId(a).compareTo(_stableId(b));
   }
 }
