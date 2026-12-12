@@ -50,6 +50,7 @@ import 'live_motion_backdrop.dart';
 import 'chat_background_page.dart';
 import 'chat_wallpaper_pattern.dart';
 import 'chat_ui/chat_theme.dart';
+import 'chat_ui/chat_appearance.dart';
 import 'chat_ui/chat_empty_state.dart';
 import 'chat_ui/scheduled_messages_sheet.dart';
 import 'call_session.dart';
@@ -1534,6 +1535,8 @@ class AppThemeController extends ChangeNotifier {
   bool studioMotion = true;
   bool studioCompactHeader = false;
   bool studioPreview = true;
+  String outgoingBubbleColor = 'teal';
+  String? _bubbleColorLoadedForUid;
   static const int _themeRevision = 8;
   int _loadGeneration = 0;
 
@@ -1627,6 +1630,31 @@ class AppThemeController extends ChangeNotifier {
     dark = value;
     final p = await SharedPreferences.getInstance();
     await p.setBool('dark_mode_$_scope', value);
+    notifyListeners();
+  }
+  Future<void> loadOutgoingBubbleColor() async {
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null || _bubbleColorLoadedForUid == uid) return;
+    try {
+      final row = await Supabase.instance.client
+          .from('user_settings')
+          .select('outgoing_bubble_color')
+          .eq('user_id', uid)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 4));
+      final value = row?['outgoing_bubble_color']?.toString() ?? 'teal';
+      outgoingBubbleColor = gapResanOutgoingBubblePalette.containsKey(value) ? value : 'teal';
+      _bubbleColorLoadedForUid = uid;
+      notifyListeners();
+    } catch (error) {
+      debugPrint('Outgoing bubble preference load failed: $error');
+    }
+  }
+  Future<void> setOutgoingBubbleColor(String value) async {
+    if (!gapResanOutgoingBubblePalette.containsKey(value)) return;
+    await saveUserSettings({'outgoing_bubble_color': value});
+    outgoingBubbleColor = value;
+    _bubbleColorLoadedForUid = Supabase.instance.client.auth.currentUser?.id;
     notifyListeners();
   }
   Future<void> setBackgroundImageBytes(List<int> bytes) async {
@@ -12236,6 +12264,7 @@ class _ChatPageState extends State<ChatPage> {
   String? _chatBackgroundImageData;
   Uint8List? _chatBackgroundImageBytes;
   ImageProvider? _chatBackgroundImage;
+  Uint8List? _conversationWallpaperBytes;
 
   ImageProvider? _resolvedChatBackgroundImage() {
     final path = appTheme.backgroundImagePath;
@@ -16272,9 +16301,8 @@ class _ChatPageState extends State<ChatPage> {
     // Use the active app accent in both light and dark modes so selecting a
     // palette changes real message bubbles, not just the settings preview.
     final catThemeActive = appTheme.backgroundStyle.startsWith('photo_cat');
-    final myBubble = catThemeActive
-        ? const Color(0xFFCE719B).withValues(alpha: .97)
-        : GapResanChatTheme.outgoingBubble(scheme, dark);
+    final myBubble = gapResanOutgoingBubbleColor(appTheme.outgoingBubbleColor)
+        .withValues(alpha: .97);
     final otherBubble = catThemeActive
         ? (dark ? const Color(0xFF493342) : const Color(0xFFFFF0F5))
         : GapResanChatTheme.incomingBubble(scheme, dark);
@@ -17075,6 +17103,50 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _loadConversationWallpaper() async {
+    try {
+      final bytes = await ConversationWallpaperStore.load(widget.id);
+      if (mounted) setState(() => _conversationWallpaperBytes = bytes);
+    } catch (error) {
+      debugPrint('Conversation wallpaper restore failed: $error');
+    }
+  }
+
+  Future<void> _chooseConversationWallpaper() async {
+    try {
+      final bytes = await ConversationWallpaperStore.pickAndSave(widget.id);
+      if (bytes == null || !mounted) return;
+      setState(() => _conversationWallpaperBytes = bytes);
+      showMsg(context, 'پس‌زمینه این گفتگو ذخیره شد.');
+    } catch (error) {
+      if (mounted) showMsg(context, 'انتخاب پس‌زمینه ناموفق بود: ${_friendlyError(error.toString())}');
+    }
+  }
+
+  Future<void> _clearConversationWallpaper() async {
+    try {
+      await ConversationWallpaperStore.clear(widget.id);
+      if (mounted) setState(() => _conversationWallpaperBytes = null);
+      if (mounted) showMsg(context, 'پس‌زمینه اختصاصی گفتگو حذف شد.');
+    } catch (error) {
+      if (mounted) showMsg(context, 'حذف پس‌زمینه ناموفق بود: ${_friendlyError(error.toString())}');
+    }
+  }
+
+  Future<void> _chooseOutgoingBubbleColor() async {
+    final selected = await showOutgoingBubbleColorPicker(
+      context,
+      selected: appTheme.outgoingBubbleColor,
+    );
+    if (selected == null || !mounted) return;
+    try {
+      await appTheme.setOutgoingBubbleColor(selected);
+      if (mounted) showMsg(context, 'رنگ حباب پیام‌ها ذخیره شد.');
+    } catch (error) {
+      if (mounted) showMsg(context, 'ذخیره رنگ پیام ناموفق بود: ${_friendlyError(error.toString())}');
+    }
+  }
+
   void _onAppThemeChanged() {
     if (mounted) setState(() {});
   }
@@ -17090,6 +17162,8 @@ class _ChatPageState extends State<ChatPage> {
     _messagesScroll.addListener(_onMessagesScroll);
     _loadChatNotificationPreference();
     unawaited(_loadChatComposerPreference());
+    unawaited(_loadConversationWallpaper());
+    unawaited(appTheme.loadOutgoingBubbleColor());
     _connectivitySubscription = Connectivity().onConnectivityChanged.listen((results) {
       final offline = results.contains(ConnectivityResult.none);
       final wasOffline = _offlineMode;
@@ -17800,6 +17874,15 @@ class _ChatPageState extends State<ChatPage> {
                 case 'appearance':
                   Navigator.push(context, MaterialPageRoute(builder: (_) => ChatBackgroundPage()));
                   break;
+                case 'chat_wallpaper':
+                  _chooseConversationWallpaper();
+                  break;
+                case 'clear_chat_wallpaper':
+                  _clearConversationWallpaper();
+                  break;
+                case 'bubble_color':
+                  _chooseOutgoingBubbleColor();
+                  break;
                 case 'notifications':
                   _toggleChatNotifications();
                   break;
@@ -17833,7 +17916,11 @@ class _ChatPageState extends State<ChatPage> {
                 if (_conversationAccess?.can('create_invite_link') == true || _conversationAccess?.can('revoke_invite_link') == true)
                   PopupMenuItem(value: 'invite', child: ListTile(dense: true, leading: Icon(Icons.link_rounded), title: Text(_chatType == 'channel' ? 'لینک دعوت کانال' : 'لینک دعوت گروه'))),
               ],
-              PopupMenuItem(value: 'appearance', child: ListTile(dense: true, leading: Icon(Icons.wallpaper_rounded), title: Text('پس‌زمینه و ظاهر چت'))),
+              PopupMenuItem(value: 'appearance', child: ListTile(dense: true, leading: Icon(Icons.palette_outlined), title: Text('ظاهر و پس‌زمینه کلی'))),
+              PopupMenuItem(value: 'bubble_color', child: ListTile(dense: true, leading: Icon(Icons.format_color_fill_rounded), title: Text('رنگ حباب پیام‌های من'))),
+              PopupMenuItem(value: 'chat_wallpaper', child: ListTile(dense: true, leading: Icon(Icons.image_outlined), title: Text('انتخاب تصویر پس‌زمینه این گفتگو'))),
+              if (_conversationWallpaperBytes != null)
+                PopupMenuItem(value: 'clear_chat_wallpaper', child: ListTile(dense: true, leading: Icon(Icons.hide_image_outlined), title: Text('حذف تصویر پس‌زمینه گفتگو'))),
               PopupMenuItem(value: 'notifications', child: ListTile(dense: true, leading: Icon(_chatNotificationsMuted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined), title: Text(_chatNotificationsMuted ? 'فعال‌کردن اعلان‌ها' : 'بی‌صداکردن این گفتگو'))),
               PopupMenuItem(value: 'saved', child: ListTile(dense: true, leading: Icon(Icons.bookmark_border_rounded), title: Text(trUi('پیام‌های ذخیره‌شده')))),
               PopupMenuItem(value: 'scheduled', child: ListTile(dense: true, leading: Icon(Icons.schedule_send_rounded), title: Text('پیام‌های زمان‌بندی‌شده'))),
@@ -17962,7 +18049,7 @@ class _ChatPageState extends State<ChatPage> {
           // combination asserted during chat rendering, hiding the wallpaper
           // and its ambient effects on some builds.
           color: appTheme.backgroundEffects ? null : Color(appTheme.backgroundSeed),
-          image: _resolvedChatBackgroundImage() == null ? null : DecorationImage(
+          image: _conversationWallpaperBytes != null || _resolvedChatBackgroundImage() == null ? null : DecorationImage(
             image: _resolvedChatBackgroundImage()!,
             fit: BoxFit.cover,
           ),
@@ -17981,11 +18068,30 @@ class _ChatPageState extends State<ChatPage> {
             // ChatWallpaperGlow already isolates its animated painter
             // internally and must remain a direct Stack child because it
             // returns Positioned.fill.
+            if (_conversationWallpaperBytes != null)
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: ClipRect(
+                    child: ImageFiltered(
+                      imageFilter: ImageFilter.blur(sigmaX: 7, sigmaY: 7),
+                      child: Opacity(
+                        opacity: dark ? .34 : .38,
+                        child: Image.memory(
+                          _conversationWallpaperBytes!,
+                          fit: BoxFit.cover,
+                          gaplessPlayback: true,
+                          filterQuality: FilterQuality.low,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ChatWallpaperGlow(
-              enabled: appTheme.backgroundEffects && !reduceMotion,
+              enabled: appTheme.backgroundEffects && !reduceMotion && _conversationWallpaperBytes == null,
               primary: scheme.primary,
             ),
-            if (appTheme.backgroundEffects && appTheme.backgroundImageBytes == null)
+            if (appTheme.backgroundEffects && appTheme.backgroundImageBytes == null && _conversationWallpaperBytes == null)
               RepaintBoundary(
                 // Reduced-motion mode keeps the selected design visible as a
                 // still wallpaper instead of falling back to a plain dark fill.
