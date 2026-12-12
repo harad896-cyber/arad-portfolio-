@@ -16450,10 +16450,9 @@ class _ChatPageState extends State<ChatPage> {
             if (_composerFocus.hasFocus) _composerFocus.unfocus();
             showMessageActions(m);
           },
-          onLongPress: isDeletionNotice ? null : () {
-            HapticFeedback.mediumImpact();
-            setReply(m);
-          },
+          // Long-press reply is handled by the ListView row wrapper.
+          // Keep a single recognizer to avoid nested gesture competition.
+          onLongPress: null,
           // Double-tap is the fast ❤️ reaction; a single tap still opens the
           // full message action sheet without requiring a long press.
           onDoubleTap: isDeletionNotice || !_canReactInConversation
@@ -18064,9 +18063,19 @@ class _ChatPageState extends State<ChatPage> {
                             final Key itemKey = timelineKeys[i];
                             // Isolate each timeline row's paint work so reactions,
                             // media progress and bubble animations don't repaint siblings.
+                            final row = item['__kind'] == 'message'
+                                ? GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onLongPress: () {
+                                      HapticFeedback.mediumImpact();
+                                      setReply(item);
+                                    },
+                                    child: child,
+                                  )
+                                : child;
                             return KeyedSubtree(
                               key: itemKey,
-                              child: RepaintBoundary(child: child),
+                              child: RepaintBoundary(child: row),
                             );
                           },
                         ),
@@ -18502,25 +18511,28 @@ class _ChatPageState extends State<ChatPage> {
                             valueListenable: text,
                             builder: (context, value, _) {
                               if (value.text.trim().isNotEmpty) {
-                                return Material(
-                                  color: scheme.primary,
-                                  shape: const CircleBorder(),
-                                  child: InkWell(
-                                    customBorder: const CircleBorder(),
-                                    onTap: sending || !_canSendText ? null : sendText,
-                                    onLongPress: sending || !_canSendText
-                                        ? null
-                                        : () {
-                                            HapticFeedback.mediumImpact();
-                                            _scheduleCurrentTextMessage();
-                                          },
-                                    child: SizedBox(
+                                return GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onLongPress: sending || !_canSendText
+                                      ? null
+                                      : () {
+                                          HapticFeedback.mediumImpact();
+                                          _scheduleCurrentTextMessage();
+                                        },
+                                  child: Material(
+                                    color: scheme.primary,
+                                    shape: const CircleBorder(),
+                                    child: InkWell(
+                                      customBorder: const CircleBorder(),
+                                      onTap: sending || !_canSendText ? null : sendText,
+                                      child: SizedBox(
                                       width: 48,
                                       height: 48,
                                       child: Center(
                                         child: sending
                                             ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                                             : const Icon(Icons.send_rounded, size: 24, color: Colors.white),
+                                      ),
                                       ),
                                     ),
                                   ),
