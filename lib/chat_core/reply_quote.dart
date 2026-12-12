@@ -20,13 +20,18 @@ class ReplyQuote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.onSurface.withValues(alpha: .055),
-      borderRadius: BorderRadius.circular(compact ? 9 : 11),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: IntrinsicHeight(
+    return Semantics(
+      button: onTap != null,
+      label: onTap == null
+          ? '$senderName: $body'
+          : 'رفتن به پیام $senderName: $body',
+      child: Material(
+        color: scheme.onSurface.withValues(alpha: .055),
+        borderRadius: BorderRadius.circular(compact ? 9 : 11),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -76,6 +81,7 @@ class ReplyQuote extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
