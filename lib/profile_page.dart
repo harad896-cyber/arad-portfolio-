@@ -14,6 +14,7 @@ import 'package:image/image.dart' as img;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'main.dart';
+import 'profile/public_user_profile_page.dart';
 import 'owner_admin_page.dart';
 import 'chat_background_page.dart';
 import 'polish_widgets.dart';
