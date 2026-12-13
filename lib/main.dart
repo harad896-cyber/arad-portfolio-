@@ -15668,15 +15668,33 @@ class _ChatPageState extends State<ChatPage> {
     // Do not restore an older scroll offset after the IME changes the viewport.
     _replyScrollOffsetBeforeKeyboard = null;
     _keepLatestVisibleOnKeyboard = true;
+    final replyingToId = messageId;
     setState(() => replyToMessage = Map<String, dynamic>.from(message));
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || replyToMessage?['id']?.toString() != replyingToId) return;
       _composerFocus.requestFocus();
       // Reply is an explicit request to move to the conversation's latest end,
       // including when the keyboard was already open before the tap.
       _keepLatestVisibleOnKeyboard = true;
       _scrollLatestAfterKeyboardLayout();
       if (_lastKeyboardInset > 0) _scheduleKeyboardScroll();
+
+      // Android IME animation and the reply-preview/composer layout can settle
+      // on separate frames. Re-check after both transitions so the last bubble
+      // cannot remain behind the reduced viewport on Samsung keyboards.
+      for (final delay in const <Duration>[
+        Duration(milliseconds: 180),
+        Duration(milliseconds: 380),
+      ]) {
+        unawaited(Future<void>.delayed(delay, () {
+          if (!mounted ||
+              replyToMessage?['id']?.toString() != replyingToId ||
+              !_composerFocus.hasFocus) return;
+          _keepLatestVisibleOnKeyboard = true;
+          _scrollLatestAfterKeyboardLayout();
+          if (_lastKeyboardInset > 0) _scheduleKeyboardScroll();
+        }));
+      }
     });
   }
 
