@@ -15705,11 +15705,13 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     if (!mounted) return;
+    // Keep the exact reading position for every reply action, including
+    // when the reader is near the latest message. The reply preview and IME
+    // change the viewport height; they must not trigger an automatic jump.
     double? preservedOffset;
     if (_messagesScroll.hasClients) {
       final position = _messagesScroll.position;
-      final nearLatest = position.maxScrollExtent - position.pixels < 110;
-      if (!nearLatest) preservedOffset = position.pixels;
+      if (position.hasContentDimensions) preservedOffset = position.pixels;
     }
     _replyScrollOffsetBeforeKeyboard = preservedOffset;
     setState(() => replyToMessage = Map<String, dynamic>.from(message));
@@ -17455,18 +17457,11 @@ class _ChatPageState extends State<ChatPage> {
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: _SwipeToReply(
           enabled: !isDeletionNotice,
-          onTap: isDeletionNotice || !_canReactInConversation
-              ? null
-              : () => _showReactionPicker(m),
-          onLongPress: isDeletionNotice
-              ? null
-              : () {
-                  HapticFeedback.mediumImpact();
-                  showMessageActions(m);
-                },
-          onDoubleTap: isDeletionNotice || !_canReactInConversation
-              ? null
-              : () => reactTo(m, '❤️'),
+          // Tap and long-press belong to the actual bubble below. Keeping
+          // them off this drag surface prevents gesture-arena conflicts.
+          onTap: null,
+          onLongPress: null,
+          onDoubleTap: null,
           onReply: () => setReply(m),
           child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -17489,9 +17484,22 @@ class _ChatPageState extends State<ChatPage> {
             ],
             Flexible(
               child: GestureDetector(
-                // Tap/long-press are owned by _SwipeToReply so its horizontal
-                // drag recognizer cannot compete with a second bubble arena.
+                // The bubble owns tap/long-press; the outer wrapper owns only
+                // horizontal swipe. This keeps reaction/menu taps reliable
+                // without allowing the message list to dismiss or re-layout.
                 behavior: HitTestBehavior.opaque,
+                onTap: isDeletionNotice || !_canReactInConversation
+                    ? null
+                    : () => _showReactionPicker(m),
+                onLongPress: isDeletionNotice
+                    ? null
+                    : () {
+                        HapticFeedback.mediumImpact();
+                        showMessageActions(m);
+                      },
+                onDoubleTap: isDeletionNotice || !_canReactInConversation
+                    ? null
+                    : () => reactTo(m, '❤️'),
                 child: AnimatedContainer(
                 duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context)) ? Duration.zero : const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
