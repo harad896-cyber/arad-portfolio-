@@ -19473,34 +19473,69 @@ class _ChatPageState extends State<ChatPage> {
 class _ChatVideoAttachment extends StatefulWidget {
   final String storagePath;
   const _ChatVideoAttachment({required this.storagePath});
-  @override State<_ChatVideoAttachment> createState() => _ChatVideoAttachmentState();
+
+  @override
+  State<_ChatVideoAttachment> createState() => _ChatVideoAttachmentState();
 }
 
 class _ChatVideoAttachmentState extends State<_ChatVideoAttachment> {
   VideoPlayerController? _controller;
   String? _error;
-  @override void initState() { super.initState(); _load(); }
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
 
   Future<void> _load() async {
     try {
-      final url = await supabase.storage.from('chat-media').createSignedUrl(widget.storagePath, 3600);
-      final c = VideoPlayerController.networkUrl(Uri.parse(url));
-      await c.initialize();
-      await c.setLooping(false);
+      final url = await supabase.storage
+          .from('chat-media')
+          .createSignedUrl(widget.storagePath, 3600);
+      final controller = VideoPlayerController.networkUrl(Uri.parse(url));
+      await controller.initialize();
+      await controller.setLooping(false);
       if (!mounted) {
-        await c.dispose();
+        await controller.dispose();
         return;
       }
-      setState(() => _controller = c);
-    } catch (e) {
+      setState(() => _controller = controller);
+    } catch (_) {
       if (mounted) setState(() => _error = 'پخش ویدئو ناموفق بود');
     }
   }
 
-  @override Widget build(BuildContext context) {
-    final c = _controller;
-    if (_error != null) return Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.video_file_rounded), SizedBox(width: 8), Text(_error!)]);
-    if (c == null || !c.value.isInitialized) return SizedBox(width: 250, height: 150, child: Center(child: CircularProgressIndicator()));
+  Future<void> _togglePlayback(VideoPlayerController controller) async {
+    if (controller.value.isPlaying) {
+      await controller.pause();
+    } else {
+      await controller.play();
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    if (_error != null) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.video_file_rounded),
+          const SizedBox(width: 8),
+          Text(_error!),
+        ],
+      );
+    }
+    if (controller == null || !controller.value.isInitialized) {
+      return const SizedBox(
+        width: 250,
+        height: 150,
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
@@ -19517,57 +19552,61 @@ class _ChatVideoAttachmentState extends State<_ChatVideoAttachment> {
         child: SizedBox(
           width: 280,
           child: AspectRatio(
-          aspectRatio: c.value.aspectRatio,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              GestureDetector(
-                onTap: () async {
-                  if (c.value.isPlaying) {
-                    await c.pause();
-                  } else {
-                    await c.play();
-                  }
-                  if (mounted) setState(() {});
-                },
-                child: VideoPlayer(c),
-              ),
-              if (!c.value.isPlaying) ...[
-                Positioned.fill(
-                  child: ColoredBox(color: Colors.black.withValues(alpha: .28)),
+            aspectRatio: controller.value.aspectRatio,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                GestureDetector(
+                  onTap: () => _togglePlayback(controller),
+                  child: VideoPlayer(controller),
                 ),
-                Center(
-                  child: Material(
-                    color: Colors.black.withValues(alpha: .66),
-                    shape: const CircleBorder(),
-                    child: IconButton(
-                      tooltip: 'پخش ویدئو',
-                      onPressed: () async {
-                        await c.play();
-                        if (mounted) setState(() {});
-                      },
-                      iconSize: 42,
-                      constraints: const BoxConstraints.tightFor(width: 82, height: 82),
-                      color: Colors.white,
-                      icon: const Icon(Icons.play_arrow_rounded),
+                if (!controller.value.isPlaying) ...[
+                  Positioned.fill(
+                    child: ColoredBox(
+                      color: Colors.black.withValues(alpha: .28),
                     ),
+                  ),
+                  Center(
+                    child: Material(
+                      color: Colors.black.withValues(alpha: .66),
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        tooltip: 'پخش ویدئو',
+                        onPressed: () => _togglePlayback(controller),
+                        iconSize: 42,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 82,
+                          height: 82,
+                        ),
+                        color: Colors.white,
+                        icon: const Icon(Icons.play_arrow_rounded),
+                      ),
+                    ),
+                  ),
+                ],
+                Positioned(
+                  left: 8,
+                  right: 8,
+                  bottom: 4,
+                  child: VideoProgressIndicator(
+                    controller,
+                    allowScrubbing: true,
+                    padding: const EdgeInsets.symmetric(vertical: 5),
                   ),
                 ),
               ],
-              Positioned(
-                left: 8, right: 8, bottom: 4,
-                child: VideoProgressIndicator(c, allowScrubbing: true, padding: const EdgeInsets.symmetric(vertical: 5)),
-              ),
-            ],
-          ),
-        ),
+            ),
           ),
         ),
       ),
     );
   }
 
-  @override void dispose() { _controller?.dispose(); super.dispose(); }
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
 }
 
 class _SearchSectionHeader extends StatelessWidget {
