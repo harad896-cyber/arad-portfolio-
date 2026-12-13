@@ -40,6 +40,17 @@ void main() {
       ), contains('آیدی باید'));
     });
 
+    test('accepts a bio at the 150-character limit', () {
+      expect(ProfileValidation.validate(
+        displayName: 'آراد',
+        username: '',
+        bio: List.filled(150, 'ب').join(),
+        profileStatus: '',
+        statusEmoji: '',
+        nameEmoji: '',
+      ), isNull);
+    });
+
     test('rejects bio text beyond the 150-character limit', () {
       expect(ProfileValidation.validate(
         displayName: 'آراد',
