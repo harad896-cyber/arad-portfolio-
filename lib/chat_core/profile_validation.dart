@@ -21,7 +21,7 @@ class ProfileValidation {
     if (handle.isNotEmpty && !RegExp(r'^[a-z0-9_]{5,32}$').hasMatch(handle)) {
       return 'آیدی باید ۵ تا ۳۲ کاراکتر و فقط شامل حروف انگلیسی، عدد و زیرخط باشد.';
     }
-    if (bio.runes.length > 70) return 'بیوگرافی نباید بیشتر از ۷۰ نویسه باشد.';
+    if (bio.runes.length > 150) return 'بیوگرافی نباید بیشتر از ۱۵۰ نویسه باشد.';
     if (profileStatus.runes.length > 70) return 'وضعیت نباید بیشتر از ۷۰ نویسه باشد.';
     if (statusEmoji.runes.length > 16 || nameEmoji.runes.length > 16) {
       return 'تعداد نویسه‌های ایموجی بیش از حد مجاز است.';
