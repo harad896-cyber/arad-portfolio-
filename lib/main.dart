@@ -14861,16 +14861,17 @@ class _ChatPageState extends State<ChatPage> {
                               : () async {
                                   setSheetState(() {
                                     uploading = true;
-                                    currentIndex = 0;
-                                    completedCount = 0;
+                                    currentIndex = completedCount;
                                   });
                                   try {
-                                    for (var index = 0; index < selected.length; index++) {
+                                    for (var index = completedCount; index < selected.length; index++) {
                                       if (!sheetContext.mounted || !mounted) return;
                                       setSheetState(() => currentIndex = index);
                                       final image = selected[index];
                                       final bytes = await image.readAsBytes();
-                                      if (bytes.isEmpty) continue;
+                                      if (bytes.isEmpty) {
+                                        throw StateError('خواندن تصویر ${index + 1} ناموفق بود.');
+                                      }
                                       final mime = _mimeType(image.name);
                                       final sent = await _sendMediaBytes(
                                         bytes: bytes,
@@ -14919,7 +14920,9 @@ class _ChatPageState extends State<ChatPage> {
                           label: Text(
                             uploading
                                 ? 'در حال ارسال $percent٪'
-                                : 'ارسال ${selected.length} تصویر',
+                                : completedCount > 0
+                                    ? 'ارسال تصاویر باقی‌مانده (${selected.length - completedCount})'
+                                    : 'ارسال ${selected.length} تصویر',
                           ),
                         ),
                       ),
