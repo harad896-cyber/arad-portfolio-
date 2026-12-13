@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 
 /// Lightweight Telegram-inspired reply quote for message bubbles and composer.
@@ -28,11 +30,13 @@ class ReplyQuote extends StatelessWidget {
           : 'رفتن به پیام $senderName: $body',
       child: ClipRRect(
         borderRadius: BorderRadius.circular(compact ? 10 : 12),
-        child: Material(
-          color: scheme.onSurface.withValues(alpha: dark ? .075 : .055),
-          child: InkWell(
-            onTap: onTap,
-            child: IntrinsicHeight(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+          child: Material(
+            color: scheme.surface.withValues(alpha: dark ? .34 : .48),
+            child: InkWell(
+              onTap: onTap,
+              child: IntrinsicHeight(
               child: Row(
                 textDirection: Directionality.of(context),
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -99,6 +103,7 @@ class ReplyQuote extends StatelessWidget {
                       ),
                     ),
                 ],
+              ),
               ),
             ),
           ),
