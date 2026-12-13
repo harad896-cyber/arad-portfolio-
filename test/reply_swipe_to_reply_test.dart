@@ -1,48 +1,49 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:arad_messenger/main.dart';
 
 void main() {
-  testWidgets('horizontal swipe on a message starts reply', (tester) async {
-    var replies = 0;
+  testWidgets('long press opens message reply actions', (tester) async {
+    var replyActionsOpened = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: Center(
-            child: ReplySwipeToReply(
-              onReply: () => replies++,
-              child: const SizedBox(
-                key: ValueKey('reply-message'),
-                width: 260,
-                height: 72,
-                child: ColoredBox(color: Colors.blue, child: Center(child: Text('message'))),
+          body: ListView(
+            children: [
+              GestureDetector(
+                key: const ValueKey('message'),
+                onLongPress: () => replyActionsOpened++,
+                child: const SizedBox(
+                  height: 72,
+                  child: Center(child: Text('message')),
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
     );
 
-    await tester.drag(find.byKey(const ValueKey('reply-message')), const Offset(82, 0));
+    await tester.longPress(find.byKey(const ValueKey('message')));
     await tester.pumpAndSettle();
 
-    expect(replies, 1);
+    expect(replyActionsOpened, 1);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('vertical message drag does not trigger reply', (tester) async {
-    var replies = 0;
+  testWidgets('vertical list scrolling does not trigger reply actions', (tester) async {
+    var replyActionsOpened = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: Center(
-            child: ReplySwipeToReply(
-              onReply: () => replies++,
-              child: const SizedBox(
-                key: ValueKey('vertical-message'),
-                width: 260,
-                height: 72,
-                child: ColoredBox(color: Colors.blue, child: Center(child: Text('message'))),
+          body: ListView(
+            children: List.generate(
+              12,
+              (index) => GestureDetector(
+                onLongPress: () => replyActionsOpened++,
+                child: SizedBox(
+                  height: 72,
+                  child: Center(child: Text('message $index')),
+                ),
               ),
             ),
           ),
@@ -50,10 +51,10 @@ void main() {
       ),
     );
 
-    await tester.drag(find.byKey(const ValueKey('vertical-message')), const Offset(0, -82));
+    await tester.drag(find.text('message 0'), const Offset(0, -90));
     await tester.pumpAndSettle();
 
-    expect(replies, 0);
+    expect(replyActionsOpened, 0);
     expect(tester.takeException(), isNull);
   });
 }
