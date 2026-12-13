@@ -14583,22 +14583,56 @@ class _ChatPageState extends State<ChatPage> {
     if (!_canSendMedia) { showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.'); return; }
     if (sending) return;
     try {
-      final image = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 92,
-        maxWidth: 2200,
-        maxHeight: 2200,
+      final images = await ImagePicker().pickMultiImage(
+        imageQuality: 92, maxWidth: 2200, maxHeight: 2200,
       );
-      if (image == null || !mounted) return;
-      final bytes = await image.readAsBytes();
-      if (bytes.isEmpty) throw Exception('تصویر خالی است');
-      final mime = _mimeType(image.name);
-      await _sendMediaBytes(
-        bytes: bytes,
-        fileName: image.name,
-        mimeType: mime.startsWith('image/') ? mime : 'image/jpeg',
-        messageType: 'image',
+      if (images.isEmpty || !mounted) return;
+      final selected = <XFile>[...images];
+      final shouldSend = await showModalBottomSheet<bool>(
+        context: context, isScrollControlled: true, showDragHandle: true,
+        builder: (sheetContext) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                Expanded(child: Text('${selected.length} تصویر انتخاب شد', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17))),
+                TextButton(onPressed: () => Navigator.pop(sheetContext, false), child: const Text('لغو')),
+              ]),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheetContext).height * .55),
+                child: GridView.builder(
+                  shrinkWrap: true, itemCount: selected.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3, crossAxisSpacing: 7, mainAxisSpacing: 7,
+                  ),
+                  itemBuilder: (_, index) => ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.file(File(selected[index].path), fit: BoxFit.cover),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(width: double.infinity, child: FilledButton.icon(
+                onPressed: () => Navigator.pop(sheetContext, true),
+                icon: const Icon(Icons.send_rounded),
+                label: Text('ارسال ${selected.length} تصویر'),
+              )),
+            ]),
+          ),
+        ),
       );
+      if (shouldSend != true || !mounted) return;
+      for (final image in selected) {
+        if (!mounted) break;
+        final bytes = await image.readAsBytes();
+        if (bytes.isEmpty) continue;
+        final mime = _mimeType(image.name);
+        await _sendMediaBytes(
+          bytes: bytes, fileName: image.name,
+          mimeType: mime.startsWith('image/') ? mime : 'image/jpeg',
+          messageType: 'image',
+        );
+      }
     } catch (error) {
       if (mounted) showMsg(context, 'تصویر ارسال نشد: ${_friendlyError(error.toString())}');
     }
@@ -18352,8 +18386,20 @@ class _ChatPageState extends State<ChatPage> {
                   },
                 ),
               ),
-            if (!recordingVoice && replyToMessage != null)
-              ClipRRect(
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.bottomCenter,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => SlideTransition(
+                  position: Tween<Offset>(begin: const Offset(0, .35), end: Offset.zero).animate(animation),
+                  child: FadeTransition(opacity: animation, child: child),
+                ),
+                child: (!recordingVoice && replyToMessage != null)
+                  ? ClipRRect(key: const ValueKey('reply-preview'),
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 7, sigmaY: 7),
@@ -18383,7 +18429,10 @@ class _ChatPageState extends State<ChatPage> {
                     ),
                   ),
                 ),
+              )
+                  : const SizedBox.shrink(key: ValueKey('no-reply-preview')),
               ),
+            ),
             if (!recordingVoice && _canSendText && !_composerFocus.hasFocus)
               SizedBox(
                 height: 44,
@@ -18754,10 +18803,22 @@ class _ChatPageState extends State<ChatPage> {
                                         _voiceHoldGestureActive = true;
                                         unawaited(_startVoiceRecording());
                                       },
+                                onLongPressMoveUpdate: (details) {
+                                  if (!_voiceHoldGestureActive || !recordingVoice) return;
+                                  final dy = details.localOffsetFromOrigin.dy;
+                                  if (dy < -72 && !voiceLocked) {
+                                    _voiceHoldGestureActive = false;
+                                    setState(() => voiceLocked = true);
+                                    unawaited(HapticFeedback.mediumImpact());
+                                  }
+                                  if (dy > 90 && voiceLocked) {
+                                    unawaited(_finishVoiceRecording(cancel: true));
+                                  }
+                                },
                                 onLongPressEnd: (_) {
                                   if (!_voiceHoldGestureActive) return;
                                   _voiceHoldGestureActive = false;
-                                  if (recordingVoice) unawaited(_finishVoiceRecording());
+                                  if (recordingVoice && !voiceLocked) unawaited(_finishVoiceRecording());
                                 },
                                 onLongPressCancel: () {
                                   if (!_voiceHoldGestureActive) return;
