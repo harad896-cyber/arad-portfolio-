@@ -17,12 +17,12 @@ class ProfileRealtimeSync {
     required void Function(Map<String, dynamic> profile) onUpdate,
   }) {
     final ids = profileIds.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList()..sort();
+    final generation = ++_generation;
     final previous = _channel;
     _channel = null;
     if (previous != null) unawaited(_client.removeChannel(previous));
     if (ids.isEmpty) return;
 
-    final generation = ++_generation;
     var next = _client.channel('$channelName-$generation');
     for (var offset = 0; offset < ids.length; offset += 100) {
       final chunk = ids.skip(offset).take(100).toList(growable: false);
@@ -36,6 +36,7 @@ class ProfileRealtimeSync {
           value: chunk,
         ),
         callback: (payload) {
+          if (generation != _generation) return;
           final raw = payload.newRecord.isNotEmpty ? payload.newRecord : payload.oldRecord;
           if (raw is Map && raw.isNotEmpty) {
             onUpdate(Map<String, dynamic>.from(raw));
