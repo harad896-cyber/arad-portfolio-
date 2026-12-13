@@ -64,6 +64,7 @@ class _ProfilePageState extends State<ProfilePage> {
           state.event == AuthChangeEvent.signedIn ||
           state.event == AuthChangeEvent.tokenRefreshed) {
         _observedProfileUserId = nextUserId;
+        _profileSync.bind(channelName: 'self-profile-$nextUserId', profileIds: [nextUserId], onUpdate: _applyRealtimeProfileUpdate);
         loadProfile();
       }
     });
@@ -73,18 +74,18 @@ class _ProfilePageState extends State<ProfilePage> {
     final uid = supabase.auth.currentUser?.id;
     if (uid == null || row['id']?.toString() != uid || !mounted) return;
     profile = <String, dynamic>{...profile, ...row};
-    name.text = '\${profile['display_name'] ?? profile['full_name'] ?? ''}';
-    username.text = '\${profile['username'] ?? ''}';
-    bio.text = '\${profile['bio'] ?? ''}';
-    profileStatus.text = '\${profile['profile_status'] ?? ''}';
-    statusEmoji.text = '\${profile['status_emoji'] ?? ''}';
-    nameEmoji.text = '\${profile['name_emoji'] ?? ''}';
-    final rawAvatar = '\${profile['avatar_url'] ?? ''}'.trim();
+    name.text = '${profile['display_name'] ?? profile['full_name'] ?? ''}';
+    username.text = '${profile['username'] ?? ''}';
+    bio.text = '${profile['bio'] ?? ''}';
+    profileStatus.text = '${profile['profile_status'] ?? ''}';
+    statusEmoji.text = '${profile['status_emoji'] ?? ''}';
+    nameEmoji.text = '${profile['name_emoji'] ?? ''}';
+    final rawAvatar = '${profile['avatar_url'] ?? ''}'.trim();
     setState(() { if (rawAvatar.isEmpty || rawAvatar.startsWith('emoji:')) avatarImage = null; });
     if (rawAvatar.isNotEmpty && !rawAvatar.startsWith('emoji:')) {
       unawaited(() async {
         final resolved = await _resolveProfileAvatarUrl(rawAvatar, uid);
-        if (!mounted || '\${profile['avatar_url'] ?? ''}'.trim() != rawAvatar) return;
+        if (!mounted || '${profile['avatar_url'] ?? ''}'.trim() != rawAvatar) return;
         setState(() => avatarImage = resolved.isEmpty ? null : NetworkImage(resolved));
       }());
     }
@@ -895,7 +896,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         ? Text(profileAvatarUrl.substring(6), style: const TextStyle(fontSize: 52))
                         : avatarImage == null
                             ? Text(displayInitial.isEmpty ? '?' : displayInitial,
-                                style: TextStyle(fontSize: 46, fontWeight: FontWeight.w900, color: s.onSurfaceVariant))
+                                style: const TextStyle(fontSize: 46, fontWeight: FontWeight.w900, color: Colors.white))
                             : ClipOval(
                                 child: SizedBox(
                                   width: 104,
