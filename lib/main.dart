@@ -10460,66 +10460,195 @@ class SecurityPage extends StatelessWidget {
 }
 
 class CallsPage extends StatefulWidget {
-  CallsPage({super.key});
-  @override State<CallsPage> createState() => _CallsPageState();
+  const CallsPage({super.key});
+
+  @override
+  State<CallsPage> createState() => _CallsPageState();
 }
+
 class _CallsPageState extends State<CallsPage> {
-  bool video = false, muted = false, speaker = true;
+  bool loading = true;
+  String? error;
+  List<Map<String, dynamic>> calls = [];
+  Map<String, Map<String, dynamic>> conversations = {};
+  Map<String, Map<String, dynamic>> profiles = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCalls();
+  }
+
+  Future<void> _loadCalls() async {
+    final userId = supabase.auth.currentUser?.id;
+    if (userId == null) {
+      if (mounted) setState(() { loading = false; error = 'برای دیدن تاریخچه تماس وارد حساب شوید.'; });
+      return;
+    }
+    if (mounted) setState(() { loading = true; error = null; });
+    try {
+      final raw = await supabase
+          .from('call_sessions')
+          .select('id,conversation_id,caller_id,callee_id,call_type,status,created_at,accepted_at,ended_at')
+          .or('caller_id.eq.$userId,callee_id.eq.$userId')
+          .order('created_at', ascending: false)
+          .limit(100)
+          .timeout(const Duration(seconds: 12));
+      final rows = List<Map<String, dynamic>>.from(raw as List);
+      final conversationIds = rows.map((r) => r['conversation_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty).toSet().toList();
+      final peerIds = rows.map((r) {
+        final caller = r['caller_id']?.toString() ?? '';
+        final callee = r['callee_id']?.toString() ?? '';
+        return caller == userId ? callee : caller;
+      }).where((id) => id.isNotEmpty).toSet().toList();
+
+      final reads = await Future.wait<dynamic>([
+        conversationIds.isEmpty
+            ? Future<dynamic>.value(<Map<String, dynamic>>[])
+            : supabase.from('conversations').select('id,title,type').inFilter('id', conversationIds),
+        peerIds.isEmpty
+            ? Future<dynamic>.value(<Map<String, dynamic>>[])
+            : supabase.from('profiles').select('id,display_name,username,avatar_url').inFilter('id', peerIds),
+      ]);
+      final nextConversations = <String, Map<String, dynamic>>{
+        for (final row in List<Map<String, dynamic>>.from(reads[0] as List))
+          row['id'].toString(): row,
+      };
+      final nextProfiles = <String, Map<String, dynamic>>{
+        for (final row in List<Map<String, dynamic>>.from(reads[1] as List))
+          row['id'].toString(): row,
+      };
+      if (!mounted) return;
+      setState(() {
+        calls = rows;
+        conversations = nextConversations;
+        profiles = nextProfiles;
+        loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { loading = false; error = _friendlyError(e.toString()); });
+    }
+  }
+
+  String _callTime(dynamic value) {
+    final date = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
+    if (date == null) return '';
+    final now = DateTime.now();
+    final sameDay = date.year == now.year && date.month == now.month && date.day == now.day;
+    final time = '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+    return sameDay ? time : '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')} • $time';
+  }
+
+  String _duration(Map<String, dynamic> row) {
+    final start = DateTime.tryParse('${row['accepted_at'] ?? ''}');
+    final end = DateTime.tryParse('${row['ended_at'] ?? ''}');
+    if (start == null || end == null || end.isBefore(start)) return '';
+    final d = end.difference(start);
+    if (d.inHours > 0) return '${d.inHours}س ${d.inMinutes.remainder(60)}د';
+    if (d.inMinutes > 0) return '${d.inMinutes}د ${d.inSeconds.remainder(60)}ث';
+    return '${d.inSeconds}ث';
+  }
+
+  String _statusLabel(Map<String, dynamic> row, bool outgoing) {
+    final status = (row['status'] ?? '').toString().toLowerCase();
+    if (status == 'ringing') return outgoing ? 'در حال تماس' : 'تماس ازدست‌رفته';
+    if (status == 'rejected') return outgoing ? 'رد شد' : 'رد کردید';
+    if (status == 'missed' || status == 'no_answer' || (!outgoing && status == 'ended' && row['accepted_at'] == null)) return 'تماس ازدست‌رفته';
+    if (status == 'ended' || status == 'completed') return 'پایان‌یافته';
+    return status.isEmpty ? 'تماس' : status;
+  }
+
+  void _callBack(Map<String, dynamic> row, String title) {
+    final conversationId = row['conversation_id']?.toString() ?? '';
+    if (conversationId.isEmpty) {
+      showMsg(context, 'گفتگوی مربوط به این تماس پیدا نشد.');
+      return;
+    }
+    Navigator.push(context, MaterialPageRoute(
+      builder: (_) => CallSessionPage(
+        conversationId: conversationId,
+        title: title,
+        video: row['call_type']?.toString() == 'video',
+      ),
+    )).then((_) { if (mounted) _loadCalls(); });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final c = Theme.of(context).colorScheme;
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: Text(trUi('تماس‌ها'))),
-      body: Stack(children: [
-        Positioned.fill(child: Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topCenter,end: Alignment.bottomCenter,
-              colors: [c.primary.withValues(alpha:.28), c.surface, c.surface]),
+      appBar: AppBar(
+        title: Text(trUi('تماس‌ها')),
+        actions: [
+          IconButton(
+            tooltip: trUi('تازه‌سازی'),
+            onPressed: loading ? null : _loadCalls,
+            icon: const Icon(Icons.refresh_rounded),
           ),
-        )),
-        Center(child: ClipRRect(
-          borderRadius: BorderRadius.circular(kAppRadius),
-          child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-            child: Container(
-              margin: const EdgeInsets.all(20), padding: const EdgeInsets.all(28),
-              decoration: BoxDecoration(color:c.surface.withValues(alpha:.60),borderRadius:BorderRadius.circular(kAppRadius),border:Border.all(color:c.onSurface.withValues(alpha:.08))),
-              child: Column(mainAxisSize:MainAxisSize.min,children:[
-                CircleAvatar(radius:54,child:Icon(Icons.person_rounded,size:48)),
-                SizedBox(height:16),
-                Text(trUi('تماس صوتی / تصویری'),style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
-                SizedBox(height:8),
-                Text(video ? 'تماس تصویری آماده است' : 'تماس صوتی آماده است',style:TextStyle(color:c.onSurface.withValues(alpha:.65))),
-                SizedBox(height:28),
-                Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-                  _glassCallButton(Icons.mic_off_rounded, muted, () => setState(()=>muted=!muted)),
-                  SizedBox(width:14),
-                  _glassCallButton(video?Icons.videocam_rounded:Icons.call_rounded, false, () => setState(()=>video=!video)),
-                  SizedBox(width:14),
-                  _glassCallButton(Icons.volume_up_rounded, speaker, () => setState(()=>speaker=!speaker)),
-                ]),
-              ]),
-            ),
-          ),
-        )),
-      ]),
-    );
-  }
-  Widget _glassCallButton(IconData icon,bool active,VoidCallback tap) {
-    final c=Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        boxShadow: [BoxShadow(color: c.primary.withValues(alpha: active ? .24 : .10), blurRadius: 18, spreadRadius: 1)],
+        ],
       ),
-      child: Material(
-        color: c.surface.withValues(alpha:.70),
-        shape: CircleBorder(),
-        child: InkWell(
-          onTap: tap,
-          customBorder: CircleBorder(),
-          child: Padding(padding: const EdgeInsets.all(18), child: Icon(icon, color: active ? c.primary : c.onSurface)),
-        ),
-      ),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : error != null
+              ? Center(child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.cloud_off_rounded, size: 46, color: scheme.error),
+                    const SizedBox(height: 12),
+                    Text(error!, textAlign: TextAlign.center),
+                    const SizedBox(height: 14),
+                    FilledButton.icon(onPressed: _loadCalls, icon: const Icon(Icons.refresh_rounded), label: Text(trUi('تلاش دوباره'))),
+                  ]),
+                ))
+              : calls.isEmpty
+                  ? RefreshIndicator(
+                      onRefresh: _loadCalls,
+                      child: ListView(children: [
+                        const SizedBox(height: 150),
+                        Icon(Icons.call_missed_outgoing_rounded, size: 58, color: scheme.onSurfaceVariant),
+                        const SizedBox(height: 14),
+                        Center(child: Text(trUi('هنوز تماسی ثبت نشده است.'))),
+                      ]),
+                    )
+                  : RefreshIndicator(
+                      onRefresh: _loadCalls,
+                      child: ListView.separated(
+                        padding: const EdgeInsets.all(12),
+                        itemCount: calls.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 7),
+                        itemBuilder: (context, index) {
+                          final row = calls[index];
+                          final userId = supabase.auth.currentUser?.id ?? '';
+                          final outgoing = row['caller_id']?.toString() == userId;
+                          final peerId = outgoing ? row['callee_id']?.toString() : row['caller_id']?.toString();
+                          final profile = profiles[peerId ?? ''] ?? <String, dynamic>{};
+                          final conversation = conversations[row['conversation_id']?.toString() ?? ''] ?? <String, dynamic>{};
+                          final title = (profile['display_name'] ?? profile['username'] ?? conversation['title'] ?? 'کاربر').toString();
+                          final isVideo = row['call_type']?.toString() == 'video';
+                          final missed = _statusLabel(row, outgoing) == 'تماس ازدست‌رفته';
+                          final duration = _duration(row);
+                          final status = _statusLabel(row, outgoing);
+                          return Card(
+                            child: ListTile(
+                              contentPadding: const EdgeInsetsDirectional.fromSTEB(12, 7, 8, 7),
+                              leading: avatar({...profile, 'id': peerId ?? row['id'], 'display_name': title}, size: 48),
+                              title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+                              subtitle: Text('${outgoing ? 'تماس خروجی' : 'تماس ورودی'} • $status${duration.isEmpty ? '' : ' • $duration'}\n${_callTime(row['created_at'])}', maxLines: 2, overflow: TextOverflow.ellipsis),
+                              isThreeLine: true,
+                              trailing: IconButton.filledTonal(
+                                tooltip: trUi('تماس دوباره'),
+                                onPressed: () => _callBack(row, title),
+                                icon: Icon(isVideo ? Icons.videocam_rounded : Icons.call_rounded,
+                                  color: missed ? scheme.error : scheme.primary),
+                              ),
+                              onTap: () => _callBack(row, title),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
     );
   }
 }
