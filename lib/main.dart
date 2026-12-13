@@ -14585,6 +14585,12 @@ class _ChatPageState extends State<ChatPage> {
           _pendingVoicePreviewDurationMs = 0;
           _pendingVoicePreviewWaveform = const <double>[];
         });
+      } else if (mounted && !sent) {
+        showMsg(context, 'ویس ارسال نشد؛ پیش‌نمایش حفظ شد تا دوباره تلاش کنید.');
+      }
+    } catch (error) {
+      if (mounted) {
+        showMsg(context, 'ارسال ویس ناموفق بود: ${_friendlyError(error.toString())}');
       }
     } finally {
       if (mounted) setState(() => _voicePreviewSending = false);
