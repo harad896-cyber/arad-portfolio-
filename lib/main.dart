@@ -14106,7 +14106,8 @@ class _ChatPageState extends State<ChatPage> {
       'created_at': item['created_at'],
       'client_message_id': clientId,
       '__pending': true,
-      '__queued': true,
+      '__queued': item['__queued'] == true,
+      '__uploading': item['__uploading'] == true,
       '__media_upload': true,
     };
     final localBytes = item['local_bytes'];
@@ -14303,19 +14304,23 @@ class _ChatPageState extends State<ChatPage> {
       _mediaUploadInProgress = true;
       _mediaUploadLabel = 'در حال بارگذاری ${fileName.isEmpty ? 'پیوست' : fileName}';
     });
+    final uploadItem = <String, dynamic>{
+      'client_message_id': clientId,
+      'file_name': fileName,
+      'mime_type': mimeType,
+      'message_type': messageType,
+      'sender_id': supabase.auth.currentUser?.id,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+      'reply_to': replyToMessage?['id']?.toString(),
+      'duration_ms': durationMs,
+      'file_size': bytes.length,
+      'local_bytes': bytes,
+      '__queued': false,
+      '__uploading': true,
+    };
+    _showPendingMediaMessage(uploadItem);
     try {
-      await _commitUploadedMedia(<String, dynamic>{
-        'client_message_id': clientId,
-        'file_name': fileName,
-        'mime_type': mimeType,
-        'message_type': messageType,
-        'sender_id': supabase.auth.currentUser?.id,
-        'created_at': DateTime.now().toUtc().toIso8601String(),
-        'reply_to': replyToMessage?['id']?.toString(),
-        'duration_ms': durationMs,
-        'file_size': bytes.length,
-        'local_bytes': bytes,
-      });
+      await _commitUploadedMedia(uploadItem);
       if (mounted) {
         await load();
         _restoreComposerFocus();
@@ -14335,7 +14340,15 @@ class _ChatPageState extends State<ChatPage> {
           clientMessageId: clientId,
         );
       } else {
-        if (mounted) showMsg(context, 'ارسال پیوست ناموفق بود: ${_friendlyError(error.toString())}');
+        if (mounted) {
+          final pendingId = 'pending-$clientId';
+          setState(() {
+            attachments.remove(pendingId);
+            messages.removeWhere((row) => '${row['id']}' == pendingId);
+            timelineItems.removeWhere((row) => '${row['id']}' == pendingId);
+          });
+          showMsg(context, 'ارسال پیوست ناموفق بود: ${_friendlyError(error.toString())}');
+        }
       }
     } finally {
       if (mounted) setState(() {
