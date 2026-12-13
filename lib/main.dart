@@ -19364,11 +19364,22 @@ class _ChatVideoAttachmentState extends State<_ChatVideoAttachment> {
     final c = _controller;
     if (_error != null) return Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.video_file_rounded), SizedBox(width: 8), Text(_error!)]);
     if (c == null || !c.value.isInitialized) return SizedBox(width: 250, height: 150, child: Center(child: CircularProgressIndicator()));
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: SizedBox(
-        width: 270,
-        child: AspectRatio(
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: .18),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: SizedBox(
+          width: 280,
+          child: AspectRatio(
           aspectRatio: c.value.aspectRatio,
           child: Stack(
             alignment: Alignment.center,
@@ -19404,6 +19415,8 @@ class _ChatVideoAttachmentState extends State<_ChatVideoAttachment> {
                 child: VideoProgressIndicator(c, allowScrubbing: true, padding: const EdgeInsets.symmetric(vertical: 5)),
               ),
             ],
+          ),
+        ),
           ),
         ),
       ),
