@@ -141,7 +141,7 @@ class _ProfilePageState extends State<ProfilePage> {
         final decoded = jsonDecode(cached);
         if (decoded is Map) {
           profile = Map<String, dynamic>.from(decoded);
-          name.text = '${profile['display_name'] ?? user.userMetadata?['full_name'] ?? ''}';
+          name.text = '${profile['display_name'] ?? profile['full_name'] ?? user.userMetadata?['full_name'] ?? ''}';
           username.text = '${profile['username'] ?? ''}';
           bio.text = '${profile['bio'] ?? ''}';
           profileStatus.text = '${profile['profile_status'] ?? ''}';
@@ -165,7 +165,7 @@ class _ProfilePageState extends State<ProfilePage> {
       // column must not blank the entire account page.
       try {
         row = await supabase.from('profiles')
-            .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at,profile_status,status_emoji,name_emoji')
+            .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at,profile_status,status_emoji,name_emoji')
             .eq('id', user.id).maybeSingle()
             .timeout(const Duration(seconds: 6));
       } catch (schemaError) {
@@ -206,7 +206,7 @@ class _ProfilePageState extends State<ProfilePage> {
         fresh['avatar_url'] = metadataAvatar;
       }
       profile = fresh;
-      name.text = '${profile['display_name'] ?? metadataName}';
+      name.text = '${profile['display_name'] ?? profile['full_name'] ?? metadataName}';
       username.text = '${profile['username'] ?? ''}';
       bio.text = '${profile['bio'] ?? ''}';
       // Keep every editor field in sync with the fresh server profile. Without
@@ -251,7 +251,7 @@ class _ProfilePageState extends State<ProfilePage> {
           profile['avatar_url'] = metadataAvatar;
         }
       }
-      name.text = '${profile['display_name'] ?? metadataName}';
+      name.text = '${profile['display_name'] ?? profile['full_name'] ?? metadataName}';
       username.text = '${profile['username'] ?? ''}';
       bio.text = '${profile['bio'] ?? ''}';
       profileStatus.text = '${profile['profile_status'] ?? ''}';
@@ -321,6 +321,7 @@ class _ProfilePageState extends State<ProfilePage> {
       final data = <String, dynamic>{
         'id': user.id,
         'display_name': display,
+        'full_name': display,
         'username': cleanUsername,
         'bio': bio.text.trim(),
         'profile_status': profileStatus.text.trim(),
@@ -329,7 +330,14 @@ class _ProfilePageState extends State<ProfilePage> {
         'is_online': true,
         'last_seen': DateTime.now().toIso8601String(),
       };
-      await supabase.from('profiles').upsert(data);
+      try {
+        await supabase.from('profiles').upsert(data);
+      } on PostgrestException catch (schemaError) {
+        // Older deployed schemas may not yet include the additive full_name alias.
+        if (!schemaError.message.toLowerCase().contains('full_name')) rethrow;
+        data.remove('full_name');
+        await supabase.from('profiles').upsert(data);
+      }
       profile.addAll(data);
       // Keep the local profile snapshot in sync so the next open is instant and not stale.
       try {
@@ -454,7 +462,7 @@ class _ProfilePageState extends State<ProfilePage> {
       final uid = supabase.auth.currentUser!.id;
       final path = '$uid/avatar.jpg';
       await supabase.storage.from('profile-avatars').uploadBinary(path, bytes, fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
-      final canonicalUrl = supabase.storage.from('profile-avatars').getPublicUrl(path);
+      final canonicalUrl = '${supabase.storage.from('profile-avatars').getPublicUrl(path)}?v=${DateTime.now().millisecondsSinceEpoch}';
       // Store a stable Storage URL in profiles; resolve public/signed URL at read time
       // so private bucket changes and cached signed URLs do not break the profile.
       await supabase.from('profiles').upsert({'id': uid, 'avatar_url': canonicalUrl});
