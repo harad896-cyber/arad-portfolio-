@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../call_session.dart';
 import '../ludo_lobby.dart';
 import '../main.dart';
+import '../polish_widgets.dart';
 import 'profile_realtime_sync.dart';
 
 class PublicUserProfilePage extends StatefulWidget {
