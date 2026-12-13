@@ -11951,6 +11951,7 @@ class _ChatPageState extends State<ChatPage> {
   final List<Map<String, dynamic>> _offlineMediaOutbox = <Map<String, dynamic>>[];
   bool _flushingMediaOutbox = false;
   bool _mediaUploadInProgress = false;
+  double _mediaUploadProgress = 0;
   String _mediaUploadLabel = '';
   bool _voiceHoldGestureActive = false;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
@@ -14218,7 +14219,20 @@ class _ChatPageState extends State<ChatPage> {
       storagePath,
       rawBytes,
       fileOptions: FileOptions(contentType: mime, upsert: true),
+      onProgress: (sentBytes, totalBytes) {
+        final progress = totalBytes != null && totalBytes > 0
+            ? (sentBytes / totalBytes).clamp(0.0, 1.0).toDouble()
+            : 0.0;
+        item['upload_progress'] = progress;
+        if (!mounted) return;
+        setState(() {
+          _mediaUploadProgress = progress;
+          _mediaUploadLabel = 'در حال بارگذاری $fileName — ${(progress * 100).round()}٪';
+        });
+      },
     );
+    item['upload_progress'] = 1.0;
+    if (mounted) setState(() => _mediaUploadProgress = 1.0);
     final saved = await _insertChatMessage(
       body: fileName,
       messageType: (item['message_type'] ?? 'file').toString(),
@@ -14277,6 +14291,7 @@ class _ChatPageState extends State<ChatPage> {
             setState(() {
               sending = true;
               _mediaUploadInProgress = true;
+              _mediaUploadProgress = 0;
               _mediaUploadLabel = 'در حال ارسال ${item['file_name'] ?? 'پیوست'}';
             });
           }
@@ -14288,6 +14303,7 @@ class _ChatPageState extends State<ChatPage> {
           if (mounted) setState(() {
             sending = false;
             _mediaUploadInProgress = false;
+            _mediaUploadProgress = 0;
             _mediaUploadLabel = '';
           });
         }
@@ -14330,6 +14346,7 @@ class _ChatPageState extends State<ChatPage> {
     if (mounted) setState(() {
       sending = true;
       _mediaUploadInProgress = true;
+      _mediaUploadProgress = 0;
       _mediaUploadLabel = 'در حال بارگذاری ${fileName.isEmpty ? 'پیوست' : fileName}';
     });
     final uploadItem = <String, dynamic>{
@@ -14386,6 +14403,7 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) setState(() {
         sending = false;
         _mediaUploadInProgress = false;
+        _mediaUploadProgress = 0;
         _mediaUploadLabel = '';
       });
     }
@@ -19361,7 +19379,7 @@ class _ChatPageState extends State<ChatPage> {
                                 },
                                 child: IconButton(
                                   style: IconButton.styleFrom(
-                                    backgroundColor: scheme.primary,
+                                    backgroundColor: recordingVoice ? scheme.error : scheme.primary,
                                     foregroundColor: Colors.white,
                                     shape: const CircleBorder(),
                                     minimumSize: const Size(48, 48),
@@ -19390,14 +19408,34 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                           if (_mediaUploadInProgress)
                             Positioned(
-                              left: 14,
-                              right: 14,
+                              left: 10,
+                              right: 10,
                               bottom: 0,
-                              child: Tooltip(
-                                message: _mediaUploadLabel,
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(3),
-                                  child: const LinearProgressIndicator(minHeight: 2),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: scheme.surface.withValues(alpha: .96),
+                                  borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+                                  border: Border.all(color: scheme.primary.withValues(alpha: .18)),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Row(children: [
+                                      Icon(Icons.cloud_upload_rounded, size: 16, color: scheme.primary),
+                                      const SizedBox(width: 7),
+                                      Expanded(child: Text(_mediaUploadLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: scheme.onSurface))),
+                                      Text('${(_mediaUploadProgress * 100).round()}٪',
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: scheme.primary)),
+                                    ]),
+                                    const SizedBox(height: 6),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: LinearProgressIndicator(value: _mediaUploadProgress, minHeight: 4),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
