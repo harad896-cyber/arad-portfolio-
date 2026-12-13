@@ -19,6 +19,7 @@ import 'chat_core/phone_number_validation.dart';
 
 import 'package:app_links/app_links.dart';
 import 'package:cross_file/cross_file.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -4808,39 +4809,53 @@ Widget avatar(Map<String, dynamic> profile, {double size = 44}) {
         : Text(initial, style: TextStyle(fontSize: size * .48, fontWeight: FontWeight.w900, color: Colors.white)),
   );
   if (url.isEmpty || isCharacter) return fallback;
-  return ClipOval(
-    child: SizedBox(
+
+  Widget cachedAvatar(
+    String imageUrl, {
+    required Widget Function(BuildContext, String, Object) onError,
+  }) {
+    return SizedBox(
       width: size,
       height: size,
-      child: Image.network(
-        url,
-        width: size,
-        height: size,
-        // Decode tiny avatars at their display size instead of allocating a
-        // full-resolution bitmap for every row in the conversation list.
-        cacheWidth: (size * 2).round(),
-        cacheHeight: (size * 2).round(),
-        filterQuality: FilterQuality.low,
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
-            frame != null || wasSynchronouslyLoaded ? child : fallback,
-        errorBuilder: (context, error, stackTrace) {
-          if (fallbackUrl.isNotEmpty && fallbackUrl != url) {
-            return Image.network(
-              fallbackUrl,
-              width: size,
-              height: size,
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-              errorBuilder: (context, retryError, retryStack) =>
-                  _signedAvatarFallback(profile, size, fallback),
-            );
-          }
-          return _signedAvatarFallback(profile, size, fallback);
-        },
+      child: ClipOval(
+        child: CachedNetworkImage(
+          imageUrl: imageUrl,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          memCacheWidth: (size * 2).round(),
+          memCacheHeight: (size * 2).round(),
+          maxWidthDiskCache: (size * 3).round(),
+          maxHeightDiskCache: (size * 3).round(),
+          fadeInDuration: const Duration(milliseconds: 140),
+          fadeOutDuration: const Duration(milliseconds: 80),
+          useOldImageOnUrlChange: true,
+          placeholder: (_, __) => fallback,
+          errorWidget: onError,
+          imageBuilder: (context, imageProvider) => Image(
+            image: imageProvider,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.low,
+            gaplessPlayback: true,
+          ),
+        ),
       ),
-    ),
+    );
+  }
+
+  return cachedAvatar(
+    url,
+    onError: (context, failedUrl, error) {
+      if (fallbackUrl.isNotEmpty && fallbackUrl != url) {
+        return cachedAvatar(
+          fallbackUrl,
+          onError: (_, __, ___) => _signedAvatarFallback(profile, size, fallback),
+        );
+      }
+      return _signedAvatarFallback(profile, size, fallback);
+    },
   );
 }
 
@@ -4858,13 +4873,28 @@ Widget _signedAvatarFallback(
     builder: (context, snapshot) {
       final signedUrl = snapshot.data;
       if (signedUrl == null || signedUrl.isEmpty) return fallback;
-      return Image.network(
-        signedUrl,
+      return SizedBox(
         width: size,
         height: size,
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-        errorBuilder: (context, error, stackTrace) => fallback,
+        child: ClipOval(
+          child: CachedNetworkImage(
+            imageUrl: signedUrl,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            memCacheWidth: (size * 2).round(),
+            memCacheHeight: (size * 2).round(),
+            placeholder: (_, __) => fallback,
+            errorWidget: (_, __, ___) => fallback,
+            imageBuilder: (context, imageProvider) => Image(
+              image: imageProvider,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+            ),
+          ),
+        ),
       );
     },
   );
@@ -11727,6 +11757,104 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
   }
 }
 
+class _SwipeToReply extends StatefulWidget {
+  final Widget child;
+  final bool enabled;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onDoubleTap;
+  final VoidCallback? onReply;
+
+  const _SwipeToReply({
+    required this.child,
+    this.enabled = true,
+    this.onTap,
+    this.onLongPress,
+    this.onDoubleTap,
+    this.onReply,
+  });
+
+  @override
+  State<_SwipeToReply> createState() => _SwipeToReplyState();
+}
+
+class _SwipeToReplyState extends State<_SwipeToReply> {
+  static const double _replyThreshold = 54;
+  static const double _maxDrag = 76;
+  double _dragOffset = 0;
+
+  void _finishDrag() {
+    final shouldReply = widget.enabled && _dragOffset >= _replyThreshold;
+    setState(() => _dragOffset = 0);
+    if (shouldReply) {
+      HapticFeedback.selectionClick();
+      widget.onReply?.call();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (_dragOffset / _replyThreshold).clamp(0.0, 1.0);
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
+      onDoubleTap: widget.onDoubleTap,
+      onHorizontalDragUpdate: !widget.enabled
+          ? null
+          : (details) {
+              final next = (_dragOffset + details.delta.dx)
+                  .clamp(0.0, _maxDrag)
+                  .toDouble();
+              if ((next - _dragOffset).abs() > .1) {
+                setState(() => _dragOffset = next);
+              }
+            },
+      onHorizontalDragEnd: !widget.enabled ? null : (_) => _finishDrag(),
+      onHorizontalDragCancel: !widget.enabled
+          ? null
+          : () => setState(() => _dragOffset = 0),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 8),
+                child: Opacity(
+                  opacity: progress,
+                  child: Transform.scale(
+                    scale: .82 + progress * .18,
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primaryContainer
+                            .withValues(alpha: .82),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.reply_rounded,
+                        size: 19,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Transform.translate(
+            offset: Offset(_dragOffset, 0),
+            child: widget.child,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _KeyboardInsetPadding extends StatefulWidget {
   final Widget child;
   final ValueChanged<double> onChanged;
@@ -11751,13 +11879,7 @@ class _KeyboardInsetPaddingState extends State<_KeyboardInsetPadding> {
 
   @override
   Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    return AnimatedPadding(
-      duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
-      padding: EdgeInsets.only(bottom: _bottomInset),
-      child: widget.child,
-    );
+    return widget.child;
   }
 }
 
@@ -12048,6 +12170,7 @@ class _ChatPageState extends State<ChatPage> {
   double _lastKeyboardInset = 0;
   bool _showJumpToLatest = false;
   bool _keepLatestVisibleOnKeyboard = false;
+  double? _replyScrollOffsetBeforeKeyboard;
   final Set<String> _locallyHiddenMessageIds = <String>{};
   bool _localHiddenIdsLoaded = false;
   final List<Map<String, dynamic>> _offlineOutbox = <Map<String, dynamic>>[];
@@ -12598,13 +12721,16 @@ class _ChatPageState extends State<ChatPage> {
     final keyboardJustOpened = _lastKeyboardInset <= 0 && keyboardInset > 0;
     if (keyboardJustOpened && _messagesScroll.hasClients) {
       final position = _messagesScroll.position;
-      _keepLatestVisibleOnKeyboard = position.maxScrollExtent - position.pixels < 110;
+      _keepLatestVisibleOnKeyboard = _replyScrollOffsetBeforeKeyboard == null &&
+          position.maxScrollExtent - position.pixels < 110;
     }
     _lastKeyboardInset = keyboardInset;
     if (keyboardInset <= 0) {
       _keyboardScrollTimer?.cancel();
       _keepLatestVisibleOnKeyboard = false;
-    } else if (_keepLatestVisibleOnKeyboard) {
+      _replyScrollOffsetBeforeKeyboard = null;
+    } else if (_keepLatestVisibleOnKeyboard ||
+        _replyScrollOffsetBeforeKeyboard != null) {
       _scheduleKeyboardScroll();
     }
   }
@@ -12622,11 +12748,15 @@ class _ChatPageState extends State<ChatPage> {
       if (!mounted || !_composerFocus.hasFocus || !_messagesScroll.hasClients) return;
       final position = _messagesScroll.position;
       if (!position.hasContentDimensions) return;
-      final target = position.maxScrollExtent;
+      final preservedOffset = _replyScrollOffsetBeforeKeyboard;
+      final target = preservedOffset == null
+          ? position.maxScrollExtent
+          : preservedOffset.clamp(0.0, position.maxScrollExtent).toDouble();
+      _replyScrollOffsetBeforeKeyboard = null;
       if ((position.pixels - target).abs() < 2) return;
       _messagesScroll.animateTo(
         target,
-        duration: const Duration(milliseconds: 120),
+        duration: const Duration(milliseconds: 150),
         curve: Curves.easeOutCubic,
       );
     });
@@ -15437,11 +15567,22 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     if (!mounted) return;
+    double? preservedOffset;
+    if (_messagesScroll.hasClients) {
+      final position = _messagesScroll.position;
+      final nearLatest = position.maxScrollExtent - position.pixels < 110;
+      if (!nearLatest) preservedOffset = position.pixels;
+    }
+    _replyScrollOffsetBeforeKeyboard = preservedOffset;
     setState(() => replyToMessage = Map<String, dynamic>.from(message));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _composerFocus.requestFocus();
-      _scrollToLatestForKeyboard();
+      // If the keyboard is already open, run the same one-shot offset policy.
+      if (_lastKeyboardInset > 0 &&
+          (_replyScrollOffsetBeforeKeyboard != null || _keepLatestVisibleOnKeyboard)) {
+        _scheduleKeyboardScroll();
+      }
     });
   }
 
@@ -16170,12 +16311,31 @@ class _ChatPageState extends State<ChatPage> {
       showDragHandle: false,
       builder: (sheetContext) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        child: Material(
-          color: scheme.surfaceContainerHigh,
-          elevation: 12,
+        child: ClipRRect(
           borderRadius: BorderRadius.circular(26),
-          clipBehavior: Clip.antiAlias,
-          child: _messageActionsContent(sheetContext, message),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            child: Container(
+              decoration: BoxDecoration(
+                color: scheme.surface.withValues(alpha: .78),
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(
+                  color: scheme.outlineVariant.withValues(alpha: .48),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: .18),
+                    blurRadius: 24,
+                    offset: const Offset(0, -5),
+                  ),
+                ],
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: _messageActionsContent(sheetContext, message),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -17151,17 +17311,19 @@ class _ChatPageState extends State<ChatPage> {
 
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
+      child: _SwipeToReply(
+          enabled: !isDeletionNotice,
+          onTap: isDeletionNotice || !_canReactInConversation
+              ? null
+              : () => _showReactionPicker(m),
           onLongPress: isDeletionNotice ? null : () {
             HapticFeedback.mediumImpact();
             showMessageActions(m);
           },
-          // Reply is available from the long-press message actions. Removing
-          // this horizontal recognizer prevents conflicts with timeline scrolling.
           onDoubleTap: isDeletionNotice || !_canReactInConversation
               ? null
               : () => reactTo(m, '❤️'),
+          onReply: () => setReply(m),
           child: Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -18478,10 +18640,10 @@ class _ChatPageState extends State<ChatPage> {
           onSendPost: _focusPostComposer,
         );
     return Scaffold(
-      // The chat body manages IME space explicitly below. This prevents
-      // Flutter's Scaffold resize and our keyboard animation from fighting
-      // each other, which was causing the last bubble to sit under the IME.
-      resizeToAvoidBottomInset: false,
+      // Let Scaffold resize the viewport with the platform IME. The inset
+      // observer below only preserves the reader's scroll anchor; it does not
+      // add a second keyboard-height padding.
+      resizeToAvoidBottomInset: true,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: GapResanChatTheme.headerSurface(scheme, dark, glass: appTheme.studioGlass),
@@ -18941,11 +19103,7 @@ class _ChatPageState extends State<ChatPage> {
                     final avatar = '${profile['avatar_url'] ?? ''}'.trim();
                     return ListTile(
                       dense: true,
-                      leading: CircleAvatar(
-                        radius: 17,
-                        backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null,
-                        child: avatar.isEmpty ? Icon(Icons.person_outline_rounded, size: 18) : null,
-                      ),
+                      leading: avatar(profile, size: 34),
                       title: Text('${profile['display_name'] ?? profile['username'] ?? 'کاربر'}', maxLines: 1, overflow: TextOverflow.ellipsis),
                       subtitle: Text('@${profile['username']}', maxLines: 1, overflow: TextOverflow.ellipsis),
                       onTap: () => _insertMention(profile),
@@ -18954,7 +19112,7 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
             AnimatedSize(
-              duration: const Duration(milliseconds: 220),
+              duration: const Duration(milliseconds: 300),
               curve: Curves.easeOutCubic,
               alignment: Alignment.bottomCenter,
               child: AnimatedSwitcher(
