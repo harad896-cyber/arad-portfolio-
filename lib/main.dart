@@ -11908,16 +11908,18 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
     final progress = (_dragOffset / _replyThreshold).clamp(0.0, 1.0);
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onTap: widget.onTap,
-      onLongPress: widget.onLongPress,
-      onDoubleTap: widget.onDoubleTap,
+      // Keep this outer recognizer dedicated to horizontal dragging. Tap and
+      // long-press live on the actual bubble below, so nested media/link
+      // controls do not steal the whole bubble's gesture arena.
       onHorizontalDragStart: !widget.enabled
           ? null
           : (_) => setState(() => _dragging = true),
       onHorizontalDragUpdate: !widget.enabled
           ? null
           : (details) {
-              final next = (_dragOffset + details.delta.dx)
+              final rtl = Directionality.of(context) == TextDirection.rtl;
+              final logicalDelta = rtl ? details.delta.dx : -details.delta.dx;
+              final next = (_dragOffset + logicalDelta)
                   .clamp(0.0, _maxDrag)
                   .toDouble();
               if ((next - _dragOffset).abs() > .1) {
@@ -11936,9 +11938,10 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
         children: [
           Positioned.fill(
             child: Align(
-              alignment: Directionality.of(context) == TextDirection.rtl
-                  ? Alignment.centerRight
-                  : Alignment.centerLeft,
+              // Reveal the reply affordance on the side exposed by the swipe.
+            alignment: Directionality.of(context) == TextDirection.rtl
+                  ? Alignment.centerLeft
+                  : Alignment.centerRight,
               child: Padding(
                 padding: const EdgeInsetsDirectional.only(start: 8),
                 child: Opacity(
@@ -11969,8 +11972,19 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
                 ? Duration.zero
                 : const Duration(milliseconds: 190),
             curve: Curves.easeOutCubic,
-            transform: Matrix4.translationValues(_dragOffset, 0, 0),
-            child: widget.child,
+            transform: Matrix4.translationValues(
+              _dragOffset *
+                  (Directionality.of(context) == TextDirection.rtl ? 1 : -1),
+              0,
+              0,
+            ),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onTap,
+              onLongPress: widget.onLongPress,
+              onDoubleTap: widget.onDoubleTap,
+              child: widget.child,
+            ),
           ),
         ],
       ),
