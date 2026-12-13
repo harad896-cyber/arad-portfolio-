@@ -12789,9 +12789,15 @@ class _ChatPageState extends State<ChatPage> {
     if ((keyboardInset - _lastKeyboardInset).abs() <= 1) return;
     final keyboardJustOpened = _lastKeyboardInset <= 0 && keyboardInset > 0;
     if (keyboardJustOpened) {
-      // The chat should behave like Telegram/WhatsApp: once the composer
-      // receives focus, keep the latest message directly above it.
-      _keepLatestVisibleOnKeyboard = true;
+      // Preserve an older reading position. Only auto-follow when the reader
+      // was already close to the latest message, or explicitly chose Reply.
+      var wasNearLatest = false;
+      if (_messagesScroll.hasClients) {
+        final position = _messagesScroll.position;
+        wasNearLatest = position.hasContentDimensions &&
+            position.maxScrollExtent - position.pixels <= 180;
+      }
+      _keepLatestVisibleOnKeyboard = replyToMessage != null || wasNearLatest;
       _replyScrollOffsetBeforeKeyboard = null;
     }
     _lastKeyboardInset = keyboardInset;
@@ -12799,27 +12805,54 @@ class _ChatPageState extends State<ChatPage> {
       _keyboardScrollTimer?.cancel();
       _keepLatestVisibleOnKeyboard = false;
       _replyScrollOffsetBeforeKeyboard = null;
-    } else if (_composerFocus.hasFocus) {
+    } else if (_composerFocus.hasFocus && _keepLatestVisibleOnKeyboard) {
+      // Track the changing viewport on every IME frame, then perform a final
+      // smooth correction after the keyboard animation settles.
+      _scrollLatestAfterKeyboardLayout();
       _scheduleKeyboardScroll();
     }
   }
 
+  void _scrollLatestAfterKeyboardLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_composerFocus.hasFocus ||
+          !_keepLatestVisibleOnKeyboard ||
+          _lastKeyboardInset <= 0 ||
+          !_messagesScroll.hasClients) return;
+      final position = _messagesScroll.position;
+      if (!position.hasContentDimensions) return;
+      final target = position.maxScrollExtent;
+      if ((position.pixels - target).abs() > 1) {
+        // Keep the final message anchored while Scaffold animates its height.
+        _messagesScroll.jumpTo(target);
+      }
+    });
+  }
+
   void _scheduleKeyboardScroll() {
-    if (_lastKeyboardInset <= 0 || !_composerFocus.hasFocus) return;
-    // Wait for the platform IME animation and Scaffold's resized viewport.
-    // Then read maxScrollExtent after layout, not from a stale frame.
+    if (_lastKeyboardInset <= 0 ||
+        !_composerFocus.hasFocus ||
+        !_keepLatestVisibleOnKeyboard) return;
     _keyboardScrollTimer?.cancel();
-    _keyboardScrollTimer = Timer(const Duration(milliseconds: 320), () {
-      if (!mounted || !_composerFocus.hasFocus) return;
+    // Debounce the final correction until the IME has stopped changing size.
+    _keyboardScrollTimer = Timer(const Duration(milliseconds: 110), () {
+      if (!mounted ||
+          !_composerFocus.hasFocus ||
+          !_keepLatestVisibleOnKeyboard ||
+          _lastKeyboardInset <= 0) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_composerFocus.hasFocus || !_messagesScroll.hasClients) return;
+        if (!mounted ||
+            !_composerFocus.hasFocus ||
+            !_keepLatestVisibleOnKeyboard ||
+            !_messagesScroll.hasClients) return;
         final position = _messagesScroll.position;
         if (!position.hasContentDimensions) return;
         final target = position.maxScrollExtent;
         if ((position.pixels - target).abs() < 2) return;
         _messagesScroll.animateTo(
           target,
-          duration: const Duration(milliseconds: 220),
+          duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
         );
       });
@@ -15639,11 +15672,11 @@ class _ChatPageState extends State<ChatPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _composerFocus.requestFocus();
-      // If the keyboard is already open, run the same one-shot offset policy.
-      if (_lastKeyboardInset > 0 &&
-          (_replyScrollOffsetBeforeKeyboard != null || _keepLatestVisibleOnKeyboard)) {
-        _scheduleKeyboardScroll();
-      }
+      // Reply is an explicit request to move to the conversation's latest end,
+      // including when the keyboard was already open before the tap.
+      _keepLatestVisibleOnKeyboard = true;
+      _scrollLatestAfterKeyboardLayout();
+      if (_lastKeyboardInset > 0) _scheduleKeyboardScroll();
     });
   }
 
@@ -19193,12 +19226,14 @@ class _ChatPageState extends State<ChatPage> {
                   ? ClipRRect(key: const ValueKey('reply-preview'),
                 borderRadius: BorderRadius.circular(16),
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
                     decoration: BoxDecoration(
-                      color: scheme.surface.withValues(alpha: .78),
+                      color: dark
+                          ? Colors.black.withValues(alpha: .42)
+                          : scheme.surface.withValues(alpha: .58),
                       border: Border(top: BorderSide(color: scheme.onSurface.withValues(alpha: .08))),
                     ),
                     child: Row(
@@ -19454,8 +19489,8 @@ class _ChatPageState extends State<ChatPage> {
                   borderRadius: BorderRadius.circular(22),
                   child: BackdropFilter(
                     filter: ImageFilter.blur(
-                      sigmaX: (2 + appTheme.studioGlass * 10).clamp(2, 12),
-                      sigmaY: (2 + appTheme.studioGlass * 10).clamp(2, 12),
+                      sigmaX: 18,
+                      sigmaY: 18,
                     ),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
@@ -19464,9 +19499,13 @@ class _ChatPageState extends State<ChatPage> {
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: [
-                            GapResanChatTheme.composerSurface(scheme, dark, glass: appTheme.studioGlass),
-                            scheme.primary.withValues(alpha: dark ? .12 : .07),
-                            GapResanChatTheme.composerSurface(scheme, dark, glass: appTheme.studioGlass).withValues(alpha: dark ? .90 : .96),
+                            dark
+                                ? Colors.black.withValues(alpha: .40)
+                                : scheme.surface.withValues(alpha: .58),
+                            scheme.primary.withValues(alpha: dark ? .10 : .08),
+                            dark
+                                ? Colors.black.withValues(alpha: .48)
+                                : scheme.surface.withValues(alpha: .66),
                           ],
                         ),
                         borderRadius: BorderRadius.circular(22),
