@@ -9454,6 +9454,16 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
               Expanded(child: _profileAction(context, Icons.videocam_rounded, 'تماس تصویری', busy ? null : () => _startCall(video: true))),
             ],
           ]),
+          if (!isSelf) ...[
+            SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              onPressed: busy ? null : _toggleBlock,
+              icon: Icon(isBlocked ? Icons.lock_open_rounded : Icons.block_rounded,
+                  color: Theme.of(context).colorScheme.error),
+              label: Text(isBlocked ? 'رفع مسدودی کاربر' : 'مسدود کردن کاربر',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            )),
+          ],
           if (!isSelf && !isBlocked) ...[
             SizedBox(height: 10),
             SizedBox(width: double.infinity, child: OutlinedButton.icon(
@@ -13893,7 +13903,8 @@ class _ChatPageState extends State<ChatPage> {
                 ...profiles,
                 profileId: <String, dynamic>{...profiles[profileId]!, ...row},
               };
-              _groupOnlineCount = profiles.values.where((person) => person['is_online'] == true).length;
+              _groupOnlineCount = _conversationMemberRoles.keys
+                  .where((memberId) => profiles[memberId]?['is_online'] == true).length;
             });
           },
         );
