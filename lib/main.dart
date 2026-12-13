@@ -14106,7 +14106,7 @@ class _ChatPageState extends State<ChatPage> {
       'created_at': item['created_at'],
       'client_message_id': clientId,
       '__pending': true,
-      '__queued': item['__queued'] == true,
+      '__queued': item['__uploading'] == true ? false : item['__queued'] != false,
       '__uploading': item['__uploading'] == true,
       '__media_upload': true,
     };
@@ -14867,7 +14867,7 @@ class _ChatPageState extends State<ChatPage> {
                                       final bytes = await image.readAsBytes();
                                       if (bytes.isEmpty) continue;
                                       final mime = _mimeType(image.name);
-                                      await _sendMediaBytes(
+                                      final sent = await _sendMediaBytes(
                                         bytes: bytes,
                                         fileName: image.name,
                                         mimeType: mime.startsWith('image/')
@@ -14875,6 +14875,9 @@ class _ChatPageState extends State<ChatPage> {
                                             : 'image/jpeg',
                                         messageType: 'image',
                                       );
+                                      if (!sent) {
+                                        throw StateError('ارسال این تصویر انجام نشد؛ لطفاً دوباره تلاش کنید.');
+                                      }
                                       if (!sheetContext.mounted) return;
                                       setSheetState(() => completedCount = index + 1);
                                     }
