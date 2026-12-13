@@ -4074,7 +4074,6 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
                           final unread = int.tryParse('${row['unread_count'] ?? 0}') ?? 0;
                           final peer = row['_peer'] is Map ? Map<String, dynamic>.from(row['_peer'] as Map) : <String, dynamic>{};
                           final avatarUrl = (type == 'direct' ? peer['avatar_url'] : row['avatar_url'])?.toString() ?? '';
-                          final icon = type == 'group' ? Icons.groups_rounded : type == 'channel' ? Icons.campaign_rounded : Icons.person_rounded;
                           return Card(
                             clipBehavior: Clip.antiAlias,
                             child: ListTile(
