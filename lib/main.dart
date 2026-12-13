@@ -10957,6 +10957,13 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         SizedBox(height:4),Text(trUi('${members.length} عضو'),style:TextStyle(color:scheme.onSurfaceVariant)),
         SizedBox(height:12),
         Wrap(alignment:WrapAlignment.center,spacing:8,runSpacing:8,children:[
+          OutlinedButton.icon(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => SharedMediaPage(conversationId: widget.conversationId),
+            )),
+            icon: const Icon(Icons.perm_media_outlined, size: 18),
+            label: Text(trUi('رسانه، صداها و لینک‌ها')),
+          ),
           if(canAddMembers) FilledButton.icon(
             onPressed:saving?null:_addMembers,
             icon:Icon(Icons.person_add_alt_1_rounded,size:18),
