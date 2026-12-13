@@ -6907,18 +6907,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       }();
 
-      // Peer membership is independent of previews and unread counters.
-      // Fetch it in the same round-trip window instead of waiting for both RPCs.
+      // Resolve direct-chat peers through a membership-checked SECURITY DEFINER RPC.
+      // Direct membership rows are not necessarily visible to clients under RLS.
       final memberFuture = () async {
         try {
-          final response = await supabase
-              .from('conversation_members')
-              .select('conversation_id,user_id')
-              .inFilter('conversation_id', visibleIds)
-              .timeout(const Duration(seconds: 8));
+          final response = await supabase.rpc(
+            'get_home_chat_peers',
+            params: {'p_conversation_ids': visibleIds},
+          ).timeout(const Duration(seconds: 8));
           return List<Map<String, dynamic>>.from(response as List);
         } catch (memberError) {
-          debugPrint('Peer membership lookup failed; keeping chat list: $memberError');
+          debugPrint('Secure direct-chat peer lookup failed: $memberError');
           return <Map<String, dynamic>>[];
         }
       }();
@@ -6973,32 +6972,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       }
 
-      // 4) Peer names are optional too. If membership/profile hydration fails,
-      // keep each chat visible using the conversation's own title as fallback.
-      final peerByConversation = <String, String>{};
-      for (final row in rpcResults[2] as List<Map<String, dynamic>>) {
-        final conversationId = row['conversation_id']?.toString() ?? '';
-        final memberId = row['user_id']?.toString() ?? '';
-        if (conversationId.isNotEmpty && memberId.isNotEmpty && memberId != uid) {
-          peerByConversation.putIfAbsent(conversationId, () => memberId);
-        }
-      }
-      final peerIds = peerByConversation.values.toSet().toList();
-      final profilesById = <String, Map<String, dynamic>>{};
-      if (peerIds.isNotEmpty) {
-        try {
-          final profileResponse = await supabase
-              .from('profiles')
-              .select('id,username,display_name,full_name,avatar_url,bio,is_online')
-              .inFilter('id', peerIds)
-              .timeout(const Duration(seconds: 8));
-          for (final row in List<Map<String, dynamic>>.from(profileResponse as List)) {
-            profilesById[row['id'].toString()] = row;
-          }
-        } catch (profileError) {
-          // The chat list itself should remain usable even if profile fields
-          // are restricted by RLS.
-          debugPrint('Chat list peer profiles unavailable: $profileError');
+      // 4) The secure RPC already returns only the other participant's
+      // minimal public profile for direct chats. Group/channel titles stay
+      // sourced exclusively from the conversations row.
+      final profilesByConversation = <String, Map<String, dynamic>>{};
+      for (final profile in rpcResults[2] as List<Map<String, dynamic>>) {
+        final conversationId = profile['conversation_id']?.toString() ?? '';
+        if (conversationId.isNotEmpty) {
+          profilesByConversation[conversationId] = profile;
         }
       }
 
@@ -7006,16 +6987,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       for (final id in visibleIds) {
         final row = conversationsById[id]!;
         final type = (row['type'] ?? 'direct').toString();
-        final peerId = peerByConversation[id];
-        final peer = peerId == null ? null : profilesById[peerId];
+        final peer = type == 'direct' ? profilesByConversation[id] : null;
         final last = latestByConversation[id];
         final fallbackTitle = type == 'group'
             ? 'گروه'
             : type == 'channel'
                 ? 'کانال'
-                : 'گفتگوی شخصی';
+                : '';
         final rawTitle = (type == 'direct'
-                ? (peer?['display_name'] ?? peer?['full_name'] ?? peer?['username'] ?? row['title'] ?? fallbackTitle)
+                ? (peer?['display_name'] ?? peer?['full_name'] ?? peer?['username'] ?? row['title'] ?? '')
                 : (row['title'] ?? row['username'] ?? fallbackTitle))
             .toString().trim();
         final preview = last == null
@@ -7027,8 +7007,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ...row,
           'id': id,
           'type': type,
-          'title': rawTitle.isEmpty ? fallbackTitle : rawTitle,
-          'avatar_url': row['avatar_url'] ?? peer?['avatar_url'],
+          'title': rawTitle.isNotEmpty ? rawTitle : (type == 'direct' ? (row['title'] ?? '') : fallbackTitle),
+          'avatar_url': type == 'direct'
+              ? (peer?['avatar_url'] ?? row['avatar_url'])
+              : row['avatar_url'],
           '_peer': peer ?? <String, dynamic>{},
           '_last': last,
           '_preview': preview,
