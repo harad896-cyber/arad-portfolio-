@@ -19030,16 +19030,37 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
               ),
-            if (!recordingVoice && _pendingVoicePreviewBytes != null)
-              VoiceRecordingPreview(
-                key: const ValueKey('voice-recording-preview'),
-                bytes: _pendingVoicePreviewBytes!,
-                durationMs: _pendingVoicePreviewDurationMs,
-                waveform: _pendingVoicePreviewWaveform,
-                mimeType: kIsWeb ? 'audio/webm' : 'audio/mp4',
-                busy: sending || _voicePreviewSending,
-                onDelete: _discardPendingVoicePreview,
-                onSend: _sendPendingVoicePreview,
+            if (!recordingVoice)
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.bottomCenter,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, .28),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: FadeTransition(opacity: animation, child: child),
+                  ),
+                  child: _pendingVoicePreviewBytes != null
+                      ? VoiceRecordingPreview(
+                          key: const ValueKey('voice-recording-preview'),
+                          bytes: _pendingVoicePreviewBytes!,
+                          durationMs: _pendingVoicePreviewDurationMs,
+                          waveform: _pendingVoicePreviewWaveform,
+                          mimeType: kIsWeb ? 'audio/webm' : 'audio/mp4',
+                          busy: sending || _voicePreviewSending,
+                          onDelete: _discardPendingVoicePreview,
+                          onSend: _sendPendingVoicePreview,
+                        )
+                      : const SizedBox.shrink(
+                          key: ValueKey('no-voice-recording-preview'),
+                        ),
+                ),
               ),
             if (!recordingVoice && _pendingVoicePreviewBytes == null && _canPostToConversation)
               SafeArea(
