@@ -11939,6 +11939,7 @@ class _ChatPageState extends State<ChatPage> {
   List<double> voiceWaveform = [];
   Uint8List? _pendingVoicePreviewBytes;
   int _pendingVoicePreviewDurationMs = 0;
+  bool _voicePreviewSending = false;
   List<double> _pendingVoicePreviewWaveform = const <double>[];
   StreamSubscription<Amplitude>? _voiceAmplitudeSub;
   Timer? _keyboardScrollTimer;
@@ -14477,7 +14478,7 @@ class _ChatPageState extends State<ChatPage> {
     final durationMs = _pendingVoicePreviewDurationMs;
     final voiceMime = kIsWeb ? 'audio/webm' : 'audio/mp4';
     final voiceExtension = kIsWeb ? 'webm' : 'm4a';
-    setState(() => sending = true);
+    setState(() => _voicePreviewSending = true);
     try {
       await _sendMediaBytes(
         bytes: bytes,
@@ -14494,7 +14495,7 @@ class _ChatPageState extends State<ChatPage> {
         });
       }
     } finally {
-      if (mounted) setState(() => sending = false);
+      if (mounted) setState(() => _voicePreviewSending = false);
     }
   }
 
@@ -18614,7 +18615,7 @@ class _ChatPageState extends State<ChatPage> {
                 durationMs: _pendingVoicePreviewDurationMs,
                 waveform: _pendingVoicePreviewWaveform,
                 mimeType: kIsWeb ? 'audio/webm' : 'audio/mp4',
-                busy: sending,
+                busy: sending || _voicePreviewSending,
                 onDelete: _discardPendingVoicePreview,
                 onSend: _sendPendingVoicePreview,
               ),
