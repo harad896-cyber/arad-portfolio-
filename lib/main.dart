@@ -11916,13 +11916,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
               0,
               0,
             ),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onTap,
-              onLongPress: widget.onLongPress,
-              onDoubleTap: widget.onDoubleTap,
-              child: widget.child,
-            ),
+            child: widget.child,
           ),
         ],
       ),
@@ -17604,7 +17598,6 @@ class _ChatPageState extends State<ChatPage> {
               ),
                 ),
               ),
-            ),
           ],
           ),
         ),
@@ -19183,7 +19176,7 @@ class _ChatPageState extends State<ChatPage> {
                   separatorBuilder: (_, __) => Divider(height: 1, color: scheme.outline.withValues(alpha: .08)),
                   itemBuilder: (context, index) {
                     final profile = _mentionSuggestions[index];
-                    final avatar = '${profile['avatar_url'] ?? ''}'.trim();
+                    
                     return ListTile(
                       dense: true,
                       leading: avatar(profile, size: 34),
