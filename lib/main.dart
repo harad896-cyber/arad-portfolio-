@@ -12744,7 +12744,7 @@ class _ChatPageState extends State<ChatPage> {
     // Wait until AnimatedPadding and the platform IME have completed their
     // inset animation; then perform one small correction instead of chasing
     // every keyboard frame.
-    _keyboardScrollTimer = Timer(const Duration(milliseconds: 220), () {
+    _keyboardScrollTimer = Timer(const Duration(milliseconds: 300), () {
       if (!mounted || !_composerFocus.hasFocus || !_messagesScroll.hasClients) return;
       final position = _messagesScroll.position;
       if (!position.hasContentDimensions) return;
