@@ -4073,47 +4073,18 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
                           final type = (row['type'] ?? 'direct').toString();
                           final unread = int.tryParse('${row['unread_count'] ?? 0}') ?? 0;
                           final peer = row['_peer'] is Map ? Map<String, dynamic>.from(row['_peer'] as Map) : <String, dynamic>{};
-                          final avatar = (type == 'direct' ? peer['avatar_url'] : row['avatar_url'])?.toString() ?? '';
+                          final avatarUrl = (type == 'direct' ? peer['avatar_url'] : row['avatar_url'])?.toString() ?? '';
                           final icon = type == 'group' ? Icons.groups_rounded : type == 'channel' ? Icons.campaign_rounded : Icons.person_rounded;
                           return Card(
                             clipBehavior: Clip.antiAlias,
                             child: ListTile(
                               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-                              leading: CircleAvatar(
-                                backgroundColor: scheme.primaryContainer,
-                                child: avatar.isEmpty
-                                    ? Icon(icon, color: scheme.primary)
-                                    : ClipOval(
-                                        child: SizedBox(
-                                          width: 48,
-                                          height: 48,
-                                          child: Image.network(
-                                            avatar,
-                                            fit: BoxFit.cover,
-                                            errorBuilder: (context, error, stackTrace) {
-                                              final peerId = (peer['id'] ?? '').toString();
-                                              if (peerId.isNotEmpty) {
-                                                if (type == 'direct') {
-                                                  return FutureBuilder<String>(
-                                                    future: supabase.storage.from('profile-avatars').createSignedUrl('${peerId}/avatar.jpg', 3600),
-                                                    builder: (context, snapshot) => snapshot.hasData
-                                                        ? Image.network(snapshot.data!, fit: BoxFit.cover,
-                                                            errorBuilder: (_, __, ___) => Icon(icon, color: scheme.primary))
-                                                        : Icon(icon, color: scheme.primary),
-                                                  );
-                                                }
-                                                final fallback = supabase.storage.from('avatars').getPublicUrl('${peerId}/avatar.jpg');
-                                                if (fallback != avatar) {
-                                                  return Image.network(fallback, fit: BoxFit.cover,
-                                                    errorBuilder: (_, __, ___) => Icon(icon, color: scheme.primary));
-                                                }
-                                              }
-                                              return Icon(icon, color: scheme.primary);
-                                            },
-                                          ),
-                                        ),
-                                      ),
-                              ),
+                              leading: avatar({
+                                ...peer,
+                                'id': peer['id'] ?? row['id'],
+                                'display_name': peer['display_name'] ?? peer['full_name'] ?? row['title'] ?? 'گفتگو',
+                                'avatar_url': avatarUrl,
+                              }, size: 48),
                               title: Text((row['title'] ?? 'گفتگو').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800)),
                               subtitle: Text((row['_preview'] ?? 'پیام جدید').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
                               trailing: Container(
@@ -8652,38 +8623,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                             child: avatar(peer ?? <String, dynamic>{}, size: 46),
                                           ),
                                         )
-                                      : ClipOval(
-                                          child: SizedBox(
-                                            width: 50,
-                                            height: 50,
-                                            child: avatarUrl.isEmpty
-                                                ? CircleAvatar(
-                                                    radius: 23,
-                                                    backgroundColor: scheme.primaryContainer,
-                                                    child: Icon(icon, color: scheme.primary, size: 25),
-                                                  )
-                                                : Image.network(
-                                                    avatarUrl,
-                                                    cacheWidth: 128,
-                                                    cacheHeight: 128,
-                                                    filterQuality: FilterQuality.low,
-                                                    fit: BoxFit.cover,
-                                                    gaplessPlayback: true,
-                                                    errorBuilder: (context, error, stackTrace) => Container(
-                                                      color: scheme.primaryContainer,
-                                                      alignment: Alignment.center,
-                                                      child: Icon(icon, color: scheme.primary, size: 25),
-                                                    ),
-                                                    loadingBuilder: (context, child, progress) => progress == null
-                                                        ? child
-                                                        : Container(
-                                                            color: scheme.primaryContainer.withValues(alpha: .72),
-                                                            alignment: Alignment.center,
-                                                            child: Icon(icon, color: scheme.primary.withValues(alpha: .58), size: 23),
-                                                          ),
-                                                  ),
-                                          ),
-                                        ),
+                                      : avatar({
+                                           'id': id,
+                                           'display_name': title,
+                                           'avatar_url': avatarUrl,
+                                         }, size: 50),
                                 ),
                                 if (c['is_online'] == true)
                                   Positioned(right: -1, bottom: -1, child: Container(width: 13, height: 13, decoration: BoxDecoration(color: Color(0xFF22C55E), shape: BoxShape.circle, border: Border.all(color: scheme.surface, width: 2.3)))),
