@@ -17441,9 +17441,18 @@ class _ChatPageState extends State<ChatPage> {
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: _SwipeToReply(
           enabled: !isDeletionNotice,
-          onTap: null,
-          onLongPress: null,
-          onDoubleTap: null,
+          onTap: isDeletionNotice || !_canReactInConversation
+              ? null
+              : () => _showReactionPicker(m),
+          onLongPress: isDeletionNotice
+              ? null
+              : () {
+                  HapticFeedback.mediumImpact();
+                  showMessageActions(m);
+                },
+          onDoubleTap: isDeletionNotice || !_canReactInConversation
+              ? null
+              : () => reactTo(m, '❤️'),
           onReply: () => setReply(m),
           child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -17466,19 +17475,9 @@ class _ChatPageState extends State<ChatPage> {
             ],
             Flexible(
               child: GestureDetector(
+                // Tap/long-press are owned by _SwipeToReply so its horizontal
+                // drag recognizer cannot compete with a second bubble arena.
                 behavior: HitTestBehavior.opaque,
-                onTap: isDeletionNotice || !_canReactInConversation
-                    ? null
-                    : () => _showReactionPicker(m),
-                onLongPress: isDeletionNotice
-                    ? null
-                    : () {
-                        HapticFeedback.mediumImpact();
-                        showMessageActions(m);
-                      },
-                onDoubleTap: isDeletionNotice || !_canReactInConversation
-                    ? null
-                    : () => reactTo(m, '❤️'),
                 child: AnimatedContainer(
                 duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context)) ? Duration.zero : const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
