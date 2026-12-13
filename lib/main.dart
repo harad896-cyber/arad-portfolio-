@@ -18677,7 +18677,6 @@ class _ChatPageState extends State<ChatPage> {
             Expanded(child: ListView.builder(itemCount: members.length,itemBuilder: (_,index) {
               final member=members[index]; final id=member['user_id'].toString();
               final profile=byId[id] ?? <String,dynamic>{};
-              final avatar=(profile['avatar_url'] ?? '').toString();
               final role=member['role']=='admin'?'مدیر':member['role']=='moderator'?'ناظر':(_chatType=='channel'?'مشترک':'عضو');
               return ListTile(
                 leading: avatar({...profile, 'id': id}, size: 42),
@@ -19256,7 +19255,7 @@ class _ChatPageState extends State<ChatPage> {
                   ? ClipRRect(key: const ValueKey('reply-preview'),
                 borderRadius: BorderRadius.circular(16),
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 7, sigmaY: 7),
+                  filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
