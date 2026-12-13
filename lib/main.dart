@@ -14692,61 +14692,223 @@ class _ChatPageState extends State<ChatPage> {
     ]));
   }
   Future<void> sendImage() async {
-    if (!_canSendMedia) { showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.'); return; }
+    if (!_canSendMedia) {
+      showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.');
+      return;
+    }
     if (sending) return;
     try {
       final images = await ImagePicker().pickMultiImage(
-        imageQuality: 92, maxWidth: 2200, maxHeight: 2200,
+        imageQuality: 92,
+        maxWidth: 2200,
+        maxHeight: 2200,
       );
       if (images.isEmpty || !mounted) return;
       final selected = <XFile>[...images];
-      final shouldSend = await showModalBottomSheet<bool>(
-        context: context, isScrollControlled: true, showDragHandle: true,
-        builder: (sheetContext) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Row(children: [
-                Expanded(child: Text('${selected.length} تصویر انتخاب شد', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17))),
-                TextButton(onPressed: () => Navigator.pop(sheetContext, false), child: const Text('لغو')),
-              ]),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheetContext).height * .55),
-                child: GridView.builder(
-                  shrinkWrap: true, itemCount: selected.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3, crossAxisSpacing: 7, mainAxisSpacing: 7,
-                  ),
-                  itemBuilder: (_, index) => ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.file(File(selected[index].path), fit: BoxFit.cover),
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (sheetContext) {
+          var uploading = false;
+          var currentIndex = -1;
+          var completedCount = 0;
+          return StatefulBuilder(
+            builder: (context, setSheetState) {
+              final percent = selected.isEmpty
+                  ? 0
+                  : ((completedCount / selected.length) * 100).round();
+              return SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${selected.length} تصویر انتخاب شد',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 17,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: uploading
+                                ? null
+                                : () => Navigator.pop(sheetContext),
+                            child: const Text('لغو'),
+                          ),
+                        ],
+                      ),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(sheetContext).height * .52,
+                        ),
+                        child: GridView.builder(
+                          shrinkWrap: true,
+                          itemCount: selected.length,
+                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 3,
+                            crossAxisSpacing: 7,
+                            mainAxisSpacing: 7,
+                          ),
+                          itemBuilder: (_, index) {
+                            final isUploading = uploading && currentIndex == index;
+                            return ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Image.file(
+                                    File(selected[index].path),
+                                    fit: BoxFit.cover,
+                                    cacheWidth: 360,
+                                  ),
+                                  if (isUploading)
+                                    ColoredBox(
+                                      color: Colors.black.withValues(alpha: .62),
+                                      child: Column(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          const SizedBox(
+                                            width: 30,
+                                            height: 30,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2.8,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            '$percent%',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            'تصویر ${index + 1} از ${selected.length}',
+                                            style: const TextStyle(
+                                              color: Colors.white70,
+                                              fontSize: 10,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      if (uploading) ...[
+                        const SizedBox(height: 12),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: LinearProgressIndicator(
+                            value: selected.isEmpty
+                                ? null
+                                : completedCount / selected.length,
+                            minHeight: 5,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: Text(
+                            'پیشرفت مجموعه: $percent٪',
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: uploading
+                              ? null
+                              : () async {
+                                  setSheetState(() {
+                                    uploading = true;
+                                    currentIndex = 0;
+                                    completedCount = 0;
+                                  });
+                                  try {
+                                    for (var index = 0; index < selected.length; index++) {
+                                      if (!sheetContext.mounted || !mounted) return;
+                                      setSheetState(() => currentIndex = index);
+                                      final image = selected[index];
+                                      final bytes = await image.readAsBytes();
+                                      if (bytes.isEmpty) continue;
+                                      final mime = _mimeType(image.name);
+                                      await _sendMediaBytes(
+                                        bytes: bytes,
+                                        fileName: image.name,
+                                        mimeType: mime.startsWith('image/')
+                                            ? mime
+                                            : 'image/jpeg',
+                                        messageType: 'image',
+                                      );
+                                      if (!sheetContext.mounted) return;
+                                      setSheetState(() => completedCount = index + 1);
+                                    }
+                                    if (sheetContext.mounted) {
+                                      Navigator.pop(sheetContext);
+                                    }
+                                  } catch (error) {
+                                    if (mounted) {
+                                      showMsg(
+                                        context,
+                                        'ارسال تصاویر ناموفق بود: ${_friendlyError(error.toString())}',
+                                      );
+                                    }
+                                  } finally {
+                                    if (sheetContext.mounted) {
+                                      setSheetState(() => uploading = false);
+                                    }
+                                  }
+                                },
+                          icon: uploading
+                              ? const SizedBox(
+                                  width: 17,
+                                  height: 17,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.send_rounded),
+                          label: Text(
+                            uploading
+                                ? 'در حال ارسال $percent٪'
+                                : 'ارسال ${selected.length} تصویر',
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              SizedBox(width: double.infinity, child: FilledButton.icon(
-                onPressed: () => Navigator.pop(sheetContext, true),
-                icon: const Icon(Icons.send_rounded),
-                label: Text('ارسال ${selected.length} تصویر'),
-              )),
-            ]),
-          ),
-        ),
+              );
+            },
+          );
+        },
       );
-      if (shouldSend != true || !mounted) return;
-      for (final image in selected) {
-        if (!mounted) break;
-        final bytes = await image.readAsBytes();
-        if (bytes.isEmpty) continue;
-        final mime = _mimeType(image.name);
-        await _sendMediaBytes(
-          bytes: bytes, fileName: image.name,
-          mimeType: mime.startsWith('image/') ? mime : 'image/jpeg',
-          messageType: 'image',
+    } catch (error) {
+      if (mounted) {
+        showMsg(
+          context,
+          'تصویر ارسال نشد: ${_friendlyError(error.toString())}',
         );
       }
-    } catch (error) {
-      if (mounted) showMsg(context, 'تصویر ارسال نشد: ${_friendlyError(error.toString())}');
     }
   }
 
