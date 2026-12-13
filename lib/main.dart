@@ -17662,7 +17662,6 @@ class _ChatPageState extends State<ChatPage> {
                             ),
                           ],
                         ],
-                        ],
                       ),
                     ),
                     _reactionRow(m),
