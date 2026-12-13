@@ -11867,17 +11867,11 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
 class _SwipeToReply extends StatefulWidget {
   final Widget child;
   final bool enabled;
-  final VoidCallback? onTap;
-  final VoidCallback? onLongPress;
-  final VoidCallback? onDoubleTap;
   final VoidCallback? onReply;
 
   const _SwipeToReply({
     required this.child,
     this.enabled = true,
-    this.onTap,
-    this.onLongPress,
-    this.onDoubleTap,
     this.onReply,
   });
 
@@ -11917,8 +11911,9 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
       onHorizontalDragUpdate: !widget.enabled
           ? null
           : (details) {
-              final rtl = Directionality.of(context) == TextDirection.rtl;
-              final logicalDelta = rtl ? details.delta.dx : -details.delta.dx;
+              // A rightward physical swipe replies consistently in both
+              // Persian RTL and English LTR layouts.
+              final logicalDelta = details.delta.dx;
               final next = (_dragOffset + logicalDelta)
                   .clamp(0.0, _maxDrag)
                   .toDouble();
@@ -17457,11 +17452,7 @@ class _ChatPageState extends State<ChatPage> {
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: _SwipeToReply(
           enabled: !isDeletionNotice,
-          // Tap and long-press belong to the actual bubble below. Keeping
-          // them off this drag surface prevents gesture-arena conflicts.
-          onTap: null,
-          onLongPress: null,
-          onDoubleTap: null,
+          // Keep the drag recognizer independent from bubble tap/long-press.
           onReply: () => setReply(m),
           child: Row(
           mainAxisSize: MainAxisSize.min,
