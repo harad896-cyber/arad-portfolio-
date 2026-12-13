@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 
 /// Telegram-inspired quote used inside message bubbles and above the composer.
@@ -27,13 +26,11 @@ class ReplyQuote extends StatelessWidget {
       label: onTap == null ? '$senderName: $body' : 'رفتن به پیام $senderName: $body',
       child: ClipRRect(
         borderRadius: BorderRadius.circular(compact ? 10 : 12),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-          child: Material(
-            color: scheme.onSurface.withValues(alpha: dark ? .075 : .055),
-            child: InkWell(
-              onTap: onTap,
-              child: IntrinsicHeight(
+        child: Material(
+          color: scheme.onSurface.withValues(alpha: dark ? .075 : .055),
+          child: InkWell(
+            onTap: onTap,
+            child: IntrinsicHeight(
                 child: Row(
                   textDirection: Directionality.of(context),
                   crossAxisAlignment: CrossAxisAlignment.stretch,
