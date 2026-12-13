@@ -18775,20 +18775,20 @@ class _ChatPageState extends State<ChatPage> {
                       child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                   decoration: BoxDecoration(
-                    color: scheme.surface.withValues(alpha: dark ? .72 : .78),
+                    color: scheme.errorContainer.withValues(alpha: .96),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: scheme.primary.withValues(alpha: dark ? .42 : .28), width: 1.2),
+                    border: Border.all(color: scheme.error.withValues(alpha: .72), width: 1.2),
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                       colors: [
-                        scheme.surface.withValues(alpha: dark ? .76 : .84),
-                        scheme.primary.withValues(alpha: dark ? .13 : .07),
+                        scheme.errorContainer.withValues(alpha: .98),
+                        scheme.error.withValues(alpha: dark ? .24 : .12),
                       ],
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: scheme.primary.withValues(alpha: .16),
+                        color: scheme.error.withValues(alpha: .20),
                         blurRadius: 18,
                         offset: const Offset(0, 4),
                       ),
@@ -18796,13 +18796,42 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.fiber_manual_record_rounded, color: scheme.error, size: 13),
-                      SizedBox(width: 6),
-                      Text(
-                        '${voiceSeconds ~/ 60}:${(voiceSeconds % 60).toString().padLeft(2, '0')}',
-                        style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onSurface),
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: scheme.error,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(color: scheme.error.withValues(alpha: .28), blurRadius: 10),
+                          ],
+                        ),
+                        child: Icon(Icons.mic_rounded, color: scheme.onError, size: 19),
                       ),
-                      SizedBox(width: 8),
+                      const SizedBox(width: 7),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'در حال ضبط',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: scheme.onErrorContainer.withValues(alpha: .78),
+                            ),
+                          ),
+                          Text(
+                            '${voiceSeconds ~/ 60}:${(voiceSeconds % 60).toString().padLeft(2, '0')}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              color: scheme.onErrorContainer,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: SizedBox(
                           height: 26,
@@ -18820,7 +18849,7 @@ class _ChatPageState extends State<ChatPage> {
                                     width: 3,
                                     height: 5 + level.clamp(.06, 1.0).toDouble() * 20,
                                     decoration: BoxDecoration(
-                                      color: scheme.primary.withValues(alpha: .55 + level.clamp(.06, 1.0).toDouble() * .45),
+                                      color: scheme.error.withValues(alpha: .55 + level.clamp(.06, 1.0).toDouble() * .45),
                                       borderRadius: BorderRadius.circular(4),
                                     ),
                                   ),
@@ -18844,7 +18873,7 @@ class _ChatPageState extends State<ChatPage> {
                         color: voiceLocked ? scheme.primary : scheme.onSurfaceVariant,
                       ),
                       IconButton.filled(
-                        tooltip: trUi('پایان ضبط و ارسال ویس'),
+                        tooltip: trUi('پایان ضبط و پیش‌نمایش ویس'),
                         visualDensity: VisualDensity.compact,
                         onPressed: sending || _voiceFinishing ? null : () => _finishVoiceRecording(),
                         icon: Icon(Icons.send_rounded, size: 19),
@@ -19105,7 +19134,13 @@ class _ChatPageState extends State<ChatPage> {
                                       },
                                 onLongPressMoveUpdate: (details) {
                                   if (!_voiceHoldGestureActive || !recordingVoice) return;
-                                  final dy = details.localOffsetFromOrigin.dy;
+                                  final offset = details.localOffsetFromOrigin;
+                                  final dy = offset.dy;
+                                  if (offset.dx < -88) {
+                                    _voiceHoldGestureActive = false;
+                                    unawaited(_finishVoiceRecording(cancel: true));
+                                    return;
+                                  }
                                   if (dy < -72 && !voiceLocked) {
                                     _voiceHoldGestureActive = false;
                                     setState(() => voiceLocked = true);
