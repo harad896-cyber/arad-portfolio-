@@ -12613,7 +12613,9 @@ class _ChatPageState extends State<ChatPage> {
       try {
         bytes = await supabase.storage.from('chat-media').download(path);
       } catch (error) {
-        if (mounted) showMsg(context, 'بارگذاری تصویر ناموفق بود: ${_friendlyError(error.toString())}');
+        if (mounted) {
+          showMsg(context, 'بارگذاری تصویر ناموفق بود: ${_friendlyError(error.toString())}');
+        }
         return;
       }
     }
@@ -12622,81 +12624,105 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     final imageBytes = bytes;
-    final fileName = (attachment?['file_name'] ?? 'gapresan_${message['id'] ?? 'image'}.jpg').toString();
+    final fileName = (attachment?['file_name'] ??
+            'gapresan_${message['id'] ?? 'image'}.jpg')
+        .toString();
     final mime = (attachment?['mime_type'] ?? 'image/jpeg').toString();
-    await showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'بستن تصویر',
-      barrierColor: Colors.black.withValues(alpha: .96),
-      transitionDuration: const Duration(milliseconds: 260),
-      pageBuilder: (dialogContext, animation, secondaryAnimation) => Scaffold(
-        backgroundColor: Colors.black,
-        body: SafeArea(
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: Center(
-                  child: Hero(
-                    tag: _imageHeroTag(message),
-                    child: InteractiveViewer(
-                      minScale: .8,
-                      maxScale: 6,
-                      panEnabled: true,
-                      scaleEnabled: true,
-                      child: Image.memory(
-                        imageBytes,
-                        fit: BoxFit.contain,
-                        filterQuality: FilterQuality.high,
-                        gaplessPlayback: true,
+
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        opaque: false,
+        transitionDuration: const Duration(milliseconds: 280),
+        reverseTransitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (viewerContext, animation, secondaryAnimation) => Scaffold(
+          backgroundColor: Colors.black,
+          body: SafeArea(
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Center(
+                    child: Hero(
+                      tag: _imageHeroTag(message),
+                      child: InteractiveViewer(
+                        minScale: .8,
+                        maxScale: 6,
+                        panEnabled: true,
+                        scaleEnabled: true,
+                        child: Image.memory(
+                          imageBytes,
+                          fit: BoxFit.contain,
+                          filterQuality: FilterQuality.high,
+                          gaplessPlayback: true,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              Positioned(
-                top: 4,
-                left: 8,
-                right: 8,
-                child: Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'بستن تصویر',
-                      onPressed: () => Navigator.pop(dialogContext),
-                      icon: const Icon(Icons.close_rounded, color: Colors.white, size: 26),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      tooltip: 'ذخیره یا اشتراک‌گذاری تصویر',
-                      onPressed: () async {
-                        try {
-                          await Share.shareXFiles(
-                            [XFile.fromData(imageBytes, name: fileName, mimeType: mime)],
-                            text: 'تصویر از گپ‌رسان',
-                          );
-                        } catch (error) {
-                          if (mounted) showMsg(context, 'ذخیره تصویر ناموفق بود: ${_friendlyError(error.toString())}');
-                        }
-                      },
-                      icon: const Icon(Icons.download_rounded, color: Colors.white, size: 24),
-                    ),
-                  ],
+                Positioned(
+                  top: 4,
+                  left: 8,
+                  right: 8,
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'بستن تصویر',
+                        onPressed: () => Navigator.pop(viewerContext),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white,
+                          size: 26,
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: 'ذخیره یا اشتراک‌گذاری تصویر',
+                        onPressed: () async {
+                          try {
+                            await Share.shareXFiles(
+                              [XFile.fromData(
+                                imageBytes,
+                                name: fileName,
+                                mimeType: mime,
+                              )],
+                              text: 'تصویر از گپ‌رسان',
+                            );
+                          } catch (error) {
+                            if (mounted) {
+                              showMsg(
+                                context,
+                                'ذخیره تصویر ناموفق بود: ${_friendlyError(error.toString())}',
+                              );
+                            }
+                          }
+                        },
+                        icon: const Icon(
+                          Icons.download_rounded,
+                          color: Colors.white,
+                          size: 24,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: .96, end: 1).animate(curved),
+              child: child,
+            ),
+          );
+        },
       ),
-      transitionBuilder: (context, animation, secondaryAnimation, child) {
-        final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-        return FadeTransition(
-          opacity: curved,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: .96, end: 1).animate(curved),
-            child: child,
-          ),
-        );
-      },
     );
   }
 
