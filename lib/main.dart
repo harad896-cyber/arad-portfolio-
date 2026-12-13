@@ -12365,6 +12365,7 @@ class _ChatPageState extends State<ChatPage> {
     return access.can('send_stickers_gifs');
   }
   String? _localChatTitle;
+  bool _hasLocalChatAlias = false;
   String _groupAvatarUrl = '';
   String _directPeerId = '';
   List<Map<String, dynamic>> _mentionSuggestions = [];
@@ -13905,6 +13906,9 @@ class _ChatPageState extends State<ChatPage> {
               };
               _groupOnlineCount = _conversationMemberRoles.keys
                   .where((memberId) => profiles[memberId]?['is_online'] == true).length;
+              if (!_hasLocalChatAlias && _chatType == 'direct') {
+                _localChatTitle = (row['display_name'] ?? row['full_name'] ?? row['username'] ?? widget.title).toString();
+              }
             });
           },
         );
@@ -18130,9 +18134,12 @@ class _ChatPageState extends State<ChatPage> {
       ));
       final prefs = await SharedPreferences.getInstance();
       final alias = (prefs.getString('contact_alias_${uid}_${peerId}') ?? '').trim();
-      if (mounted) setState(() => _localChatTitle = alias.isEmpty
-          ? (row['display_name'] ?? row['username'] ?? widget.title).toString()
-          : alias);
+      if (mounted) setState(() {
+        _hasLocalChatAlias = alias.isNotEmpty;
+        _localChatTitle = alias.isEmpty
+            ? (row['display_name'] ?? row['full_name'] ?? row['username'] ?? widget.title).toString()
+            : alias;
+      });
     } catch (e) {
       if (mounted) showMsg(context, trUi('باز کردن پروفایل ناموفق بود: ') + _friendlyError(e.toString()));
     }
