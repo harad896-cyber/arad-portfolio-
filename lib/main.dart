@@ -12934,9 +12934,9 @@ class _ChatPageState extends State<ChatPage> {
       _keyboardScrollTimer?.cancel();
       _keepLatestVisibleOnKeyboard = false;
       _replyScrollOffsetBeforeKeyboard = null;
-    } else if (_composerFocus.hasFocus && _keepLatestVisibleOnKeyboard) {
-      // Track the changing viewport on every IME frame, then perform a final
-      // smooth correction after the keyboard animation settles.
+    } else if (_keepLatestVisibleOnKeyboard) {
+      // Android IME metrics can arrive just before FocusNode reports focus.
+      // The explicit follow flag protects readers of older messages.
       _scrollLatestAfterKeyboardLayout();
       _scheduleKeyboardScroll();
     }
@@ -12945,7 +12945,6 @@ class _ChatPageState extends State<ChatPage> {
   void _scrollLatestAfterKeyboardLayout() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
-          !_composerFocus.hasFocus ||
           !_keepLatestVisibleOnKeyboard ||
           _lastKeyboardInset <= 0 ||
           !_messagesScroll.hasClients) return;
@@ -12953,26 +12952,21 @@ class _ChatPageState extends State<ChatPage> {
       if (!position.hasContentDimensions) return;
       final target = position.maxScrollExtent;
       if ((position.pixels - target).abs() > 1) {
-        // Keep the final message anchored while Scaffold animates its height.
+        // Run after the resized viewport and composer have completed layout.
         _messagesScroll.jumpTo(target);
       }
     });
   }
 
   void _scheduleKeyboardScroll() {
-    if (_lastKeyboardInset <= 0 ||
-        !_composerFocus.hasFocus ||
-        !_keepLatestVisibleOnKeyboard) return;
+    if (_lastKeyboardInset <= 0 || !_keepLatestVisibleOnKeyboard) return;
     _keyboardScrollTimer?.cancel();
-    // Debounce the final correction until the IME has stopped changing size.
-    _keyboardScrollTimer = Timer(const Duration(milliseconds: 110), () {
+    _keyboardScrollTimer = Timer(const Duration(milliseconds: 180), () {
       if (!mounted ||
-          !_composerFocus.hasFocus ||
           !_keepLatestVisibleOnKeyboard ||
           _lastKeyboardInset <= 0) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted ||
-            !_composerFocus.hasFocus ||
             !_keepLatestVisibleOnKeyboard ||
             !_messagesScroll.hasClients) return;
         final position = _messagesScroll.position;
@@ -12996,10 +12990,9 @@ class _ChatPageState extends State<ChatPage> {
 
   void _scrollToLatestForKeyboard() {
     if (!mounted || !_messagesScroll.hasClients) return;
-    // Only follow the latest message if the user was already near the bottom
-    // when the keyboard opened. Never pull someone back down while they read
-    // older messages.
+    // Follow only for a near-bottom keyboard open or an explicit Reply action.
     if (_lastKeyboardInset > 0 && _keepLatestVisibleOnKeyboard) {
+      _scrollLatestAfterKeyboardLayout();
       _scheduleKeyboardScroll();
     }
   }
