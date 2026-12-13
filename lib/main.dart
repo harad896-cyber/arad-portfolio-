@@ -6943,7 +6943,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           final peerIds = peerByConversation.values.toSet().toList();
           if (peerIds.isEmpty) return <Map<String, dynamic>>[];
           final profilesResponse = await supabase.from('profiles')
-              .select('id,username,display_name,full_name,avatar_url,is_online')
+              .select('id,username,display_name,avatar_url,is_online')
               .inFilter('id', peerIds)
               .timeout(const Duration(seconds: 8));
           final profilesById = {
