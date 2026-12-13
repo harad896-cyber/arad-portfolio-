@@ -1,4 +1,3 @@
-import 'dart:io';
 // Gapresan Android auth build: Google Web OAuth client is injected by the Android release workflow.
 // Auth OTP flow: email code + owner authorization.
 import 'dart:async';
@@ -14728,6 +14727,12 @@ class _ChatPageState extends State<ChatPage> {
       );
       if (images.isEmpty || !mounted) return;
       final selected = <XFile>[...images];
+      final selectedBytes = await Future.wait(
+        selected.map((image) => image.readAsBytes()),
+      );
+      if (selectedBytes.any((bytes) => bytes.isEmpty)) {
+        throw StateError('خواندن یکی از تصاویر انتخاب‌شده ناموفق بود.');
+      }
       final selectedReplyToId = replyToMessage?['id']?.toString();
       await showModalBottomSheet<void>(
         context: context,
@@ -14786,10 +14791,12 @@ class _ChatPageState extends State<ChatPage> {
                               child: Stack(
                                 fit: StackFit.expand,
                                 children: [
-                                  Image.file(
-                                    File(selected[index].path),
+                                  Image.memory(
+                                    selectedBytes[index],
                                     fit: BoxFit.cover,
                                     cacheWidth: 360,
+                                    filterQuality: FilterQuality.medium,
+                                    gaplessPlayback: true,
                                   ),
                                   if (isUploading)
                                     ColoredBox(
@@ -14870,7 +14877,7 @@ class _ChatPageState extends State<ChatPage> {
                                       if (!sheetContext.mounted || !mounted) return;
                                       setSheetState(() => currentIndex = index);
                                       final image = selected[index];
-                                      final bytes = await image.readAsBytes();
+                                      final bytes = selectedBytes[index];
                                       if (bytes.isEmpty) {
                                         throw StateError('خواندن تصویر ${index + 1} ناموفق بود.');
                                       }
