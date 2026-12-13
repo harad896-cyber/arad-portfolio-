@@ -402,7 +402,13 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
           ),
           SizedBox(height: 12),
           Card(child: Column(children: [
-            ListTile(leading: Icon(Icons.perm_media_outlined), title: Text(trUi('رسانه‌های مشترک')), subtitle: Text(trUi('عکس‌ها، ویدیوها، فایل‌ها و صداها')), trailing: Icon(Icons.chevron_left_rounded), onTap: busy ? null : _openChatMedia),
+            ListTile(
+              leading: Icon(Icons.perm_media_outlined),
+              title: Text(trUi('رسانه، صداها و لینک‌ها')),
+              subtitle: Text(trUi('عکس، ویدیو، صدا، لینک و فایل‌های گفتگوی خصوصی')),
+              trailing: Icon(Icons.chevron_left_rounded),
+              onTap: busy ? null : _openChatMedia,
+            ),
           ])),
         ],
       ),
