@@ -940,6 +940,24 @@ class _ProfilePageState extends State<ProfilePage> {
                                   child: Image(
                                     image: avatarImage!,
                                     fit: BoxFit.cover,
+                                    // Keep a visible loading state while the disk/network
+                                    // cache resolves; a slow avatar must never look blank.
+                                    loadingBuilder: (context, child, progress) {
+                                      if (progress == null) return child;
+                                      return Center(
+                                        child: SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            value: progress.expectedTotalBytes == null
+                                                ? null
+                                                : progress.cumulativeBytesLoaded /
+                                                    progress.expectedTotalBytes!,
+                                          ),
+                                        ),
+                                      );
+                                    },
                                     errorBuilder: (context, error, stackTrace) {
                                       if (profileAvatarFallbackUrl.isNotEmpty &&
                                           profileAvatarFallbackUrl != profileAvatarUrl) {
