@@ -4690,7 +4690,7 @@ String _avatarImageUrl(Map<String, dynamic> profile) {
 String _avatarFallbackUrl(Map<String, dynamic> profile, String currentUrl) {
   final id = (profile['id'] ?? '').toString().trim();
   final raw = (profile['avatar_url'] ?? '').toString();
-  if (raw.contains('/profile-avatars/')) return '';
+  if (raw.contains('profile-avatars/')) return '';
   if (id.isEmpty) return currentUrl;
   // Older profile rows can contain stale/cached URLs. Rebuild the canonical
   // public object URL from the stable user id as a second attempt.
@@ -4867,7 +4867,7 @@ Widget _signedAvatarFallback(
   final id = (profile['id'] ?? '').toString().trim();
   if (id.isEmpty) return fallback;
   final raw = (profile['avatar_url'] ?? '').toString();
-  final bucket = raw.contains('/profile-avatars/') ? 'profile-avatars' : 'avatars';
+  final bucket = raw.contains('profile-avatars/') ? 'profile-avatars' : 'avatars';
   return FutureBuilder<String>(
     future: supabase.storage.from(bucket).createSignedUrl('$id/avatar.jpg', 3600),
     builder: (context, snapshot) {
