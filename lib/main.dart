@@ -12291,6 +12291,9 @@ class _ChatPageState extends State<ChatPage> {
   double _lastKeyboardInset = 0;
   bool _showJumpToLatest = false;
   bool _keepLatestVisibleOnKeyboard = false;
+  // Reply explicitly asks to keep the newest message visible even when the
+  // user started the gesture while reading an older part of the conversation.
+  bool _forceLatestOnNextKeyboardOpen = false;
   final Set<String> _locallyHiddenMessageIds = <String>{};
   bool _localHiddenIdsLoaded = false;
   final List<Map<String, dynamic>> _offlineOutbox = <Map<String, dynamic>>[];
@@ -12840,7 +12843,9 @@ class _ChatPageState extends State<ChatPage> {
     final keyboardJustOpened = _lastKeyboardInset <= 0 && keyboardInset > 0;
     if (keyboardJustOpened && _messagesScroll.hasClients) {
       final position = _messagesScroll.position;
-      _keepLatestVisibleOnKeyboard = position.maxScrollExtent - position.pixels < 110;
+      _keepLatestVisibleOnKeyboard = _forceLatestOnNextKeyboardOpen ||
+          position.maxScrollExtent - position.pixels < 110;
+      _forceLatestOnNextKeyboardOpen = false;
     }
     _lastKeyboardInset = keyboardInset;
     if (keyboardInset <= 0) {
@@ -15263,7 +15268,18 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void setReply(Map<String, dynamic> message) {
+    // Replying changes the composer height and opens the IME. Keep the newest
+    // bubble above the keyboard even if reply was selected from older history.
+    _forceLatestOnNextKeyboardOpen = _lastKeyboardInset <= 0;
+    _keepLatestVisibleOnKeyboard = true;
     setState(() => replyToMessage = message);
+    _composerFocus.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_lastKeyboardInset > 0) {
+        _scheduleKeyboardScroll();
+      }
+    });
   }
 
   Future<void> _scheduleCurrentTextMessage() async {
