@@ -6213,7 +6213,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   Future<void> load() async {
     try {
       final user = supabase.auth.currentUser!;
-      final row = await supabase.from('profiles').select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at').eq('id', user.id).maybeSingle();
+      final row = await supabase.from('profiles').select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at').eq('id', user.id).maybeSingle();
       if (row != null) {
         existingAvatarUrl = '${row['avatar_url'] ?? ''}';
         existingUsername = '${row['username'] ?? ''}'.trim().toLowerCase();
@@ -6989,7 +6989,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         try {
           final profileResponse = await supabase
               .from('profiles')
-              .select('id,username,display_name,avatar_url,bio,is_online')
+              .select('id,username,display_name,full_name,avatar_url,bio,is_online')
               .inFilter('id', peerIds)
               .timeout(const Duration(seconds: 8));
           for (final row in List<Map<String, dynamic>>.from(profileResponse as List)) {
@@ -7015,7 +7015,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ? 'کانال'
                 : 'گفتگوی شخصی';
         final rawTitle = (type == 'direct'
-                ? (peer?['display_name'] ?? peer?['username'] ?? row['title'] ?? fallbackTitle)
+                ? (peer?['display_name'] ?? peer?['full_name'] ?? peer?['username'] ?? row['title'] ?? fallbackTitle)
                 : (row['title'] ?? row['username'] ?? fallbackTitle))
             .toString().trim();
         final preview = last == null
@@ -18089,7 +18089,7 @@ class _ChatPageState extends State<ChatPage> {
         final value = username.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
         if (value.isEmpty) return;
         final userRow = await supabase.from('profiles')
-            .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+            .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
             .eq('username', value).maybeSingle();
         if (userRow != null && context.mounted) {
           await Navigator.push(context, MaterialPageRoute(
@@ -18113,7 +18113,7 @@ class _ChatPageState extends State<ChatPage> {
     if (value.isEmpty) return;
     try {
       final row = await supabase.from('profiles')
-          .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+          .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
           .eq('username', value).maybeSingle();
       if (row != null && mounted) {
         await Navigator.push(context, MaterialPageRoute(
@@ -18137,7 +18137,7 @@ class _ChatPageState extends State<ChatPage> {
     final id = userId.trim();
     if (id.isEmpty) return;
     try {
-      final row = await supabase.from('profiles').select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at').eq('id', id).maybeSingle();
+      final row = await supabase.from('profiles').select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at').eq('id', id).maybeSingle();
       if (row == null || !mounted) return;
       await Navigator.push(context, MaterialPageRoute(
         builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(row)),
@@ -18181,7 +18181,7 @@ class _ChatPageState extends State<ChatPage> {
           .map((m) => m['user_id']?.toString() ?? '')
           .firstWhere((id) => id.isNotEmpty && id != uid, orElse: () => '');
       if (peerId.isEmpty) throw Exception('پروفایل مخاطب پیدا نشد.');
-      final row = await supabase.from('profiles').select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+      final row = await supabase.from('profiles').select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
           .eq('id', peerId).maybeSingle();
       if (row == null) throw Exception('پروفایل مخاطب در دسترس نیست.');
       if (!mounted) return;
