@@ -12715,8 +12715,11 @@ class _ChatPageState extends State<ChatPage> {
     }
     // Once the user deliberately scrolls away from the latest message, never
     // let a keyboard-inset correction drag the timeline back to the bottom.
-    if (_lastKeyboardInset > 0 && distance > 120 &&
+    if (_lastKeyboardInset > 0 &&
+        distance > _lastKeyboardInset + 120 &&
         _keepLatestVisibleOnKeyboard) {
+      // Ignore the extra scroll extent caused only by the keyboard shrinking
+      // the viewport. Stop following only after a deliberate additional move.
       _keepLatestVisibleOnKeyboard = false;
       _keyboardScrollTimer?.cancel();
     }
@@ -15567,7 +15570,7 @@ class _ChatPageState extends State<ChatPage> {
       '💐': ['دسته گل','گل‌ها','bouquet','flowers'],
     };
     await showModalBottomSheet<void>(
-      context: context, backgroundColor: Colors.transparent, isScrollControlled: true, showDragHandle: false,
+      context: context, backgroundColor: Colors.transparent, isScrollControlled: true, showDragHandle: true,
       builder: (sheetContext) {
         final scheme = Theme.of(sheetContext).colorScheme;
         return StatefulBuilder(builder: (context, setSheetState) {
@@ -15592,7 +15595,7 @@ class _ChatPageState extends State<ChatPage> {
           return SafeArea(child: ClipRRect(
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
             child: Container(
-              height: math.min(390.0, math.max(300.0, MediaQuery.of(context).size.height * .46)),
+              height: math.min(680.0, math.max(460.0, MediaQuery.sizeOf(context).height * .78)),
               decoration: BoxDecoration(color: scheme.surface, border: Border(top: BorderSide(color: scheme.primary.withValues(alpha: .3)))),
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               child: Column(children: [
