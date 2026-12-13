@@ -40,11 +40,11 @@ void main() {
       ), contains('آیدی باید'));
     });
 
-    test('rejects profile text beyond database limits', () {
+    test('rejects bio text beyond the 150-character limit', () {
       expect(ProfileValidation.validate(
         displayName: 'آراد',
         username: '',
-        bio: List.filled(71, 'ب').join(),
+        bio: List.filled(151, 'ب').join(),
         profileStatus: '',
         statusEmoji: '',
         nameEmoji: '',
