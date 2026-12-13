@@ -16506,9 +16506,44 @@ class _ChatPageState extends State<ChatPage> {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(14),
-          child: Hero(
-            tag: _imageHeroTag(message),
-            child: image,
+          child: Stack(
+            fit: StackFit.passthrough,
+            children: [
+              Hero(
+                tag: _imageHeroTag(message),
+                child: image,
+              ),
+              if (message['__uploading'] == true)
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: Colors.black.withValues(alpha: .56),
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(
+                            width: 34,
+                            height: 34,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 3,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 9),
+                          Text(
+                            'در حال ارسال تصویر',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
