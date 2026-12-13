@@ -19368,14 +19368,14 @@ class _ChatPageState extends State<ChatPage> {
                   ? ClipRRect(key: const ValueKey('reply-preview'),
                 borderRadius: BorderRadius.circular(16),
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
                     decoration: BoxDecoration(
                       color: dark
-                          ? Colors.black.withValues(alpha: .42)
-                          : scheme.surface.withValues(alpha: .58),
+                          ? Colors.black.withValues(alpha: .34)
+                          : scheme.surface.withValues(alpha: .48),
                       border: Border(top: BorderSide(color: scheme.onSurface.withValues(alpha: .08))),
                     ),
                     child: Row(
