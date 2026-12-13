@@ -12943,6 +12943,9 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _scrollLatestAfterKeyboardLayout() {
+    // The IME, reply preview and composer do not always finish layout in the
+    // same frame (notably with Samsung Keyboard). Re-read maxScrollExtent
+    // after layout rather than using the extent from the first inset event.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
           !_keepLatestVisibleOnKeyboard ||
@@ -12952,7 +12955,6 @@ class _ChatPageState extends State<ChatPage> {
       if (!position.hasContentDimensions) return;
       final target = position.maxScrollExtent;
       if ((position.pixels - target).abs() > 1) {
-        // Run after the resized viewport and composer have completed layout.
         _messagesScroll.jumpTo(target);
       }
     });
@@ -12961,23 +12963,20 @@ class _ChatPageState extends State<ChatPage> {
   void _scheduleKeyboardScroll() {
     if (_lastKeyboardInset <= 0 || !_keepLatestVisibleOnKeyboard) return;
     _keyboardScrollTimer?.cancel();
-    _keyboardScrollTimer = Timer(const Duration(milliseconds: 180), () {
+    // Debounce the IME's intermediate animation metrics, then perform a
+    // second post-layout correction after the composer has reached its final
+    // height. This is intentionally gated by _keepLatestVisibleOnKeyboard:
+    // opening the keyboard while reading older history never yanks the list.
+    _keyboardScrollTimer = Timer(const Duration(milliseconds: 140), () {
       if (!mounted ||
           !_keepLatestVisibleOnKeyboard ||
           _lastKeyboardInset <= 0) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollLatestAfterKeyboardLayout();
+      _keyboardScrollTimer = Timer(const Duration(milliseconds: 180), () {
         if (!mounted ||
             !_keepLatestVisibleOnKeyboard ||
-            !_messagesScroll.hasClients) return;
-        final position = _messagesScroll.position;
-        if (!position.hasContentDimensions) return;
-        final target = position.maxScrollExtent;
-        if ((position.pixels - target).abs() < 2) return;
-        _messagesScroll.animateTo(
-          target,
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-        );
+            _lastKeyboardInset <= 0) return;
+        _scrollLatestAfterKeyboardLayout();
       });
     });
   }
@@ -15799,14 +15798,17 @@ class _ChatPageState extends State<ChatPage> {
       // including when the keyboard was already open before the tap.
       _keepLatestVisibleOnKeyboard = true;
       _scrollLatestAfterKeyboardLayout();
-      if (_lastKeyboardInset > 0) _scheduleKeyboardScroll();
+      // Reply is an explicit navigation action: run the same settled-layout
+      // correction even if the keyboard was already open before the tap.
+      _scheduleKeyboardScroll();
 
       // Android IME animation and the reply-preview/composer layout can settle
       // on separate frames. Re-check after both transitions so the last bubble
       // cannot remain behind the reduced viewport on Samsung keyboards.
       for (final delay in const <Duration>[
-        Duration(milliseconds: 180),
-        Duration(milliseconds: 380),
+        Duration(milliseconds: 120),
+        Duration(milliseconds: 280),
+        Duration(milliseconds: 460),
       ]) {
         unawaited(Future<void>.delayed(delay, () {
           if (!mounted ||
