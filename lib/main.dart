@@ -4786,24 +4786,26 @@ Widget avatar(Map<String, dynamic> profile, {double size = 44}) {
   final url = _avatarImageUrl(profile);
   final fallbackUrl = _avatarFallbackUrl(profile, url);
   final isCharacter = url.startsWith('emoji:');
+  final label = (profile['display_name'] ?? profile['full_name'] ?? profile['username'] ?? 'کاربر').toString().trim();
+  final identity = (profile['id'] ?? profile['username'] ?? label).toString();
+  var stableHash = 0;
+  for (final rune in identity.runes) {
+    stableHash = (stableHash * 31 + rune) & 0x7fffffff;
+  }
+  final avatarColor = HSVColor.fromAHSV(1, (stableHash % 360).toDouble(), .58, .70).toColor();
+  final initial = label.runes.isEmpty ? 'ک' : String.fromCharCode(label.runes.first).toUpperCase();
   final fallback = Container(
     width: size,
     height: size,
     alignment: Alignment.center,
     decoration: BoxDecoration(
       shape: BoxShape.circle,
-      color: Color(0xFF292344),
-      border: Border.all(color: Color(0xFF9B83FF).withValues(alpha: .55)),
+      color: avatarColor,
+      border: Border.all(color: Colors.white.withValues(alpha: .34)),
     ),
     child: isCharacter
         ? Text(url.substring(6), style: TextStyle(fontSize: size * .58))
-        : (() {
-            final label = (profile['display_name'] ?? profile['full_name'] ?? profile['username'] ?? '').toString().trim();
-            final initial = label.runes.isEmpty ? '' : String.fromCharCode(label.runes.first).toUpperCase();
-            return initial.isEmpty
-                ? Icon(Icons.person_rounded, size: size * .52, color: Colors.white70)
-                : Text(initial, style: TextStyle(fontSize: size * .48, fontWeight: FontWeight.w900, color: Colors.white));
-          })(),
+        : Text(initial, style: TextStyle(fontSize: size * .48, fontWeight: FontWeight.w900, color: Colors.white)),
   );
   if (url.isEmpty || isCharacter) return fallback;
   return ClipOval(
@@ -14219,18 +14221,12 @@ class _ChatPageState extends State<ChatPage> {
       storagePath,
       rawBytes,
       fileOptions: FileOptions(contentType: mime, upsert: true),
-      onProgress: (sentBytes, totalBytes) {
-        final progress = totalBytes != null && totalBytes > 0
-            ? (sentBytes / totalBytes).clamp(0.0, 1.0).toDouble()
-            : 0.0;
-        item['upload_progress'] = progress;
-        if (!mounted) return;
-        setState(() {
-          _mediaUploadProgress = progress;
-          _mediaUploadLabel = 'در حال بارگذاری $fileName — ${(progress * 100).round()}٪';
-        });
-      },
     );
+    item['upload_progress'] = 1.0;
+    if (mounted) setState(() {
+      _mediaUploadProgress = 1.0;
+      _mediaUploadLabel = 'بارگذاری $fileName کامل شد';
+    });
     item['upload_progress'] = 1.0;
     if (mounted) setState(() => _mediaUploadProgress = 1.0);
     final saved = await _insertChatMessage(
