@@ -9,7 +9,6 @@ returns table (
   user_id uuid,
   username text,
   display_name text,
-  full_name text,
   avatar_url text,
   is_online boolean
 )
@@ -23,7 +22,6 @@ as $$
     peer.user_id,
     p.username,
     p.display_name,
-    p.full_name,
     p.avatar_url,
     coalesce(p.is_online, false)
   from public.conversations c
