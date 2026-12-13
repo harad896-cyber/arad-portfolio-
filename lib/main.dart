@@ -50,6 +50,7 @@ import 'conversation_permission_matrix_page.dart';
 import 'conversation_add_members_page.dart';
 import 'profile_page.dart' hide PostgrestException;
 import 'profile/profile_bio_line.dart';
+import 'profile/profile_realtime_sync.dart';
 import 'profile_live_background.dart';
 import 'live_motion_backdrop.dart';
 import 'chat_background_page.dart';
@@ -4794,7 +4795,13 @@ Widget avatar(Map<String, dynamic> profile, {double size = 44}) {
     ),
     child: isCharacter
         ? Text(url.substring(6), style: TextStyle(fontSize: size * .58))
-        : Icon(Icons.person_rounded, size: size * .52, color: Colors.white70),
+        : (() {
+            final label = (profile['display_name'] ?? profile['full_name'] ?? profile['username'] ?? '').toString().trim();
+            final initial = label.runes.isEmpty ? '' : String.fromCharCode(label.runes.first).toUpperCase();
+            return initial.isEmpty
+                ? Icon(Icons.person_rounded, size: size * .52, color: Colors.white70)
+                : Text(initial, style: TextStyle(fontSize: size * .48, fontWeight: FontWeight.w900, color: Colors.white));
+          })(),
   );
   if (url.isEmpty || isCharacter) return fallback;
   return ClipOval(
@@ -6693,6 +6700,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Set<String> mutedChatIds = <String>{};
   Future<List<Map<String, dynamic>>>? _contactsFuture;
   RealtimeChannel? _homeChannel;
+  final ProfileRealtimeSync _homeProfileSync = ProfileRealtimeSync(supabase);
   String? _homeRealtimeUserId;
   Set<String> _homeRealtimeConversationIds = <String>{};
   int _homeChannelGeneration = 0;
@@ -7742,6 +7750,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   // Keep the home socket scoped to the signed-in user's memberships and the
   // conversation IDs currently present in the local chat list. Never subscribe
   // to the whole public messages table from HomePage.
+  void _applyHomeRealtimeProfileUpdate(Map<String, dynamic> row) {
+    final profileId = row['id']?.toString() ?? '';
+    if (profileId.isEmpty || !mounted) return;
+    final nextChats = List<Map<String, dynamic>>.from(chats);
+    var changed = false;
+    for (final chat in nextChats) {
+      if (chat['type'] != 'direct') continue;
+      final currentPeer = chat['_peer'] is Map
+          ? Map<String, dynamic>.from(chat['_peer'] as Map)
+          : <String, dynamic>{};
+      if (currentPeer['id']?.toString() != profileId) continue;
+      final updatedPeer = <String, dynamic>{...currentPeer, ...row};
+      chat['_peer'] = updatedPeer;
+      chat['avatar_url'] = updatedPeer['avatar_url'];
+      chat['is_online'] = updatedPeer['is_online'] == true;
+      changed = true;
+    }
+    if (changed) setState(() => chats = nextChats);
+  }
+
   void _bindHomeRealtimeChannel() {
     final uid = supabase.auth.currentUser?.id;
     if (uid == null || !mounted) return;
@@ -7757,6 +7785,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
     _clearHomeRealtimeChannel();
     _homeRealtimeUserId = uid;
+    final visiblePeerIds = chats
+        .where((chat) => chat['type'] == 'direct' && chat['_peer'] is Map)
+        .map((chat) => (chat['_peer'] as Map)['id']?.toString() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    _homeProfileSync.bind(
+      channelName: 'home-profile-$uid',
+      profileIds: visiblePeerIds,
+      onUpdate: _applyHomeRealtimeProfileUpdate,
+    );
     _homeRealtimeConversationIds = ids;
 
     final channelGeneration = ++_homeChannelGeneration;
@@ -8067,6 +8105,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _incomingCallPollTimer?.cancel();
     unawaited(_inviteLinkSubscription?.cancel());
     _clearHomeRealtimeChannel();
+    _homeProfileSync.dispose();
     final callChannel = _callChannel;
     _callChannel = null;
     if (callChannel != null) unawaited(supabase.removeChannel(callChannel));
@@ -8494,7 +8533,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                     ),
                                   ),
                                   child: type == 'direct'
-                                      ? avatar(peer ?? <String, dynamic>{}, size: 46)
+                                      ? GestureDetector(
+                                          onTap: peer == null ? null : () => Navigator.push(context, MaterialPageRoute(
+                                            builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(peer)))),
+                                          child: Hero(
+                                            tag: 'profile-avatar-${peer?['id'] ?? id}',
+                                            child: avatar(peer ?? <String, dynamic>{}, size: 46),
+                                          ),
+                                        )
                                       : ClipOval(
                                           child: SizedBox(
                                             width: 50,
@@ -8535,7 +8581,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                 Row(children: [
                                   Expanded(child: Row(children: [
-                                    Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: unread ? FontWeight.w900 : FontWeight.w800, fontSize: 15, color: unread ? scheme.primary : scheme.onSurface))),
+                                    Flexible(child: InkWell(
+                                      borderRadius: BorderRadius.circular(5),
+                                      onTap: type == 'direct' && peer != null
+                                          ? () => Navigator.push(context, MaterialPageRoute(
+                                              builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(peer))))
+                                          : null,
+                                      child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: unread ? FontWeight.w900 : FontWeight.w800, fontSize: 15, color: unread ? scheme.primary : scheme.onSurface)),
+                                    )),
                                     if (type == 'direct' && peer?['is_verified'] == true) Padding(padding: EdgeInsets.only(right: 4), child: AnimatedVerifiedBadge(size: 16)),
                                   ])),
                                   if (lastAt != null) Text(_homeTime(lastAt), style: TextStyle(fontSize: 10.5, color: unread ? scheme.primary : scheme.onSurfaceVariant, fontWeight: unread ? FontWeight.w800 : FontWeight.w500)),
@@ -9056,20 +9109,38 @@ class PublicUserProfilePage extends StatefulWidget {
 
 class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
   double _profilePullOffset = 0;
+  Map<String, dynamic> liveProfile = <String, dynamic>{};
+  final ProfileRealtimeSync _profileSync = ProfileRealtimeSync(supabase);
   bool busy = false;
   bool isContact = false;
   bool isBlocked = false;
   String localName = '';
-  Map<String, dynamic> get profile => widget.profile;
+  Map<String, dynamic> get profile => liveProfile.isEmpty ? widget.profile : liveProfile;
   String get displayName => localName.trim().isNotEmpty
       ? localName.trim()
-      : '${profile['display_name'] ?? profile['username'] ?? 'کاربر'}'.trim();
+      : '${profile['display_name'] ?? profile['full_name'] ?? profile['username'] ?? 'کاربر'}'.trim();
   String get username => '${profile['username'] ?? ''}'.trim();
 
   @override
   void initState() {
     super.initState();
+    liveProfile = Map<String, dynamic>.from(widget.profile);
+    final targetId = liveProfile['id']?.toString() ?? '';
+    _profileSync.bind(
+      channelName: 'public-profile-$targetId',
+      profileIds: [targetId],
+      onUpdate: (row) {
+        if (!mounted) return;
+        setState(() => liveProfile = <String, dynamic>{...liveProfile, ...row});
+      },
+    );
     _loadLocalContactSettings();
+  }
+
+  @override
+  void dispose() {
+    _profileSync.dispose();
+    super.dispose();
   }
 
   Future<void> _loadLocalContactSettings() async {
@@ -9307,7 +9378,10 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                       curve: Curves.easeOutCubic,
                       width: (104 + (-_profilePullOffset * 0.42)).clamp(104.0, 150.0),
                       height: (104 + (-_profilePullOffset * 0.42)).clamp(104.0, 150.0),
-                      child: avatar(profile, size: (104 + (-_profilePullOffset * 0.42)).clamp(104.0, 150.0)),
+                      child: Hero(
+                        tag: 'profile-avatar-${profile['id'] ?? 'unknown'}',
+                        child: avatar(profile, size: (104 + (-_profilePullOffset * 0.42)).clamp(104.0, 150.0)),
+                      ),
                     ),
                   ),
                 ),
@@ -9335,9 +9409,12 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                   ),
                 ]),
               ),
-              if (bio.trim().isNotEmpty) Padding(
+              Padding(
                 padding: const EdgeInsets.only(top: 5, left: 18, right: 18),
-                child: buildGapresanRichLinks(
+                child: bio.trim().isEmpty
+                    ? Text('بیوی خود را وارد نکرده است', textAlign: TextAlign.center,
+                        style: TextStyle(color: s.onSurfaceVariant, fontSize: 13))
+                    : buildGapresanRichLinks(
                   context, bio,
                   onUsername: (value) async {
                     final userRow = await supabase.from('profiles')
@@ -12167,6 +12244,7 @@ class _ChatPageState extends State<ChatPage> {
 
   List<Map<String, dynamic>> messages = [];
   List<Map<String, dynamic>> callSessions = [];
+  final ProfileRealtimeSync _chatProfileSync = ProfileRealtimeSync(supabase);
   List<Map<String, dynamic>> timelineItems = [];
   Map<String, Map<String, dynamic>> profiles = {};
   Map<String, List<Map<String, dynamic>>> reactions = {};
@@ -13804,6 +13882,21 @@ class _ChatPageState extends State<ChatPage> {
         });
         // Keep cache writes and offline queue recovery out of the first
         // visible frame; message history is already on screen at this point.
+        _chatProfileSync.bind(
+          channelName: 'chat-profile-${widget.id}',
+          profileIds: profiles.keys,
+          onUpdate: (row) {
+            final profileId = row['id']?.toString() ?? '';
+            if (profileId.isEmpty || !mounted || !profiles.containsKey(profileId)) return;
+            setState(() {
+              profiles = <String, Map<String, dynamic>>{
+                ...profiles,
+                profileId: <String, dynamic>{...profiles[profileId]!, ...row},
+              };
+              _groupOnlineCount = profiles.values.where((person) => person['is_online'] == true).length;
+            });
+          },
+        );
         unawaited(_saveCachedChat(loaded));
         unawaited(() async {
           await _restoreOfflineOutbox();
@@ -16912,7 +17005,14 @@ class _ChatPageState extends State<ChatPage> {
                 child: avatar(senderProfile, size: 32),
               ),
               SizedBox(width: 6),
-            ] else if (!mine && isGroup) SizedBox(width: 38),
+            ] else if (!mine && isGroup) SizedBox(width: 38)
+            else if (!mine && !isGroup && !groupedWithPrevious) ...[
+              GestureDetector(
+                onTap: () => _openGroupMemberProfile('${m['sender_id']}'),
+                child: avatar(senderProfile, size: 28),
+              ),
+              SizedBox(width: 6),
+            ],
             Flexible(
               child: AnimatedContainer(
                 duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context)) ? Duration.zero : const Duration(milliseconds: 180),
@@ -16950,6 +17050,18 @@ class _ChatPageState extends State<ChatPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (!mine && !isGroup && !groupedWithPrevious)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: InkWell(
+                          onTap: () => _openGroupMemberProfile('${m['sender_id']}'),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Text(sender, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: scheme.primary)),
+                          ),
+                        ),
+                      ),
                     if (showGroupSender)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 3),
@@ -17774,6 +17886,7 @@ class _ChatPageState extends State<ChatPage> {
     _voiceStartedAt = null;
     unawaited(_voiceAmplitudeSub?.cancel());
     _voiceAmplitudeSub = null;
+    _chatProfileSync.dispose();
     if (channel != null) unawaited(supabase.removeChannel(channel!));
     _voiceRecorder.dispose();
     _voicePlayer.dispose();
