@@ -19399,32 +19399,39 @@ class _ChatVideoAttachmentState extends State<_ChatVideoAttachment> {
           child: Stack(
             alignment: Alignment.center,
             children: [
-              VideoPlayer(c),
-              if (!c.value.isPlaying)
+              GestureDetector(
+                onTap: () async {
+                  if (c.value.isPlaying) {
+                    await c.pause();
+                  } else {
+                    await c.play();
+                  }
+                  if (mounted) setState(() {});
+                },
+                child: VideoPlayer(c),
+              ),
+              if (!c.value.isPlaying) ...[
                 Positioned.fill(
-                  child: ColoredBox(color: Colors.black.withValues(alpha: .24)),
+                  child: ColoredBox(color: Colors.black.withValues(alpha: .28)),
                 ),
-              Center(
-                child: Material(
-                  color: Colors.black.withValues(alpha: .62),
-                  shape: const CircleBorder(),
-                  child: IconButton(
-                    tooltip: c.value.isPlaying ? 'مکث ویدئو' : 'پخش ویدئو',
-                    onPressed: () async {
-                      if (c.value.isPlaying) {
-                        await c.pause();
-                      } else {
+                Center(
+                  child: Material(
+                    color: Colors.black.withValues(alpha: .66),
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      tooltip: 'پخش ویدئو',
+                      onPressed: () async {
                         await c.play();
-                      }
-                      if (mounted) setState(() {});
-                    },
-                    iconSize: 38,
-                    constraints: const BoxConstraints.tightFor(width: 76, height: 76),
-                    color: Colors.white,
-                    icon: Icon(c.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                        if (mounted) setState(() {});
+                      },
+                      iconSize: 42,
+                      constraints: const BoxConstraints.tightFor(width: 82, height: 82),
+                      color: Colors.white,
+                      icon: const Icon(Icons.play_arrow_rounded),
+                    ),
                   ),
                 ),
-              ),
+              ],
               Positioned(
                 left: 8, right: 8, bottom: 4,
                 child: VideoProgressIndicator(c, allowScrubbing: true, padding: const EdgeInsets.symmetric(vertical: 5)),
