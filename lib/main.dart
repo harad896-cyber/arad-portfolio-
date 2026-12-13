@@ -14108,6 +14108,7 @@ class _ChatPageState extends State<ChatPage> {
       '__pending': true,
       '__queued': item['__uploading'] == true ? false : item['__queued'] != false,
       '__uploading': item['__uploading'] == true,
+      'upload_progress': item['upload_progress'],
       '__media_upload': true,
     };
     final localBytes = item['local_bytes'];
@@ -14279,6 +14280,7 @@ class _ChatPageState extends State<ChatPage> {
     required String mimeType,
     required String messageType,
     int? durationMs,
+    double? uploadProgress,
   }) async {
     if (!_canSendMedia) {
       showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.');
@@ -14315,6 +14317,7 @@ class _ChatPageState extends State<ChatPage> {
       'duration_ms': durationMs,
       'file_size': bytes.length,
       'local_bytes': bytes,
+      'upload_progress': uploadProgress,
       '__queued': false,
       '__uploading': true,
     };
@@ -14874,6 +14877,9 @@ class _ChatPageState extends State<ChatPage> {
                                             ? mime
                                             : 'image/jpeg',
                                         messageType: 'image',
+                                        uploadProgress: selected.isEmpty
+                                            ? 0
+                                            : completedCount / selected.length,
                                       );
                                       if (!sent) {
                                         throw StateError('ارسال این تصویر انجام نشد؛ لطفاً دوباره تلاش کنید.');
@@ -16538,11 +16544,13 @@ class _ChatPageState extends State<ChatPage> {
                           ),
                           const SizedBox(height: 9),
                           Text(
-                            'در حال ارسال تصویر',
+                            message['upload_progress'] is num
+                                ? '${((message['upload_progress'] as num) * 100).round()}٪'
+                                : 'در حال ارسال',
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w900,
                             ),
                           ),
                         ],
