@@ -10209,7 +10209,7 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
       case 1:
         return type == 'audio' || type == 'voice';
       case 2:
-        return RegExp(r'https?://|t\\.me/|@[A-Za-z0-9_]{5,}').hasMatch(body);
+        return RegExp(r'https?://|t\.me/|@[A-Za-z0-9_]{5,}').hasMatch(body);
       case 3:
         return type == 'file';
       default:
@@ -10231,7 +10231,7 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
   Future<void> _openItem(Map<String, dynamic> message, int tabIndex) async {
     if (tabIndex == 2) {
       final text = (message['body'] ?? '').toString().trim();
-      final match = RegExp(r'https?://[^\\s]+|t\\.me/[^\\s]+').firstMatch(text);
+      final match = RegExp(r'https?://[^\s]+|t\.me/[^\s]+').firstMatch(text);
       final rawUrl = match?.group(0) ?? text;
       final normalized = rawUrl.startsWith('http') ? rawUrl : 'https://$rawUrl';
       final uri = Uri.tryParse(normalized);
