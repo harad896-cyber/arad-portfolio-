@@ -19091,7 +19091,11 @@ class _ChatVideoAttachmentState extends State<_ChatVideoAttachment> {
       final c = VideoPlayerController.networkUrl(Uri.parse(url));
       await c.initialize();
       await c.setLooping(false);
-      if (mounted) setState(() => _controller = c);
+      if (!mounted) {
+        await c.dispose();
+        return;
+      }
+      setState(() => _controller = c);
     } catch (e) {
       if (mounted) setState(() => _error = 'پخش ویدئو ناموفق بود');
     }
@@ -19111,12 +19115,30 @@ class _ChatVideoAttachmentState extends State<_ChatVideoAttachment> {
             alignment: Alignment.center,
             children: [
               VideoPlayer(c),
-              IconButton.filledTonal(
-                onPressed: () async {
-                  if (c.value.isPlaying) { await c.pause(); } else { await c.play(); }
-                  if (mounted) setState(() {});
-                },
-                icon: Icon(c.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+              if (!c.value.isPlaying)
+                Positioned.fill(
+                  child: ColoredBox(color: Colors.black.withValues(alpha: .24)),
+                ),
+              Center(
+                child: Material(
+                  color: Colors.black.withValues(alpha: .62),
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    tooltip: c.value.isPlaying ? 'مکث ویدئو' : 'پخش ویدئو',
+                    onPressed: () async {
+                      if (c.value.isPlaying) {
+                        await c.pause();
+                      } else {
+                        await c.play();
+                      }
+                      if (mounted) setState(() {});
+                    },
+                    iconSize: 38,
+                    constraints: const BoxConstraints.tightFor(width: 76, height: 76),
+                    color: Colors.white,
+                    icon: Icon(c.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                  ),
+                ),
               ),
               Positioned(
                 left: 8, right: 8, bottom: 4,
