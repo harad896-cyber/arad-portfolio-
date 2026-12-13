@@ -18737,7 +18737,7 @@ class _ChatPageState extends State<ChatPage> {
                 ),
                 child: (!recordingVoice && replyToMessage != null)
                   ? ClipRRect(key: const ValueKey('reply-preview'),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                borderRadius: BorderRadius.circular(16),
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 7, sigmaY: 7),
                   child: Container(
@@ -18749,6 +18749,20 @@ class _ChatPageState extends State<ChatPage> {
                     ),
                     child: Row(
                       children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: scheme.primary.withValues(alpha: .12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.reply_rounded,
+                            color: scheme.primary,
+                            size: 19,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: ReplyQuote(
                             senderName: _senderName(replyToMessage!),
