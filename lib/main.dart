@@ -13,6 +13,7 @@ import 'chat_core/chat_core_feature_flags.dart';
 import 'chat_core/chat_message_ordering.dart';
 import 'chat_core/chat_message_navigator.dart';
 import 'chat_core/reply_quote.dart';
+import 'chat_core/voice_recording_preview.dart';
 import 'chat_core/offline_message_queue.dart';
 import 'chat_core/chat_media_upload_queue.dart';
 import 'chat_core/phone_number_validation.dart';
@@ -11936,6 +11937,9 @@ class _ChatPageState extends State<ChatPage> {
   int voiceSeconds = 0;
   double voiceAmplitude = 0;
   List<double> voiceWaveform = [];
+  Uint8List? _pendingVoicePreviewBytes;
+  int _pendingVoicePreviewDurationMs = 0;
+  List<double> _pendingVoicePreviewWaveform = const <double>[];
   StreamSubscription<Amplitude>? _voiceAmplitudeSub;
   Timer? _keyboardScrollTimer;
   double _lastKeyboardInset = 0;
@@ -14453,19 +14457,54 @@ class _ChatPageState extends State<ChatPage> {
       final bytes = await XFile(path).readAsBytes();
       if (_chatDisposed || !mounted) return;
       if (bytes.isEmpty) throw Exception('فایل ویس خالی است');
-      final voiceMime = kIsWeb ? 'audio/webm' : 'audio/mp4';
-      final voiceExtension = kIsWeb ? 'webm' : 'm4a';
+      // Keep the recording local until the user listens and explicitly sends it.
+      setState(() {
+        _pendingVoicePreviewBytes = bytes;
+        _pendingVoicePreviewDurationMs = durationMilliseconds;
+        _pendingVoicePreviewWaveform = List<double>.unmodifiable(voiceWaveform);
+      });
+    } catch (error) {
+      if (mounted) showMsg(context, 'آماده‌سازی پیش‌نمایش ویس ناموفق بود: ${_friendlyError(error.toString())}');
+    } finally {
+      _voiceFinishing = false;
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> _sendPendingVoicePreview() async {
+    final bytes = _pendingVoicePreviewBytes;
+    if (bytes == null || bytes.isEmpty || sending || _voiceFinishing) return;
+    final durationMs = _pendingVoicePreviewDurationMs;
+    final voiceMime = kIsWeb ? 'audio/webm' : 'audio/mp4';
+    final voiceExtension = kIsWeb ? 'webm' : 'm4a';
+    setState(() => sending = true);
+    try {
       await _sendMediaBytes(
         bytes: bytes,
         fileName: 'voice_${DateTime.now().millisecondsSinceEpoch}.$voiceExtension',
         mimeType: voiceMime,
         messageType: 'audio',
-        durationMs: durationMilliseconds,
+        durationMs: durationMs,
       );
+      if (mounted) {
+        setState(() {
+          _pendingVoicePreviewBytes = null;
+          _pendingVoicePreviewDurationMs = 0;
+          _pendingVoicePreviewWaveform = const <double>[];
+        });
+      }
     } finally {
-      _voiceFinishing = false;
       if (mounted) setState(() => sending = false);
     }
+  }
+
+  void _discardPendingVoicePreview() {
+    if (sending) return;
+    setState(() {
+      _pendingVoicePreviewBytes = null;
+      _pendingVoicePreviewDurationMs = 0;
+      _pendingVoicePreviewWaveform = const <double>[];
+    });
   }
 
   Future<void> toggleVoiceRecording() async {
@@ -18568,7 +18607,18 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
               ),
-            if (!recordingVoice && _canPostToConversation)
+            if (!recordingVoice && _pendingVoicePreviewBytes != null)
+              VoiceRecordingPreview(
+                key: const ValueKey('voice-recording-preview'),
+                bytes: _pendingVoicePreviewBytes!,
+                durationMs: _pendingVoicePreviewDurationMs,
+                waveform: _pendingVoicePreviewWaveform,
+                mimeType: kIsWeb ? 'audio/webm' : 'audio/mp4',
+                busy: sending,
+                onDelete: _discardPendingVoicePreview,
+                onSend: _sendPendingVoicePreview,
+              ),
+            if (!recordingVoice && _pendingVoicePreviewBytes == null && _canPostToConversation)
               SafeArea(
                 top: false,
                 // Reserve the physical system-navigation inset explicitly so
@@ -18798,7 +18848,7 @@ class _ChatPageState extends State<ChatPage> {
                                 );
                               }
                               return GestureDetector(
-                                onLongPressStart: !_canSendMedia || _voiceStarting
+                                onLongPressStart: !_canSendMedia || _voiceStarting || _pendingVoicePreviewBytes != null
                                     ? null
                                     : (_) {
                                         _voiceHoldGestureActive = true;
