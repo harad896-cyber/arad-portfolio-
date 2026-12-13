@@ -12602,31 +12602,102 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _openImage(Map<String, dynamic> m) async {
-    final a = attachments['${m['id']}'];
-    final path = a?['storage_path']?.toString() ?? '';
-    if (path.isEmpty) { if (mounted) showMsg(context, 'تصویر پیدا نشد'); return; }
-    final url = await _attachmentUrl(path);
-    if (!mounted || url == null || url.isEmpty) { if (mounted) showMsg(context, 'باز کردن تصویر ناموفق بود'); return; }
-    await showDialog<void>(
+  String _imageHeroTag(Map<String, dynamic> message) =>
+      'gapresan-image-${message['id'] ?? message['client_message_id'] ?? 'unknown'}';
+
+  Future<void> _openImage(Map<String, dynamic> message) async {
+    final attachment = attachments['${message['id']}'];
+    final local = attachment?['local_bytes'];
+    Uint8List? bytes = local is Uint8List && local.isNotEmpty ? local : null;
+    final path = attachment?['storage_path']?.toString() ?? '';
+    if (bytes == null && path.isNotEmpty) {
+      try {
+        bytes = await supabase.storage.from('chat-media').download(path);
+      } catch (error) {
+        if (mounted) showMsg(context, 'بارگذاری تصویر ناموفق بود: ${_friendlyError(error.toString())}');
+        return;
+      }
+    }
+    if (!mounted || bytes == null || bytes.isEmpty) {
+      if (mounted) showMsg(context, 'تصویر پیدا نشد یا قابل دریافت نیست.');
+      return;
+    }
+    final imageBytes = bytes;
+    final fileName = (attachment?['file_name'] ?? 'gapresan_${message['id'] ?? 'image'}.jpg').toString();
+    final mime = (attachment?['mime_type'] ?? 'image/jpeg').toString();
+    await showGeneralDialog<void>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: .88),
-      builder: (dialogContext) => Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.all(12),
-        child: GestureDetector(
-          onTap: () => Navigator.pop(dialogContext),
-          child: InteractiveViewer(minScale: .8, maxScale: 4, child: ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: Image.network(url, cacheWidth: 1400, filterQuality: FilterQuality.medium,
-              fit: BoxFit.contain, gaplessPlayback: true,
-              errorBuilder: (_, __, ___) => const Center(
-                child: Icon(Icons.broken_image_rounded, size: 64, color: Colors.white70),
+      barrierDismissible: true,
+      barrierLabel: 'بستن تصویر',
+      barrierColor: Colors.black.withValues(alpha: .96),
+      transitionDuration: const Duration(milliseconds: 260),
+      pageBuilder: (dialogContext, animation, secondaryAnimation) => Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: Center(
+                  child: Hero(
+                    tag: _imageHeroTag(message),
+                    child: InteractiveViewer(
+                      minScale: .8,
+                      maxScale: 6,
+                      panEnabled: true,
+                      scaleEnabled: true,
+                      child: Image.memory(
+                        imageBytes,
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.high,
+                        gaplessPlayback: true,
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          )),
+              Positioned(
+                top: 4,
+                left: 8,
+                right: 8,
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'بستن تصویر',
+                      onPressed: () => Navigator.pop(dialogContext),
+                      icon: const Icon(Icons.close_rounded, color: Colors.white, size: 26),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'ذخیره یا اشتراک‌گذاری تصویر',
+                      onPressed: () async {
+                        try {
+                          await Share.shareXFiles(
+                            [XFile.fromData(imageBytes, name: fileName, mimeType: mime)],
+                            text: 'تصویر از گپ‌رسان',
+                          );
+                        } catch (error) {
+                          if (mounted) showMsg(context, 'ذخیره تصویر ناموفق بود: ${_friendlyError(error.toString())}');
+                        }
+                      },
+                      icon: const Icon(Icons.download_rounded, color: Colors.white, size: 24),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
+      transitionBuilder: (context, animation, secondaryAnimation, child) {
+        final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: .96, end: 1).animate(curved),
+            child: child,
+          ),
+        );
+      },
     );
   }
 
@@ -16192,65 +16263,80 @@ class _ChatPageState extends State<ChatPage> {
     });
   }
 
-  Widget _imageAttachment(Map<String, dynamic> m) {
-    final a = attachments['${m['id']}'];
-    final localBytes = a?['local_bytes'];
+  Widget _imageAttachment(Map<String, dynamic> message) {
+    final attachment = attachments['${message['id']}'];
+    final localBytes = attachment?['local_bytes'];
+    final path = attachment?['storage_path']?.toString() ?? '';
+    Widget image;
     if (localBytes is Uint8List && localBytes.isNotEmpty) {
-      return GestureDetector(
-        onTap: () => showDialog<void>(
-          context: context,
-          barrierColor: Colors.black.withValues(alpha: .90),
-          builder: (dialogContext) => Dialog(
-            backgroundColor: Colors.transparent,
-            insetPadding: const EdgeInsets.all(10),
-            child: GestureDetector(
-              onTap: () => Navigator.pop(dialogContext),
-              child: InteractiveViewer(
-                minScale: .8,
-                maxScale: 5,
-                child: Image.memory(localBytes, fit: BoxFit.contain),
-              ),
+      image = Image.memory(
+        localBytes,
+        width: 270,
+        height: 210,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+      );
+    } else if (path.isNotEmpty) {
+      image = FutureBuilder<String?>(
+        future: _attachmentUrl(path),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const SizedBox(
+              width: 220,
+              height: 160,
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            );
+          }
+          final url = snapshot.data;
+          if (url == null || url.isEmpty) {
+            return const SizedBox(
+              width: 220,
+              height: 130,
+              child: Center(child: Icon(Icons.broken_image_rounded, size: 42)),
+            );
+          }
+          return Image.network(
+            url,
+            width: 270,
+            height: 210,
+            cacheWidth: 540,
+            cacheHeight: 420,
+            filterQuality: FilterQuality.medium,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, __, ___) => const SizedBox(
+              width: 220,
+              height: 130,
+              child: Center(child: Icon(Icons.broken_image_rounded, size: 42)),
             ),
-          ),
+          );
+        },
+      );
+    } else {
+      return const Icon(Icons.image_rounded, size: 42);
+    }
+
+    return GestureDetector(
+      onTap: () => _openImage(message),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: .16),
+              blurRadius: 13,
+              offset: const Offset(0, 5),
+            ),
+          ],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(14),
-          child: Image.memory(
-            localBytes,
-            width: 220,
-            height: 180,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
+          child: Hero(
+            tag: _imageHeroTag(message),
+            child: image,
           ),
         ),
-      );
-    }
-    final path = a?['storage_path']?.toString() ?? '';
-    if (path.isEmpty) return Icon(Icons.image_rounded, size: 42);
-    return FutureBuilder<String?>(
-      future: _attachmentUrl(path),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) return SizedBox(width: 190, height: 150, child: Center(child: CircularProgressIndicator()));
-        final url = snapshot.data;
-        if (url == null || url.isEmpty) return Icon(Icons.broken_image_rounded, size: 42);
-        return GestureDetector(
-          onTap: () => _openImage(m),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: Image.network(
-              url,
-              width: 220,
-              height: 180,
-              cacheWidth: 440,
-              cacheHeight: 360,
-              filterQuality: FilterQuality.low,
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-              errorBuilder: (_, __, ___) => SizedBox(width: 220, height: 120, child: Center(child: Icon(Icons.broken_image_rounded, size: 42))),
-            ),
-          ),
-        );
-      },
+      ),
     );
   }
 
