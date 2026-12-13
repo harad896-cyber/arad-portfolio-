@@ -12120,7 +12120,7 @@ class _ChatPageState extends State<ChatPage> {
   final Map<String, int> _timelineIndexByMessageId = <String, int>{};
   int _timelineItemCount = 0;
   // Fetch a small first window; older history is requested only near the top.
-  static const int _chatPageSize = 15;
+  static const int _chatPageSize = 30;
   String? _olderCursorCreatedAt;
   String? _olderCursorId;
   int? _olderCursorSeq;
@@ -12788,47 +12788,41 @@ class _ChatPageState extends State<ChatPage> {
   void _onKeyboardInsetChanged(double keyboardInset) {
     if ((keyboardInset - _lastKeyboardInset).abs() <= 1) return;
     final keyboardJustOpened = _lastKeyboardInset <= 0 && keyboardInset > 0;
-    if (keyboardJustOpened && _messagesScroll.hasClients) {
-      final position = _messagesScroll.position;
-      _keepLatestVisibleOnKeyboard = _replyScrollOffsetBeforeKeyboard == null &&
-          position.maxScrollExtent - position.pixels < 110;
+    if (keyboardJustOpened) {
+      // The chat should behave like Telegram/WhatsApp: once the composer
+      // receives focus, keep the latest message directly above it.
+      _keepLatestVisibleOnKeyboard = true;
+      _replyScrollOffsetBeforeKeyboard = null;
     }
     _lastKeyboardInset = keyboardInset;
     if (keyboardInset <= 0) {
       _keyboardScrollTimer?.cancel();
       _keepLatestVisibleOnKeyboard = false;
       _replyScrollOffsetBeforeKeyboard = null;
-    } else if (_keepLatestVisibleOnKeyboard ||
-        _replyScrollOffsetBeforeKeyboard != null) {
+    } else if (_composerFocus.hasFocus) {
       _scheduleKeyboardScroll();
     }
   }
 
   void _scheduleKeyboardScroll() {
-    if (!_keepLatestVisibleOnKeyboard &&
-        _replyScrollOffsetBeforeKeyboard == null) return;
-    // Android animates the IME inset over several frames. Debounce until the
-    // viewport has settled, then make one short animated correction. Repeated
-    // jumpTo calls during every inset frame were causing the timeline to snap.
+    if (_lastKeyboardInset <= 0 || !_composerFocus.hasFocus) return;
+    // Wait for the platform IME animation and Scaffold's resized viewport.
+    // Then read maxScrollExtent after layout, not from a stale frame.
     _keyboardScrollTimer?.cancel();
-    // Wait until AnimatedPadding and the platform IME have completed their
-    // inset animation; then perform one small correction instead of chasing
-    // every keyboard frame.
-    _keyboardScrollTimer = Timer(const Duration(milliseconds: 300), () {
-      if (!mounted || !_composerFocus.hasFocus || !_messagesScroll.hasClients) return;
-      final position = _messagesScroll.position;
-      if (!position.hasContentDimensions) return;
-      final preservedOffset = _replyScrollOffsetBeforeKeyboard;
-      final target = preservedOffset == null
-          ? position.maxScrollExtent
-          : preservedOffset.clamp(0.0, position.maxScrollExtent).toDouble();
-      _replyScrollOffsetBeforeKeyboard = null;
-      if ((position.pixels - target).abs() < 2) return;
-      _messagesScroll.animateTo(
-        target,
-        duration: const Duration(milliseconds: 150),
-        curve: Curves.easeOutCubic,
-      );
+    _keyboardScrollTimer = Timer(const Duration(milliseconds: 320), () {
+      if (!mounted || !_composerFocus.hasFocus) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_composerFocus.hasFocus || !_messagesScroll.hasClients) return;
+        final position = _messagesScroll.position;
+        if (!position.hasContentDimensions) return;
+        final target = position.maxScrollExtent;
+        if ((position.pixels - target).abs() < 2) return;
+        _messagesScroll.animateTo(
+          target,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
+      });
     });
   }
 
@@ -15637,15 +15631,10 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     if (!mounted) return;
-    // Keep the exact reading position for every reply action, including
-    // when the reader is near the latest message. The reply preview and IME
-    // change the viewport height; they must not trigger an automatic jump.
-    double? preservedOffset;
-    if (_messagesScroll.hasClients) {
-      final position = _messagesScroll.position;
-      if (position.hasContentDimensions) preservedOffset = position.pixels;
-    }
-    _replyScrollOffsetBeforeKeyboard = preservedOffset;
+    // Opening the composer from Reply must keep the newest messages visible.
+    // Do not restore an older scroll offset after the IME changes the viewport.
+    _replyScrollOffsetBeforeKeyboard = null;
+    _keepLatestVisibleOnKeyboard = true;
     setState(() => replyToMessage = Map<String, dynamic>.from(message));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
