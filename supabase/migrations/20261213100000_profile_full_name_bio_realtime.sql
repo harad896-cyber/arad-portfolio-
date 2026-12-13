@@ -52,7 +52,7 @@ begin
     where conrelid = 'public.profiles'::regclass
       and contype = 'c'
   loop
-    if item.definition ~* 'char_length\\s*\\(\\s*bio\\s*\\)\\s*<=\\s*70' then
+    if item.definition ~* 'char_length\s*\(\s*bio\s*\)\s*<=\s*70' then
       execute format('alter table public.profiles drop constraint %I', item.conname);
     end if;
   end loop;
