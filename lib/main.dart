@@ -14281,6 +14281,7 @@ class _ChatPageState extends State<ChatPage> {
     required String messageType,
     int? durationMs,
     double? uploadProgress,
+    String? replyToMessageId,
   }) async {
     if (!_canSendMedia) {
       showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.');
@@ -14313,7 +14314,7 @@ class _ChatPageState extends State<ChatPage> {
       'message_type': messageType,
       'sender_id': supabase.auth.currentUser?.id,
       'created_at': DateTime.now().toUtc().toIso8601String(),
-      'reply_to': replyToMessage?['id']?.toString(),
+      'reply_to': replyToMessageId ?? replyToMessage?['id']?.toString(),
       'duration_ms': durationMs,
       'file_size': bytes.length,
       'local_bytes': bytes,
@@ -14725,6 +14726,7 @@ class _ChatPageState extends State<ChatPage> {
       );
       if (images.isEmpty || !mounted) return;
       final selected = <XFile>[...images];
+      final selectedReplyToId = replyToMessage?['id']?.toString();
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
@@ -14880,6 +14882,7 @@ class _ChatPageState extends State<ChatPage> {
                                         uploadProgress: selected.isEmpty
                                             ? 0
                                             : completedCount / selected.length,
+                                        replyToMessageId: selectedReplyToId,
                                       );
                                       if (!sent) {
                                         throw StateError('ارسال این تصویر انجام نشد؛ لطفاً دوباره تلاش کنید.');
