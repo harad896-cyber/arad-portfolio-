@@ -10122,217 +10122,277 @@ Widget _profileMediaChip(IconData icon, String label, int count, ColorScheme sch
 
 class SharedMediaPage extends StatefulWidget {
   final String conversationId;
-  SharedMediaPage({super.key, this.conversationId=''});
-  @override State<SharedMediaPage> createState()=>_SharedMediaPageState();
+  const SharedMediaPage({super.key, this.conversationId = ''});
+
+  @override
+  State<SharedMediaPage> createState() => _SharedMediaPageState();
 }
-class _SharedMediaPageState extends State<SharedMediaPage>{
-  bool loading=true; List<Map<String,dynamic>> rows=[]; Map<String,Map<String,dynamic>> attachments={}; int tab=0;
-  @override void initState(){super.initState();_load();}
+
+class _SharedMediaPageState extends State<SharedMediaPage> {
+  bool loading = true;
+  List<Map<String, dynamic>> rows = [];
+  Map<String, Map<String, dynamic>> attachments = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
   Future<void> _load() async {
-    final id=widget.conversationId; if(id.isEmpty){if(mounted)setState(()=>loading=false);return;}
-    try{
-      final ms=List<Map<String,dynamic>>.from(await supabase.from('messages')
-          .select('id,body,message_type,created_at,sender_id')
-          .eq('conversation_id',id)
-          .isFilter('deleted_at', null)
-          .order('created_at',ascending:false)
-          .limit(200));
-      // Shared media must follow the same per-user "delete for me" rule as chat.
+    final id = widget.conversationId;
+    if (id.isEmpty) {
+      if (mounted) setState(() => loading = false);
+      return;
+    }
+    try {
+      final messages = List<Map<String, dynamic>>.from(
+        await supabase
+            .from('messages')
+            .select('id,body,message_type,created_at,sender_id')
+            .eq('conversation_id', id)
+            .isFilter('deleted_at', null)
+            .order('created_at', ascending: false)
+            .limit(200),
+      );
+
+      // Keep the shared-media view consistent with each user's "delete for me" state.
       final currentUid = supabase.auth.currentUser?.id;
-      if (currentUid != null && ms.isNotEmpty) {
-        final messageIds = ms.map((m) => '${m['id']}').toList();
+      if (currentUid != null && messages.isNotEmpty) {
         try {
-          final hiddenRows = await supabase.from('message_user_deletions')
+          final hiddenRows = await supabase
+              .from('message_user_deletions')
               .select('message_id')
               .eq('user_id', currentUid)
-              .inFilter('message_id', messageIds);
+              .inFilter('message_id', messages.map((m) => '${m['id']}').toList());
           final hiddenIds = (hiddenRows as List)
-              .map((r) => '${r['message_id']}')
+              .map((row) => '${row['message_id']}')
               .toSet();
-          ms.removeWhere((m) => hiddenIds.contains('${m['id']}'));
-        } catch (visibilityError) {
-          debugPrint('Shared-media deletion filter unavailable: $visibilityError');
+          messages.removeWhere((message) => hiddenIds.contains('${message['id']}'));
+        } catch (error) {
+          debugPrint('Shared-media deletion filter unavailable: $error');
         }
       }
-      final ids=ms.map((m)=>'${m['id']}').toList();
-      final aa=<String,Map<String,dynamic>>{};
-      if(ids.isNotEmpty){ final ar=await supabase.from('message_attachments').select('message_id,storage_path,file_name,mime_type,file_size,duration_ms').inFilter('message_id',ids); for(final a in List<Map<String,dynamic>>.from(ar)) aa['${a['message_id']}']=a; }
-      if(mounted)setState((){rows=ms;attachments=aa;loading=false;});
-    }catch(e){if(mounted){setState(()=>loading=false);showMsg(context,'رسانه‌ها بارگذاری نشد: '+_friendlyError(e.toString()));}}
+
+      final ids = messages.map((message) => '${message['id']}').toList();
+      final nextAttachments = <String, Map<String, dynamic>>{};
+      if (ids.isNotEmpty) {
+        final attachmentRows = await supabase
+            .from('message_attachments')
+            .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms')
+            .inFilter('message_id', ids);
+        for (final row in List<Map<String, dynamic>>.from(attachmentRows)) {
+          nextAttachments['${row['message_id']}'] = row;
+        }
+      }
+      if (mounted) {
+        setState(() {
+          rows = messages;
+          attachments = nextAttachments;
+          loading = false;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => loading = false);
+        showMsg(context, 'رسانه‌ها بارگذاری نشد: ${_friendlyError(error.toString())}');
+      }
+    }
   }
-  bool _matches(Map<String,dynamic> m){
-    final type='${m['message_type']??'text'}';
-    final body='${m['body']??''}';
-    if(tab==0)return type=='image'||type=='video'||type=='gif';
-    if(tab==1)return type=='audio'||type=='voice';
-    if(tab==2)return RegExp(r'https?://|t\.me/|@[A-Za-z0-9_]{5,}').hasMatch(body);
-    return type=='file';
+
+  bool _matches(Map<String, dynamic> message, int tabIndex) {
+    final type = '${message['message_type'] ?? 'text'}';
+    final body = '${message['body'] ?? ''}';
+    switch (tabIndex) {
+      case 0:
+        return type == 'image' || type == 'video' || type == 'gif';
+      case 1:
+        return type == 'audio' || type == 'voice';
+      case 2:
+        return RegExp(r'https?://|t\\.me/|@[A-Za-z0-9_]{5,}').hasMatch(body);
+      case 3:
+        return type == 'file';
+      default:
+        return false;
+    }
   }
-  Future<String?> _url(Map<String,dynamic> m) async { final a=attachments['${m['id']}']; final path=a?['storage_path']?.toString()??''; if(path.isEmpty)return null; try{return await supabase.storage.from('chat-media').createSignedUrl(path,3600);}catch(_){return null;} }
+
+  Future<String?> _signedUrl(Map<String, dynamic> message) async {
+    final attachment = attachments['${message['id']}'];
+    final path = attachment?['storage_path']?.toString() ?? '';
+    if (path.isEmpty) return null;
+    try {
+      return await supabase.storage.from('chat-media').createSignedUrl(path, 3600);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _openItem(Map<String, dynamic> message, int tabIndex) async {
+    if (tabIndex == 2) {
+      final text = (message['body'] ?? '').toString().trim();
+      final match = RegExp(r'https?://[^\\s]+|t\\.me/[^\\s]+').firstMatch(text);
+      final rawUrl = match?.group(0) ?? text;
+      final normalized = rawUrl.startsWith('http') ? rawUrl : 'https://$rawUrl';
+      final uri = Uri.tryParse(normalized);
+      if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } else if (text.isNotEmpty) {
+        await Clipboard.setData(ClipboardData(text: text));
+        if (mounted) showMsg(context, 'لینک کپی شد.');
+      }
+      return;
+    }
+
+    final url = await _signedUrl(message);
+    if (url == null) {
+      if (mounted) showMsg(context, 'لینک این فایل در دسترس نیست.');
+      return;
+    }
+    if (!mounted) return;
+    final attachment = attachments['${message['id']}'];
+    final title = (attachment?['file_name'] ?? message['body'] ?? 'رسانه').toString();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: SelectableText(url),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(trUi('بستن')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTab(int tabIndex, ColorScheme scheme) {
+    final filtered = rows.where((message) => _matches(message, tabIndex)).toList();
+    if (loading) return const Center(child: CircularProgressIndicator());
+
+    if (filtered.isEmpty) {
+      final emptyText = tabIndex == 0
+          ? 'هنوز رسانه‌ای در این گفتگو ارسال نشده است.'
+          : tabIndex == 1
+              ? 'هنوز پیام صوتی در این گفتگو وجود ندارد.'
+              : tabIndex == 2
+                  ? 'هنوز لینکی در این گفتگو به اشتراک گذاشته نشده است.'
+                  : 'هنوز فایلی در این گفتگو ارسال نشده است.';
+      return RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          children: [
+            SizedBox(
+              height: 300,
+              child: AppEmptyState(
+                icon: tabIndex == 1
+                    ? Icons.graphic_eq_rounded
+                    : tabIndex == 2
+                        ? Icons.link_rounded
+                        : tabIndex == 3
+                            ? Icons.insert_drive_file_outlined
+                            : Icons.perm_media_outlined,
+                title: 'چیزی پیدا نشد',
+                subtitle: emptyText,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        padding: const EdgeInsets.all(12),
+        itemCount: filtered.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 8),
+        itemBuilder: (context, index) {
+          final message = filtered[index];
+          final attachment = attachments['${message['id']}'];
+          final name = (attachment?['file_name'] ?? message['body'] ?? 'رسانه').toString();
+          final type = '${message['message_type'] ?? ''}';
+          final mimeType = (attachment?['mime_type'] ?? '').toString();
+          final storagePath = (attachment?['storage_path'] ?? '').toString();
+          final isAudio = type == 'audio' || type == 'voice' || mimeType.startsWith('audio/');
+          final icon = tabIndex == 2
+              ? Icons.link_rounded
+              : type == 'image'
+                  ? Icons.image_rounded
+                  : type == 'video'
+                      ? Icons.video_file_rounded
+                      : type == 'file'
+                          ? Icons.insert_drive_file_rounded
+                          : Icons.audiotrack_rounded;
+
+          return Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                  leading: CircleAvatar(
+                    backgroundColor: scheme.primaryContainer,
+                    child: Icon(icon, color: scheme.primary),
+                  ),
+                  title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(
+                    '${message['created_at'] ?? ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: () => _openItem(message, tabIndex),
+                ),
+                if (isAudio && storagePath.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: VoiceMessagePlayer(
+                        initialDurationMs: (attachment?['duration_ms'] as num?)?.toInt() ?? 0,
+                        mimeType: mimeType.isEmpty ? 'audio/mp4' : mimeType,
+                        loadAudio: () async {
+                          final bytes = await supabase.storage.from('chat-media').download(storagePath);
+                          if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
+                          return bytes;
+                        },
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final filtered = rows.where(_matches).toList();
     final scheme = Theme.of(context).colorScheme;
     return DefaultTabController(
       length: 4,
       child: Scaffold(
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                slivers: [
-                  SliverAppBar(
-                    title: Text(trUi('رسانه‌ها و فایل‌های مشترک')),
-                    pinned: false,
-                    floating: false,
-                    backgroundColor: scheme.surface,
-                    surfaceTintColor: Colors.transparent,
-                    bottom: PreferredSize(
-                      preferredSize: const Size.fromHeight(48),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                        child: TabBar(
-                          isScrollable: true,
-                          onTap: (value) => setState(() => tab = value),
-                          tabs: const [
-                            Tab(text: 'رسانه'),
-                            Tab(text: 'صداها'),
-                            Tab(text: 'لینک‌ها'),
-                            Tab(text: 'فایل‌ها'),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (filtered.isEmpty)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: AppEmptyState(
-                        icon: Icons.perm_media_outlined,
-                        title: 'چیزی پیدا نشد',
-                        subtitle: 'رسانه‌های ارسال‌شده در این گفتگو اینجا نمایش داده می‌شوند.',
-                      ),
-                    )
-                  else
-                    SliverPadding(
-                      padding: const EdgeInsets.all(12),
-                      sliver: SliverList(
-                        delegate: SliverChildBuilderDelegate(
-                          (context, index) {
-                            final message = filtered[index];
-                            final attachment = attachments['${message['id']}'];
-                            final name = (attachment?['file_name'] ??
-                                    message['body'] ??
-                                    'رسانه')
-                                .toString();
-                            final type = '${message['message_type'] ?? ''}';
-                            final mimeType = (attachment?['mime_type'] ?? '').toString();
-                            final storagePath = (attachment?['storage_path'] ?? '').toString();
-                            final isAudio = type == 'audio' ||
-                                type == 'voice' || mimeType.startsWith('audio/');
-                            final icon = type == 'image'
-                                ? Icons.image_rounded
-                                : type == 'video'
-                                    ? Icons.video_file_rounded
-                                    : type == 'file'
-                                        ? Icons.insert_drive_file_rounded
-                                        : Icons.audiotrack_rounded;
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Card(
-                                clipBehavior: Clip.antiAlias,
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    ListTile(
-                                      contentPadding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 4,
-                                      ),
-                                      leading: CircleAvatar(
-                                        backgroundColor: scheme.primaryContainer,
-                                        child: Icon(icon, color: scheme.primary),
-                                      ),
-                                      title: Text(
-                                        name,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      subtitle: Text(
-                                        '${message['created_at'] ?? ''}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      trailing: const Icon(Icons.chevron_left_rounded),
-                                      onTap: () async {
-                                        if (tab == 2) {
-                                          final linkText = (message['body'] ?? '').toString().trim();
-                                          if (linkText.isNotEmpty) {
-                                            await Clipboard.setData(ClipboardData(text: linkText));
-                                            if (mounted) showMsg(context, 'لینک کپی شد.');
-                                          }
-                                          return;
-                                        }
-                                        final url = await _url(message);
-                                        if (url == null) {
-                                          if (mounted) {
-                                            showMsg(context, 'لینک این فایل در دسترس نیست.');
-                                          }
-                                          return;
-                                        }
-                                        if (!mounted) return;
-                                        await showDialog<void>(
-                                          context: context,
-                                          builder: (_) => AlertDialog(
-                                            title: Text(name),
-                                            content: SelectableText(url),
-                                            actions: [
-                                              TextButton(
-                                                onPressed: () => Navigator.pop(context),
-                                                child: Text(trUi('بستن')),
-                                              ),
-                                            ],
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                    if (isAudio && storagePath.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                                        child: Align(
-                                          alignment: AlignmentDirectional.centerStart,
-                                          child: VoiceMessagePlayer(
-                                            initialDurationMs:
-                                                (attachment?['duration_ms'] as num?)?.toInt() ?? 0,
-                                            mimeType: mimeType.isEmpty ? 'audio/mp4' : mimeType,
-                                            loadAudio: () async {
-                                              final bytes = await supabase.storage
-                                                  .from('chat-media')
-                                                  .download(storagePath);
-                                              if (bytes.isEmpty) {
-                                                throw Exception('فایل صوتی خالی است');
-                                              }
-                                              return bytes;
-                                            },
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                          childCount: filtered.length,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+        appBar: AppBar(
+          title: Text(trUi('رسانه‌ها و فایل‌های مشترک')),
+          bottom: TabBar(
+            isScrollable: true,
+            tabs: const [
+              Tab(text: 'رسانه'),
+              Tab(text: 'صداها'),
+              Tab(text: 'لینک‌ها'),
+              Tab(text: 'فایل‌ها'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: List<Widget>.generate(4, (index) => _buildTab(index, scheme)),
+        ),
       ),
     );
   }
