@@ -6915,9 +6915,48 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             'get_home_chat_peers',
             params: {'p_conversation_ids': visibleIds},
           ).timeout(const Duration(seconds: 8));
-          return List<Map<String, dynamic>>.from(response as List);
+          final peers = List<Map<String, dynamic>>.from(response as List);
+          if (peers.isNotEmpty) return peers;
         } catch (memberError) {
-          debugPrint('Secure direct-chat peer lookup failed: $memberError');
+          debugPrint('Secure peer RPC unavailable; trying membership/profile fallback: $memberError');
+        }
+        try {
+          final memberships = await supabase.from('conversation_members')
+              .select('conversation_id,user_id')
+              .inFilter('conversation_id', visibleIds)
+              .timeout(const Duration(seconds: 8));
+          final byConversation = <String, List<String>>{};
+          for (final row in List<Map<String, dynamic>>.from(memberships as List)) {
+            final cid = row['conversation_id']?.toString() ?? '';
+            final memberId = row['user_id']?.toString() ?? '';
+            if (cid.isNotEmpty && memberId.isNotEmpty) {
+              (byConversation[cid] ??= <String>[]).add(memberId);
+            }
+          }
+          final peerByConversation = <String, String>{};
+          for (final entry in byConversation.entries) {
+            if (conversationsById[entry.key]?['type'] == 'direct' &&
+                entry.value.toSet().length == 2 && entry.value.contains(uid)) {
+              peerByConversation[entry.key] = entry.value.firstWhere((id) => id != uid);
+            }
+          }
+          final peerIds = peerByConversation.values.toSet().toList();
+          if (peerIds.isEmpty) return <Map<String, dynamic>>[];
+          final profilesResponse = await supabase.from('profiles')
+              .select('id,username,display_name,full_name,avatar_url,is_online')
+              .inFilter('id', peerIds)
+              .timeout(const Duration(seconds: 8));
+          final profilesById = {
+            for (final profile in List<Map<String, dynamic>>.from(profilesResponse as List))
+              profile['id'].toString(): profile,
+          };
+          return peerByConversation.entries.map((entry) => <String, dynamic>{
+            'conversation_id': entry.key,
+            'user_id': entry.value,
+            ...?profilesById[entry.value],
+          }).toList();
+        } catch (fallbackError) {
+          debugPrint('Direct-chat member/profile fallback failed: $fallbackError');
           return <Map<String, dynamic>>[];
         }
       }();
@@ -8468,7 +8507,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       final id = c['id'].toString();
                       final type = c['type'].toString();
                       final peer = c['_peer'] as Map<String,dynamic>?;
-                      final title = (type == 'direct' ? (peer?['display_name'] ?? peer?['username'] ?? c['title'] ?? 'گفتگوی شخصی') : (c['title'] ?? (type == 'group' ? 'گروه' : 'کانال'))).toString();
+                      final title = (type == 'direct'
+                          ? (peer?['display_name'] ?? peer?['full_name'] ?? peer?['username'] ?? c['title'] ?? 'کاربر')
+                          : (c['title'] ?? (type == 'group' ? 'گروه' : 'کانال'))).toString();
                       final avatarUrl = (type == 'direct' ? (peer?['avatar_url'] ?? '') : (c['avatar_url'] ?? '')).toString();
                       final icon = type == 'group' ? Icons.groups_rounded : type == 'channel' ? Icons.campaign_rounded : Icons.person_rounded;
                       final last = c['_last'] as Map<String,dynamic>?;
@@ -10119,13 +10160,22 @@ class _SharedMediaPageState extends State<SharedMediaPage>{
       if(mounted)setState((){rows=ms;attachments=aa;loading=false;});
     }catch(e){if(mounted){setState(()=>loading=false);showMsg(context,'رسانه‌ها بارگذاری نشد: '+_friendlyError(e.toString()));}}
   }
-  bool _matches(Map<String,dynamic> m){ final type='${m['message_type']??'text'}'; if(tab==0)return type=='image'||type=='video'; if(tab==1)return type=='file'; return type=='audio'||type=='voice'; }
+  bool _matches(Map<String,dynamic> m){
+    final type='${m['message_type']??'text'}';
+    final body='${m['body']??''}';
+    if(tab==0)return type=='image'||type=='video'||type=='gif';
+    if(tab==1)return type=='audio'||type=='voice';
+    if(tab==2)return RegExp(r'https?://|t\.me/|@[A-Za-z0-9_]{5,}').hasMatch(body);
+    return type=='file';
+  }
   Future<String?> _url(Map<String,dynamic> m) async { final a=attachments['${m['id']}']; final path=a?['storage_path']?.toString()??''; if(path.isEmpty)return null; try{return await supabase.storage.from('chat-media').createSignedUrl(path,3600);}catch(_){return null;} }
   @override
   Widget build(BuildContext context) {
     final filtered = rows.where(_matches).toList();
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
+    return DefaultTabController(
+      length: 4,
+      child: Scaffold(
       body: loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -10145,25 +10195,15 @@ class _SharedMediaPageState extends State<SharedMediaPage>{
                       preferredSize: const Size.fromHeight(48),
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                        child: SegmentedButton<int>(
-                          segments: [
-                            ButtonSegment(
-                              value: 0,
-                              label: Text(trUi('عکس و ویدیو')),
-                            ),
-                            ButtonSegment(
-                              value: 1,
-                              label: Text(trUi('فایل')),
-                            ),
-                            ButtonSegment(
-                              value: 2,
-                              label: Text(trUi('صدا')),
-                            ),
+                        child: TabBar(
+                          isScrollable: true,
+                          onTap: (value) => setState(() => tab = value),
+                          tabs: const [
+                            Tab(text: 'رسانه'),
+                            Tab(text: 'صداها'),
+                            Tab(text: 'لینک‌ها'),
+                            Tab(text: 'فایل‌ها'),
                           ],
-                          selected: {tab},
-                          onSelectionChanged: (value) {
-                            if (value.isNotEmpty) setState(() => tab = value.first);
-                          },
                         ),
                       ),
                     ),
@@ -10229,6 +10269,14 @@ class _SharedMediaPageState extends State<SharedMediaPage>{
                                       ),
                                       trailing: const Icon(Icons.chevron_left_rounded),
                                       onTap: () async {
+                                        if (tab == 2) {
+                                          final linkText = (message['body'] ?? '').toString().trim();
+                                          if (linkText.isNotEmpty) {
+                                            await Clipboard.setData(ClipboardData(text: linkText));
+                                            if (mounted) showMsg(context, 'لینک کپی شد.');
+                                          }
+                                          return;
+                                        }
                                         final url = await _url(message);
                                         if (url == null) {
                                           if (mounted) {
@@ -10285,6 +10333,7 @@ class _SharedMediaPageState extends State<SharedMediaPage>{
                 ],
               ),
             ),
+      ),
     );
   }
 }
@@ -11357,6 +11406,12 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
                 const Icon(Icons.perm_media_outlined),
                 const SizedBox(width: 8),
                 Expanded(child: Text('رسانه‌ها و فایل‌های مشترک', style: const TextStyle(fontWeight: FontWeight.w900))),
+                IconButton(
+                  tooltip: 'نمایش رسانه‌ها، صداها، لینک‌ها و فایل‌ها',
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => SharedMediaPage(conversationId: widget.conversationId))),
+                  icon: const Icon(Icons.open_in_new_rounded),
+                ),
                 IconButton(tooltip: 'جستجو در گفتگو', onPressed: () => showSearch(
                   context: context, delegate: MessageSearchDelegate(widget.conversationId)),
                   icon: const Icon(Icons.search_rounded)),
@@ -17035,15 +17090,8 @@ class _ChatPageState extends State<ChatPage> {
             HapticFeedback.mediumImpact();
             showMessageActions(m);
           },
-          onHorizontalDragEnd: isDeletionNotice || m['__pending'] == true
-              ? null
-              : (details) {
-                  final velocity = details.primaryVelocity ?? 0;
-                  if (velocity > 260) {
-                    HapticFeedback.selectionClick();
-                    setReply(m);
-                  }
-                },
+          // Reply is available from the long-press message actions. Removing
+          // this horizontal recognizer prevents conflicts with timeline scrolling.
           onDoubleTap: isDeletionNotice || !_canReactInConversation
               ? null
               : () => reactTo(m, '❤️'),
