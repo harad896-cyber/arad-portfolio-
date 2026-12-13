@@ -14273,7 +14273,7 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _sendMediaBytes({
+  Future<bool> _sendMediaBytes({
     required Uint8List bytes,
     required String fileName,
     required String mimeType,
@@ -14282,10 +14282,10 @@ class _ChatPageState extends State<ChatPage> {
   }) async {
     if (!_canSendMedia) {
       showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.');
-      return;
+      return false;
     }
     if (bytes.isEmpty) throw StateError('فایل خالی است.');
-    if (sending) return;
+    if (sending) return false;
     final clientId = _newClientMessageId();
     final connectivity = await Connectivity().checkConnectivity();
     if (connectivity.contains(ConnectivityResult.none)) {
@@ -14297,7 +14297,7 @@ class _ChatPageState extends State<ChatPage> {
         durationMs: durationMs,
         clientMessageId: clientId,
       );
-      return;
+      return true;
     }
     if (mounted) setState(() {
       sending = true;
@@ -14319,8 +14319,10 @@ class _ChatPageState extends State<ChatPage> {
       '__uploading': true,
     };
     _showPendingMediaMessage(uploadItem);
+    var succeeded = false;
     try {
       await _commitUploadedMedia(uploadItem);
+      succeeded = true;
       if (mounted) {
         await load();
         _restoreComposerFocus();
@@ -14339,6 +14341,7 @@ class _ChatPageState extends State<ChatPage> {
           durationMs: durationMs,
           clientMessageId: clientId,
         );
+        succeeded = true;
       } else {
         if (mounted) {
           final pendingId = 'pending-$clientId';
@@ -14357,6 +14360,7 @@ class _ChatPageState extends State<ChatPage> {
         _mediaUploadLabel = '';
       });
     }
+    return succeeded;
   }
 
   String _mimeType(String name) {
@@ -14564,14 +14568,14 @@ class _ChatPageState extends State<ChatPage> {
     final voiceExtension = kIsWeb ? 'webm' : 'm4a';
     setState(() => _voicePreviewSending = true);
     try {
-      await _sendMediaBytes(
+      final sent = await _sendMediaBytes(
         bytes: bytes,
         fileName: 'voice_${DateTime.now().millisecondsSinceEpoch}.$voiceExtension',
         mimeType: voiceMime,
         messageType: 'audio',
         durationMs: durationMs,
       );
-      if (mounted) {
+      if (mounted && sent) {
         setState(() {
           _pendingVoicePreviewBytes = null;
           _pendingVoicePreviewDurationMs = 0;
