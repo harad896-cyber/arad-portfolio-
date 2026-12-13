@@ -639,7 +639,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> editProfile() async {
-    name.text = '${profile['display_name'] ?? ''}';
+    name.text = '${profile['display_name'] ?? profile['full_name'] ?? ''}';
     username.text = '${profile['username'] ?? ''}';
     bio.text = '${profile['bio'] ?? ''}';
     profileStatus.text = '${profile['profile_status'] ?? ''}';
@@ -763,7 +763,8 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     if (loading) return const AppSkeletonList(count: 5);
     final s = Theme.of(context).colorScheme;
-    final display = '${profile['display_name'] ?? 'کاربر'}';
+    final display = '${profile['display_name'] ?? profile['full_name'] ?? 'کاربر'}';
+    final displayInitial = display.trim().runes.isEmpty ? '' : String.fromCharCode(display.trim().runes.first).toUpperCase();
     final un = '${profile['username'] ?? ''}'.trim();
     final b = '${profile['bio'] ?? ''}'.trim();
     final verified = profile['is_verified'] == true;
@@ -861,7 +862,8 @@ class _ProfilePageState extends State<ProfilePage> {
                     child: profileAvatarUrl.startsWith('emoji:')
                         ? Text(profileAvatarUrl.substring(6), style: const TextStyle(fontSize: 52))
                         : avatarImage == null
-                            ? Icon(Icons.person_rounded, size: 52, color: s.onSurfaceVariant)
+                            ? Text(displayInitial.isEmpty ? '?' : displayInitial,
+                                style: TextStyle(fontSize: 46, fontWeight: FontWeight.w900, color: s.onSurfaceVariant))
                             : ClipOval(
                                 child: SizedBox(
                                   width: 104,
@@ -875,17 +877,15 @@ class _ProfilePageState extends State<ProfilePage> {
                                         return Image.network(
                                           profileAvatarFallbackUrl,
                                           fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => Icon(
-                                            Icons.person_rounded,
-                                            size: 52,
-                                             color: s.onSurfaceVariant,
+                                          errorBuilder: (_, __, ___) => Text(
+                                            displayInitial.isEmpty ? '?' : displayInitial,
+                                            style: TextStyle(fontSize: 46, fontWeight: FontWeight.w900, color: s.onSurfaceVariant),
                                           ),
                                         );
                                       }
-                                      return Icon(
-                                        Icons.person_rounded,
-                                        size: 52,
-                                             color: s.onSurfaceVariant,
+                                      return Text(
+                                        displayInitial.isEmpty ? '?' : displayInitial,
+                                        style: TextStyle(fontSize: 46, fontWeight: FontWeight.w900, color: s.onSurfaceVariant),
                                       );
                                     },
                                   ),
