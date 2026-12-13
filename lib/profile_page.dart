@@ -697,7 +697,42 @@ class _ProfilePageState extends State<ProfilePage> {
                     const Text('ویرایش پروفایل', textAlign: TextAlign.center, style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: -.3)),
                     const SizedBox(height: 5),
                     Text('اطلاعاتت را مرتب و به‌روز نگه دار', textAlign: TextAlign.center, style: TextStyle(color: Theme.of(sheet).colorScheme.onSurfaceVariant, fontSize: 13)),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 18),
+                    Center(
+                      child: Column(
+                        children: [
+                          InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: saving ? null : changeAvatar,
+                            child: Stack(
+                              alignment: Alignment.bottomRight,
+                              children: [
+                                Hero(
+                                  tag: 'profile-avatar-${profile['id'] ?? 'unknown'}',
+                                  child: avatar(profile, size: 82),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(sheet).colorScheme.primary,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: Theme.of(sheet).colorScheme.surface, width: 2),
+                                  ),
+                                  child: const Icon(Icons.camera_alt_rounded, size: 16, color: Colors.white),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextButton.icon(
+                            onPressed: saving ? null : changeAvatar,
+                            icon: const Icon(Icons.photo_library_outlined, size: 17),
+                            label: const Text('تغییر عکس نمایه'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     _profileFieldLabel(sheet, 'نام نمایشی', Icons.badge_outlined),
                     const SizedBox(height: 7),
                     TextField(controller: name, textDirection: TextDirection.rtl, textInputAction: TextInputAction.next, maxLength: 40, decoration: const InputDecoration(hintText: 'نامی که دیگران می‌بینند', counterText: '', prefixIcon: Icon(Icons.person_outline_rounded))),
