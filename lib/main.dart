@@ -19434,14 +19434,21 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
             if (!recordingVoice && _pendingVoicePreviewBytes == null && _canPostToConversation)
-              SafeArea(
-                top: false,
-                // Reserve the physical system-navigation inset explicitly so
-                // the glass composer and send/mic buttons never sit underneath it.
-                minimum: EdgeInsets.only(
-                  bottom: MediaQuery.viewPaddingOf(context).bottom + 8,
+              AnimatedPadding(
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                // Scaffold already resizes this chat for the IME. Animate only
+                // the navigation-safe spacing here; applying the full
+                // viewInsets again would count the keyboard twice.
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.viewInsetsOf(context).bottom > 0
+                      ? 0
+                      : MediaQuery.viewPaddingOf(context).bottom + 8,
                 ),
-                child: Padding(
+                child: SafeArea(
+                  top: false,
+                  minimum: EdgeInsets.zero,
+                  child: Padding(
                   padding: const EdgeInsets.fromLTRB(6, 2, 6, 4),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(22),
@@ -19766,6 +19773,7 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
             ),
+              ),
               if (!recordingVoice &&
                   _chatType == 'channel' &&
                   _chatTypeReady &&
