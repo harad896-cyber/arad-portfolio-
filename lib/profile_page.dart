@@ -15,6 +15,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'main.dart';
 import 'profile/public_user_profile_page.dart';
+import 'profile/profile_realtime_sync.dart';
 import 'owner_admin_page.dart';
 import 'chat_background_page.dart';
 import 'polish_widgets.dart';
@@ -41,6 +42,7 @@ class _ProfilePageState extends State<ProfilePage> {
   final nameEmoji = TextEditingController();
   ImageProvider? avatarImage;
   StreamSubscription<AuthState>? _profileAuthSubscription;
+  final ProfileRealtimeSync _profileSync = ProfileRealtimeSync(supabase);
   String? _observedProfileUserId;
   bool _profileTopGlowVisible = true;
 
@@ -48,6 +50,10 @@ class _ProfilePageState extends State<ProfilePage> {
   void initState() {
     super.initState();
     _observedProfileUserId = supabase.auth.currentUser?.id;
+    final profileUserId = _observedProfileUserId;
+    if (profileUserId != null) {
+      _profileSync.bind(channelName: 'self-profile-$profileUserId', profileIds: [profileUserId], onUpdate: _applyRealtimeProfileUpdate);
+    }
     loadProfile();
     // If the auth session is restored or refreshed after the profile page
     // opens, retry profile loading for that authenticated account.
@@ -63,9 +69,30 @@ class _ProfilePageState extends State<ProfilePage> {
     });
   }
 
+  void _applyRealtimeProfileUpdate(Map<String, dynamic> row) {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || row['id']?.toString() != uid || !mounted) return;
+    profile = <String, dynamic>{...profile, ...row};
+    name.text = '\${profile['display_name'] ?? profile['full_name'] ?? ''}';
+    username.text = '\${profile['username'] ?? ''}';
+    bio.text = '\${profile['bio'] ?? ''}';
+    profileStatus.text = '\${profile['profile_status'] ?? ''}';
+    statusEmoji.text = '\${profile['status_emoji'] ?? ''}';
+    nameEmoji.text = '\${profile['name_emoji'] ?? ''}';
+    final rawAvatar = '\${profile['avatar_url'] ?? ''}'.trim();
+    setState(() { if (rawAvatar.isEmpty || rawAvatar.startsWith('emoji:')) avatarImage = null; });
+    if (rawAvatar.isNotEmpty && !rawAvatar.startsWith('emoji:')) {
+      unawaited(() async {
+        final resolved = await _resolveProfileAvatarUrl(rawAvatar, uid);
+        if (!mounted || '\${profile['avatar_url'] ?? ''}'.trim() != rawAvatar) return;
+        setState(() => avatarImage = resolved.isEmpty ? null : NetworkImage(resolved));
+      }());
+    }
+  }
   @override
   void dispose() {
     _profileAuthSubscription?.cancel();
+    _profileSync.dispose();
     name.dispose();
     username.dispose();
     bio.dispose();
@@ -765,7 +792,11 @@ class _ProfilePageState extends State<ProfilePage> {
     if (loading) return const AppSkeletonList(count: 5);
     final s = Theme.of(context).colorScheme;
     final display = '${profile['display_name'] ?? profile['full_name'] ?? 'کاربر'}';
-    final displayInitial = display.trim().runes.isEmpty ? '' : String.fromCharCode(display.trim().runes.first).toUpperCase();
+    final displayInitial = display.trim().runes.isEmpty ? 'ک' : String.fromCharCode(display.trim().runes.first).toUpperCase();
+    final avatarIdentity = (profile['id'] ?? profile['username'] ?? display).toString();
+    var avatarHash = 0;
+    for (final rune in avatarIdentity.runes) { avatarHash = (avatarHash * 31 + rune) & 0x7fffffff; }
+    final profileAvatarColor = HSVColor.fromAHSV(1, (avatarHash % 360).toDouble(), .58, .70).toColor();
     final un = '${profile['username'] ?? ''}'.trim();
     final b = '${profile['bio'] ?? ''}'.trim();
     final verified = profile['is_verified'] == true;
@@ -856,7 +887,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                   child: CircleAvatar(
                     radius: 52,
-                    backgroundColor: s.surfaceContainerHighest,
+                    backgroundColor: profileAvatarColor,
                     // Render the image as a child so a broken remote URL
                     // cannot leave a blank avatar with no recovery affordance.
                     backgroundImage: null,
