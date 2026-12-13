@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
@@ -86,7 +87,7 @@ class _ProfilePageState extends State<ProfilePage> {
       unawaited(() async {
         final resolved = await _resolveProfileAvatarUrl(rawAvatar, uid);
         if (!mounted || '${profile['avatar_url'] ?? ''}'.trim() != rawAvatar) return;
-        setState(() => avatarImage = resolved.isEmpty ? null : NetworkImage(resolved));
+        setState(() => avatarImage = resolved.isEmpty ? null : CachedNetworkImageProvider(resolved));
       }());
     }
   }
@@ -181,7 +182,7 @@ class _ProfilePageState extends State<ProfilePage> {
             avatarImage = null;
           } else if (cachedUrl.isNotEmpty) {
             final resolved = await _resolveProfileAvatarUrl(cachedUrl, user.id);
-            avatarImage = resolved.isEmpty ? null : NetworkImage(resolved);
+            avatarImage = resolved.isEmpty ? null : CachedNetworkImageProvider(resolved);
           }
           if (mounted) setState(() => loading = false);
         }
@@ -249,7 +250,7 @@ class _ProfilePageState extends State<ProfilePage> {
         avatarImage = null;
       } else {
         final resolved = await _resolveProfileAvatarUrl(url, user.id);
-        avatarImage = resolved.isEmpty ? null : NetworkImage(resolved);
+        avatarImage = resolved.isEmpty ? null : CachedNetworkImageProvider(resolved);
       }
       try {
         final prefs = await SharedPreferences.getInstance();
@@ -292,7 +293,7 @@ class _ProfilePageState extends State<ProfilePage> {
       } else {
         try {
           final resolved = await _resolveProfileAvatarUrl(fallbackAvatar, user.id);
-          avatarImage = resolved.isEmpty ? null : NetworkImage(resolved);
+          avatarImage = resolved.isEmpty ? null : CachedNetworkImageProvider(resolved);
         } catch (_) {
           avatarImage = null;
         }
@@ -501,7 +502,7 @@ class _ProfilePageState extends State<ProfilePage> {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('arad_profile_cache_${uid}', jsonEncode(profile));
       } catch (_) {}
-      if (mounted) setState(() { avatarImage = resolvedUrl.isEmpty ? null : NetworkImage(resolvedUrl); });
+      if (mounted) setState(() { avatarImage = resolvedUrl.isEmpty ? null : CachedNetworkImageProvider(resolvedUrl); });
     } catch (e) {
       if (mounted) showMsg(context, 'تغییر عکس ناموفق بود: $e');
     }
