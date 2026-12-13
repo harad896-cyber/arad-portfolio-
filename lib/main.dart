@@ -14618,40 +14618,36 @@ class _ChatPageState extends State<ChatPage> {
 
 
   Future<void> sendVideo() async {
-    if (!_canSendMedia) { showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.'); return; }
+    if (!_canSendMedia) {
+      showMsg(context, 'مجوز ارسال رسانه در این گفتگو فعال نیست.');
+      return;
+    }
     if (sending) return;
     try {
-      final video = await ImagePicker().pickVideo(source: ImageSource.gallery, maxDuration: Duration(minutes: 10));
-      if (video == null) return;
+      final video = await ImagePicker().pickVideo(
+        source: ImageSource.gallery,
+        maxDuration: const Duration(minutes: 10),
+      );
+      if (video == null || !mounted) return;
       final bytes = await video.readAsBytes();
-      if (bytes.isEmpty) throw Exception('ویدئو خالی است');
-      final path = '${widget.id}/${DateTime.now().millisecondsSinceEpoch}_video_${video.name}';
-      final videoMime = _mimeType(video.name);
-      setState(() => sending = true);
-      await supabase.storage.from('chat-media').uploadBinary(
-        path,
-        bytes,
-        fileOptions: FileOptions(contentType: videoMime.startsWith('video/') ? videoMime : 'video/mp4', upsert: false),
-      );
-      final msg = await _insertChatMessage(
-        body: video.name,
+      if (bytes.isEmpty) throw StateError('ویدئو خالی است.');
+      final detectedMime = _mimeType(video.name);
+      final mime = detectedMime.startsWith('video/')
+          ? detectedMime
+          : 'video/mp4';
+      await _sendMediaBytes(
+        bytes: bytes,
+        fileName: video.name,
+        mimeType: mime,
         messageType: 'video',
-        replyTo: replyToMessage?['id']?.toString(),
       );
-      await supabase.from('message_attachments').insert({
-        'message_id': msg['id'],
-        'storage_path': path,
-        'file_name': video.name,
-        'mime_type': videoMime.startsWith('video/') ? videoMime : 'video/mp4',
-        'file_size': bytes.length,
-      });
-      if (mounted) setState(() => replyToMessage = null);
-      await load();
-      _restoreComposerFocus();
-    } catch (e) {
-      if (mounted) showMsg(context, 'ویدئو ارسال نشد: ${_friendlyError(e.toString())}');
-    } finally {
-      if (mounted) setState(() => sending = false);
+    } catch (error) {
+      if (mounted) {
+        showMsg(
+          context,
+          'ویدئو ارسال نشد: ${_friendlyError(error.toString())}',
+        );
+      }
     }
   }
 
@@ -16577,11 +16573,71 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _videoAttachment(Map<String, dynamic> m) {
-    final a = attachments['${m['id']}'];
-    final path = a?['storage_path']?.toString();
-    if (path == null || path.isEmpty) return Icon(Icons.video_file_rounded, size: 42);
-    return _ChatVideoAttachment(storagePath: path);
+  Widget _videoAttachment(Map<String, dynamic> message) {
+    final attachment = attachments['${message['id']}'];
+    final path = attachment?['storage_path']?.toString() ?? '';
+    if (path.isNotEmpty) {
+      return _ChatVideoAttachment(storagePath: path);
+    }
+    final uploading = message['__uploading'] == true;
+    final queued = message['__queued'] == true;
+    return Container(
+      width: 250,
+      height: 150,
+      decoration: BoxDecoration(
+        color: Colors.black87,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: .16),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(
+            Icons.play_circle_fill_rounded,
+            color: Colors.white.withValues(alpha: .88),
+            size: 58,
+          ),
+          if (uploading || queued)
+            Positioned(
+              left: 10,
+              right: 10,
+              bottom: 10,
+              child: Row(
+                children: [
+                  if (uploading)
+                    const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  else
+                    const Icon(Icons.cloud_upload_outlined, color: Colors.white, size: 16),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      uploading ? 'در حال ارسال ویدئو' : 'در صف ارسال',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openFileAttachment(Map<String, dynamic> message) async {
