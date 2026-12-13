@@ -11582,10 +11582,7 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
     }
   }
 
-  Widget _avatar(Map<String,dynamic> row) {
-    final url = (row['avatar_url'] ?? '').toString().trim();
-    return CircleAvatar(radius: 21, backgroundImage: url.isNotEmpty ? NetworkImage(url) : null, child: url.isEmpty ? Icon(Icons.person_rounded) : null);
-  }
+  Widget _avatar(Map<String,dynamic> row) => avatar(row, size: 42);
 
   Widget _results(BuildContext context) {
     final q = query.trim();
@@ -18564,14 +18561,20 @@ class _ChatPageState extends State<ChatPage> {
                   foregroundColor: scheme.primary,
                   child: ClipOval(
                     child: (() {
-                      final avatar = _chatType == 'direct'
+                      final avatarUrl = _chatType == 'direct'
                           ? '${profiles[_directPeerId]?['avatar_url'] ?? ''}'.trim()
                           : (_chatType == 'group' ? _groupAvatarUrl.trim() : '');
-                      if (avatar.isEmpty) {
-                        return Icon(_chatType == 'group' ? Icons.groups_rounded : _chatType == 'channel' ? Icons.campaign_rounded : Icons.person_rounded, size: 18, color: scheme.primary);
+                      if (_chatType == 'direct') {
+                        return Hero(
+                          tag: 'profile-avatar-${_directPeerId ?? 'unknown'}',
+                          child: avatar(profiles[_directPeerId] ?? <String, dynamic>{}, size: 38),
+                        );
+                      }
+                      if (avatarUrl.isEmpty) {
+                        return Icon(_chatType == 'group' ? Icons.groups_rounded : Icons.campaign_rounded, size: 18, color: scheme.primary);
                       }
                       return Image.network(
-                        avatar,
+                        avatarUrl,
                         width: 38,
                         height: 38,
                         cacheWidth: 96,
@@ -18579,7 +18582,7 @@ class _ChatPageState extends State<ChatPage> {
                         filterQuality: FilterQuality.low,
                         fit: BoxFit.cover,
                         gaplessPlayback: true,
-                        errorBuilder: (_, __, ___) => Icon(_chatType == 'group' ? Icons.groups_rounded : Icons.person_rounded, size: 20, color: scheme.primary),
+                        errorBuilder: (_, __, ___) => Icon(_chatType == 'group' ? Icons.groups_rounded : Icons.campaign_rounded, size: 20, color: scheme.primary),
                       );
                     })(),
                   ),
