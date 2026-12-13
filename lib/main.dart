@@ -6364,13 +6364,67 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
                 children: [
                   CircleAvatar(
                     radius: 58,
-                    backgroundColor: selectedCharacter != null ? Color(0xFF292344) : null,
-                    backgroundImage: avatarBytes != null
-                        ? MemoryImage(avatarBytes!)
-                        : (existingAvatarUrl != null && existingAvatarUrl!.isNotEmpty && !existingAvatarUrl!.startsWith('emoji:') ? NetworkImage(existingAvatarUrl!) : null),
-                    child: avatarBytes != null ? null : selectedCharacter != null
-                        ? Text(selectedCharacter!, style: TextStyle(fontSize: 48))
-                        : (existingAvatarUrl == null || existingAvatarUrl!.isEmpty) ? Icon(Icons.person, size: 58) : null,
+                    backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                    child: ClipOval(
+                      child: SizedBox(
+                        width: 116,
+                        height: 116,
+                        child: avatarBytes != null
+                            ? Image.memory(avatarBytes!, fit: BoxFit.cover, gaplessPlayback: true)
+                            : selectedCharacter != null
+                                ? Center(child: Text(selectedCharacter!, style: const TextStyle(fontSize: 48)))
+                                : (existingAvatarUrl != null &&
+                                        existingAvatarUrl!.trim().isNotEmpty &&
+                                        !existingAvatarUrl!.startsWith('emoji:')
+                                    ? CachedNetworkImage(
+                                        imageUrl: existingAvatarUrl!.trim(),
+                                        fit: BoxFit.cover,
+                                        fadeInDuration: const Duration(milliseconds: 160),
+                                        placeholder: (_, __) => Container(
+                                          color: Theme.of(context).colorScheme.primaryContainer,
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            name.text.trim().isEmpty
+                                                ? 'ک'
+                                                : String.fromCharCode(name.text.trim().runes.first).toUpperCase(),
+                                            style: TextStyle(
+                                              fontSize: 42,
+                                              fontWeight: FontWeight.w900,
+                                              color: Theme.of(context).colorScheme.onPrimaryContainer,
+                                            ),
+                                          ),
+                                        ),
+                                        errorWidget: (_, __, ___) => Container(
+                                          color: Theme.of(context).colorScheme.primaryContainer,
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            name.text.trim().isEmpty
+                                                ? 'ک'
+                                                : String.fromCharCode(name.text.trim().runes.first).toUpperCase(),
+                                            style: TextStyle(
+                                              fontSize: 42,
+                                              fontWeight: FontWeight.w900,
+                                              color: Theme.of(context).colorScheme.onPrimaryContainer,
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                    : Container(
+                                        color: Theme.of(context).colorScheme.primaryContainer,
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          name.text.trim().isEmpty
+                                              ? 'ک'
+                                              : String.fromCharCode(name.text.trim().runes.first).toUpperCase(),
+                                          style: TextStyle(
+                                            fontSize: 42,
+                                            fontWeight: FontWeight.w900,
+                                            color: Theme.of(context).colorScheme.onPrimaryContainer,
+                                          ),
+                                        ),
+                                      )),
+                      ),
+                    ),
                   ),
                   Positioned(bottom: -4, right: -4, child: CircleAvatar(radius: 20, child: Icon(Icons.camera_alt, size: 20))),
                 ],
@@ -11042,7 +11096,25 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
       Center(child:Column(children:[
-        GestureDetector(onTap: canEditRules ? _changeGroupPhoto : null, child: Stack(alignment: Alignment.bottomRight, children:[CircleAvatar(radius:52,backgroundColor:scheme.primaryContainer,backgroundImage:image.isNotEmpty?NetworkImage(image):null,child:image.isEmpty?Icon(Icons.groups_rounded,size:42,color:scheme.primary):null),if(canEditRules)Container(padding:const EdgeInsets.all(8),decoration:BoxDecoration(color:Colors.black54,shape:BoxShape.circle),child:Icon(Icons.camera_alt_rounded,color:Colors.white,size:17))])),
+        GestureDetector(
+          onTap: canEditRules ? _changeGroupPhoto : null,
+          child: Stack(
+            alignment: Alignment.bottomRight,
+            children: [
+              avatar({
+                'id': widget.conversationId,
+                'display_name': title,
+                'avatar_url': image,
+              }, size: 104),
+              if (canEditRules)
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                  child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 17),
+                ),
+            ],
+          ),
+        ),
         SizedBox(height:12),Text(title,textAlign:TextAlign.center,style:TextStyle(fontSize:23,fontWeight:FontWeight.w800)),
         SizedBox(height:4),Text(trUi('${members.length} عضو'),style:TextStyle(color:scheme.onSurfaceVariant)),
         SizedBox(height:12),
@@ -11373,7 +11445,13 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
           if (type == 'direct' && '${peer['id'] ?? ''}'.isNotEmpty)
             ProfileLiveBackground(profileId: '${peer['id']}', editable: false),
           Center(child: Column(children: [
-            type == 'direct' ? avatar(peer, size: 108) : CircleAvatar(radius:54,backgroundColor:scheme.primaryContainer,backgroundImage:avatarUrl.isNotEmpty?NetworkImage(avatarUrl):null,child:avatarUrl.isEmpty?Icon(type=='group'?Icons.groups_rounded:Icons.campaign_rounded,size:46,color:scheme.primary):null),
+            type == 'direct'
+                ? avatar(peer, size: 108)
+                : avatar({
+                    'id': conversation['id'],
+                    'display_name': title,
+                    'avatar_url': avatarUrl,
+                  }, size: 108),
             SizedBox(height:12),
             Row(mainAxisAlignment:MainAxisAlignment.center, children: [
               Flexible(child: Text(title, textAlign: TextAlign.center,
@@ -11739,13 +11817,42 @@ class GlobalSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
           ],
           if (chats.isNotEmpty) ...[
             const _SearchSectionHeader(title: 'گفتگوها', icon: Icons.forum_rounded),
-            ...chats.map((c) { final type = (c['type'] ?? 'direct').toString(); final icon = type == 'group' ? Icons.groups_rounded : type == 'channel' ? Icons.campaign_rounded : Icons.person_rounded; final url = (c['avatar_url'] ?? '').toString(); return ListTile(leading: CircleAvatar(backgroundImage: url.isNotEmpty ? NetworkImage(url) : null, child: url.isEmpty ? Icon(icon) : null), title: Text((c['title'] ?? c['username'] ?? (type == 'group' ? 'گروه' : type == 'channel' ? 'کانال' : 'گفتگو')).toString(), style: TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(type == 'channel' ? 'کانال' : type == 'group' ? 'گروه' : 'گفتگوی خصوصی'), onTap: () => close(context, {...c, '_kind': 'chat'})); }),
+            ...chats.map((c) {
+              final type = (c['type'] ?? 'direct').toString();
+              final title = (c['title'] ?? c['username'] ??
+                  (type == 'group' ? 'گروه' : type == 'channel' ? 'کانال' : 'گفتگو')).toString();
+              return ListTile(
+                leading: avatar({
+                  'id': c['id'],
+                  'display_name': title,
+                  'avatar_url': c['avatar_url'],
+                }, size: 42),
+                title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text(type == 'channel' ? 'کانال' : type == 'group' ? 'گروه' : 'گفتگوی خصوصی'),
+                onTap: () => close(context, {...c, '_kind': 'chat'}),
+              );
+            }),
           ],
           if (publicChats.isNotEmpty) ...[
             const _SearchSectionHeader(title: 'گروه‌ها و کانال‌های عمومی', icon: Icons.public_rounded),
-            ...publicChats.map((c) { final type = (c['type'] ?? 'group').toString(); final url = (c['avatar_url'] ?? '').toString(); return ListTile(leading: CircleAvatar(backgroundImage: url.isNotEmpty ? NetworkImage(url) : null, child: url.isEmpty ? Icon(type == 'channel' ? Icons.campaign_rounded : Icons.groups_rounded) : null), title: Text((c['title'] ?? c['username'] ?? 'گروه عمومی').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(type == 'channel'
-              ? '@${c['username'] ?? ''} • کانال عمومی • هنوز مشترک نیستید'
-              : '@${c['username'] ?? ''} • گروه عمومی'), trailing: Icon(Icons.arrow_forward_rounded), onTap: () => _openPublicConversation(context, c)); }),
+            ...publicChats.map((c) {
+              final type = (c['type'] ?? 'group').toString();
+              final title = (c['title'] ?? c['username'] ?? 'گروه عمومی').toString();
+              return ListTile(
+                leading: avatar({
+                  'id': c['id'],
+                  'display_name': title,
+                  'avatar_url': c['avatar_url'],
+                }, size: 42),
+                title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text(type == 'channel'
+                    ? '@${c['username'] ?? ''} • کانال عمومی • هنوز مشترک نیستید'
+                    : '@${c['username'] ?? ''} • گروه عمومی'),
+                trailing: const Icon(Icons.arrow_forward_rounded),
+                onTap: () => _openPublicConversation(context, c),
+              );
+            }),
           ],
           if (messages.isNotEmpty) ...[
             const _SearchSectionHeader(title: 'پیام‌ها', icon: Icons.chat_bubble_outline_rounded),
@@ -11782,10 +11889,14 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
   static const double _replyThreshold = 54;
   static const double _maxDrag = 76;
   double _dragOffset = 0;
+  bool _dragging = false;
 
   void _finishDrag() {
     final shouldReply = widget.enabled && _dragOffset >= _replyThreshold;
-    setState(() => _dragOffset = 0);
+    setState(() {
+      _dragOffset = 0;
+      _dragging = false;
+    });
     if (shouldReply) {
       HapticFeedback.selectionClick();
       widget.onReply?.call();
@@ -11800,6 +11911,9 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
       onDoubleTap: widget.onDoubleTap,
+      onHorizontalDragStart: !widget.enabled
+          ? null
+          : (_) => setState(() => _dragging = true),
       onHorizontalDragUpdate: !widget.enabled
           ? null
           : (details) {
@@ -11813,13 +11927,18 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
       onHorizontalDragEnd: !widget.enabled ? null : (_) => _finishDrag(),
       onHorizontalDragCancel: !widget.enabled
           ? null
-          : () => setState(() => _dragOffset = 0),
+          : () => setState(() {
+                _dragOffset = 0;
+                _dragging = false;
+              }),
       child: Stack(
         clipBehavior: Clip.none,
         children: [
           Positioned.fill(
             child: Align(
-              alignment: Alignment.centerLeft,
+              alignment: Directionality.of(context) == TextDirection.rtl
+                  ? Alignment.centerRight
+                  : Alignment.centerLeft,
               child: Padding(
                 padding: const EdgeInsetsDirectional.only(start: 8),
                 child: Opacity(
@@ -11845,8 +11964,12 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
               ),
             ),
           ),
-          Transform.translate(
-            offset: Offset(_dragOffset, 0),
+          AnimatedContainer(
+            duration: _dragging
+                ? Duration.zero
+                : const Duration(milliseconds: 190),
+            curve: Curves.easeOutCubic,
+            transform: Matrix4.translationValues(_dragOffset, 0, 0),
             child: widget.child,
           ),
         ],
@@ -12736,7 +12859,8 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _scheduleKeyboardScroll() {
-    if (!_keepLatestVisibleOnKeyboard) return;
+    if (!_keepLatestVisibleOnKeyboard &&
+        _replyScrollOffsetBeforeKeyboard == null) return;
     // Android animates the IME inset over several frames. Debounce until the
     // viewport has settled, then make one short animated correction. Repeated
     // jumpTo calls during every inset frame were causing the timeline to snap.
@@ -16208,7 +16332,11 @@ class _ChatPageState extends State<ChatPage> {
                       final icon = type == 'group' ? Icons.group_rounded : type == 'channel' ? Icons.campaign_rounded : Icons.person_rounded;
                       final avatarUrl = '${c['_peer_avatar_url'] ?? c['avatar_url'] ?? ''}'.trim();
                       return ListTile(
-                        leading: CircleAvatar(backgroundImage: avatarUrl.isNotEmpty ? NetworkImage(avatarUrl) : null, child: avatarUrl.isEmpty ? Icon(icon) : null),
+                        leading: avatar({
+                          'id': c['id'],
+                          'display_name': title,
+                          'avatar_url': avatarUrl,
+                        }, size: 42),
                         title: Text(title, style: TextStyle(fontWeight: FontWeight.w700)),
                         subtitle: Text(type == 'group' ? trUi('گروه') : type == 'channel' ? trUi('کانال') : trUi('گفتگوی شخصی')),
                         trailing: Icon(Icons.chevron_left_rounded),
@@ -17134,7 +17262,7 @@ class _ChatPageState extends State<ChatPage> {
     final avatarUrl = profiles['${m['sender_id']}']?['avatar_url']?.toString() ?? '';
     final senderProfile = profiles['${m['sender_id']}'] is Map
         ? Map<String, dynamic>.from(profiles['${m['sender_id']}'] as Map)
-        : <String, dynamic>{'id': m['sender_id'], 'avatar_url': avatarUrl};
+        : <String, dynamic>{'id': m['sender_id'], 'display_name': sender, 'avatar_url': avatarUrl};
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     // Use the active app accent in both light and dark modes so selecting a
@@ -17313,16 +17441,9 @@ class _ChatPageState extends State<ChatPage> {
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: _SwipeToReply(
           enabled: !isDeletionNotice,
-          onTap: isDeletionNotice || !_canReactInConversation
-              ? null
-              : () => _showReactionPicker(m),
-          onLongPress: isDeletionNotice ? null : () {
-            HapticFeedback.mediumImpact();
-            showMessageActions(m);
-          },
-          onDoubleTap: isDeletionNotice || !_canReactInConversation
-              ? null
-              : () => reactTo(m, '❤️'),
+          onTap: null,
+          onLongPress: null,
+          onDoubleTap: null,
           onReply: () => setReply(m),
           child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -17344,7 +17465,21 @@ class _ChatPageState extends State<ChatPage> {
               SizedBox(width: 6),
             ],
             Flexible(
-              child: AnimatedContainer(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: isDeletionNotice || !_canReactInConversation
+                    ? null
+                    : () => _showReactionPicker(m),
+                onLongPress: isDeletionNotice
+                    ? null
+                    : () {
+                        HapticFeedback.mediumImpact();
+                        showMessageActions(m);
+                      },
+                onDoubleTap: isDeletionNotice || !_canReactInConversation
+                    ? null
+                    : () => reactTo(m, '❤️'),
+                child: AnimatedContainer(
                 duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context)) ? Duration.zero : const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
                 constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (isGroup ? .79 : .82)),
@@ -17511,6 +17646,8 @@ class _ChatPageState extends State<ChatPage> {
                     ),
                     _reactionRow(m),
                   ],
+                ),
+              ),
                 ),
               ),
             ),
@@ -18544,8 +18681,7 @@ class _ChatPageState extends State<ChatPage> {
               final avatar=(profile['avatar_url'] ?? '').toString();
               final role=member['role']=='admin'?'مدیر':member['role']=='moderator'?'ناظر':(_chatType=='channel'?'مشترک':'عضو');
               return ListTile(
-                leading: CircleAvatar(backgroundImage: avatar.isEmpty?null:NetworkImage(avatar),
-                  child: avatar.isEmpty?const Icon(Icons.person_outline_rounded):null),
+                leading: avatar({...profile, 'id': id}, size: 42),
                 title: Text((profile['display_name'] ?? profile['username'] ?? 'کاربر').toString()),
                 subtitle: Text(role),
                 trailing: profile['is_verified'] == true ? const AnimatedVerifiedBadge(size: 19) : null,
@@ -18832,17 +18968,11 @@ class _ChatPageState extends State<ChatPage> {
                       if (avatarUrl.isEmpty) {
                         return Icon(_chatType == 'group' ? Icons.groups_rounded : Icons.campaign_rounded, size: 18, color: scheme.primary);
                       }
-                      return Image.network(
-                        avatarUrl,
-                        width: 38,
-                        height: 38,
-                        cacheWidth: 96,
-                        cacheHeight: 96,
-                        filterQuality: FilterQuality.low,
-                        fit: BoxFit.cover,
-                        gaplessPlayback: true,
-                        errorBuilder: (_, __, ___) => Icon(_chatType == 'group' ? Icons.groups_rounded : Icons.campaign_rounded, size: 20, color: scheme.primary),
-                      );
+                      return avatar({
+                        'id': widget.id,
+                        'display_name': _localChatTitle ?? widget.title,
+                        'avatar_url': avatarUrl,
+                      }, size: 38);
                     })(),
                   ),
                 ),
