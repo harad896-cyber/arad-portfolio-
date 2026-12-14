@@ -82,6 +82,8 @@ class GapresanPushService {
         'last_seen_at': DateTime.now().toUtc().toIso8601String(),
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       }, onConflict: 'user_id,device_id');
+      // Safe diagnostic: confirm registration without ever logging the FCM token.
+      debugPrint('GapResan FCM device token registered successfully');
     } catch (error, stack) {
       debugPrint('GapResan FCM token registration failed: $error');
       debugPrintStack(stackTrace: stack);
