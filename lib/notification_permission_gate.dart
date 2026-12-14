@@ -30,11 +30,9 @@ class _NotificationPermissionGateState extends State<NotificationPermissionGate>
       final status = await Permission.notification.status;
       if (status.isGranted || !mounted) return;
       final prefs = await SharedPreferences.getInstance();
-      final alreadyExplained =
-          prefs.getBool('notification_permission_explained_v2') == true ||
-          prefs.getBool('notification_permission_explained_v1') == true;
-      if (alreadyExplained || !mounted) return;
-      await prefs.setBool('notification_permission_explained_v2', true);
+      // A previous dismissal must not permanently suppress the Android 13+
+      // permission request. Retry once on each app session while still denied.
+      if (!mounted) return;
 
       await showDialog<void>(
         context: context,
@@ -60,11 +58,11 @@ class _NotificationPermissionGateState extends State<NotificationPermissionGate>
               onPressed: () async {
                 if (dialogContext.mounted) Navigator.pop(dialogContext);
                 final result = await Permission.notification.request();
-                await prefs.setBool('notification_permission_explained_v1', true);
+                await prefs.setBool('notification_permission_explained_v2', true);
+                debugPrint('GapResan notification permission result: $result');
                 if (result.isGranted) {
                   await GapresanPushService.instance.registerCurrentDevice();
-                }
-                if (result.isPermanentlyDenied || result.isRestricted) {
+                } else if (result.isPermanentlyDenied || result.isRestricted) {
                   await openAppSettings();
                 }
               },
