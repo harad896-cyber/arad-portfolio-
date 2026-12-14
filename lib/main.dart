@@ -17527,7 +17527,7 @@ class _ChatPageState extends State<ChatPage> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Icon(Icons.link_rounded, size: 28),
             SizedBox(height: 4),
-            Text(link, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: textColor)),
+            Text('گپ‌رسان • پیوند داخلی', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: textColor)),
             Text(trUi('پیوند داخلی گپ‌رسان'), style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : scheme.primary)),
           ]),
         ),
@@ -17556,7 +17556,7 @@ class _ChatPageState extends State<ChatPage> {
             children: [
               Icon(Icons.link_rounded, size: 28),
               SizedBox(height: 4),
-              Text(parsedUrl?.host.isNotEmpty == true ? parsedUrl!.host.replaceFirst(RegExp(r'^www\\.'), '') : trUi('پیش‌نمایش لینک'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: textColor)),
+              Text(parsedUrl?.host.isNotEmpty == true ? parsedUrl!.host.replaceFirst(RegExp(r'^www\.'), '') : trUi('پیش‌نمایش لینک'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: textColor)),
               Text(isConversationInvite ? trUi('باز کردن دعوت و پیوستن به گروه') : (parsedUrl?.host ?? trUi('لینک')),
                   style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : scheme.primary)),
             ],
