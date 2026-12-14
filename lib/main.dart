@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'dart:ui' show ImageFilter;
 
 import 'chat_core/chat_core_feature_flags.dart';
 import 'chat_core/chat_message_ordering.dart';
