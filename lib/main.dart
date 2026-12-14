@@ -17540,7 +17540,8 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _fileAttachment(Map<String, dynamic> m) {
     final a = attachments['${m['id']}'];
-    final name = (a?['file_name'] ?? m['body'] ?? 'فایل').toString();
+    final storedName = (a?['file_name'] ?? '').toString().trim();
+    final name = storedName.isNotEmpty ? storedName : 'فایل پیوست';
     final mime = (a?['mime_type'] ?? '').toString();
     final path = a?['storage_path']?.toString();
     final localBytes = a?['local_bytes'];
@@ -17712,6 +17713,12 @@ class _ChatPageState extends State<ChatPage> {
         ? Colors.white
         : scheme.onSurface;
     final rawBody = (m['body'] ?? '').toString();
+    final messageAttachment = attachments['${m['id']}'];
+    final attachmentMime = (messageAttachment?['mime_type'] ?? '').toString().toLowerCase();
+    final attachmentPath = (messageAttachment?['storage_path'] ?? '').toString().toLowerCase();
+    final attachmentAudio = attachmentMime.startsWith('audio/') || RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(attachmentPath);
+    final attachmentImage = attachmentMime.startsWith('image/') || RegExp(r'\.(jpe?g|png|webp|gif)(\?|$)').hasMatch(attachmentPath);
+    final attachmentVideo = attachmentMime.startsWith('video/') || RegExp(r'\.(mp4|mov|webm|mkv)(\?|$)').hasMatch(attachmentPath);
     String? forwardedSender;
     var body = rawBody;
     if (rawBody.startsWith('[[ARAD_FORWARD]]')) {
@@ -17807,11 +17814,11 @@ class _ChatPageState extends State<ChatPage> {
           Text(caption, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Colors.white)),
         ]),
       );
-    } else if (m['message_type'] == 'image') {
+    } else if (m['message_type'] == 'image' || attachmentImage) {
       content = _imageAttachment(m);
-    } else if (m['message_type'] == 'video') {
+    } else if (m['message_type'] == 'video' || attachmentVideo) {
       content = _videoAttachment(m);
-    } else if (m['message_type'] == 'audio') {
+    } else if (m['message_type'] == 'audio' || m['message_type'] == 'voice' || m['message_type'] == 'voice_message' || attachmentAudio) {
       // Render uploaded voice notes through the waveform player, using the
       // attachment's MIME type, duration and private Storage path.
       content = _fileAttachment(m);
