@@ -12286,6 +12286,8 @@ class _ChatPageState extends State<ChatPage> {
   bool _chatLoadInProgress = false;
   bool _chatLoadQueued = false;
   bool loading = true;
+  // Keep the first timeline frame invisible until its initial scroll offset is set.
+  bool _initialTimelineReady = false;
   bool _isSyncing = true;
   bool _offlineMode = false;
   bool sending = false;
@@ -13548,6 +13550,25 @@ class _ChatPageState extends State<ChatPage> {
     } catch (_) {}
   }
 
+  void _positionInitialTimelineWithoutAnimation() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_messagesScroll.hasClients) {
+        final position = _messagesScroll.position;
+        if (position.hasContentDimensions) {
+          final target = position.maxScrollExtent;
+          if ((position.pixels - target).abs() > 1) {
+            _messagesScroll.jumpTo(target);
+          }
+        }
+      }
+      _hasEstablishedInitialScroll = true;
+      if (!_initialTimelineReady) {
+        setState(() => _initialTimelineReady = true);
+      }
+    });
+  }
+
   Future<void> _restoreCachedChat() async {
     await _ensureLocalHiddenIds();
     try {
@@ -13569,13 +13590,9 @@ class _ChatPageState extends State<ChatPage> {
         timelineItems = cached.map((m) => <String, dynamic>{...m, '__kind': 'message'}).toList();
         loading = false;
       });
-      // Cached history is shown immediately, but the first frame starts at the
-      // top by default. Establish the normal chat position before live sync.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_messagesScroll.hasClients) return;
-        _messagesScroll.jumpTo(_messagesScroll.position.maxScrollExtent);
-        _hasEstablishedInitialScroll = true;
-      });
+      // Do not expose cached rows at offset zero. Position the list first,
+      // then reveal it in the same frame so the initial jump is never visible.
+      _positionInitialTimelineWithoutAnimation();
     } catch (_) {
       // A damaged cache must never prevent the live conversation from opening.
     }
@@ -13620,6 +13637,7 @@ class _ChatPageState extends State<ChatPage> {
         if (mounted) {
           setState(() { loading = false; _isSyncing = false; });
           if (messages.isEmpty) {
+            _initialTimelineReady = true;
             showMsg(context, 'برای دریافت سابقهٔ این گفتگو، اتصال اینترنت لازم است؛ گفتگوهای ذخیره‌شده در حالت آفلاین باز می‌شوند.');
           }
         }
@@ -14076,16 +14094,27 @@ class _ChatPageState extends State<ChatPage> {
           WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToTargetMessage());
         } else {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || !_messagesScroll.hasClients) return;
-            final position = _messagesScroll.position;
-            final target = refreshWasAtLatest
-                ? position.maxScrollExtent
-                : refreshPixels.clamp(
-                    position.minScrollExtent,
-                    position.maxScrollExtent,
-                  ).toDouble();
-            if ((position.pixels - target).abs() > 1) position.jumpTo(target);
+            if (!mounted) return;
+            if (_messagesScroll.hasClients) {
+              final position = _messagesScroll.position;
+              if (position.hasContentDimensions) {
+                final target = refreshWasAtLatest
+                    ? position.maxScrollExtent
+                    : refreshPixels.clamp(
+                        position.minScrollExtent,
+                        position.maxScrollExtent,
+                      ).toDouble();
+                if ((position.pixels - target).abs() > 1) {
+                  // Initial positioning is deliberately instantaneous; later
+                  // refreshes still preserve the reader's existing anchor.
+                  _messagesScroll.jumpTo(target);
+                }
+              }
+            }
             _hasEstablishedInitialScroll = true;
+            if (!_initialTimelineReady) {
+              setState(() => _initialTimelineReady = true);
+            }
           });
         }
       }
@@ -14093,7 +14122,11 @@ class _ChatPageState extends State<ChatPage> {
       unawaited(markRead());
     } catch (e) {
       if (mounted) {
-        setState(() { loading = false; _isSyncing = false; });
+        setState(() {
+          loading = false;
+          _isSyncing = false;
+          _initialTimelineReady = true;
+        });
         if (messages.isEmpty) {
           showMsg(context, _isNetworkFailure(e)
               ? 'اینترنت در دسترس نیست و هنوز نسخهٔ ذخیره‌شده‌ای از این گفتگو ندارید.'
@@ -14171,12 +14204,30 @@ class _ChatPageState extends State<ChatPage> {
     final targetId = widget.targetMessageId;
     if (!mounted || targetId == null) return;
     final targetContext = _messageKeys[targetId]?.currentContext;
+    Future<void> revealAfterNavigation() async {
+      _hasEstablishedInitialScroll = true;
+      if (mounted && !_initialTimelineReady) {
+        setState(() => _initialTimelineReady = true);
+      }
+    }
     if (targetContext != null) {
-      _hasEstablishedInitialScroll = true;
-      Scrollable.ensureVisible(targetContext, duration: Duration(milliseconds: 420), curve: Curves.easeOutCubic, alignment: .5);
+      Scrollable.ensureVisible(
+        targetContext,
+        duration: Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
+        alignment: .5,
+      ).whenComplete(revealAfterNavigation);
     } else if (_messagesScroll.hasClients) {
-      _messagesScroll.animateTo(_messagesScroll.position.maxScrollExtent, duration: Duration(milliseconds: 300), curve: Curves.easeOutCubic);
-      _hasEstablishedInitialScroll = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_messagesScroll.hasClients) return;
+        final position = _messagesScroll.position;
+        if (position.hasContentDimensions) {
+          _messagesScroll.jumpTo(position.maxScrollExtent);
+        }
+        unawaited(revealAfterNavigation());
+      });
+    } else {
+      unawaited(revealAfterNavigation());
     }
   }
 
@@ -19309,7 +19360,11 @@ class _ChatPageState extends State<ChatPage> {
                             ChatEmptyState(),
                           ],
                         )
-                      : Stack(
+                      : Opacity(
+                          opacity: _initialTimelineReady ? 1.0 : 0.0,
+                          child: IgnorePointer(
+                            ignoring: !_initialTimelineReady,
+                            child: Stack(
                           children: [
                             ListView.builder(
                           controller: _messagesScroll,
@@ -19373,6 +19428,8 @@ class _ChatPageState extends State<ChatPage> {
                                 ),
                               ),
                           ],
+                            ),
+                          ),
                         ),
               ),
             ),
