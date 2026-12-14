@@ -14186,15 +14186,26 @@ class _ChatPageState extends State<ChatPage> {
             'actor_id': conversation['created_by'],
             'created_at': conversation['created_at'],
           },
-        ...groupEvents.map((event) => <String, dynamic>{
-          '__kind': 'system',
-          '__audit_id': event['id'],
-          'system_action': event['action'],
-          'actor_id': event['actor_id'],
-          'target_user_id': event['target_user_id'],
-          'created_at': event['created_at'],
-        }),
+        ...{
+          for (final event in groupEvents)
+            '${event['id']}' : <String, dynamic>{
+              '__kind': 'system',
+              '__audit_id': event['id'],
+              'system_action': event['action'],
+              'actor_id': event['actor_id'],
+              'target_user_id': event['target_user_id'],
+              'created_at': event['created_at'],
+            },
+        }.values,
       ];
+      final seenSystemEvents = <String>{};
+      merged.removeWhere((item) {
+        if (item['__kind'] != 'system') return false;
+        final key = [item['system_action'], item['actor_id'], item['target_user_id'], item['created_at']]
+            .map((value) => value?.toString() ?? '')
+            .join('|');
+        return !seenSystemEvents.add(key);
+      });
       merged.sort(_compareTimelineItems);
       // Capture the viewport immediately before publishing refreshed rows.
       // Background sync must not pull the user away from the message being read.
@@ -15423,7 +15434,7 @@ class _ChatPageState extends State<ChatPage> {
           borderRadius: const BorderRadius.vertical(top: Radius.circular(30), bottom: Radius.circular(24)),
           child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22), child: Container(
             decoration: BoxDecoration(color: scheme.surface.withValues(alpha: .94), border: Border.all(color: scheme.onSurface.withValues(alpha: .08))),
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
+            padding: EdgeInsets.fromLTRB(14, 12, 14, MediaQuery.viewPaddingOf(sheetContext).bottom + 12),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Container(width: 42, height: 4, decoration: BoxDecoration(color: scheme.onSurface.withValues(alpha: .22), borderRadius: BorderRadius.circular(4))),
               SizedBox(height: 18),
@@ -16796,7 +16807,7 @@ class _ChatPageState extends State<ChatPage> {
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
-      isScrollControlled: false,
+      isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: false,
       builder: (sheetContext) => Padding(
@@ -16862,7 +16873,7 @@ class _ChatPageState extends State<ChatPage> {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+      padding: EdgeInsets.fromLTRB(10, 8, 10, MediaQuery.viewPaddingOf(context).bottom + 12),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 38, height: 4, decoration: BoxDecoration(color: scheme.onSurfaceVariant.withValues(alpha: .45), borderRadius: BorderRadius.circular(4))),
         SizedBox(height: 8),
@@ -16919,12 +16930,13 @@ class _ChatPageState extends State<ChatPage> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: false,
       builder: (sheetContext) {
         final scheme = Theme.of(sheetContext).colorScheme;
         return SafeArea(child: Container(
           margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
+          padding: EdgeInsets.fromLTRB(14, 12, 14, MediaQuery.viewPaddingOf(sheetContext).bottom + 12),
           decoration: BoxDecoration(
             gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
               colors: [scheme.surface, scheme.surfaceContainerHighest]),
@@ -17852,9 +17864,9 @@ class _ChatPageState extends State<ChatPage> {
                 // horizontal swipe. This keeps reaction/menu taps reliable
                 // without allowing the message list to dismiss or re-layout.
                 behavior: HitTestBehavior.opaque,
-                onTap: isDeletionNotice || !_canReactInConversation
+                onTap: isDeletionNotice
                     ? null
-                    : () => _showReactionPicker(m),
+                    : () => showMessageActions(m),
                 onLongPress: isDeletionNotice
                     ? null
                     : () {
@@ -18221,6 +18233,14 @@ class _ChatPageState extends State<ChatPage> {
         if (!mounted) return;
         setState(() {
           profiles = {...profiles, ...nextProfiles};
+          final duplicateSemanticEvent = timelineItems.any((item) =>
+              item['__kind'] == 'system' &&
+              item['__audit_id'] != null &&
+              item['system_action']?.toString() == event['action']?.toString() &&
+              item['actor_id']?.toString() == event['actor_id']?.toString() &&
+              item['target_user_id']?.toString() == event['target_user_id']?.toString() &&
+              item['created_at']?.toString() == event['created_at']?.toString());
+          if (duplicateSemanticEvent) return;
           timelineItems = [
             ...timelineItems,
             <String, dynamic>{
