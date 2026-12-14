@@ -13243,7 +13243,8 @@ class _ChatPageState extends State<ChatPage> {
       'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
       'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
     ];
-    return _persianDigits('${jalali.day} ${months[jalali.month - 1]} ${jalali.year}');
+    // Use a stable Jalali date label in both the timeline and bubble metadata.
+    return _persianDigits('${jalali.day.toString().padLeft(2, '0')} ${months[jalali.month - 1]} ${jalali.year}');
   }
 
   String _senderName(Map<String, dynamic> m) {
