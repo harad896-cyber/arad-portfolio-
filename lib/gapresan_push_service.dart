@@ -86,7 +86,7 @@ class GapresanPushService {
       }
       // Upsert only the signed-in user's token. RLS independently enforces
       // auth.uid() = user_id, preventing one account registering for another.
-      final registration = await client.from('push_device_tokens').upsert({
+      await client.from('push_device_tokens').upsert({
         'user_id': user.id,
         'device_id': deviceId,
         'fcm_token': token,
@@ -94,9 +94,9 @@ class GapresanPushService {
         'is_active': true,
         'last_seen_at': DateTime.now().toUtc().toIso8601String(),
         'updated_at': DateTime.now().toUtc().toIso8601String(),
-      }, onConflict: 'user_id,device_id').select('user_id,device_id,is_active,updated_at').single();
-      // Safe diagnostic: never log the FCM token itself.
-      debugPrint('GapResan FCM token upsert confirmed: user=${registration['user_id']} active=${registration['is_active']} updated=${registration['updated_at']}');
+      }, onConflict: 'user_id,device_id');
+      // A successful upsert response confirms persistence; never log the FCM token.
+      debugPrint('GapResan FCM token upsert confirmed for user ${user.id} at ${DateTime.now().toUtc().toIso8601String()}');
     } catch (error, stack) {
       debugPrint('GapResan FCM token registration failed: $error');
       debugPrintStack(stackTrace: stack);
