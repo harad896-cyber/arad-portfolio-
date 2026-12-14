@@ -78,7 +78,16 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
     await player.setVolume(1);
     await player.setSource(BytesSource(bytes, mimeType: widget.mimeType));
     if (_disposed) return;
-    final actualDuration = await player.getDuration();
+    var actualDuration = await player.getDuration();
+    // Some Android decoders expose duration a moment after setSource resolves.
+    // Retry briefly so the total-time label does not remain stuck at 0:00.
+    for (var attempt = 0;
+        (actualDuration == null || actualDuration <= Duration.zero) &&
+            attempt < 4 && !_disposed;
+        attempt++) {
+      await Future.delayed(const Duration(milliseconds: 120));
+      actualDuration = await player.getDuration();
+    }
     if (actualDuration != null && actualDuration > Duration.zero) {
       duration = actualDuration;
       if (mounted) setState(() {});
@@ -168,13 +177,13 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
     ];
 
     return SizedBox(
-      width: 260,
+      width: 224,
       child: Row(
         children: [
           IconButton(
             visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints.tightFor(width: 38, height: 38),
-            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            padding: const EdgeInsets.all(2),
             tooltip: playing ? 'مکث' : 'پخش',
             onPressed: toggle,
             style: IconButton.styleFrom(
@@ -185,17 +194,17 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
             ),
             icon: loading
                 ? SizedBox(
-                    width: 20,
-                    height: 20,
+                    width: 18,
+                    height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2, color: accent),
                   )
                 : Icon(
                     playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    size: 25,
+                    size: 22,
                     color: accent,
                   ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -212,7 +221,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
                     unawaited(seekFraction((local.dx - start).clamp(0.0, width) / width));
                   },
                   child: SizedBox(
-                    height: 34,
+                    height: 29,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.center,
@@ -220,7 +229,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
                         final active = index / bars.length <= current;
                         return AnimatedContainer(
                           duration: const Duration(milliseconds: 100),
-                          width: 3,
+                          width: 2.4,
                           height: 7 + bars[index] * (playing ? 21 : 17),
                           decoration: BoxDecoration(
                             color: active ? accent : inactive,
@@ -239,7 +248,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
                       style: TextStyle(fontSize: 10, color: accent, fontWeight: FontWeight.w700),
                     ),
                     Text(
-                      formatTime(duration),
+                      duration > Duration.zero ? formatTime(duration) : '--:--',
                       style: TextStyle(fontSize: 10, color: accent, fontWeight: FontWeight.w800),
                     ),
                   ],
@@ -250,7 +259,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
           PopupMenuButton<String>(
             tooltip: 'تنظیمات پخش ویس',
             padding: EdgeInsets.zero,
-            iconSize: 19,
+            iconSize: 17,
             icon: Icon(Icons.more_vert_rounded, color: accent),
             onSelected: (value) {
               switch (value) {
