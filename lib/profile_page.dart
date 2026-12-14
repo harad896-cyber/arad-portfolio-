@@ -1099,8 +1099,6 @@ class _ProfilePageState extends State<ProfilePage> {
               ]),
             ),
             const SizedBox(height: 16),
-            ProfileSharedMediaTabs(client: supabase, userId: supabase.auth.currentUser?.id ?? ''),
-            const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
