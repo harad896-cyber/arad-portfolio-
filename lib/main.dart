@@ -6438,6 +6438,14 @@ String _homeTime(dynamic value) {
   return dt.day.toString().padLeft(2, '0') + '/' + dt.month.toString().padLeft(2, '0');
 }
 
+String _compactGapresanLinkLabel(String value) {
+  final normalized = value.startsWith('www.') ? 'https://$value' : value;
+  final uri = Uri.tryParse(normalized);
+  final host = uri?.host.replaceFirst(RegExp(r'^www\\.'), '') ?? '';
+  if (host.isEmpty) return value;
+  return host;
+}
+
 Widget buildGapresanRichLinks(
   BuildContext context,
   String body, {
@@ -6479,6 +6487,7 @@ Widget buildGapresanRichLinks(
       cursor = match.end;
       continue;
     }
+    final displayLabel = isUsername ? shown : _compactGapresanLinkLabel(shown);
     spans.add(WidgetSpan(
       alignment: PlaceholderAlignment.middle,
       child: InkWell(
@@ -6582,7 +6591,7 @@ Widget buildGapresanRichLinks(
           }
           await launchUrl(uri, mode: LaunchMode.externalApplication);
         },
-        child: Text(shown, textDirection: TextDirection.ltr,
+        child: Text(displayLabel, textDirection: TextDirection.ltr,
           style: (style ?? const TextStyle()).copyWith(
             color: linkColor ?? const Color(0xFF2196F3),
             fontWeight: FontWeight.w800,
@@ -12163,7 +12172,7 @@ class _ChatPageState extends State<ChatPage> {
   String get _directPeerPresenceLabel {
     final peer = profiles[_directPeerId];
     if (peer == null) return 'گفتگوی خصوصی';
-    if (_directPeerIsOnline) return '';
+    if (_directPeerIsOnline) return 'آنلاین';
     final rawLastSeen = peer['last_seen'];
     final lastSeen = rawLastSeen == null
         ? null
@@ -16875,43 +16884,54 @@ class _ChatPageState extends State<ChatPage> {
       counts[emoji] = (counts[emoji] ?? 0) + 1;
     }
     return Padding(
-      padding: const EdgeInsets.only(top: 3, bottom: 7),
+      padding: const EdgeInsetsDirectional.fromSTEB(0, 2, 0, 1),
       child: Wrap(
         spacing: 5,
         runSpacing: 4,
+        alignment: WrapAlignment.start,
         children: counts.entries.map((e) {
-          final mine = list.any((r) => r['user_id']?.toString() == uid && r['reaction']?.toString() == e.key);
+          final mine = list.any((r) =>
+              r['user_id']?.toString() == uid &&
+              r['reaction']?.toString() == e.key);
           final color = _reactionAccent(e.key);
-          return TweenAnimationBuilder<double>(
-            key: ValueKey('${message['id']}-${e.key}-${e.value}'),
-            tween: Tween(begin: .72, end: 1),
-            duration: Duration(milliseconds: 360),
-            curve: Curves.elasticOut,
-            builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: () => reactTo(message, e.key),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-                    colors: mine
-                      ? [color.withValues(alpha: .30), color.withValues(alpha: .10)]
-                      : [Theme.of(context).colorScheme.surface.withValues(alpha: .96), color.withValues(alpha: .10)]),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: color.withValues(alpha: mine ? .82 : .36), width: mine ? 1.35 : .8),
-                  boxShadow: [BoxShadow(color: color.withValues(alpha: mine ? .24 : .10), blurRadius: mine ? 13 : 6, spreadRadius: mine ? 1 : 0)],
+          return InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => reactTo(message, e.key),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: mine
+                      ? [color.withValues(alpha: .24), color.withValues(alpha: .09)]
+                      : [
+                          Theme.of(context).colorScheme.surface.withValues(alpha: .96),
+                          color.withValues(alpha: .08),
+                        ],
                 ),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(e.key, style: TextStyle(fontSize: 16, height: 1.0)),
-                  SizedBox(width: 5),
-                  Text(trUi('${e.value}'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: mine ? color : Theme.of(context).colorScheme.onSurface)),
-                  if (mine) ...[
-                    SizedBox(width: 3),
-                    Icon(Icons.check_rounded, size: 12, color: color),
-                  ],
-                ]),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: color.withValues(alpha: mine ? .72 : .32),
+                  width: mine ? 1.1 : .8,
+                ),
               ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(e.key, style: const TextStyle(fontSize: 15, height: 1)),
+                const SizedBox(width: 4),
+                Text(
+                  trUi('${e.value}'),
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w900,
+                    color: mine ? color : Theme.of(context).colorScheme.onSurface,
+                  ),
+                ),
+                if (mine) ...[
+                  const SizedBox(width: 2),
+                  Icon(Icons.check_rounded, size: 11, color: color),
+                ],
+              ]),
             ),
           );
         }).toList(),
@@ -19115,20 +19135,7 @@ class _ChatPageState extends State<ChatPage> {
                     })(),
                   ),
                 ),
-                if (_chatType == 'direct')
-                  Positioned(
-                    right: -1,
-                    bottom: -1,
-                    child: Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: _directPeerIsOnline ? const Color(0xFF20B978) : scheme.outline,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: scheme.surface, width: 2),
-                      ),
-                    ),
-                  ),
+
               ],
             ),
             SizedBox(width: 10),
@@ -19179,7 +19186,7 @@ class _ChatPageState extends State<ChatPage> {
       ),
       floatingActionButton: _showJumpToLatest
           ? Padding(
-              padding: EdgeInsets.only(bottom: _composerFocus.hasFocus ? 112 : 148),
+              padding: EdgeInsets.only(bottom: _composerFocus.hasFocus ? 112 : 198),
               child: FloatingActionButton.small(
                 heroTag: 'jump-to-latest-${widget.id}',
                 onPressed: _jumpToLatest,
