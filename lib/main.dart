@@ -13592,7 +13592,9 @@ class _ChatPageState extends State<ChatPage> {
       });
       // Do not expose cached rows at offset zero. Position the list first,
       // then reveal it in the same frame so the initial jump is never visible.
-      _positionInitialTimelineWithoutAnimation();
+      if (widget.targetMessageId == null) {
+        _positionInitialTimelineWithoutAnimation();
+      }
     } catch (_) {
       // A damaged cache must never prevent the live conversation from opening.
     }
