@@ -1999,11 +1999,6 @@ Future<void> main() async {
     return;
   }
 
-  // Register this device's FCM token only against the authenticated account.
-  // The server-side sender must still enforce conversation membership and
-  // per-user notification preferences before delivering any push.
-  unawaited(GapresanPushService.instance.initialize());
-
   // Render the first frame as soon as the backend client is ready. Preferences
   // are local-only and must not delay startup or prevent the APK from showing
   // its UI if Android storage temporarily fails.
@@ -2047,14 +2042,19 @@ Future<void> main() async {
   }
 
   runApp(AradMessenger());
-  unawaited(GapresanNotificationService.instance.initialize(
+  // Create the high-importance Android channel before registering the device
+  // token or allowing the server to send notification payloads to this install.
+  await GapresanNotificationService.instance.initialize(
     onNotificationTap: _openPushNotificationTarget,
     onForegroundMessage: (data, title, body) => _showGapresanForegroundBanner(
       data,
       title: title,
       body: body,
     ),
-  ));
+  );
+  // Register this device's FCM token only after its notification channel exists.
+  // Server-side membership and per-user preferences remain authoritative.
+  await GapresanPushService.instance.initialize();
 }
 
 class StartupLoadingApp extends StatelessWidget {
