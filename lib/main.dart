@@ -1742,6 +1742,130 @@ final appTheme = AppThemeController();
 // another chat without duplicating a toast for the conversation already open.
 final Map<String, int> _openChatConversationCounts = <String, int>{};
 final GlobalKey<NavigatorState> gapresanNavigatorKey = GlobalKey<NavigatorState>();
+final Set<String> _shownForegroundNotificationIds = <String>{};
+OverlayEntry? _gapresanForegroundBanner;
+Timer? _gapresanForegroundBannerTimer;
+
+void _showGapresanForegroundBanner(
+  Map<String, dynamic> data, {
+  required String title,
+  required String body,
+}) {
+  final conversationId = (data['conversation_id'] ?? '').toString();
+  final messageId = (data['message_id'] ?? '').toString();
+  if (conversationId.isEmpty || messageId.isEmpty ||
+      (_openChatConversationCounts[conversationId] ?? 0) > 0 ||
+      !_shownForegroundNotificationIds.add(messageId)) {
+    return;
+  }
+  if (_shownForegroundNotificationIds.length > 256) {
+    _shownForegroundNotificationIds.remove(_shownForegroundNotificationIds.first);
+  }
+  final overlay = gapresanNavigatorKey.currentState?.overlay;
+  if (overlay == null) return;
+
+  _gapresanForegroundBannerTimer?.cancel();
+  _gapresanForegroundBanner?.remove();
+  _gapresanForegroundBanner?.dispose();
+
+  final senderId = (data['sender_id'] ?? '').toString();
+  unawaited(() async {
+    var displayTitle = title.trim().isEmpty ? 'پیام جدید' : title.trim();
+    if (senderId.isNotEmpty) {
+      try {
+        final profile = await Supabase.instance.client.from('profiles')
+            .select('display_name,username')
+            .eq('id', senderId)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 3));
+        final senderName = (profile?['display_name'] ?? profile?['username'] ?? '').toString().trim();
+        if (senderName.isNotEmpty) displayTitle = senderName;
+      } catch (error) {
+        debugPrint('Foreground banner sender lookup skipped: $error');
+      }
+    }
+    final routeData = Map<String, dynamic>.from(data);
+    late final OverlayEntry entry;
+    entry = OverlayEntry(builder: (context) {
+      final topInset = MediaQuery.paddingOf(context).top;
+      return Positioned(
+        top: topInset + 8,
+        left: 12,
+        right: 12,
+        child: Material(
+          color: Colors.transparent,
+          child: SafeArea(
+            bottom: false,
+            child: TweenAnimationBuilder<Offset>(
+              tween: Tween(begin: const Offset(0, -1.15), end: Offset.zero),
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              builder: (context, offset, child) => FractionalTranslation(
+                translation: offset,
+                child: child,
+              ),
+              child: GestureDetector(
+                onTap: () {
+                  _gapresanForegroundBannerTimer?.cancel();
+                  if (identical(_gapresanForegroundBanner, entry)) {
+                    _gapresanForegroundBanner?.remove();
+                    _gapresanForegroundBanner = null;
+                  } else {
+                    entry.remove();
+                  }
+                  unawaited(_openPushNotificationTarget(routeData));
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF102C35).withValues(alpha: .97),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFF55D8C8).withValues(alpha: .55)),
+                    boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 22, offset: Offset(0, 8))],
+                  ),
+                  child: Row(
+                    children: [
+                      const CircleAvatar(
+                        radius: 19,
+                        backgroundColor: Color(0xFF1E827B),
+                        child: Icon(Icons.message_rounded, color: Colors.white, size: 19),
+                      ),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)),
+                            const SizedBox(height: 3),
+                            Text(body.trim().isEmpty ? 'پیام جدید دریافت کردید' : body.trim(),
+                              maxLines: 2, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Color(0xFFD4E7E7), fontSize: 13)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Icon(Icons.chevron_left_rounded, color: Color(0xFF78E4D6)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    });
+    _gapresanForegroundBanner = entry;
+    overlay.insert(entry);
+    _gapresanForegroundBannerTimer = Timer(const Duration(seconds: 4), () {
+      if (identical(_gapresanForegroundBanner, entry)) {
+        entry.remove();
+        _gapresanForegroundBanner = null;
+      }
+    });
+  }());
+}
 
 Future<void> _openPushNotificationTarget(Map<String, dynamic> data) async {
   final conversationId = (data['conversation_id'] ?? '').toString().trim();
@@ -1924,6 +2048,11 @@ Future<void> main() async {
   runApp(AradMessenger());
   unawaited(GapresanNotificationService.instance.initialize(
     onNotificationTap: _openPushNotificationTarget,
+    onForegroundMessage: (data, title, body) => _showGapresanForegroundBanner(
+      data,
+      title: title,
+      body: body,
+    ),
   ));
 }
 
@@ -7837,16 +7966,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       conversationId,
       conversationType: chatType,
     ));
-    if (mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: const Text('پیام جدید دریافت شد'),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-          margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-        ),
-      );
-    }
+    final chat = chats.where((item) => '${item['id']}' == conversationId)
+        .cast<Map<String, dynamic>?>().firstWhere((item) => true, orElse: () => null);
+    final chatTitle = (chat?['title'] ?? chat?['name'] ?? 'پیام جدید').toString();
+    final preview = (row['body'] ?? '').toString().trim();
+    _showGapresanForegroundBanner(
+      <String, dynamic>{
+        'conversation_id': conversationId,
+        'message_id': (row['id'] ?? '').toString(),
+        'sender_id': senderId,
+      },
+      title: chatTitle,
+      body: preview.isEmpty ? 'پیام جدید دریافت کردید' : preview,
+    );
   }
 
   void _clearHomeRealtimeChannel() {
