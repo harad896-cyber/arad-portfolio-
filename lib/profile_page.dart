@@ -17,6 +17,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'main.dart';
 import 'profile/public_user_profile_page.dart';
 import 'profile/profile_realtime_sync.dart';
+import 'profile/profile_shared_media_tabs.dart';
 import 'owner_admin_page.dart';
 import 'chat_background_page.dart';
 import 'polish_widgets.dart';
@@ -1097,6 +1098,8 @@ class _ProfilePageState extends State<ProfilePage> {
                 ],
               ]),
             ),
+            const SizedBox(height: 16),
+            ProfileSharedMediaTabs(client: supabase, userId: supabase.auth.currentUser?.id ?? ''),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
