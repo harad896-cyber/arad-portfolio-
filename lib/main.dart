@@ -13207,7 +13207,7 @@ class _ChatPageState extends State<ChatPage> {
   String _time(dynamic value) {
     final dt = DateTime.tryParse('$value')?.toLocal();
     if (dt == null) return '';
-    return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    return _persianDigits(DateFormat('HH:mm').format(dt));
   }
 
   String _persianDigits(String value) {
