@@ -150,11 +150,12 @@ jobs:
           if app is None:
               raise SystemExit("Android application element is missing")
           channel_name = "com.google.firebase.messaging.default_notification_channel_id"
-          if not any(node.get(f"{{{android}}}name") == channel_name for node in app.findall("meta-data")):
-              ET.SubElement(app, "meta-data", {
-                  f"{{{android}}}name": channel_name,
-                  f"{{{android}}}value": "direct_messages",
-              })
+          metadata = next((node for node in app.findall("meta-data")
+                           if node.get(f"{{{android}}}name") == channel_name), None)
+          if metadata is None:
+              metadata = ET.SubElement(app, "meta-data")
+              metadata.set(f"{{{android}}}name", channel_name)
+          metadata.set(f"{{{android}}}value", "high_importance_channel")
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
           PY
 
