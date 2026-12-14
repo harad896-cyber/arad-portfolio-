@@ -87,12 +87,16 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
 
   List<Map<String, dynamic>> items(int tab) => messages.where((m) {
     final type = (m['message_type'] ?? 'text').toString().toLowerCase();
-    final mime = (attachments[m['id'].toString()]?['mime_type'] ?? '').toString().toLowerCase();
+    final attachment = attachments[m['id'].toString()];
+    final mime = (attachment?['mime_type'] ?? '').toString().toLowerCase();
+    final path = (attachment?['storage_path'] ?? '').toString().toLowerCase();
+    final isAudio = ['audio', 'voice', 'voice_message'].contains(type) || mime.startsWith('audio/') || RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(path);
+    final isMedia = ['image', 'video', 'gif'].contains(type) || mime.startsWith('image/') || mime.startsWith('video/');
     switch (tab) {
-      case 0: return ['image', 'video', 'gif'].contains(type) || mime.startsWith('image/') || mime.startsWith('video/');
-      case 1: return type == 'file' || (mime.isNotEmpty && !mime.startsWith('image/') && !mime.startsWith('video/') && !mime.startsWith('audio/'));
-      case 2: return ['audio', 'voice', 'voice_message'].contains(type) || mime.startsWith('audio/');
-      case 3: return links.hasMatch((m['body'] ?? '').toString());
+      case 0: return isMedia;
+      case 1: return !isMedia && !isAudio && (type == 'file' || (attachment != null && mime.isNotEmpty));
+      case 2: return isAudio;
+      case 3: return type == 'text' && links.hasMatch((m['body'] ?? '').toString());
       default: return false;
     }
   }).toList();
@@ -184,12 +188,15 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
           icon: loadingMore ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.expand_more_rounded),
           label: const Text('بارگذاری موارد بیشتر')));
         final m = data[i]; final a = attachments[m['id'].toString()];
-        final audio = index == 2; final title = (a?['file_name'] ?? m['body'] ?? (audio ? 'پیام صوتی' : 'فایل')).toString();
-        final path = a?['storage_path']?.toString() ?? '';
+        final audio = index == 2; final path = a?['storage_path']?.toString() ?? '';
+        final rawName = (a?['file_name'] ?? '').toString().trim();
+        final title = rawName.isNotEmpty ? rawName : (audio ? 'پیام صوتی' : 'فایل پیوست');
+        final fileSize = (a?['file_size'] as num?)?.toInt() ?? 0;
+        final sizeLabel = fileSize > 0 ? (fileSize < 1024 * 1024 ? '${(fileSize / 1024).toStringAsFixed(0)} KB' : '${(fileSize / (1024 * 1024)).toStringAsFixed(1)} MB') : '';
         return Card(child: Column(children: [
           ListTile(leading: CircleAvatar(child: Icon(index == 3 ? Icons.link_rounded : audio ? Icons.graphic_eq_rounded : Icons.insert_drive_file_rounded)),
             title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-            subtitle: Text((m['created_at'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text([if (fileSize > 0 && !audio) sizeLabel, (m['created_at'] ?? '').toString()].where((v) => v.isNotEmpty).join(' • '), maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: Icon(audio ? Icons.play_circle_outline_rounded : Icons.chevron_left_rounded),
             onTap: index == 3 ? () => openLink(m) : () => openFile(m)),
           if (audio && path.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
