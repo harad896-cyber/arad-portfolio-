@@ -1755,14 +1755,15 @@ void _showGapresanForegroundBanner(
   final messageId = (data['message_id'] ?? '').toString();
   if (conversationId.isEmpty || messageId.isEmpty ||
       (_openChatConversationCounts[conversationId] ?? 0) > 0 ||
-      !_shownForegroundNotificationIds.add(messageId)) {
+      _shownForegroundNotificationIds.contains(messageId)) {
     return;
-  }
-  if (_shownForegroundNotificationIds.length > 256) {
-    _shownForegroundNotificationIds.remove(_shownForegroundNotificationIds.first);
   }
   final overlay = gapresanNavigatorKey.currentState?.overlay;
   if (overlay == null) return;
+  _shownForegroundNotificationIds.add(messageId);
+  if (_shownForegroundNotificationIds.length > 256) {
+    _shownForegroundNotificationIds.remove(_shownForegroundNotificationIds.first);
+  }
 
   _gapresanForegroundBannerTimer?.cancel();
   _gapresanForegroundBanner?.remove();
