@@ -10399,7 +10399,7 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
                   ),
                   title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
                   subtitle: Text(
-                    '${message['created_at'] ?? ''}',
+                    _gapresanJalaliDateTime(message['created_at']),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
