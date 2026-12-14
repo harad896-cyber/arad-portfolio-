@@ -19175,7 +19175,7 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                   if (_peerTyping && !_isSyncing && _chatType == 'direct')
                     const AnimatedTypingIndicator()
-                  else
+                  else if (!(_chatType == 'direct' && _directPeerIsOnline))
                     Text(
                       _focusMode
                           ? 'حالت تمرکز فعال'
