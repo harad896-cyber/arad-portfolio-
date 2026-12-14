@@ -12172,7 +12172,8 @@ class _ChatPageState extends State<ChatPage> {
   String get _directPeerPresenceLabel {
     final peer = profiles[_directPeerId];
     if (peer == null) return 'گفتگوی خصوصی';
-    if (_directPeerIsOnline) return 'آنلاین';
+    // The avatar already carries the online indicator; avoid repeating it in text.
+    if (_directPeerIsOnline) return '';
     final rawLastSeen = peer['last_seen'];
     final lastSeen = rawLastSeen == null
         ? null
@@ -16884,7 +16885,8 @@ class _ChatPageState extends State<ChatPage> {
       counts[emoji] = (counts[emoji] ?? 0) + 1;
     }
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(0, 2, 0, 1),
+      // Keep the reaction chips comfortably inside the bubble's lower edge.
+      padding: const EdgeInsetsDirectional.fromSTEB(0, 5, 0, 5),
       child: Wrap(
         spacing: 5,
         runSpacing: 4,
