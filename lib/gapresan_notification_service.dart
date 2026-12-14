@@ -87,36 +87,16 @@ class GapresanNotificationService {
     final data = Map<String, dynamic>.from(message.data);
     final title = message.notification?.title ?? 'گپ‌رسان';
     final body = message.notification?.body ?? 'پیام جدید دریافت کردید';
-    final notificationId = message.messageId?.hashCode ??
-        data['message_id']?.toString().hashCode ?? DateTime.now().millisecondsSinceEpoch;
-    try {
-      // Android suppresses the automatic notification UI while the app is in
-      // foreground. Show the same high-importance channel explicitly so the
-      // heads-up alert is visible in every app state.
-      await _local.show(
-        notificationId,
-        title,
-        body,
-        NotificationDetails(
-          android: AndroidNotificationDetails(
-            _highImportance.id,
-            _highImportance.name,
-            channelDescription: _highImportance.description,
-            importance: Importance.max,
-            priority: Priority.max,
-            playSound: true,
-            enableVibration: true,
-            category: AndroidNotificationCategory.message,
-            visibility: NotificationVisibility.private,
-          ),
-        ),
-        payload: jsonEncode(data),
-      );
-      debugPrint('Gapresan foreground heads-up notification shown: ${data['message_id']}');
-    } catch (error, stack) {
-      debugPrint('Gapresan foreground notification display failed: $error');
-      debugPrintStack(stackTrace: stack);
-    }
+
+    // Android intentionally suppresses FCM's system notification while the
+    // app is foregrounded. In this state the app-level OverlayEntry is the
+    // single presentation surface; showing a local notification here would
+    // create a duplicate banner above the same in-app banner.
+    debugPrint(
+      'Gapresan foreground FCM received: '
+      'message=${data['message_id'] ?? message.messageId} '
+      'conversation=${data['conversation_id'] ?? 'unknown'}',
+    );
     _onForeground?.call(data, title, body);
   }
 
