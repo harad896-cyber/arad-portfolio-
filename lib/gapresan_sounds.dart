@@ -10,6 +10,9 @@ enum GapSound { incoming, group, channel, sent, voiceIncoming, voiceSent, voiceP
 
 class GapresanSounds {
   static final AudioPlayer _player = AudioPlayer();
+  // Incoming message effects use their own player so a send/voice-preview
+  // effect cannot stop or replace a receive alert during realtime delivery.
+  static final AudioPlayer _receivePlayer = AudioPlayer();
   // Dedicated ringtone player: short message effects must never interrupt a call ring.
   static final AudioPlayer _ringPlayer = AudioPlayer();
   static SharedPreferences? _prefs;
@@ -59,6 +62,20 @@ class GapresanSounds {
       debugPrintStack(stackTrace: stackTrace);
     }
     try {
+      await _receivePlayer.setPlayerMode(PlayerMode.mediaPlayer);
+      await _receivePlayer.setAudioContext(AudioContext(
+        android: AudioContextAndroid(
+          contentType: AndroidContentType.sonification,
+          usageType: AndroidUsageType.notificationCommunicationInstant,
+          audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+        ),
+      ));
+      await _receivePlayer.setReleaseMode(ReleaseMode.stop);
+    } catch (error, stackTrace) {
+      debugPrint('Gapresan receive AudioPlayer setup failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+    try {
       await _ringPlayer.setPlayerMode(PlayerMode.mediaPlayer);
       await _ringPlayer.setAudioContext(AudioContext(
         android: AudioContextAndroid(
@@ -81,9 +98,15 @@ class GapresanSounds {
       final key = sound.name;
       if (!_enabled || _muted(key)) return;
       final spec = _specFor(sound);
-      await _player.stop();
-      await _player.setVolume((_volume * spec.$3).clamp(0.0, 1.0).toDouble());
-      await _player.play(BytesSource(_wav(spec.$1, spec.$2)));
+      final isReceive = sound == GapSound.incoming ||
+          sound == GapSound.group ||
+          sound == GapSound.channel ||
+          sound == GapSound.voiceIncoming;
+      final player = isReceive ? _receivePlayer : _player;
+      await player.stop();
+      await player.setVolume((_volume * spec.$3).clamp(0.0, 1.0).toDouble());
+      await player.play(BytesSource(_wav(spec.$1, spec.$2)));
+      debugPrint('Gapresan sound played: ${sound.name} via ${isReceive ? 'receive' : 'ui'} player');
     } catch (error, stackTrace) {
       debugPrint('Gapresan sound playback failed (${sound.name}): $error');
       debugPrintStack(stackTrace: stackTrace);
@@ -134,7 +157,7 @@ class GapresanSounds {
   }
 
   static Future<void> setEnabled(bool value) async { await initialize(); _enabled=value; await _prefs!.setBool('sound_enabled',value); if (!value) await stopRingtone(); }
-  static Future<void> setVolume(double value) async { await initialize(); _volume=value; await _prefs!.setDouble('sound_volume',value); }
+  static Future<void> setVolume(double value) async { await initialize(); _volume=value; await _prefs!.setDouble('sound_volume',value); await _player.setVolume(value); await _receivePlayer.setVolume(value); }
   static Future<void> setSoundEnabled(String key,bool value) async { await initialize(); await _prefs!.setBool('sound_$key',value); }
   static Future<bool> enabledFor(String key) async { await initialize(); return _prefs!.getBool('sound_$key') ?? true; }
   static Future<void> _playRingtoneTone(GapSound sound) async {
