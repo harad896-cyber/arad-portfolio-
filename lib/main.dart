@@ -12292,6 +12292,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _offlineMode = false;
   bool sending = false;
   bool _chatNotificationsMuted = false;
+  final Set<String> _receivedSoundMessageIds = <String>{};
   bool _showConversationQuickBar = true;
   bool _focusMode = false;
   bool _enterToSend = false;
@@ -18221,15 +18222,23 @@ class _ChatPageState extends State<ChatPage> {
       }
 
       if (senderId.isNotEmpty && senderId != currentUserId) {
-        // Audible, brief in-app alert for a newly received message. Respect
-        // the per-conversation mute setting and avoid duplicate home alerts.
-        if (!_chatNotificationsMuted) {
-          final incomingSound = _chatType == 'group'
-              ? GapSound.group
-              : _chatType == 'channel'
-                  ? GapSound.channel
-                  : GapSound.incoming;
-          unawaited(GapresanSounds.play(incomingSound));
+        // Play exactly once for each genuinely received remote message. This
+        // is separate from the sent-tone path and respects chat mute settings.
+        if (_receivedSoundMessageIds.add(messageId)) {
+          if (_receivedSoundMessageIds.length > 512) {
+            _receivedSoundMessageIds.remove(_receivedSoundMessageIds.first);
+          }
+          if (_chatNotificationsMuted) {
+            debugPrint('GapResan incoming sound skipped: conversation muted ($messageId)');
+          } else {
+            final incomingSound = _chatType == 'group'
+                ? GapSound.group
+                : _chatType == 'channel'
+                    ? GapSound.channel
+                    : GapSound.incoming;
+            debugPrint('GapResan incoming message sound requested: type=${incomingSound.name} id=$messageId');
+            unawaited(GapresanSounds.play(incomingSound));
+          }
         }
         _scheduleDeliveryReceipt(messageId);
         _scheduleReadSync();
