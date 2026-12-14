@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 typedef GapresanNotificationTap = Future<void> Function(Map<String, dynamic> data);
+typedef GapresanForegroundNotification = void Function(Map<String, dynamic> data, String title, String body);
 
 class GapresanNotificationService {
   GapresanNotificationService._();
@@ -16,33 +17,23 @@ class GapresanNotificationService {
   StreamSubscription<RemoteMessage>? _foregroundSubscription;
   StreamSubscription<RemoteMessage>? _openedSubscription;
   GapresanNotificationTap? _onTap;
+  GapresanForegroundNotification? _onForeground;
   bool _initialized = false;
 
-  static const AndroidNotificationChannel _direct = AndroidNotificationChannel(
-    'direct_messages',
-    'پیام‌های خصوصی',
-    description: 'اعلان پیام‌های خصوصی گپ‌رسان',
+  // New ID: Android does not allow upgrading importance on an existing channel.
+  static const AndroidNotificationChannel _highImportance = AndroidNotificationChannel(
+    'high_importance_channel',
+    'اعلان‌های مهم گپ‌رسان',
+    description: 'اعلان شناور و صدادار پیام‌های گپ‌رسان',
     importance: Importance.max,
     playSound: true,
-  );
-  static const AndroidNotificationChannel _groups = AndroidNotificationChannel(
-    'group_messages',
-    'پیام‌های گروهی',
-    description: 'اعلان پیام‌های گروهی گپ‌رسان',
-    importance: Importance.max,
-    playSound: true,
-  );
-  static const AndroidNotificationChannel _channels = AndroidNotificationChannel(
-    'channel_messages',
-    'پیام‌های کانال',
-    description: 'اعلان پیام‌های کانال گپ‌رسان',
-    importance: Importance.max,
-    playSound: true,
+    enableVibration: true,
   );
 
-  Future<void> initialize({required GapresanNotificationTap onNotificationTap}) async {
+  Future<void> initialize({required GapresanNotificationTap onNotificationTap, required GapresanForegroundNotification onForegroundMessage}) async {
     if (kIsWeb) return;
     _onTap = onNotificationTap;
+    _onForeground = onForegroundMessage;
     if (_initialized) return;
     try {
       await GapresanPushService.ensureFirebaseInitialized();
@@ -70,9 +61,7 @@ class GapresanNotificationService {
         },
       );
       final android = _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-      await android?.createNotificationChannel(_direct);
-      await android?.createNotificationChannel(_groups);
-      await android?.createNotificationChannel(_channels);
+      await android?.createNotificationChannel(_highImportance);
 
       _foregroundSubscription = FirebaseMessaging.onMessage.listen(_showForeground);
       _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
@@ -96,38 +85,12 @@ class GapresanNotificationService {
 
   Future<void> _showForeground(RemoteMessage message) async {
     final data = Map<String, dynamic>.from(message.data);
-    final conversationId = (data['conversation_id'] ?? '').toString();
     final title = message.notification?.title ?? 'گپ‌رسان';
     final body = message.notification?.body ?? 'پیام جدید دریافت کردید';
-    final channelId = (data['channel_id'] ?? 'direct_messages').toString();
-    final channel = switch (channelId) {
-      'group_messages' => _groups,
-      'channel_messages' => _channels,
-      _ => _direct,
-    };
-    await _local.show(
-      message.messageId?.hashCode ?? DateTime.now().millisecondsSinceEpoch.remainder(0x7fffffff),
-      title,
-      body,
-      NotificationDetails(
-        android: AndroidNotificationDetails(
-          channel.id,
-          channel.name,
-          channelDescription: channel.description,
-          importance: Importance.max,
-          priority: Priority.high,
-          playSound: true,
-          visibility: NotificationVisibility.private,
-        ),
-        iOS: const DarwinNotificationDetails(
-          presentAlert: true,
-          presentBadge: true,
-          presentSound: true,
-        ),
-      ),
-      payload: jsonEncode(data),
-    );
-    debugPrint('Gapresan foreground notification displayed for $conversationId');
+    // Foreground messages use the in-app top banner; background messages
+    // are rendered by Android from the FCM notification payload.
+    _onForeground?.call(data, title, body);
+    debugPrint('Gapresan foreground banner requested: ${data['message_id']}');
   }
 
   Future<void> _dispatch(Map<String, dynamic> data) async {
