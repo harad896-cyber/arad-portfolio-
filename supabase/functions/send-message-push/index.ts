@@ -15,6 +15,7 @@ Deno.serve(async (req: Request) => {
     const {data:authData,error:authError}=await userClient.auth.getUser();
     if(authError||!authData.user) return respond({error:"unauthorized"},401);
     const senderId=authData.user.id, body=await req.json().catch(()=>({})), messageId=typeof body.message_id==="string"?body.message_id:"";
+    console.info("send-message-push request accepted", { hasMessageId: Boolean(messageId) });
     if(!messageId) return respond({error:"message_id_required"},400);
     const admin=createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
     const {data:message,error:messageError}=await admin.from("messages").select("id,conversation_id,sender_id,body,message_type").eq("id",messageId).maybeSingle();
@@ -49,14 +50,40 @@ Deno.serve(async (req: Request) => {
     if(deviceError) return respond({error:"device_tokens_lookup_failed"},500);
     const prefByUser=new Map((prefs??[]).map((p:any)=>[p.user_id,p]));
     const muted=new Set((mutes??[]).filter((m:any)=>!m.muted_until||new Date(m.muted_until).getTime()>Date.now()).map((m:any)=>m.user_id));
-    let sent=0, failed=0, skipped=0;
+    let sent=0, failed=0, skipped=0, invalidTokens=0;
     await Promise.all((devices??[]).map(async(device:any)=>{
       const pref:any=prefByUser.get(device.user_id)??{};
       if(muted.has(device.user_id)||(isGroup&&pref.groups_enabled===false)||(isChannel&&pref.channels_enabled===false)||(!isGroup&&!isChannel&&pref.messages_enabled===false)){skipped++;return;}
-      const payload={message:{token:device.fcm_token,notification:{title,body:pref.preview_enabled===false?"پیام جدید دریافت کردید":preview},data:{type:"chat_message",message_id:String(message.id),conversation_id:String(message.conversation_id),sender_id:senderId,channel_id:isChannel?"channel_messages":isGroup?"group_messages":"direct_messages"},android:{priority:"HIGH",notification:{channel_id:isChannel?"channel_messages":isGroup?"group_messages":"direct_messages",sound:"default",priority:"MAX",visibility:"PRIVATE"}}}};
-      const response=await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,{method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},body:JSON.stringify(payload)});
-      if(response.ok) sent++; else {failed++;console.error("FCM send failed",await response.text());}
+      const payload={message:{token:device.fcm_token,notification:{title,body:pref.preview_enabled===false?"پیام جدید دریافت کردید":preview},data:{type:"chat_message",message_id:String(message.id),conversation_id:String(message.conversation_id),sender_id:senderId,channel_id:isChannel?"channel_messages":isGroup?"group_messages":"direct_messages"},android:{priority:"HIGH",notification:{channel_id:isChannel?"channel_messages":isGroup?"group_messages":"direct_messages",sound:"default",visibility:"PRIVATE"}}}};
+      try {
+        const response=await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,{method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},body:JSON.stringify(payload)});
+        if(response.ok) {
+          sent++;
+        } else {
+          failed++;
+          const responseText=await response.text();
+          let fcmError:any={};
+          try { fcmError=JSON.parse(responseText)?.error??{}; } catch { /* retain raw response only in local variable */ }
+          const status=String(fcmError.status??"").toUpperCase();
+          const detail=String(fcmError.message??responseText);
+          const invalid=status==="UNREGISTERED" || /NotRegistered|InvalidRegistration|Requested entity was not found/i.test(detail);
+          console.error("FCM send failed", { httpStatus:response.status, status, message:detail.slice(0,600), invalidToken:Boolean(invalid) });
+          if(invalid) {
+            invalidTokens++;
+            const {error:deactivateError}=await admin.from("push_device_tokens")
+              .update({is_active:false,updated_at:new Date().toISOString()})
+              .eq("user_id",device.user_id)
+              .eq("fcm_token",device.fcm_token);
+            if(deactivateError) console.error("Invalid FCM token deactivation failed", deactivateError.message);
+          }
+        }
+      } catch(sendError) {
+        failed++;
+        console.error("FCM transport error", String(sendError).slice(0,500));
+      }
     }));
-    return respond({sent,failed,skipped,recipients:recipients.length});
+    const summary={sent,failed,skipped,invalidTokens,recipients:recipients.length,activeDevices:(devices??[]).length};
+    console.info("send-message-push completed", summary);
+    return respond(summary);
   } catch(error) { console.error("send-message-push failed",error); return respond({error:"internal_error"},500); }
 });
