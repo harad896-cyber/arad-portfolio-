@@ -18366,21 +18366,25 @@ class _ChatPageState extends State<ChatPage> {
       }
 
       if (senderId.isNotEmpty && senderId != currentUserId) {
-        // Play exactly once for each genuinely received remote message. This
-        // is separate from the sent-tone path and respects chat mute settings.
+        // A remote INSERT is the authoritative in-chat receive event. Keep this
+        // independent from the outgoing send sound and deduplicate Realtime echoes.
         if (_receivedSoundMessageIds.add(messageId)) {
           if (_receivedSoundMessageIds.length > 512) {
             _receivedSoundMessageIds.remove(_receivedSoundMessageIds.first);
           }
           if (_chatNotificationsMuted) {
-            debugPrint('GapResan incoming sound skipped: conversation muted ($messageId)');
+            debugPrint('GapResan receive sound skipped: chat muted (message=$messageId)');
           } else {
+            final messageType = (incoming['message_type'] ?? 'text').toString().toLowerCase();
+            final isVoice = messageType.contains('voice') || messageType.contains('audio');
             final incomingSound = _chatType == 'group'
                 ? GapSound.group
                 : _chatType == 'channel'
                     ? GapSound.channel
-                    : GapSound.incoming;
-            debugPrint('GapResan incoming message sound requested: type=${incomingSound.name} id=$messageId');
+                    : isVoice
+                        ? GapSound.voiceIncoming
+                        : GapSound.incoming;
+            debugPrint('GapResan RECEIVE_SOUND event: message=$messageId sender=$senderId type=${incomingSound.name}');
             unawaited(GapresanSounds.play(incomingSound));
           }
         }
