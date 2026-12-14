@@ -257,13 +257,14 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      formatTime(position),
-                      style: TextStyle(fontSize: 10, color: accent, fontWeight: FontWeight.w700),
-                    ),
+                    // In RTL layout the first child is on the right: show total duration there.
                     Text(
                       duration > Duration.zero ? formatTime(duration) : '--:--',
                       style: TextStyle(fontSize: 10, color: accent, fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      formatTime(position),
+                      style: TextStyle(fontSize: 10, color: accent, fontWeight: FontWeight.w700),
                     ),
                   ],
                 ),
