@@ -1,0 +1,218 @@
+import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../voice_message_player.dart';
+
+/// Telegram-style media tabs embedded directly under a user's profile bio.
+class ProfileSharedMediaTabs extends StatefulWidget {
+  final SupabaseClient client;
+  final String userId;
+  const ProfileSharedMediaTabs({super.key, required this.client, required this.userId});
+  @override
+  State<ProfileSharedMediaTabs> createState() => _ProfileSharedMediaTabsState();
+}
+
+class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
+    with AutomaticKeepAliveClientMixin {
+  static const int pageSize = 48;
+  static final RegExp links = RegExp(r'https?://[^\s]+|t\.me/[^\s]+|@[A-Za-z0-9_]{5,}');
+  final List<Map<String, dynamic>> messages = [];
+  final Map<String, Map<String, dynamic>> attachments = {};
+  bool loading = true, loadingMore = false, hasMore = true;
+  int offset = 0;
+  String? error;
+
+  @override
+  bool get wantKeepAlive => true;
+  @override
+  void initState() { super.initState(); load(reset: true); }
+
+  Future<void> load({required bool reset}) async {
+    if (loadingMore || (!reset && !hasMore)) return;
+    if (mounted) setState(() {
+      if (reset) { loading = true; error = null; offset = 0; hasMore = true; messages.clear(); attachments.clear(); }
+      else { loadingMore = true; }
+    });
+    try {
+      final uid = widget.client.auth.currentUser?.id;
+      if (uid == null || widget.userId.isEmpty) throw Exception('برای مشاهده رسانه‌ها وارد حساب شوید.');
+      List<String>? sharedIds;
+      if (uid != widget.userId) {
+        final memberships = await Future.wait<dynamic>([
+          widget.client.from('conversation_members').select('conversation_id').eq('user_id', uid),
+          widget.client.from('conversation_members').select('conversation_id').eq('user_id', widget.userId),
+        ]).timeout(const Duration(seconds: 10));
+        final mine = (memberships[0] as List).map((r) => r['conversation_id'].toString()).toSet();
+        sharedIds = (memberships[1] as List).map((r) => r['conversation_id'].toString()).where(mine.contains).toSet().toList();
+        if (sharedIds.isEmpty) {
+          if (mounted) setState(() { loading = false; loadingMore = false; hasMore = false; });
+          return;
+        }
+      }
+      var query = widget.client.from('messages').select('id,conversation_id,sender_id,body,message_type,created_at,deleted_at')
+          .eq('sender_id', widget.userId).isFilter('deleted_at', null);
+      if (sharedIds != null) query = query.inFilter('conversation_id', sharedIds);
+      final page = List<Map<String, dynamic>>.from(await query
+          .order('created_at', ascending: false).order('id', ascending: false)
+          .range(offset, offset + pageSize - 1).timeout(const Duration(seconds: 12)));
+      final ids = page.map((r) => r['id'].toString()).toList();
+      final hidden = <String>{};
+      if (ids.isNotEmpty) {
+        try {
+          final rows = await widget.client.from('message_user_deletions').select('message_id')
+              .eq('user_id', uid).inFilter('message_id', ids);
+          hidden.addAll((rows as List).map((r) => r['message_id'].toString()));
+        } catch (_) {}
+      }
+      page.removeWhere((r) => hidden.contains(r['id'].toString()));
+      final next = <String, Map<String, dynamic>>{};
+      if (ids.isNotEmpty) {
+        final rows = await widget.client.from('message_attachments')
+            .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms').inFilter('message_id', ids);
+        for (final row in List<Map<String, dynamic>>.from(rows)) {
+          next[row['message_id'].toString()] = row;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        messages.addAll(page); attachments.addAll(next); offset += pageSize;
+        hasMore = ids.length == pageSize; loading = false; loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { loading = false; loadingMore = false; error = e.toString(); });
+    }
+  }
+
+  List<Map<String, dynamic>> items(int tab) => messages.where((m) {
+    final type = (m['message_type'] ?? 'text').toString().toLowerCase();
+    final mime = (attachments[m['id'].toString()]?['mime_type'] ?? '').toString().toLowerCase();
+    switch (tab) {
+      case 0: return ['image', 'video', 'gif'].contains(type) || mime.startsWith('image/') || mime.startsWith('video/');
+      case 1: return type == 'file' || (mime.isNotEmpty && !mime.startsWith('image/') && !mime.startsWith('video/') && !mime.startsWith('audio/'));
+      case 2: return ['audio', 'voice', 'voice_message'].contains(type) || mime.startsWith('audio/');
+      case 3: return links.hasMatch((m['body'] ?? '').toString());
+      default: return false;
+    }
+  }).toList();
+
+  Future<String?> signedUrl(Map<String, dynamic> message) async {
+    final path = attachments[message['id'].toString()]?['storage_path']?.toString() ?? '';
+    if (path.isEmpty) return null;
+    try { return await widget.client.storage.from('chat-media').createSignedUrl(path, 3600); }
+    catch (_) { return null; }
+  }
+
+  Future<void> showImage(Map<String, dynamic> message) async {
+    final url = await signedUrl(message);
+    if (!mounted) return;
+    if (url == null) { snack('تصویر در دسترس نیست.'); return; }
+    await showDialog<void>(context: context, barrierColor: Colors.black.withValues(alpha: .96),
+      builder: (ctx) => Dialog.fullscreen(backgroundColor: Colors.black,
+        child: Stack(children: [
+          Positioned.fill(child: Center(child: InteractiveViewer(minScale: .8, maxScale: 5,
+            child: CachedNetworkImage(imageUrl: url, fit: BoxFit.contain,
+              placeholder: (_, __) => const CircularProgressIndicator(),
+              errorWidget: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.white, size: 48))))),
+          Positioned(top: MediaQuery.of(ctx).padding.top + 8, right: 12,
+            child: IconButton.filledTonal(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close_rounded))),
+        ])));
+  }
+
+  Future<void> openFile(Map<String, dynamic> message) async {
+    final url = await signedUrl(message);
+    if (!mounted) return;
+    final uri = Uri.tryParse(url ?? '');
+    if (uri == null) { snack('فایل در دسترس نیست.'); return; }
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> openLink(Map<String, dynamic> message) async {
+    final body = (message['body'] ?? '').toString().trim();
+    final raw = links.firstMatch(body)?.group(0) ?? body;
+    final uri = Uri.tryParse(raw.startsWith('http') ? raw : 'https://' + raw);
+    if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else { snack('لینک معتبر پیدا نشد.'); }
+  }
+
+  void snack(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  Widget empty(int tab, ColorScheme s) {
+    const labels = ['هیچ رسانه‌ای یافت نشد', 'هیچ فایلی یافت نشد', 'هیچ صدایی یافت نشد', 'هیچ لینکی یافت نشد'];
+    const icons = [Icons.perm_media_outlined, Icons.insert_drive_file_outlined, Icons.graphic_eq_rounded, Icons.link_rounded];
+    return ListView(physics: const AlwaysScrollableScrollPhysics(), children: [
+      const SizedBox(height: 55), Icon(icons[tab], size: 50, color: s.onSurfaceVariant.withValues(alpha: .65)),
+      const SizedBox(height: 12), Center(child: Text(labels[tab], style: TextStyle(color: s.onSurfaceVariant, fontWeight: FontWeight.w700))),
+      const SizedBox(height: 220),
+    ]);
+  }
+
+  Widget tab(int index, ColorScheme s) {
+    if (loading) return const Center(child: CircularProgressIndicator());
+    if (error != null && messages.isEmpty) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Icon(Icons.cloud_off_rounded, size: 42), const SizedBox(height: 8),
+      const Text('بارگذاری رسانه‌ها ناموفق بود'),
+      TextButton(onPressed: () => load(reset: true), child: const Text('تلاش دوباره')),
+    ]));
+    final data = items(index);
+    if (data.isEmpty) return RefreshIndicator(onRefresh: () => load(reset: true), child: empty(index, s));
+    if (index == 0) return RefreshIndicator(onRefresh: () => load(reset: true),
+      child: GridView.builder(padding: const EdgeInsets.all(8),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 5, mainAxisSpacing: 5),
+        itemCount: data.length + (hasMore ? 1 : 0), itemBuilder: (ctx, i) {
+          if (i == data.length) return IconButton(onPressed: loadingMore ? null : () => load(reset: false),
+            icon: loadingMore ? const CircularProgressIndicator() : const Icon(Icons.more_horiz_rounded));
+          final m = data[i]; final type = (m['message_type'] ?? '').toString();
+          return FutureBuilder<String?>(future: signedUrl(m), builder: (ctx, snap) => Material(
+            color: s.surfaceContainerHighest, child: InkWell(
+              onTap: type == 'video' ? () => openFile(m) : () => showImage(m),
+              child: Stack(fit: StackFit.expand, children: [
+                if (snap.data != null) CachedNetworkImage(imageUrl: snap.data!, fit: BoxFit.cover,
+                  placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                  errorWidget: (_, __, ___) => const Icon(Icons.broken_image_outlined))
+                else const Icon(Icons.image_outlined),
+                if (type == 'video') const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 38)),
+              ]))));
+        }));
+    return RefreshIndicator(onRefresh: () => load(reset: true), child: ListView.separated(
+      padding: const EdgeInsets.all(10), itemCount: data.length + (hasMore ? 1 : 0),
+      separatorBuilder: (_, __) => const SizedBox(height: 6), itemBuilder: (ctx, i) {
+        if (i == data.length) return Center(child: TextButton.icon(
+          onPressed: loadingMore ? null : () => load(reset: false),
+          icon: loadingMore ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.expand_more_rounded),
+          label: const Text('بارگذاری موارد بیشتر')));
+        final m = data[i]; final a = attachments[m['id'].toString()];
+        final audio = index == 2; final title = (a?['file_name'] ?? m['body'] ?? (audio ? 'پیام صوتی' : 'فایل')).toString();
+        final path = a?['storage_path']?.toString() ?? '';
+        return Card(child: Column(children: [
+          ListTile(leading: CircleAvatar(child: Icon(index == 3 ? Icons.link_rounded : audio ? Icons.graphic_eq_rounded : Icons.insert_drive_file_rounded)),
+            title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text((m['created_at'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: Icon(audio ? Icons.play_circle_outline_rounded : Icons.chevron_left_rounded),
+            onTap: index == 3 ? () => openLink(m) : () => openFile(m)),
+          if (audio && path.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            child: Align(alignment: AlignmentDirectional.centerStart, child: VoiceMessagePlayer(
+              initialDurationMs: (a?['duration_ms'] as num?)?.toInt() ?? 0,
+              mimeType: (a?['mime_type'] ?? 'audio/mp4').toString(),
+              loadAudio: () async {
+                final bytes = await widget.client.storage.from('chat-media').download(path);
+                if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
+                return bytes;
+              }))),
+        ]));
+      }));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final s = Theme.of(context).colorScheme;
+    return DefaultTabController(length: 4, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Material(color: s.surface, child: TabBar(isScrollable: true, tabAlignment: TabAlignment.start,
+        tabs: const [Tab(text: 'رسانه'), Tab(text: 'فایل‌ها'), Tab(text: 'صداها'), Tab(text: 'لینک‌ها')])),
+      SizedBox(height: 370, child: TabBarView(children: List.generate(4, (i) => tab(i, s)))),
+    ]));
+  }
+}
