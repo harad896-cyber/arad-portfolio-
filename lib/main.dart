@@ -12555,10 +12555,11 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _notifyMessageRecipients(String messageId) async {
     try {
-      await supabase.functions.invoke(
+      final response = await supabase.functions.invoke(
         'send-message-push',
         body: {'message_id': messageId},
       ).timeout(const Duration(seconds: 8));
+      debugPrint('GapResan push function response: status=${response.status} data=${response.data}');
     } catch (error) {
       // Push delivery must never turn a successfully-sent chat message into a failure.
       debugPrint('GapResan push request failed: $error');
