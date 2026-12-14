@@ -46,7 +46,9 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
       if (mounted) setState(() => position = value);
     });
     _durationSubscription = player.onDurationChanged.listen((value) {
-      if (mounted && value > Duration.zero) setState(() => duration = value);
+      if (mounted && value > Duration.zero && value != duration) {
+        setState(() => duration = value);
+      }
     });
     _stateSubscription = player.onPlayerStateChanged.listen((value) {
       if (mounted) setState(() => playing = value == PlayerState.playing);
@@ -110,6 +112,18 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
           await player.seek(Duration.zero);
         }
         await player.resume();
+        // Some Android codecs publish duration only after playback starts.
+        if (duration <= Duration.zero) {
+          for (var attempt = 0; attempt < 6 && !_disposed; attempt++) {
+            await Future.delayed(const Duration(milliseconds: 120));
+            final discovered = await player.getDuration();
+            if (discovered != null && discovered > Duration.zero) {
+              duration = discovered;
+              if (mounted) setState(() {});
+              break;
+            }
+          }
+        }
       }
     } catch (error) {
       if (mounted && !_disposed) {
@@ -177,12 +191,12 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
     ];
 
     return SizedBox(
-      width: 224,
+      width: 204,
       child: Row(
         children: [
           IconButton(
             visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            constraints: const BoxConstraints.tightFor(width: 30, height: 30),
             padding: const EdgeInsets.all(2),
             tooltip: playing ? 'مکث' : 'پخش',
             onPressed: toggle,
@@ -194,13 +208,13 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
             ),
             icon: loading
                 ? SizedBox(
-                    width: 18,
-                    height: 18,
+                    width: 16,
+                    height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2, color: accent),
                   )
                 : Icon(
                     playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    size: 22,
+                    size: 19,
                     color: accent,
                   ),
           ),
@@ -221,7 +235,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
                     unawaited(seekFraction((local.dx - start).clamp(0.0, width) / width));
                   },
                   child: SizedBox(
-                    height: 29,
+                    height: 25,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.center,
@@ -229,7 +243,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
                         final active = index / bars.length <= current;
                         return AnimatedContainer(
                           duration: const Duration(milliseconds: 100),
-                          width: 2.4,
+                          width: 2.1,
                           height: 7 + bars[index] * (playing ? 21 : 17),
                           decoration: BoxDecoration(
                             color: active ? accent : inactive,
@@ -259,8 +273,8 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
           PopupMenuButton<String>(
             tooltip: 'تنظیمات پخش ویس',
             padding: EdgeInsets.zero,
-            iconSize: 17,
-            icon: Icon(Icons.more_vert_rounded, color: accent),
+            iconSize: 15,
+            icon: Icon(Icons.more_horiz_rounded, color: accent.withValues(alpha: .82)),
             onSelected: (value) {
               switch (value) {
                 case 'back': unawaited(seekBy(-10)); break;
