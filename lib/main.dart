@@ -17590,7 +17590,7 @@ class _ChatPageState extends State<ChatPage> {
               Icon(Icons.link_rounded, size: 28),
               SizedBox(height: 4),
               Text(parsedUrl?.host.isNotEmpty == true ? parsedUrl!.host.replaceFirst(RegExp(r'^www\.'), '') : trUi('پیش‌نمایش لینک'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: textColor)),
-              Text(isConversationInvite ? trUi('باز کردن دعوت و پیوستن به گروه') : (parsedUrl?.host ?? trUi('لینک')),
+              Text(isConversationInvite ? trUi('باز کردن دعوت و پیوستن به گروه') : (parsedUrl?.host.replaceFirst(RegExp(r'^www\.'), '') ?? trUi('لینک')),
                   style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : scheme.primary)),
             ],
           ),
@@ -17648,7 +17648,7 @@ class _ChatPageState extends State<ChatPage> {
                 curve: Curves.easeOutCubic,
                 constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (isGroup ? .79 : .82)),
                 margin: EdgeInsets.only(bottom: groupedWithPrevious ? (appTheme.studioDensity == 'فشرده' ? 1 : 3) : (appTheme.studioDensity == 'راحت' ? 11 : 7)),
-                padding: EdgeInsets.fromLTRB(15, appTheme.studioDensity == 'راحت' ? 13 : appTheme.studioDensity == 'فشرده' ? 8 : 11, 13, appTheme.studioDensity == 'راحت' ? 11 : appTheme.studioDensity == 'فشرده' ? 7 : 9),
+                padding: EdgeInsets.fromLTRB(15, appTheme.studioDensity == 'راحت' ? 13 : appTheme.studioDensity == 'فشرده' ? 8 : 11, 13, appTheme.studioDensity == 'راحت' ? 15 : appTheme.studioDensity == 'فشرده' ? 11 : 13),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
@@ -19189,7 +19189,8 @@ class _ChatPageState extends State<ChatPage> {
       ),
       floatingActionButton: _showJumpToLatest
           ? Padding(
-              padding: EdgeInsets.only(bottom: _composerFocus.hasFocus ? 112 : 198),
+              // Place the floating jump control above the quick-reply chips.
+              padding: EdgeInsets.only(bottom: _composerFocus.hasFocus ? 112 : 246),
               child: FloatingActionButton.small(
                 heroTag: 'jump-to-latest-${widget.id}',
                 onPressed: _jumpToLatest,
