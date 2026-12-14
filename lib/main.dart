@@ -35,6 +35,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/intl.dart';
+import 'package:shamsi_date/shamsi_date.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -3784,7 +3786,7 @@ class _CallHistoryPageState extends State<CallHistoryPage> {
   String _time(dynamic value) {
     final dt = DateTime.tryParse('$value')?.toLocal();
     if (dt == null) return '';
-    return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    return _persianDigits(DateFormat('HH:mm').format(dt));
   }
 
   @override
@@ -12161,7 +12163,7 @@ class _ChatPageState extends State<ChatPage> {
   String get _directPeerPresenceLabel {
     final peer = profiles[_directPeerId];
     if (peer == null) return 'گفتگوی خصوصی';
-    if (_directPeerIsOnline) return 'آنلاین';
+    if (_directPeerIsOnline) return '';
     final rawLastSeen = peer['last_seen'];
     final lastSeen = rawLastSeen == null
         ? null
@@ -13208,6 +13210,15 @@ class _ChatPageState extends State<ChatPage> {
     return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
   }
 
+  String _persianDigits(String value) {
+    const latin = '0123456789';
+    const persian = '۰۱۲۳۴۵۶۷۸۹';
+    return value.split('').map((char) {
+      final index = latin.indexOf(char);
+      return index < 0 ? char : persian[index];
+    }).join();
+  }
+
   String _dateLabel(dynamic value) {
     final dt = DateTime.tryParse('$value')?.toLocal();
     if (dt == null) return '';
@@ -13217,8 +13228,12 @@ class _ChatPageState extends State<ChatPage> {
     final diff = today.difference(day).inDays;
     if (diff == 0) return 'امروز';
     if (diff == 1) return 'دیروز';
-    const months = ['ژانویه', 'فوریه', 'مارس', 'آوریل', 'مه', 'ژوئن', 'ژوئیه', 'اوت', 'سپتامبر', 'اکتبر', 'نوامبر', 'دسامبر'];
-    return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
+    final jalali = Gregorian.fromDateTime(dt).toJalali();
+    const months = [
+      'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
+      'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
+    ];
+    return _persianDigits('${jalali.day} ${months[jalali.month - 1]} ${jalali.year}');
   }
 
   String _senderName(Map<String, dynamic> m) {
@@ -16860,7 +16875,7 @@ class _ChatPageState extends State<ChatPage> {
       counts[emoji] = (counts[emoji] ?? 0) + 1;
     }
     return Padding(
-      padding: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.only(top: 3, bottom: 7),
       child: Wrap(
         spacing: 5,
         runSpacing: 4,
@@ -19154,7 +19169,7 @@ class _ChatPageState extends State<ChatPage> {
       ),
       floatingActionButton: _showJumpToLatest
           ? Padding(
-              padding: EdgeInsets.only(bottom: _composerFocus.hasFocus ? 104 : 86),
+              padding: EdgeInsets.only(bottom: _composerFocus.hasFocus ? 112 : 148),
               child: FloatingActionButton.small(
                 heroTag: 'jump-to-latest-${widget.id}',
                 onPressed: _jumpToLatest,
