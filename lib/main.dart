@@ -16896,7 +16896,11 @@ class _ChatPageState extends State<ChatPage> {
         ),
         SizedBox(height: 5),
         Row(children: [
-          action(Icons.reply_rounded, 'پاسخ', () => setReply(message)),
+          action(Icons.reply_rounded, 'پاسخ', () async {
+            // Let the compact action sheet finish closing before presenting the IME.
+            await Future<void>.delayed(const Duration(milliseconds: 180));
+            if (mounted) setReply(message);
+          }),
           action(Icons.bookmark_add_rounded, 'ذخیره', () => saveMessage(message)),
           if (body.trim().isNotEmpty) action(Icons.copy_rounded, 'کپی', () async {
             await Clipboard.setData(ClipboardData(text: body));
