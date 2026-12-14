@@ -17541,9 +17541,19 @@ class _ChatPageState extends State<ChatPage> {
           inviteCode != null && inviteCode.trim().isNotEmpty;
       content = InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: isConversationInvite
-            ? () => openAradLink(context, Uri(scheme: 'arad', host: 'invite', queryParameters: {'code': inviteCode}))
-            : null,
+        onTap: parsedUrl == null
+            ? null
+            : () async {
+                if (isConversationInvite) {
+                  await openAradLink(context, Uri(
+                    scheme: 'arad',
+                    host: 'invite',
+                    queryParameters: {'code': inviteCode},
+                  ));
+                } else {
+                  await launchUrl(parsedUrl, mode: LaunchMode.externalApplication);
+                }
+              },
         child: Container(
           width: 235,
           padding: const EdgeInsets.all(10),
