@@ -54,7 +54,7 @@ Deno.serve(async (req: Request) => {
     await Promise.all((devices??[]).map(async(device:any)=>{
       const pref:any=prefByUser.get(device.user_id)??{};
       if(muted.has(device.user_id)||(isGroup&&pref.groups_enabled===false)||(isChannel&&pref.channels_enabled===false)||(!isGroup&&!isChannel&&pref.messages_enabled===false)){skipped++;return;}
-      const payload={message:{token:device.fcm_token,notification:{title,body:pref.preview_enabled===false?"پیام جدید دریافت کردید":preview},data:{type:"chat_message",message_id:String(message.id),conversation_id:String(message.conversation_id),sender_id:senderId,channel_id:isChannel?"channel_messages":isGroup?"group_messages":"direct_messages"},android:{priority:"HIGH",notification:{channel_id:isChannel?"channel_messages":isGroup?"group_messages":"direct_messages",sound:"default",visibility:"PRIVATE"}}}};
+      const payload={message:{token:device.fcm_token,notification:{title,body:pref.preview_enabled===false?"پیام جدید دریافت کردید":preview},data:{type:"chat_message",message_id:String(message.id),conversation_id:String(message.conversation_id),sender_id:senderId,channel_id:isChannel?"channel_messages":isGroup?"group_messages":"direct_messages"},android:{priority:"HIGH",notification:{channel_id:"high_importance_channel",sound:"default",default_vibrate_timings:true,visibility:"PRIVATE"}}}};
       try {
         const response=await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,{method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},body:JSON.stringify(payload)});
         if(response.ok) {
