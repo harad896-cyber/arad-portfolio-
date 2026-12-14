@@ -12269,6 +12269,12 @@ class ChatPage extends StatefulWidget {
 }
 
 class _ChatPageState extends State<ChatPage> {
+  // Preserve the reader's viewport when a chat route is temporarily disposed
+  // (for example after opening a profile) and later recreated.
+  static final Map<String, double> _savedChatScrollOffsets = <String, double>{};
+  static final Set<String> _savedChatWasAtLatest = <String>{};
+  String get _chatScrollStateKey => '${supabase.auth.currentUser?.id ?? 'guest'}:${widget.id}';
+
   // Keep signed media URLs stable across rebuilds. Creating a new signed URL
   // inside every FutureBuilder build caused repeated storage requests and
   // made photos appear to reload while scrolling the chat.
@@ -12456,6 +12462,8 @@ class _ChatPageState extends State<ChatPage> {
   bool recordingVoice = false;
   bool _voiceStarting = false;
   bool _voiceFinishing = false;
+  bool _voiceStopRequested = false;
+  bool _voiceCancelRequested = false;
   bool _chatDisposed = false;
   bool voiceLocked = false;
   bool voiceCancelArmed = false;
@@ -12885,6 +12893,12 @@ class _ChatPageState extends State<ChatPage> {
     if (!_messagesScroll.hasClients || !mounted) return;
     final position = _messagesScroll.position;
     final distance = position.maxScrollExtent - position.pixels;
+    _savedChatScrollOffsets[_chatScrollStateKey] = position.pixels;
+    if (distance < 80) {
+      _savedChatWasAtLatest.add(_chatScrollStateKey);
+    } else {
+      _savedChatWasAtLatest.remove(_chatScrollStateKey);
+    }
     final show = distance > 220;
     if (show != _showJumpToLatest) setState(() => _showJumpToLatest = show);
     // Restore the quick actions when the timeline returns to its top.
@@ -13710,10 +13724,12 @@ class _ChatPageState extends State<ChatPage> {
       if (_messagesScroll.hasClients) {
         final position = _messagesScroll.position;
         if (position.hasContentDimensions) {
-          final target = position.maxScrollExtent;
-          if ((position.pixels - target).abs() > 1) {
-            _messagesScroll.jumpTo(target);
-          }
+          final savedOffset = _savedChatScrollOffsets[_chatScrollStateKey];
+          final wasAtLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey);
+          final target = savedOffset == null || wasAtLatest
+              ? position.maxScrollExtent
+              : savedOffset.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
+          if ((position.pixels - target).abs() > 1) _messagesScroll.jumpTo(target);
         }
       }
       _hasEstablishedInitialScroll = true;
@@ -14265,12 +14281,15 @@ class _ChatPageState extends State<ChatPage> {
             if (_messagesScroll.hasClients) {
               final position = _messagesScroll.position;
               if (position.hasContentDimensions) {
-                final target = refreshWasAtLatest
-                    ? position.maxScrollExtent
-                    : refreshPixels.clamp(
-                        position.minScrollExtent,
-                        position.maxScrollExtent,
-                      ).toDouble();
+                final savedOffset = _savedChatScrollOffsets[_chatScrollStateKey];
+                final wasAtLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey);
+                final target = !_hasEstablishedInitialScroll
+                    ? (savedOffset == null || wasAtLatest
+                        ? position.maxScrollExtent
+                        : savedOffset.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble())
+                    : (refreshWasAtLatest
+                        ? position.maxScrollExtent
+                        : refreshPixels.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble());
                 if ((position.pixels - target).abs() > 1) {
                   // Initial positioning is deliberately instantaneous; later
                   // refreshes still preserve the reader's existing anchor.
@@ -14430,6 +14449,8 @@ class _ChatPageState extends State<ChatPage> {
     await reactTo(message, emoji);
   }
   Future<void> _showReactionPicker(Map<String,dynamic> m) async {
+    _composerFocus.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     if (!_canReactInConversation) return;
     final id = m['id'].toString();
     const categories = <String, List<String>>{
@@ -15196,8 +15217,8 @@ class _ChatPageState extends State<ChatPage> {
       await _voiceRecorder.start(
         RecordConfig(
           encoder: kIsWeb ? AudioEncoder.opus : AudioEncoder.aacLc,
-          bitRate: 96000,
-          sampleRate: 48000,
+          bitRate: 128000,
+          sampleRate: 44100,
           numChannels: 1,
         ),
         path: voicePath,
@@ -15236,7 +15257,7 @@ class _ChatPageState extends State<ChatPage> {
         try { await _voiceRecorder.stop(); } catch (_) {}
         return;
       }
-      _voiceAmplitudeSub = _voiceRecorder.onAmplitudeChanged(Duration(milliseconds: 120)).listen((a) {
+      _voiceAmplitudeSub = _voiceRecorder.onAmplitudeChanged(const Duration(milliseconds: 120)).listen((a) {
         if (_chatDisposed || !mounted) return;
         final normalized = ((a.current + 60) / 60).clamp(0.06, 1.0).toDouble();
         setState(() {
@@ -15253,10 +15274,21 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) showMsg(context, 'شروع ضبط ویس ناموفق بود: $e');
     } finally {
       _voiceStarting = false;
+      if (_voiceStopRequested && mounted && !_chatDisposed) {
+        final shouldCancel = _voiceCancelRequested;
+        _voiceStopRequested = false;
+        _voiceCancelRequested = false;
+        if (recordingVoice) unawaited(_finishVoiceRecording(cancel: shouldCancel));
+      }
     }
   }
 
   Future<void> _finishVoiceRecording({bool cancel = false}) async {
+    if (_voiceStarting) {
+      _voiceStopRequested = true;
+      _voiceCancelRequested = _voiceCancelRequested || cancel;
+      return;
+    }
     if (!recordingVoice || _voiceFinishing) return;
     _voiceFinishing = true;
     _voiceTimer?.cancel();
@@ -15289,15 +15321,26 @@ class _ChatPageState extends State<ChatPage> {
       }
     }
 
-    if (_chatDisposed || !mounted || cancel || path == null || path.isEmpty) {
+    if (_chatDisposed || !mounted || path == null || path.isEmpty) {
       _voiceFinishing = false;
       return;
     }
 
     try {
-      final bytes = await XFile(path).readAsBytes();
+      final recordedFile = XFile(path);
+      if (cancel) {
+        await recordedFile.delete();
+        _voiceFinishing = false;
+        return;
+      }
+      final fileLength = await recordedFile.length();
+      if (fileLength < 1024) {
+        await recordedFile.delete();
+        throw StateError('فایل ضبط‌شده بسیار کوتاه یا خالی است ($fileLength bytes).');
+      }
+      final bytes = await recordedFile.readAsBytes();
       if (_chatDisposed || !mounted) return;
-      if (bytes.isEmpty) throw Exception('فایل ویس خالی است');
+      if (bytes.length < 1024) throw StateError('فایل ویس معتبر نیست.');
       // Keep the recording local until the user listens and explicitly sends it.
       setState(() {
         _pendingVoicePreviewBytes = bytes;
@@ -15996,6 +16039,8 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> reactTo(Map<String, dynamic> message, String emoji) async {
+    _composerFocus.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     if ((_chatType == 'group' || _chatType == 'channel') &&
         _conversationAccess?.can('react') != true) {
       if (mounted) showMsg(context, 'واکنش‌گذاری در این گفتگو برای نقش شما فعال نیست.');
@@ -18771,6 +18816,12 @@ class _ChatPageState extends State<ChatPage> {
     _voiceTimer?.cancel();
     _voiceTimer = null;
     _voiceStartedAt = null;
+    _savedChatScrollOffsets[_chatScrollStateKey] = _messagesScroll.hasClients ? _messagesScroll.position.pixels : (_savedChatScrollOffsets[_chatScrollStateKey] ?? 0);
+    if (_messagesScroll.hasClients && _messagesScroll.position.maxScrollExtent - _messagesScroll.position.pixels < 80) {
+      _savedChatWasAtLatest.add(_chatScrollStateKey);
+    } else {
+      _savedChatWasAtLatest.remove(_chatScrollStateKey);
+    }
     unawaited(_voiceAmplitudeSub?.cancel());
     _voiceAmplitudeSub = null;
     _chatProfileSync.dispose();
