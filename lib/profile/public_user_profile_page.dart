@@ -7,6 +7,7 @@ import '../ludo_lobby.dart';
 import '../main.dart';
 import '../polish_widgets.dart';
 import 'profile_realtime_sync.dart';
+import 'profile_shared_media_tabs.dart';
 
 class PublicUserProfilePage extends StatefulWidget {
   final Map<String, dynamic> profile;
@@ -349,6 +350,8 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
               Text(isSelf ? 'پروفایل شما' : (isContact ? 'در فهرست مخاطبین شما' : 'پروفایل کاربر'), style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
             ]),
           ),
+          const SizedBox(height: 14),
+          ProfileSharedMediaTabs(client: supabase, userId: profile['id']?.toString() ?? ''),
           SizedBox(height: 14),
           if (!isSelf) Row(children: [
             if (isBlocked)
@@ -401,15 +404,6 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
             },
           ),
           SizedBox(height: 12),
-          Card(child: Column(children: [
-            ListTile(
-              leading: Icon(Icons.perm_media_outlined),
-              title: Text(trUi('رسانه، صداها و لینک‌ها')),
-              subtitle: Text(trUi('عکس، ویدیو، صدا، لینک و فایل‌های گفتگوی خصوصی')),
-              trailing: Icon(Icons.chevron_left_rounded),
-              onTap: busy ? null : _openChatMedia,
-            ),
-          ])),
         ],
       ),
       ),
