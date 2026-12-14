@@ -21,6 +21,7 @@ class GapresanPushService {
   StreamSubscription<String>? _tokenSubscription;
   StreamSubscription<AuthState>? _authSubscription;
   bool _initialized = false;
+  bool _registering = false;
   static Future<void>? _firebaseInitialization;
 
   static Future<void> ensureFirebaseInitialized() async {
@@ -35,7 +36,8 @@ class GapresanPushService {
       await ensureFirebaseInitialized();
       FirebaseMessaging.onBackgroundMessage(gapresanFirebaseMessagingBackgroundHandler);
       _initialized = true;
-      _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((_) {
+      _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((state) {
+        debugPrint('GapResan FCM auth event: ${state.event.name}');
         unawaited(registerCurrentDevice());
       });
       await registerCurrentDevice();
@@ -58,13 +60,24 @@ class GapresanPushService {
     if (!_initialized || kIsWeb) return;
     final client = Supabase.instance.client;
     final user = client.auth.currentUser;
-    if (user == null) return;
+    if (user == null) {
+      debugPrint('GapResan FCM registration skipped: no signed-in user');
+      return;
+    }
+    if (_registering) return;
+    _registering = true;
     try {
       final settings = await FirebaseMessaging.instance.getNotificationSettings();
       if (settings.authorizationStatus != AuthorizationStatus.authorized &&
-          settings.authorizationStatus != AuthorizationStatus.provisional) return;
+          settings.authorizationStatus != AuthorizationStatus.provisional) {
+        debugPrint('GapResan FCM registration waiting for notification permission: ${settings.authorizationStatus.name}');
+        return;
+      }
       final token = await FirebaseMessaging.instance.getToken();
-      if (token == null || token.isEmpty) return;
+      if (token == null || token.isEmpty) {
+        debugPrint('GapResan FCM registration failed: Firebase returned an empty token');
+        return;
+      }
       final prefs = await SharedPreferences.getInstance();
       var deviceId = prefs.getString('gapresan_push_device_id');
       if (deviceId == null || deviceId.isEmpty) {
@@ -73,7 +86,7 @@ class GapresanPushService {
       }
       // Upsert only the signed-in user's token. RLS independently enforces
       // auth.uid() = user_id, preventing one account registering for another.
-      await client.from('push_device_tokens').upsert({
+      final registration = await client.from('push_device_tokens').upsert({
         'user_id': user.id,
         'device_id': deviceId,
         'fcm_token': token,
@@ -81,12 +94,14 @@ class GapresanPushService {
         'is_active': true,
         'last_seen_at': DateTime.now().toUtc().toIso8601String(),
         'updated_at': DateTime.now().toUtc().toIso8601String(),
-      }, onConflict: 'user_id,device_id');
-      // Safe diagnostic: confirm registration without ever logging the FCM token.
-      debugPrint('GapResan FCM device token registered successfully');
+      }, onConflict: 'user_id,device_id').select('user_id,device_id,is_active,updated_at').single();
+      // Safe diagnostic: never log the FCM token itself.
+      debugPrint('GapResan FCM token upsert confirmed: user=${registration['user_id']} active=${registration['is_active']} updated=${registration['updated_at']}');
     } catch (error, stack) {
       debugPrint('GapResan FCM token registration failed: $error');
       debugPrintStack(stackTrace: stack);
+    } finally {
+      _registering = false;
     }
   }
 
