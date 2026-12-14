@@ -6,7 +6,7 @@ import 'ludo_lobby.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui';
+import 'dart:ui' as ui;
 
 import 'chat_core/chat_core_feature_flags.dart';
 import 'chat_core/chat_message_ordering.dart';
@@ -2018,7 +2018,7 @@ Future<void> main() async {
             child: Text(
               'بخشی از صفحه درست بارگذاری نشد. صفحه را دوباره باز کنید.\n\n${_friendlyError(details.exceptionAsString())}',
               textAlign: TextAlign.center,
-              textDirection: TextDirection.rtl,
+              textDirection: ui.TextDirection.rtl,
               style: const TextStyle(color: Color(0xFFE05A63), fontSize: 14, height: 1.5),
             ),
           ),
@@ -2124,14 +2124,14 @@ class StartupFailureApp extends StatelessWidget {
                   Text(
                     'برنامه نتوانست راه‌اندازی شود.',
                     textAlign: TextAlign.center,
-                    textDirection: TextDirection.rtl,
+                    textDirection: ui.TextDirection.rtl,
                     style: TextStyle(fontSize: 16),
                   ),
                   SizedBox(height: 8),
                   Text(
                     message,
                     textAlign: TextAlign.center,
-                    textDirection: TextDirection.rtl,
+                    textDirection: ui.TextDirection.rtl,
                     style: TextStyle(fontSize: 13, color: Color(0xFF5B5568)),
                   ),
                   SizedBox(height: 20),
@@ -2291,7 +2291,7 @@ class AradMessenger extends StatelessWidget {
                   ),
                 ),
                 Directionality(
-                  textDirection: ['fa', 'prs', 'haz', 'ps', 'ar', 'ur'].contains(aradLanguageController.locale.languageCode) ? TextDirection.rtl : TextDirection.ltr,
+                  textDirection: ['fa', 'prs', 'haz', 'ps', 'ar', 'ur'].contains(aradLanguageController.locale.languageCode) ? ui.TextDirection.rtl : ui.TextDirection.ltr,
                   child: MediaQuery(
                     data: MediaQuery.of(context).copyWith(
                       textScaler: TextScaler.linear(appAccessibility.textScale),
@@ -3917,6 +3917,15 @@ class _CallHistoryPageState extends State<CallHistoryPage> {
     final dt = DateTime.tryParse('$value')?.toLocal();
     if (dt == null) return '';
     return _persianDigits(DateFormat('HH:mm').format(dt));
+  }
+
+  String _persianDigits(String value) {
+    const latin = '0123456789';
+    const persian = '۰۱۲۳۴۵۶۷۸۹';
+    return value.split('').map((char) {
+      final index = latin.indexOf(char);
+      return index < 0 ? char : persian[index];
+    }).join();
   }
 
   @override
@@ -5936,7 +5945,7 @@ class _PhoneOtpPageState extends State<PhoneOtpPage> {
                   const SizedBox(height: 10),
                 ],
                 TextField(controller: phone, keyboardType: TextInputType.phone,
-                  textDirection: TextDirection.ltr,
+                  textDirection: ui.TextDirection.ltr,
                   decoration: const InputDecoration(labelText: 'شماره موبایل با کد کشور',
                     hintText: '+4915123456789', prefixIcon: Icon(Icons.phone_android_rounded))),
                 const SizedBox(height: 16),
@@ -5945,7 +5954,7 @@ class _PhoneOtpPageState extends State<PhoneOtpPage> {
                     child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sms_outlined),
                   label: Text(busy ? 'در حال ارسال کد…' : 'ارسال کد تأیید')),
               ] else ...[
-                Text(normalizedPhone, textDirection: TextDirection.ltr, textAlign: TextAlign.center,
+                Text(normalizedPhone, textDirection: ui.TextDirection.ltr, textAlign: TextAlign.center,
                   style: const TextStyle(fontWeight: FontWeight.w800)),
                 const SizedBox(height: 12),
                 TextField(controller: code, keyboardType: TextInputType.number,
@@ -6264,7 +6273,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                     textAlign: TextAlign.center,
                     maxLength: 6,
                     autofillHints: const [AutofillHints.oneTimeCode],
-                    textDirection: TextDirection.ltr,
+                    textDirection: ui.TextDirection.ltr,
                     inputFormatters: [
                       FilteringTextInputFormatter.allow(RegExp(r'[0-9۰-۹٠-٩]')),
                     ],
@@ -6614,7 +6623,7 @@ Widget buildGapresanRichLinks(
   );
   final matches = pattern.allMatches(body).toList();
   if (matches.isEmpty) {
-    return Text(body, textDirection: TextDirection.rtl,
+    return Text(body, textDirection: ui.TextDirection.rtl,
       style: (style ?? const TextStyle()).copyWith(color: textColor));
   }
   const punctuation = ".,!?،؛)]}>»\"'";
@@ -6741,7 +6750,7 @@ Widget buildGapresanRichLinks(
           }
           await launchUrl(uri, mode: LaunchMode.externalApplication);
         },
-        child: Text(displayLabel, textDirection: TextDirection.ltr,
+        child: Text(displayLabel, textDirection: ui.TextDirection.ltr,
           style: (style ?? const TextStyle()).copyWith(
             color: linkColor ?? const Color(0xFF2196F3),
             fontWeight: FontWeight.w800,
@@ -6759,7 +6768,7 @@ Widget buildGapresanRichLinks(
   if (cursor < body.length) {
     spans.add(TextSpan(text: body.substring(cursor)));
   }
-  return Text.rich(TextSpan(children: spans), textDirection: TextDirection.rtl,
+  return Text.rich(TextSpan(children: spans), textDirection: ui.TextDirection.rtl,
     style: (style ?? const TextStyle()).copyWith(color: textColor));
 }
 
@@ -9804,7 +9813,7 @@ class _ChannelCreatePageState extends State<ChannelCreatePage> {
           SizedBox(height:10),
           TextField(
             controller: channelId,
-            textDirection: TextDirection.ltr,
+            textDirection: ui.TextDirection.ltr,
             autocorrect: false,
             onChanged: (value) => setState(() => channelIdError =
               RegExp(r'^[a-z0-9._]{6,64}$').hasMatch(value.trim().toLowerCase())
@@ -12163,7 +12172,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
           Positioned.fill(
             child: Align(
               // Reveal the reply affordance on the side exposed by the swipe.
-            alignment: Directionality.of(context) == TextDirection.rtl
+            alignment: Directionality.of(context) == ui.TextDirection.rtl
                   ? Alignment.centerLeft
                   : Alignment.centerRight,
               child: Padding(
@@ -12198,7 +12207,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
             curve: Curves.easeOutCubic,
             transform: Matrix4.translationValues(
               _dragOffset *
-                  (Directionality.of(context) == TextDirection.rtl ? 1 : -1),
+                  (Directionality.of(context) == ui.TextDirection.rtl ? 1 : -1),
               0,
               0,
             ),
