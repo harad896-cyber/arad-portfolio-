@@ -87,10 +87,37 @@ class GapresanNotificationService {
     final data = Map<String, dynamic>.from(message.data);
     final title = message.notification?.title ?? 'گپ‌رسان';
     final body = message.notification?.body ?? 'پیام جدید دریافت کردید';
-    // Foreground messages use the in-app top banner; background messages
-    // are rendered by Android from the FCM notification payload.
+    final notificationId = message.messageId?.hashCode ??
+        data['message_id']?.toString().hashCode ?? DateTime.now().millisecondsSinceEpoch;
+    try {
+      // Android suppresses the automatic notification UI while the app is in
+      // foreground. Show the same high-importance channel explicitly so the
+      // heads-up alert is visible in every app state.
+      await _local.show(
+        notificationId,
+        title,
+        body,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            _highImportance.id,
+            _highImportance.name,
+            channelDescription: _highImportance.description,
+            importance: Importance.max,
+            priority: Priority.max,
+            playSound: true,
+            enableVibration: true,
+            category: AndroidNotificationCategory.message,
+            visibility: NotificationVisibility.private,
+          ),
+        ),
+        payload: jsonEncode(data),
+      );
+      debugPrint('Gapresan foreground heads-up notification shown: ${data['message_id']}');
+    } catch (error, stack) {
+      debugPrint('Gapresan foreground notification display failed: $error');
+      debugPrintStack(stackTrace: stack);
+    }
     _onForeground?.call(data, title, body);
-    debugPrint('Gapresan foreground banner requested: ${data['message_id']}');
   }
 
   Future<void> _dispatch(Map<String, dynamic> data) async {
