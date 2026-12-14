@@ -6430,13 +6430,33 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
 
 
 
-String _homeTime(dynamic value) {
+String _gapresanPersianDigits(String value) {
+  const latin = '0123456789';
+  const persian = '۰۱۲۳۴۵۶۷۸۹';
+  return value.split('').map((char) {
+    final index = latin.indexOf(char);
+    return index < 0 ? char : persian[index];
+  }).join();
+}
+
+String _gapresanJalaliDateTime(dynamic value) {
   final dt = DateTime.tryParse('$value')?.toLocal();
   if (dt == null) return '';
+  final time = _gapresanPersianDigits(DateFormat('HH:mm').format(dt));
   final now = DateTime.now();
-  if (dt.year == now.year && dt.month == now.month && dt.day == now.day) return dt.hour.toString().padLeft(2, '0') + ':' + dt.minute.toString().padLeft(2, '0');
-  return dt.day.toString().padLeft(2, '0') + '/' + dt.month.toString().padLeft(2, '0');
+  if (dt.year == now.year && dt.month == now.month && dt.day == now.day) return time;
+  final jalali = Gregorian.fromDateTime(dt).toJalali();
+  const months = [
+    'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
+    'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
+  ];
+  final date = _gapresanPersianDigits(
+    '${jalali.day.toString().padLeft(2, '0')} ${months[jalali.month - 1]} ${jalali.year}',
+  );
+  return '$date • $time';
 }
+
+String _homeTime(dynamic value) => _gapresanJalaliDateTime(value);
 
 String _compactGapresanLinkLabel(String value) {
   final normalized = value.startsWith('www.') ? 'https://$value' : value;
@@ -10543,14 +10563,7 @@ class _CallsPageState extends State<CallsPage> {
     }
   }
 
-  String _callTime(dynamic value) {
-    final date = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
-    if (date == null) return '';
-    final now = DateTime.now();
-    final sameDay = date.year == now.year && date.month == now.month && date.day == now.day;
-    final time = '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
-    return sameDay ? time : '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')} • $time';
-  }
+  String _callTime(dynamic value) => _gapresanJalaliDateTime(value);
 
   String _duration(Map<String, dynamic> row) {
     final start = DateTime.tryParse('${row['accepted_at'] ?? ''}');
