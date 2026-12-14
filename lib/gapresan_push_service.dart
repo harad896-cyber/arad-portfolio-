@@ -32,11 +32,21 @@ class GapresanPushService with WidgetsBindingObserver {
     await _firebaseInitialization;
   }
 
+  /// Register before the real app tree starts so Android can dispatch FCM
+  /// background messages even when the process is recreated by the OS.
+  static Future<void> prepareBackgroundHandler() async {
+    if (kIsWeb) return;
+    await ensureFirebaseInitialized();
+    FirebaseMessaging.onBackgroundMessage(
+      gapresanFirebaseMessagingBackgroundHandler,
+    );
+    debugPrint('GapResan FCM background handler registered before app startup');
+  }
+
   Future<void> initialize() async {
     if (kIsWeb || _initialized) return;
     try {
-      await ensureFirebaseInitialized();
-      FirebaseMessaging.onBackgroundMessage(gapresanFirebaseMessagingBackgroundHandler);
+      await prepareBackgroundHandler();
       WidgetsBinding.instance.addObserver(this);
       _initialized = true;
       debugPrint('GapResan FCM service initialized; background handler registered');
