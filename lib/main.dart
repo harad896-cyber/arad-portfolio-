@@ -15886,6 +15886,7 @@ class _ChatPageState extends State<ChatPage> {
     _keepLatestVisibleOnKeyboard = true;
     final replyingToId = messageId;
     setState(() => replyToMessage = Map<String, dynamic>.from(message));
+    _composerFocus.requestFocus();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || replyToMessage?['id']?.toString() != replyingToId) return;
       _composerFocus.requestFocus();
@@ -17712,9 +17713,9 @@ class _ChatPageState extends State<ChatPage> {
                 child: AnimatedContainer(
                 duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context)) ? Duration.zero : const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (isGroup ? .79 : .82)),
-                margin: EdgeInsets.only(bottom: groupedWithPrevious ? (appTheme.studioDensity == 'فشرده' ? 1 : 3) : (appTheme.studioDensity == 'راحت' ? 11 : 7)),
-                padding: EdgeInsets.fromLTRB(15, appTheme.studioDensity == 'راحت' ? 13 : appTheme.studioDensity == 'فشرده' ? 8 : 11, 13, appTheme.studioDensity == 'راحت' ? 15 : appTheme.studioDensity == 'فشرده' ? 11 : 13),
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .75),
+                margin: EdgeInsets.only(bottom: groupedWithPrevious ? (appTheme.studioDensity == 'فشرده' ? 1 : 3) : (appTheme.studioDensity == 'راحت' ? 9 : 6)),
+                padding: EdgeInsets.fromLTRB(11, appTheme.studioDensity == 'راحت' ? 10 : appTheme.studioDensity == 'فشرده' ? 6 : 8, 10, appTheme.studioDensity == 'راحت' ? 11 : appTheme.studioDensity == 'فشرده' ? 8 : 9),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
@@ -18708,7 +18709,7 @@ class _ChatPageState extends State<ChatPage> {
       body,
       textColor: textColor,
       linkColor: const Color(0xFF2196F3),
-      style: TextStyle(fontSize: 14.8, height: 1.48, letterSpacing: .05,
+      style: TextStyle(fontSize: 15, height: 1.42, letterSpacing: .02,
         color: textColor),
       onUsername: (username) async {
         final value = username.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
@@ -19014,7 +19015,7 @@ class _ChatPageState extends State<ChatPage> {
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
-        toolbarHeight: appTheme.studioCompactHeader ? 58 : 68,
+        toolbarHeight: appTheme.studioCompactHeader ? 52 : 58,
         flexibleSpace: ClipRect(
           child: BackdropFilter(
             filter: ImageFilter.blur(
@@ -19256,7 +19257,7 @@ class _ChatPageState extends State<ChatPage> {
       floatingActionButton: _showJumpToLatest
           ? Padding(
               // Place the floating jump control above the quick-reply chips.
-              padding: EdgeInsets.only(bottom: _composerFocus.hasFocus ? 112 : 246),
+              padding: EdgeInsets.only(bottom: _composerFocus.hasFocus ? 84 : 104),
               child: FloatingActionButton.small(
                 heroTag: 'jump-to-latest-${widget.id}',
                 onPressed: _jumpToLatest,
@@ -19357,7 +19358,7 @@ class _ChatPageState extends State<ChatPage> {
                           physics: const BouncingScrollPhysics(
                             parent: AlwaysScrollableScrollPhysics(),
                           ),
-                          padding: const EdgeInsets.fromLTRB(10, 10, 10, 68),
+                          padding: EdgeInsets.fromLTRB(10, 8, 10, MediaQuery.viewInsetsOf(context).bottom > 0 ? 8 : 56),
                           children: const [
                             ChatEmptyState(),
                           ],
@@ -19386,7 +19387,7 @@ class _ChatPageState extends State<ChatPage> {
                           // The body itself is lifted by the IME inset.
                           // Keep only enough content space for the composer so
                           // the final bubble can always scroll above it.
-                          padding: const EdgeInsets.fromLTRB(10, 10, 10, 68),
+                          padding: EdgeInsets.fromLTRB(10, 8, 10, MediaQuery.viewInsetsOf(context).bottom > 0 ? 8 : 56),
                           reverse: false,
                           itemCount: displayItems.length,
                           itemBuilder: (context, i) {
@@ -19492,31 +19493,26 @@ class _ChatPageState extends State<ChatPage> {
                     child: Row(
                       children: [
                         Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withValues(alpha: .12),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.reply_rounded,
-                            color: scheme.primary,
-                            size: 19,
-                          ),
+                          width: 3,
+                          height: 28,
+                          decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(3)),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: ReplyQuote(
-                            senderName: _senderName(replyToMessage!),
-                            body: _replyMessageLabel(replyToMessage!),
-                            accent: scheme.primary,
-                            compact: true,
+                          child: Text(
+                            '${_senderName(replyToMessage!)}: ${_replyMessageLabel(replyToMessage!)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, height: 1.1, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
                           ),
                         ),
                         IconButton(
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                          padding: EdgeInsets.zero,
                           tooltip: trUi('لغو پاسخ'),
                           onPressed: () => setState(() => replyToMessage = null),
-                          icon: Icon(Icons.close),
+                          icon: Icon(Icons.close, size: 18),
                         ),
                       ],
                     ),
@@ -19728,18 +19724,14 @@ class _ChatPageState extends State<ChatPage> {
                 // Scaffold already resizes this chat for the IME. Animate only
                 // the navigation-safe spacing here; applying the full
                 // viewInsets again would count the keyboard twice.
-                padding: EdgeInsets.only(
-                  bottom: MediaQuery.viewInsetsOf(context).bottom > 0
-                      ? 0
-                      : MediaQuery.viewPaddingOf(context).bottom + 8,
-                ),
+                padding: EdgeInsets.zero,
                 child: SafeArea(
                   top: false,
                   minimum: EdgeInsets.zero,
                   child: Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 2, 6, 4),
+                  padding: EdgeInsets.zero,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
                   child: BackdropFilter(
                     filter: ImageFilter.blur(
                       sigmaX: 18,
@@ -19761,10 +19753,9 @@ class _ChatPageState extends State<ChatPage> {
                                 : scheme.surface.withValues(alpha: .66),
                           ],
                         ),
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(
-                          color: GapResanChatTheme.composerBorder(scheme, dark),
-                          width: 1.1,
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                        border: Border(
+                          top: BorderSide(color: GapResanChatTheme.composerBorder(scheme, dark), width: 1.1),
                         ),
                         boxShadow: [
                           BoxShadow(
