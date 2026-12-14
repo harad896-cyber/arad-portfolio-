@@ -20410,7 +20410,7 @@ class MessageSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
           return ListTile(
             leading: CircleAvatar(child: Icon(Icons.message_rounded)),
             title: Text((m['body'] ?? 'پیام').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
-            subtitle: Text('${m['message_type'] ?? 'text'} • ${m['created_at'] ?? ''}'),
+            subtitle: Text('${m['message_type'] ?? 'text'} • ${_gapresanJalaliDateTime(m['created_at'])}'),
             onTap: () => close(context, m),
           );
         },
