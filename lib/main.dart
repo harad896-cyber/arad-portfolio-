@@ -2000,6 +2000,15 @@ Future<void> main() async {
     return;
   }
 
+  // Register FCM background delivery before the authenticated app tree is
+  // launched. Keep startup resilient if Firebase is temporarily unavailable.
+  try {
+    await GapresanPushService.prepareBackgroundHandler();
+  } catch (pushStartupError, pushStartupStack) {
+    debugPrint('گپ‌رسان FCM background setup deferred: $pushStartupError');
+    debugPrintStack(stackTrace: pushStartupStack);
+  }
+
   // Render the first frame as soon as the backend client is ready. Preferences
   // are local-only and must not delay startup or prevent the APK from showing
   // its UI if Android storage temporarily fails.
