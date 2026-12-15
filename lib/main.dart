@@ -13196,6 +13196,10 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<String?> _attachmentUrl(String path) {
     if (path.isEmpty) return Future<String?>.value(null);
+    final directUri = Uri.tryParse(path);
+    if (directUri != null && (directUri.scheme == 'https' || directUri.scheme == 'http')) {
+      return Future<String?>.value(path);
+    }
     final now = DateTime.now();
     final cached = _attachmentUrlCache[path];
     if (cached != null && cached.expiresAt.isAfter(now)) return cached.future;
@@ -13257,11 +13261,18 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _openImage(Map<String, dynamic> message) async {
     final attachment = attachments['${message['id']}'];
     final local = attachment?['local_bytes'];
+    final storedPath = attachment?['storage_path']?.toString() ?? '';
+    final bodyValue = (message['body'] ?? '').toString().trim();
+    final bodyUri = Uri.tryParse(bodyValue);
+    final path = storedPath.isNotEmpty ? storedPath :
+        (bodyUri != null && (bodyUri.scheme == 'https' || bodyUri.scheme == 'http') ? bodyValue : '');
     Uint8List? bytes = local is Uint8List && local.isNotEmpty ? local : null;
-    final path = attachment?['storage_path']?.toString() ?? '';
     if (bytes == null && path.isNotEmpty) {
       try {
-        bytes = await supabase.storage.from('chat-media').download(path);
+        final uri = Uri.tryParse(path);
+        bytes = uri != null && (uri.scheme == 'https' || uri.scheme == 'http')
+            ? (await NetworkAssetBundle(uri).load('')).buffer.asUint8List()
+            : await supabase.storage.from('chat-media').download(path);
       } catch (error) {
         if (mounted) {
           showMsg(context, 'بارگذاری تصویر ناموفق بود: ${_friendlyError(error.toString())}');
@@ -17343,7 +17354,11 @@ class _ChatPageState extends State<ChatPage> {
   Widget _imageAttachment(Map<String, dynamic> message) {
     final attachment = attachments['${message['id']}'];
     final localBytes = attachment?['local_bytes'];
-    final path = attachment?['storage_path']?.toString() ?? '';
+    final storedPath = attachment?['storage_path']?.toString() ?? '';
+    final bodyValue = (message['body'] ?? '').toString().trim();
+    final bodyUri = Uri.tryParse(bodyValue);
+    final path = storedPath.isNotEmpty ? storedPath :
+        (bodyUri != null && (bodyUri.scheme == 'https' || bodyUri.scheme == 'http') ? bodyValue : '');
     Widget image;
     if (localBytes is Uint8List && localBytes.isNotEmpty) {
       image = Image.memory(
@@ -17551,19 +17566,32 @@ class _ChatPageState extends State<ChatPage> {
   Widget _fileAttachment(Map<String, dynamic> m) {
     final a = attachments['${m['id']}'];
     final storedName = (a?['file_name'] ?? '').toString().trim();
-    final name = storedName.isNotEmpty ? storedName : 'فایل پیوست';
-    final mime = (a?['mime_type'] ?? '').toString();
-    final path = a?['storage_path']?.toString();
+    final bodyValue = (m['body'] ?? '').toString().trim();
+    final bodyUri = Uri.tryParse(bodyValue);
+    final directUrl = bodyUri != null && (bodyUri.scheme == 'https' || bodyUri.scheme == 'http') &&
+        (bodyUri.host.endsWith('supabase.co') || bodyUri.path.contains('/storage/v1/object/'));
+    final path = (a?['storage_path']?.toString().trim().isNotEmpty == true)
+        ? a!['storage_path'].toString() : (directUrl ? bodyValue : null);
+    final uriSegments = Uri.tryParse(path ?? '')?.pathSegments ?? const <String>[];
+    final name = storedName.isNotEmpty ? storedName : (uriSegments.isNotEmpty ? uriSegments.last : 'فایل پیوست');
+    final mime = (a?['mime_type'] ?? '').toString().isNotEmpty
+        ? (a?['mime_type'] ?? '').toString()
+        : (name.toLowerCase().endsWith('.mp3') ? 'audio/mpeg' :
+           name.toLowerCase().endsWith('.ogg') || name.toLowerCase().endsWith('.opus') ? 'audio/ogg' : 'audio/mp4');
     final localBytes = a?['local_bytes'];
-    if (mime.startsWith('audio/') &&
-        ((path != null && path.isNotEmpty) || localBytes is Uint8List)) {
+    final messageType = (m['message_type'] ?? m['kind'] ?? m['type'] ?? '').toString().toLowerCase();
+    final isAudioMessage = messageType.contains('voice') || messageType.contains('audio') || mime.toLowerCase().startsWith('audio/');
+    if (isAudioMessage && ((path != null && path.isNotEmpty) || localBytes is Uint8List)) {
       return VoiceMessagePlayer(
         initialDurationMs: int.tryParse('${a?['duration_ms'] ?? 0}') ?? 0,
         mine: m['sender_id'] == supabase.auth.currentUser?.id,
         mimeType: mime,
         loadAudio: () async {
           if (localBytes is Uint8List && localBytes.isNotEmpty) return localBytes;
-          final bytes = await supabase.storage.from('chat-media').download(path!);
+          final uri = Uri.tryParse(path!);
+          final bytes = uri != null && (uri.scheme == 'https' || uri.scheme == 'http')
+              ? (await NetworkAssetBundle(uri).load('')).buffer.asUint8List()
+              : await supabase.storage.from('chat-media').download(path);
           if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
           return bytes;
         },
@@ -17726,9 +17754,21 @@ class _ChatPageState extends State<ChatPage> {
     final messageAttachment = attachments['${m['id']}'];
     final attachmentMime = (messageAttachment?['mime_type'] ?? '').toString().toLowerCase();
     final attachmentPath = (messageAttachment?['storage_path'] ?? '').toString().toLowerCase();
-    final attachmentAudio = attachmentMime.startsWith('audio/') || RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(attachmentPath);
-    final attachmentImage = attachmentMime.startsWith('image/') || RegExp(r'\.(jpe?g|png|webp|gif)(\?|$)').hasMatch(attachmentPath);
-    final attachmentVideo = attachmentMime.startsWith('video/') || RegExp(r'\.(mp4|mov|webm|mkv)(\?|$)').hasMatch(attachmentPath);
+    final messageType = (m['message_type'] ?? m['kind'] ?? m['type'] ?? '').toString().toLowerCase();
+    final bodyUri = Uri.tryParse(rawBody.trim());
+    final bodyPath = (bodyUri?.path ?? rawBody).toLowerCase();
+    final attachmentAudio = messageType.contains('voice') || messageType.contains('audio') ||
+        attachmentMime.startsWith('audio/') ||
+        RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(attachmentPath) ||
+        RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(bodyPath);
+    final attachmentImage = messageType == 'image' || attachmentMime.startsWith('image/') ||
+        RegExp(r'\.(jpe?g|png|webp|gif)(\?|$)').hasMatch(attachmentPath) ||
+        RegExp(r'\.(jpe?g|png|webp|gif)(\?|$)').hasMatch(bodyPath);
+    final attachmentVideo = messageType == 'video' || attachmentMime.startsWith('video/') ||
+        RegExp(r'\.(mp4|mov|webm|mkv)(\?|$)').hasMatch(attachmentPath) ||
+        RegExp(r'\.(mp4|mov|webm|mkv)(\?|$)').hasMatch(bodyPath);
+    final isRawStorageUrl = bodyUri != null && (bodyUri.host.endsWith('supabase.co') ||
+        bodyUri.path.contains('/storage/v1/object/'));
     String? forwardedSender;
     var body = rawBody;
     if (rawBody.startsWith('[[ARAD_FORWARD]]')) {
@@ -17824,11 +17864,11 @@ class _ChatPageState extends State<ChatPage> {
           Text(caption, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Colors.white)),
         ]),
       );
-    } else if (m['message_type'] == 'image' || attachmentImage) {
+    } else if (messageType == 'image' || attachmentImage) {
       content = _imageAttachment(m);
-    } else if (m['message_type'] == 'video' || attachmentVideo) {
+    } else if (messageType == 'video' || attachmentVideo) {
       content = _videoAttachment(m);
-    } else if (m['message_type'] == 'audio' || m['message_type'] == 'voice' || m['message_type'] == 'voice_message' || attachmentAudio) {
+    } else if (attachmentAudio) {
       // Render uploaded voice notes through the waveform player, using the
       // attachment's MIME type, duration and private Storage path.
       content = _fileAttachment(m);
@@ -17854,7 +17894,7 @@ class _ChatPageState extends State<ChatPage> {
           ]),
         ),
       );
-    } else if (urlMatch != null && urlMatch.start == 0) {
+    } else if (urlMatch != null && urlMatch.start == 0 && !isRawStorageUrl) {
       final url = urlMatch.group(0)!;
       final parsedUrl = Uri.tryParse(url);
       final inviteCode = parsedUrl?.queryParameters['code'];
@@ -17895,6 +17935,12 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
       );
+    } else if (isRawStorageUrl) {
+      content = Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.attach_file_rounded, size: 17, color: textColor.withValues(alpha: .75)),
+        SizedBox(width: 6),
+        Text('پیوست در دسترس نیست', style: TextStyle(color: textColor, fontSize: 13)),
+      ]);
     } else {
       content = _buildMessageText(body, textColor, mine);
     }
