@@ -305,7 +305,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
             subtitle: Text([if (fileSize > 0 && !audio) sizeLabel, (m['created_at'] ?? '').toString()].where((v) => v.isNotEmpty).join(' • '), maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: Icon(audio ? Icons.play_circle_outline_rounded : Icons.chevron_left_rounded),
             onTap: index == 3 ? () => openLink(m) : () => openFile(m)),
-          if (audio && path.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          if (audio) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
             child: Align(alignment: AlignmentDirectional.centerStart, child: VoiceMessagePlayer(
               initialDurationMs: (a?['duration_ms'] as num?)?.toInt() ?? 0,
               mimeType: (a?['mime_type'] ?? 'audio/mp4').toString(),
