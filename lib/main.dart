@@ -17549,9 +17549,10 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     try {
-      final signedUrl = await supabase.storage
-          .from('chat-media')
-          .createSignedUrl(storagePath, 60 * 60);
+      final storedUri = Uri.tryParse(storagePath);
+      final signedUrl = storedUri != null && (storedUri.scheme == 'https' || storedUri.scheme == 'http')
+          ? storagePath
+          : await supabase.storage.from('chat-media').createSignedUrl(storagePath, 60 * 60);
       final uri = Uri.tryParse(signedUrl);
       if (uri == null || !uri.hasScheme) {
         throw StateError('پیوند امن فایل معتبر نیست.');
@@ -17578,12 +17579,19 @@ class _ChatPageState extends State<ChatPage> {
         ? a!['storage_path'].toString() : (directUrl ? bodyValue : null);
     final uriSegments = Uri.tryParse(path ?? '')?.pathSegments ?? const <String>[];
     final name = storedName.isNotEmpty ? storedName : (uriSegments.isNotEmpty ? uriSegments.last : 'فایل پیوست');
-    final mime = (a?['mime_type'] ?? '').toString().isNotEmpty
-        ? (a?['mime_type'] ?? '').toString()
-        : (name.toLowerCase().endsWith('.mp3') ? 'audio/mpeg' :
-           name.toLowerCase().endsWith('.ogg') || name.toLowerCase().endsWith('.opus') ? 'audio/ogg' : 'audio/mp4');
     final localBytes = a?['local_bytes'];
     final messageType = (m['message_type'] ?? m['kind'] ?? m['type'] ?? '').toString().toLowerCase();
+    final lowerFileName = name.toLowerCase();
+    final inferredAudio = messageType.contains('voice') || messageType.contains('audio') ||
+        lowerFileName.endsWith('.m4a') || lowerFileName.endsWith('.aac') ||
+        lowerFileName.endsWith('.mp3') || lowerFileName.endsWith('.ogg') ||
+        lowerFileName.endsWith('.opus') || lowerFileName.endsWith('.wav');
+    final mime = (a?['mime_type'] ?? '').toString().isNotEmpty
+        ? (a?['mime_type'] ?? '').toString()
+        : inferredAudio
+            ? (lowerFileName.endsWith('.mp3') ? 'audio/mpeg' :
+               lowerFileName.endsWith('.ogg') || lowerFileName.endsWith('.opus') ? 'audio/ogg' : 'audio/mp4')
+            : 'application/octet-stream';
     final isAudioMessage = messageType.contains('voice') || messageType.contains('audio') || mime.toLowerCase().startsWith('audio/');
     if (isAudioMessage && ((path != null && path.isNotEmpty) || localBytes is Uint8List)) {
       return VoiceMessagePlayer(
