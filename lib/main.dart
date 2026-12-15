@@ -13835,7 +13835,13 @@ class _ChatPageState extends State<ChatPage> {
       // A connectivity plugin error must not block a normal server refresh.
       debugPrint('Connectivity preflight unavailable; continuing chat sync: $connectivityError');
     }
-    if (mounted) setState(() { _isSyncing = true; loading = messages.isEmpty; });
+    final shouldShowInitialLoader = messages.isEmpty;
+    if (mounted && (_isSyncing != true || loading != shouldShowInitialLoader)) {
+      setState(() {
+        _isSyncing = true;
+        loading = shouldShowInitialLoader;
+      });
+    }
     try {
       // Conversation metadata and recent messages are independent reads.
       // Run them together so opening a chat waits for one network round-trip, not two.
