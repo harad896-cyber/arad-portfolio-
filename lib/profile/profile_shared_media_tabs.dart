@@ -189,6 +189,12 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
           next[row['message_id'].toString()] = row;
         }
       }
+      // Re-check realtime tombstones immediately before publishing the page.
+      // This closes the race where a delete arrives while attachment metadata
+      // is being fetched after the initial message filter.
+      page.removeWhere((row) => _hiddenMessageIds.contains(row['id'].toString()));
+      final visibleIds = page.map((row) => row['id'].toString()).toSet();
+      next.removeWhere((messageId, _) => !visibleIds.contains(messageId));
       if (!mounted || epoch != _loadEpoch) return;
       setState(() {
         if (reset) { messages
