@@ -28,6 +28,10 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
   RealtimeChannel? _realtimeChannel;
   Timer? _refreshDebounce;
   int _loadEpoch = 0;
+  // Tombstones protect the visible profile from stale in-flight page loads.
+  // They are populated immediately by realtime delete events and re-applied
+  // after every server query before any item can be rendered.
+  final Set<String> _hiddenMessageIds = <String>{};
 
   @override
   bool get wantKeepAlive => true;
@@ -52,7 +56,10 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
           final id = row['id']?.toString();
           final deleted = row['deleted_at'] != null ||
               (row['message_type'] ?? '').toString().toLowerCase() == 'system';
-          if (deleted && id != null) _removeMessageImmediately(id);
+          if (deleted && id != null) {
+            _hiddenMessageIds.add(id);
+            _removeMessageImmediately(id);
+          }
           _scheduleRefresh();
         },
       )
@@ -64,8 +71,13 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         callback: (payload) {
           final row = payload.newRecord.isNotEmpty ? payload.newRecord : payload.oldRecord;
           final id = row['message_id']?.toString();
-          if (id != null && payload.eventType != PostgresChangeEvent.delete) {
-            _removeMessageImmediately(id);
+          if (id != null) {
+            if (payload.eventType == PostgresChangeEvent.delete) {
+              _hiddenMessageIds.remove(id);
+            } else {
+              _hiddenMessageIds.add(id);
+              _removeMessageImmediately(id);
+            }
           }
           _scheduleRefresh();
         },
@@ -90,6 +102,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
 
   void _removeMessageImmediately(String id) {
     if (!mounted) return;
+    _hiddenMessageIds.add(id);
     final exists = messages.any((m) => m['id'].toString() == id);
     if (!exists) return;
     setState(() {
@@ -148,9 +161,13 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
       var query = widget.client.from('messages').select('id,conversation_id,sender_id,body,message_type,created_at,deleted_at')
           .eq('sender_id', widget.userId).isFilter('deleted_at', null);
       if (sharedIds != null) query = query.inFilter('conversation_id', sharedIds);
-      final page = List<Map<String, dynamic>>.from(await query
+      final rawPage = List<Map<String, dynamic>>.from(await query
           .order('created_at', ascending: false).order('id', ascending: false)
           .range(offset, offset + pageSize - 1).timeout(const Duration(seconds: 12)));
+      // Advance by rows fetched from the server, not rows left after filtering.
+      // Otherwise deleted rows make pagination stop early or repeat pages.
+      final nextOffset = offset + rawPage.length;
+      final page = List<Map<String, dynamic>>.from(rawPage);
       final candidateIds = page.map((r) => r['id'].toString()).toList();
       final hidden = <String>{};
       if (candidateIds.isNotEmpty) {
@@ -161,6 +178,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         hidden.addAll((rows as List).map((r) => r['message_id'].toString()));
       }
       page.removeWhere((r) => hidden.contains(r['id'].toString()) ||
+          _hiddenMessageIds.contains(r['id'].toString()) ||
           r['deleted_at'] != null || '${r['message_type'] ?? ''}'.toLowerCase() == 'system');
       final ids = page.map((r) => r['id'].toString()).toList();
       final next = <String, Map<String, dynamic>>{};
@@ -177,9 +195,9 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
           ..clear()
           ..addAll(page); attachments
           ..clear()
-          ..addAll(next); offset = pageSize; }
-        else { messages.addAll(page); attachments.addAll(next); offset += pageSize; }
-        hasMore = ids.length == pageSize; loading = false; loadingMore = false;
+          ..addAll(next); offset = nextOffset; }
+        else { messages.addAll(page); attachments.addAll(next); offset = nextOffset; }
+        hasMore = rawPage.length == pageSize; loading = false; loadingMore = false;
       });
     } catch (e) {
       if (!mounted || epoch != _loadEpoch) return;
@@ -291,7 +309,17 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
     return ListView(physics: const AlwaysScrollableScrollPhysics(), children: [
       const SizedBox(height: 55), Icon(icons[tab], size: 50, color: s.onSurfaceVariant.withValues(alpha: .65)),
       const SizedBox(height: 12), Center(child: Text(labels[tab], style: TextStyle(color: s.onSurfaceVariant, fontWeight: FontWeight.w700))),
-      const SizedBox(height: 220),
+      if (hasMore) ...[
+        const SizedBox(height: 12),
+        Center(child: TextButton.icon(
+          onPressed: loadingMore ? null : () => load(reset: false),
+          icon: loadingMore
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.expand_more_rounded),
+          label: const Text('بررسی موارد بیشتر'),
+        )),
+      ],
+      const SizedBox(height: 160),
     ]);
   }
 
