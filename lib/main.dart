@@ -17471,7 +17471,11 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _videoAttachment(Map<String, dynamic> message) {
     final attachment = attachments['${message['id']}'];
-    final path = attachment?['storage_path']?.toString() ?? '';
+    final storedPath = attachment?['storage_path']?.toString() ?? '';
+    final body = (message['body'] ?? '').toString().trim();
+    final bodyUri = Uri.tryParse(body);
+    final path = storedPath.isNotEmpty ? storedPath :
+        (bodyUri != null && (bodyUri.scheme == 'https' || bodyUri.scheme == 'http') ? body : '');
     if (path.isNotEmpty) {
       return _ChatVideoAttachment(storagePath: path);
     }
@@ -20461,9 +20465,10 @@ class _ChatVideoAttachmentState extends State<_ChatVideoAttachment> {
 
   Future<void> _load() async {
     try {
-      final url = await supabase.storage
-          .from('chat-media')
-          .createSignedUrl(widget.storagePath, 3600);
+      final uri = Uri.tryParse(widget.storagePath);
+      final url = uri != null && (uri.scheme == 'https' || uri.scheme == 'http')
+          ? widget.storagePath
+          : await supabase.storage.from('chat-media').createSignedUrl(widget.storagePath, 3600);
       final controller = VideoPlayerController.networkUrl(Uri.parse(url));
       await controller.initialize();
       await controller.setLooping(false);
