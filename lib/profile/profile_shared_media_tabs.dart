@@ -27,6 +27,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
   String? error;
   RealtimeChannel? _realtimeChannel;
   Timer? _refreshDebounce;
+  int _loadEpoch = 0;
 
   @override
   bool get wantKeepAlive => true;
@@ -46,14 +47,28 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         schema: 'public',
         table: 'messages',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'sender_id', value: widget.userId),
-        callback: (_) => _scheduleRefresh(),
+        callback: (payload) {
+          final row = payload.newRecord.isNotEmpty ? payload.newRecord : payload.oldRecord;
+          final id = row['id']?.toString();
+          final deleted = row['deleted_at'] != null ||
+              (row['message_type'] ?? '').toString().toLowerCase() == 'system';
+          if (deleted && id != null) _removeMessageImmediately(id);
+          _scheduleRefresh();
+        },
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'message_user_deletions',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
-        callback: (_) => _scheduleRefresh(),
+        callback: (payload) {
+          final row = payload.newRecord.isNotEmpty ? payload.newRecord : payload.oldRecord;
+          final id = row['message_id']?.toString();
+          if (id != null && payload.eventType != PostgresChangeEvent.delete) {
+            _removeMessageImmediately(id);
+          }
+          _scheduleRefresh();
+        },
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.all,
@@ -62,7 +77,10 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         callback: (payload) {
           final row = payload.newRecord.isNotEmpty ? payload.newRecord : payload.oldRecord;
           final messageId = row['message_id']?.toString();
-          if (messageId != null && messages.any((m) => m['id'].toString() == messageId)) {
+          if (messageId != null) {
+            if (payload.eventType == PostgresChangeEvent.delete) {
+              _removeMessageImmediately(messageId);
+            }
             _scheduleRefresh();
           }
         },
@@ -70,10 +88,20 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
       .subscribe();
   }
 
+  void _removeMessageImmediately(String id) {
+    if (!mounted) return;
+    final exists = messages.any((m) => m['id'].toString() == id);
+    if (!exists) return;
+    setState(() {
+      messages.removeWhere((m) => m['id'].toString() == id);
+      attachments.remove(id);
+    });
+  }
+
   void _scheduleRefresh() {
     _refreshDebounce?.cancel();
-    _refreshDebounce = Timer(const Duration(milliseconds: 350), () {
-      if (mounted) load(reset: true);
+    _refreshDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) unawaited(load(reset: true));
     });
   }
 
@@ -86,7 +114,8 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
   }
 
   Future<void> load({required bool reset}) async {
-    if (loadingMore || (!reset && !hasMore)) return;
+    if ((!reset && loadingMore) || (!reset && !hasMore)) return;
+    final epoch = reset ? ++_loadEpoch : _loadEpoch;
     if (mounted) setState(() {
       if (reset) { loading = true; error = null; offset = 0; hasMore = true; messages.clear(); attachments.clear(); }
       else { loadingMore = true; }
@@ -140,13 +169,18 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
           next[row['message_id'].toString()] = row;
         }
       }
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
       setState(() {
-        messages.addAll(page); attachments.addAll(next); offset += pageSize;
+        if (reset) { messages
+          ..clear()
+          ..addAll(page); attachments
+          ..clear()
+          ..addAll(next); offset = pageSize; }
+        else { messages.addAll(page); attachments.addAll(next); offset += pageSize; }
         hasMore = ids.length == pageSize; loading = false; loadingMore = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
       setState(() { loading = false; loadingMore = false; error = e.toString(); });
     }
   }
