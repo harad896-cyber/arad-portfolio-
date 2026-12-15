@@ -200,8 +200,11 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         // Fail closed: never show a message in profile media when its personal
         // deletion marker cannot be checked (for example during an RLS/network error).
         final rows = await widget.client.from('message_user_deletions').select('message_id')
-            .eq('user_id', uid).inFilter('message_id', candidateIds);
+            .eq('user_id', uid).inFilter('message_id', candidateIds)
+            .timeout(const Duration(seconds: 8));
         hidden.addAll((rows as List).map((r) => r['message_id'].toString()));
+        // Carry server tombstones into the in-memory guard as well, so an
+        // overlapping page/realtime refresh cannot briefly re-render them.
       }
       page.removeWhere((r) => hidden.contains(r['id'].toString()) ||
           _hiddenMessageIds.contains(r['id'].toString()) ||
@@ -215,10 +218,13 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
           next[row['message_id'].toString()] = row;
         }
       }
-      // Re-check realtime tombstones immediately before publishing the page.
-      // This closes the race where a delete arrives while attachment metadata
-      // is being fetched after the initial message filter.
-      page.removeWhere((row) => _hiddenMessageIds.contains(row['id'].toString()));
+      _hiddenMessageIds.addAll(hidden);
+      // Re-check both server and realtime tombstones immediately before
+      // publishing the page. A failed deletion-marker read throws into the
+      // load error state above; it is never treated as an empty deletion list.
+      page.removeWhere((row) =>
+          hidden.contains(row['id'].toString()) ||
+          _hiddenMessageIds.contains(row['id'].toString()));
       final visibleIds = page.map((row) => row['id'].toString()).toSet();
       next.removeWhere((messageId, _) => !visibleIds.contains(messageId));
       if (!mounted || epoch != _loadEpoch) return;
