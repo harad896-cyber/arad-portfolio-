@@ -14307,8 +14307,6 @@ class _ChatPageState extends State<ChatPage> {
             if (_messagesScroll.hasClients) {
               final position = _messagesScroll.position;
               if (position.hasContentDimensions) {
-                final savedOffset = _savedChatScrollOffsets[_chatScrollStateKey];
-                final wasAtLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey);
                 if (!_hasEstablishedInitialScroll && widget.targetMessageId == null) {
                   // One non-animated initial placement only; later refreshes
                   // and profile returns must not reset the reader's viewport.
