@@ -23,6 +23,7 @@ class ChatMessageNavigator {
     required int itemIndex,
     required int itemCount,
     required BuildContext? Function() targetContext,
+    bool animate = true,
   }) async {
     if (!controller.hasClients || itemCount <= 0) return false;
 
@@ -34,11 +35,16 @@ class ChatMessageNavigator {
         itemIndex: itemIndex,
         itemCount: itemCount,
       );
-      await controller.animateTo(
-        offset.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble(),
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-      );
+      final estimated = offset.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
+      if (animate) {
+        await controller.animateTo(
+          estimated,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        );
+      } else {
+        controller.jumpTo(estimated);
+      }
       await WidgetsBinding.instance.endOfFrame;
       target = targetContext();
     }
@@ -46,7 +52,7 @@ class ChatMessageNavigator {
     if (target == null) return false;
     await Scrollable.ensureVisible(
       target,
-      duration: const Duration(milliseconds: 360),
+      duration: animate ? const Duration(milliseconds: 360) : Duration.zero,
       curve: Curves.easeOutCubic,
       alignment: .48,
     );
