@@ -16,6 +16,7 @@ import 'chat_core/reply_quote.dart';
 import 'chat_core/voice_recording_preview.dart';
 import 'chat_core/offline_message_queue.dart';
 import 'chat_core/chat_media_upload_queue.dart';
+import 'chat_core/local_file_cleanup.dart';
 import 'chat_core/phone_number_validation.dart';
 
 import 'package:app_links/app_links.dart';
@@ -15336,13 +15337,13 @@ class _ChatPageState extends State<ChatPage> {
     try {
       final recordedFile = XFile(path);
       if (cancel) {
-        await recordedFile.delete();
+        await deleteLocalFile(recordedFile.path);
         _voiceFinishing = false;
         return;
       }
       final fileLength = await recordedFile.length();
       if (fileLength < 1024) {
-        await recordedFile.delete();
+        await deleteLocalFile(recordedFile.path);
         throw StateError('فایل ضبط‌شده بسیار کوتاه یا خالی است ($fileLength bytes).');
       }
       final bytes = await recordedFile.readAsBytes();
