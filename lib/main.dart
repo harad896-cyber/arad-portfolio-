@@ -14304,18 +14304,16 @@ class _ChatPageState extends State<ChatPage> {
               if (position.hasContentDimensions) {
                 final savedOffset = _savedChatScrollOffsets[_chatScrollStateKey];
                 final wasAtLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey);
-                final target = !_hasEstablishedInitialScroll
-                    ? (savedOffset == null || wasAtLatest
-                        ? position.maxScrollExtent
-                        : savedOffset.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble())
-                    : (refreshWasAtLatest
-                        ? position.maxScrollExtent
-                        : refreshPixels.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble());
-                if ((position.pixels - target).abs() > 1) {
-                  // Initial positioning is deliberately instantaneous; later
-                  // refreshes still preserve the reader's existing anchor.
-                  _messagesScroll.jumpTo(target);
+                if (!_hasEstablishedInitialScroll) {
+                  final target = savedOffset == null || wasAtLatest
+                      ? position.maxScrollExtent
+                      : savedOffset.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
+                  if ((position.pixels - target).abs() > 1) {
+                    _messagesScroll.jumpTo(target);
+                  }
                 }
+                // Once the first frame is established (including from cache),
+                // later network/realtime refreshes must not reposition the list.
               }
             }
             _hasEstablishedInitialScroll = true;
@@ -14354,7 +14352,7 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _scrollToMessage(String messageId) async {
+  Future<void> _scrollToMessage(String messageId, {bool animate = true}) async {
     final id = messageId.trim();
     if (id.isEmpty || !mounted) return;
 
@@ -14394,6 +14392,7 @@ class _ChatPageState extends State<ChatPage> {
       itemIndex: index,
       itemCount: _timelineItemCount,
       targetContext: () => _messageKeys[id]?.currentContext,
+      animate: animate,
     );
     if (revealed && mounted) {
       _replyHighlightTimer?.cancel();
@@ -14407,35 +14406,16 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  void _jumpToTargetMessage() {
+  Future<void> _jumpToTargetMessage() async {
     final targetId = widget.targetMessageId;
-    if (!mounted || targetId == null) return;
-    final targetContext = _messageKeys[targetId]?.currentContext;
-    Future<void> revealAfterNavigation() async {
-      _hasEstablishedInitialScroll = true;
-      if (mounted && !_initialTimelineReady) {
-        setState(() => _initialTimelineReady = true);
-      }
-    }
-    if (targetContext != null) {
-      Scrollable.ensureVisible(
-        targetContext,
-        duration: Duration(milliseconds: 420),
-        curve: Curves.easeOutCubic,
-        alignment: .5,
-      ).whenComplete(revealAfterNavigation);
-    } else if (_messagesScroll.hasClients) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_messagesScroll.hasClients) return;
-        final position = _messagesScroll.position;
-        if (position.hasContentDimensions) {
-          _messagesScroll.jumpTo(position.maxScrollExtent);
-        }
-        unawaited(revealAfterNavigation());
-      });
-    } else {
-      unawaited(revealAfterNavigation());
-    }
+    if (!mounted || targetId == null || _didJumpToTargetMessage == false) return;
+    // Keep the timeline invisible while a deep-link target is hydrated and
+    // positioned. The target is revealed with jumpTo/zero-duration alignment,
+    // never with an on-screen scroll animation.
+    await _scrollToMessage(targetId, animate: false);
+    if (!mounted) return;
+    _hasEstablishedInitialScroll = true;
+    if (!_initialTimelineReady) setState(() => _initialTimelineReady = true);
   }
 
   Future<void> markRead() async {
