@@ -17794,6 +17794,11 @@ class _ChatPageState extends State<ChatPage> {
         }
       }
     }
+    final effectiveBodyUri = Uri.tryParse(body.trim());
+    final containsRawStorageUrl = isRawStorageUrl ||
+        (effectiveBodyUri != null &&
+            (effectiveBodyUri.host.endsWith('supabase.co') ||
+             effectiveBodyUri.path.contains('/storage/v1/object/')));
     final internalLinkMatch = RegExp(r'arad://(?:invite\?code=[^\s]+|group/[^\s]+|chat/[^\s]+)').firstMatch(body);
     final urlMatch = RegExp(r'https?://\S+').firstMatch(body);
     final isGroup = _chatType == 'group';
@@ -17906,7 +17911,7 @@ class _ChatPageState extends State<ChatPage> {
           ]),
         ),
       );
-    } else if (urlMatch != null && urlMatch.start == 0 && !isRawStorageUrl) {
+    } else if (urlMatch != null && urlMatch.start == 0 && !containsRawStorageUrl) {
       final url = urlMatch.group(0)!;
       final parsedUrl = Uri.tryParse(url);
       final inviteCode = parsedUrl?.queryParameters['code'];
@@ -17947,7 +17952,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
       );
-    } else if (isRawStorageUrl) {
+    } else if (containsRawStorageUrl) {
       content = Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(Icons.attach_file_rounded, size: 17, color: textColor.withValues(alpha: .75)),
         SizedBox(width: 6),
