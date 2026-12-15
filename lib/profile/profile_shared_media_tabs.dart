@@ -124,7 +124,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
       final uid = widget.client.auth.currentUser?.id;
       if (uid == null || widget.userId.trim().isEmpty) throw Exception('برای مشاهده رسانه‌ها وارد حساب شوید.');
       if (uid == widget.userId.trim()) {
-        if (mounted) setState(() {
+        if (mounted && epoch == _loadEpoch) setState(() {
           messages.clear(); attachments.clear(); loading = false;
           loadingMore = false; hasMore = false; offset = 0;
         });
@@ -139,7 +139,9 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         final mine = (memberships[0] as List).map((r) => r['conversation_id'].toString()).toSet();
         sharedIds = (memberships[1] as List).map((r) => r['conversation_id'].toString()).where(mine.contains).toSet().toList();
         if (sharedIds.isEmpty) {
-          if (mounted) setState(() { loading = false; loadingMore = false; hasMore = false; });
+          if (mounted && epoch == _loadEpoch) {
+            setState(() { loading = false; loadingMore = false; hasMore = false; });
+          }
           return;
         }
       }
