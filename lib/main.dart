@@ -14217,9 +14217,19 @@ class _ChatPageState extends State<ChatPage> {
       final seenSystemEvents = <String>{};
       merged.removeWhere((item) {
         if (item['__kind'] != 'system') return false;
-        final key = [item['system_action'], item['actor_id'], item['target_user_id'], item['created_at']]
-            .map((value) => value?.toString() ?? '')
-            .join('|');
+        // Audit triggers can emit semantically identical rows with slightly
+        // different timestamp precision. Bucket to one second so a single
+        // group action is rendered only once without hiding later actions.
+        final createdAt = DateTime.tryParse('${item['created_at'] ?? ''}')?.toUtc();
+        final timeBucket = createdAt == null
+            ? (item['created_at']?.toString() ?? '')
+            : '${createdAt.millisecondsSinceEpoch ~/ 1000}';
+        final key = [
+          item['system_action'],
+          item['actor_id'],
+          item['target_user_id'],
+          timeBucket,
+        ].map((value) => value?.toString() ?? '').join('|');
         return !seenSystemEvents.add(key);
       });
       merged.sort(_compareTimelineItems);
@@ -18251,6 +18261,22 @@ class _ChatPageState extends State<ChatPage> {
     });
   }
 
+  // Normalize audit identity independently of timestamp precision. The
+  // same trigger can be observed through the initial history query and
+  // realtime with fractional-second differences.
+  String _groupAuditDedupKey(Map<String, dynamic> item) {
+    final createdAt = DateTime.tryParse('${item['created_at'] ?? ''}')?.toUtc();
+    final timeBucket = createdAt == null
+        ? (item['created_at']?.toString() ?? '')
+        : '${createdAt.millisecondsSinceEpoch ~/ 1000}';
+    return [
+      item['system_action'],
+      item['actor_id'],
+      item['target_user_id'],
+      timeBucket,
+    ].map((value) => value?.toString() ?? '').join('|');
+  }
+
   // A new audit entry is rare and affects only the system-event timeline.
   // Fetch one row instead of reloading the whole conversation.
   void _scheduleGroupAuditRefresh() {
@@ -18289,13 +18315,15 @@ class _ChatPageState extends State<ChatPage> {
         if (!mounted) return;
         setState(() {
           profiles = {...profiles, ...nextProfiles};
+          final incomingAudit = <String, dynamic>{
+            'system_action': event['action'],
+            'actor_id': event['actor_id'],
+            'target_user_id': event['target_user_id'],
+            'created_at': event['created_at'],
+          };
           final duplicateSemanticEvent = timelineItems.any((item) =>
               item['__kind'] == 'system' &&
-              item['__audit_id'] != null &&
-              item['system_action']?.toString() == event['action']?.toString() &&
-              item['actor_id']?.toString() == event['actor_id']?.toString() &&
-              item['target_user_id']?.toString() == event['target_user_id']?.toString() &&
-              item['created_at']?.toString() == event['created_at']?.toString());
+              _groupAuditDedupKey(item) == _groupAuditDedupKey(incomingAudit));
           if (duplicateSemanticEvent) return;
           timelineItems = [
             ...timelineItems,
