@@ -13736,11 +13736,9 @@ class _ChatPageState extends State<ChatPage> {
       if (_messagesScroll.hasClients) {
         final position = _messagesScroll.position;
         if (position.hasContentDimensions) {
-          final savedOffset = _savedChatScrollOffsets[_chatScrollStateKey];
-          final wasAtLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey);
-          final target = savedOffset == null || wasAtLatest
-              ? position.maxScrollExtent
-              : savedOffset.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
+          // Start a normal chat at its latest message. Deep links bypass
+          // this path and are positioned directly by _jumpToTargetMessage.
+          final target = position.maxScrollExtent;
           if ((position.pixels - target).abs() > 1) _messagesScroll.jumpTo(target);
         }
       }
@@ -14311,10 +14309,10 @@ class _ChatPageState extends State<ChatPage> {
               if (position.hasContentDimensions) {
                 final savedOffset = _savedChatScrollOffsets[_chatScrollStateKey];
                 final wasAtLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey);
-                if (!_hasEstablishedInitialScroll) {
-                  final target = savedOffset == null || wasAtLatest
-                      ? position.maxScrollExtent
-                      : savedOffset.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
+                if (!_hasEstablishedInitialScroll && widget.targetMessageId == null) {
+                  // One non-animated initial placement only; later refreshes
+                  // and profile returns must not reset the reader's viewport.
+                  final target = position.maxScrollExtent;
                   if ((position.pixels - target).abs() > 1) {
                     _messagesScroll.jumpTo(target);
                   }
@@ -16257,13 +16255,20 @@ class _ChatPageState extends State<ChatPage> {
     final messageId = '${message['id']}';
     final previousTimeline = List<Map<String, dynamic>>.from(timelineItems);
     final previousMessages = List<Map<String, dynamic>>.from(messages);
-    // Optimistic UI: remove the message immediately, then persist in the background.
+    // Persist the local tombstone before any asynchronous refresh can reinsert
+    // this row. Delete only client-side metadata; the shared Storage object must
+    // remain available to the other participants.
+    await _setLocalMessageHidden(messageId, true);
+    final attachment = attachments.remove(messageId);
+    final storagePath = attachment?['storage_path']?.toString() ?? '';
+    if (storagePath.isNotEmpty) _attachmentUrlCache.remove(storagePath);
+    reactions.remove(messageId);
+    readReceipts.remove(messageId);
     if (mounted) setState(() {
       timelineItems.removeWhere((item) => item['__kind'] == 'message' && '${item['id']}' == messageId);
       messages.removeWhere((item) => '${item['id']}' == messageId);
     });
     try {
-      await _setLocalMessageHidden(messageId, true);
       await supabase.from('message_user_deletions').upsert({
         'message_id': message['id'],
         'user_id': supabase.auth.currentUser!.id,
