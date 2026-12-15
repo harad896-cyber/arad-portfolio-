@@ -18419,6 +18419,18 @@ class _ChatPageState extends State<ChatPage> {
       if (id.isEmpty || updated['conversation_id']?.toString() != widget.id) return;
       if (!messages.any((message) => '${message['id']}' == id)) return;
 
+      if (updated['deleted_at'] != null) {
+        // A remote delete must evict every local representation of the media,
+        // not only the timeline row. Otherwise stale attachment metadata and
+        // signed URLs can keep deleted content alive in memory after Realtime.
+        final attachment = attachments.remove(id);
+        final storagePath = attachment?['storage_path']?.toString() ?? '';
+        final bodyPath = updated['body']?.toString() ?? '';
+        if (storagePath.isNotEmpty) _attachmentUrlCache.remove(storagePath);
+        if (bodyPath.isNotEmpty) _attachmentUrlCache.remove(bodyPath);
+        reactions.remove(id);
+        readReceipts.remove(id);
+      }
       if (!mounted) return;
       setState(() {
         if (updated['deleted_at'] != null) {
@@ -18452,6 +18464,11 @@ class _ChatPageState extends State<ChatPage> {
       // are globally unique, so membership in this page's loaded window is the
       // safe conversation-local test when conversation_id is absent.
       if (id.isEmpty || !messages.any((message) => '${message['id']}' == id)) return;
+      final attachment = attachments.remove(id);
+      final storagePath = attachment?['storage_path']?.toString() ?? '';
+      if (storagePath.isNotEmpty) _attachmentUrlCache.remove(storagePath);
+      reactions.remove(id);
+      readReceipts.remove(id);
       if (!mounted) return;
       setState(() {
         messages.removeWhere((message) => '${message['id']}' == id);
