@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:video_player/video_player.dart';
 import '../voice_message_player.dart';
 
 /// Telegram-style media tabs embedded directly under a user's profile bio.
@@ -295,6 +296,21 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  Future<void> showVideo(Map<String, dynamic> message) async {
+    final url = await signedUrl(message);
+    if (!mounted) return;
+    final uri = Uri.tryParse(url ?? '');
+    if (uri == null || !uri.hasScheme) {
+      snack('ویدیو در دسترس نیست.');
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black,
+      builder: (_) => _ProfileVideoViewer(url: uri),
+    );
+  }
+
   Future<void> openLink(Map<String, dynamic> message) async {
     final body = (message['body'] ?? '').toString().trim();
     final raw = links.firstMatch(body)?.group(0) ?? body;
@@ -344,17 +360,27 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         itemCount: data.length + (hasMore ? 1 : 0), itemBuilder: (ctx, i) {
           if (i == data.length) return IconButton(onPressed: loadingMore ? null : () => load(reset: false),
             icon: loadingMore ? const CircularProgressIndicator() : const Icon(Icons.more_horiz_rounded));
-          final m = data[i]; final type = (m['message_type'] ?? '').toString();
-          return FutureBuilder<String?>(future: signedUrl(m), builder: (ctx, snap) => Material(
-            color: s.surfaceContainerHighest, child: InkWell(
-              onTap: type == 'video' ? () => openFile(m) : () => showImage(m),
-              child: Stack(fit: StackFit.expand, children: [
-                if (snap.data != null) CachedNetworkImage(imageUrl: snap.data!, fit: BoxFit.cover,
-                  placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                  errorWidget: (_, __, ___) => const Icon(Icons.broken_image_outlined))
-                else const Icon(Icons.image_outlined),
-                if (type == 'video') const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 38)),
-              ]))));
+          final m = data[i];
+          final attachment = attachments[m['id'].toString()];
+          final mime = (attachment?['mime_type'] ?? '').toString().toLowerCase();
+          final type = (m['message_type'] ?? '').toString().toLowerCase();
+          final isVideo = type == 'video' || mime.startsWith('video/');
+          return FutureBuilder<String?>(future: signedUrl(m), builder: (ctx, snap) => ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Material(
+              color: s.surfaceContainerHighest,
+              child: InkWell(
+                onTap: isVideo ? () => showVideo(m) : () => showImage(m),
+                child: Stack(fit: StackFit.expand, children: [
+                  if (snap.data != null) CachedNetworkImage(imageUrl: snap.data!, fit: BoxFit.cover,
+                    placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                    errorWidget: (_, __, ___) => const Icon(Icons.broken_image_outlined))
+                  else const Icon(Icons.image_outlined),
+                  if (isVideo) const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 38)),
+                ]),
+              ),
+            ),
+          ));
         }));
     return RefreshIndicator(onRefresh: () => load(reset: true), child: ListView.separated(
       padding: const EdgeInsets.all(10), itemCount: data.length + (hasMore ? 1 : 0),
@@ -393,5 +419,101 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         tabs: const [Tab(text: 'رسانه'), Tab(text: 'فایل‌ها'), Tab(text: 'صداها'), Tab(text: 'لینک‌ها')])),
       SizedBox(height: 370, child: TabBarView(children: List.generate(4, (i) => tab(i, s)))),
     ]));
+  }
+}
+
+
+class _ProfileVideoViewer extends StatefulWidget {
+  final Uri url;
+  const _ProfileVideoViewer({required this.url});
+
+  @override
+  State<_ProfileVideoViewer> createState() => _ProfileVideoViewerState();
+}
+
+class _ProfileVideoViewerState extends State<_ProfileVideoViewer> {
+  late final VideoPlayerController _controller;
+  bool _ready = false;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = VideoPlayerController.networkUrl(widget.url);
+    _controller.initialize().then((_) {
+      if (!mounted) return;
+      setState(() => _ready = true);
+      _controller.play();
+    }).catchError((Object error) {
+      if (mounted) setState(() => _error = error);
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog.fullscreen(
+      backgroundColor: Colors.black,
+      child: SafeArea(
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Center(
+                child: _error != null
+                    ? const Icon(Icons.error_outline_rounded, color: Colors.white, size: 48)
+                    : !_ready
+                        ? const CircularProgressIndicator(color: Colors.white)
+                        : AspectRatio(
+                            aspectRatio: _controller.value.aspectRatio,
+                            child: VideoPlayer(_controller),
+                          ),
+              ),
+            ),
+            if (_ready)
+              Positioned(
+                left: 18,
+                right: 18,
+                bottom: 20,
+                child: Row(
+                  children: [
+                    IconButton(
+                      color: Colors.white,
+                      onPressed: () => setState(() {
+                        _controller.value.isPlaying ? _controller.pause() : _controller.play();
+                      }),
+                      icon: Icon(_controller.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                    ),
+                    Expanded(
+                      child: VideoProgressIndicator(
+                        _controller,
+                        allowScrubbing: true,
+                        colors: const VideoProgressColors(
+                          playedColor: Colors.white,
+                          bufferedColor: Colors.white38,
+                          backgroundColor: Colors.white24,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Positioned(
+              top: 4,
+              right: 8,
+              child: IconButton(
+                color: Colors.white,
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
