@@ -20499,6 +20499,63 @@ class _ChatVideoAttachmentState extends State<_ChatVideoAttachment> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _openFullscreen(VideoPlayerController controller) async {
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black,
+      builder: (dialogContext) => Dialog.fullscreen(
+        backgroundColor: Colors.black,
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: controller.value.aspectRatio,
+                    child: GestureDetector(
+                      onTap: () async {
+                        if (controller.value.isPlaying) {
+                          await controller.pause();
+                        } else {
+                          await controller.play();
+                        }
+                        if (mounted) setState(() {});
+                      },
+                      child: VideoPlayer(controller),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 4,
+                right: 8,
+                child: IconButton(
+                  color: Colors.white,
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ),
+              Positioned(
+                left: 18,
+                right: 18,
+                bottom: 14,
+                child: VideoProgressIndicator(
+                  controller,
+                  allowScrubbing: true,
+                  colors: const VideoProgressColors(
+                    playedColor: Colors.white,
+                    bufferedColor: Colors.white38,
+                    backgroundColor: Colors.white24,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
@@ -20541,7 +20598,7 @@ class _ChatVideoAttachmentState extends State<_ChatVideoAttachment> {
               alignment: Alignment.center,
               children: [
                 GestureDetector(
-                  onTap: () => _togglePlayback(controller),
+                  onTap: () => _openFullscreen(controller),
                   child: VideoPlayer(controller),
                 ),
                 if (!controller.value.isPlaying) ...[
