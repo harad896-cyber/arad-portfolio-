@@ -16313,22 +16313,20 @@ class _ChatPageState extends State<ChatPage> {
         row['__kind'] == 'message' && '${row['id']}' == messageId ? notice : row).toList();
     });
     try {
-      // Capture storage paths before the server-side RPC removes attachment
-      // metadata. The RPC validates sender/admin permissions and writes one
-      // shared tombstone visible to every member of this conversation.
-      // Attachment metadata is optional cleanup information. A metadata
-      // read/RLS/network failure must never prevent the authoritative delete RPC.
-      var storagePaths = <String>[];
-      try {
-        final attachmentRows = List<Map<String, dynamic>>.from(
-          await supabase.from('message_attachments').select('storage_path')
-            .eq('message_id', message['id']));
-        storagePaths = attachmentRows
-          .map((row) => row['storage_path']?.toString() ?? '')
-          .where((path) => path.isNotEmpty).toList();
-      } catch (attachmentLookupError) {
-        debugPrint('Attachment cleanup lookup skipped during message deletion: $attachmentLookupError');
-      }
+      // Read every attachment path before the RPC removes its metadata.
+      // Fail closed: deleting the database row while silently losing the
+      // Storage paths would leave orphaned voice/photo/file objects behind.
+      final attachmentRows = List<Map<String, dynamic>>.from(
+        await supabase.from('message_attachments')
+            .select('storage_path')
+            .eq('message_id', message['id'])
+            .timeout(const Duration(seconds: 8)),
+      );
+      final storagePaths = attachmentRows
+          .map((row) => row['storage_path']?.toString().trim() ?? '')
+          .where((path) => path.isNotEmpty)
+          .toSet()
+          .toList(growable: false);
       final result = await supabase.rpc('delete_message_for_everyone', params: {
         'p_message_id': message['id'],
       });
@@ -16350,6 +16348,10 @@ class _ChatPageState extends State<ChatPage> {
       reactions.remove(messageId);
       attachments.remove(messageId);
       readReceipts.remove(messageId);
+      // Signed URLs must not survive deletion: a later media row with the
+      // same path must obtain a fresh URL and deleted content must not render
+      // from an in-memory Future cache.
+      _attachmentUrlCache.removeWhere((path, _) => storagePaths.contains(path));
       await _saveCachedChat(messages);
       // The row remains as a synchronized tombstone for every member, not as
       // the original text/media. Realtime UPDATE refreshes other devices.
