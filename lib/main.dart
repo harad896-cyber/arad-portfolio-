@@ -16335,8 +16335,17 @@ class _ChatPageState extends State<ChatPage> {
       if (result != true) {
         throw StateError('سرور حذف پیام را تأیید نکرد.');
       }
+      var storageCleanupFailed = false;
       if (storagePaths.isNotEmpty) {
-        try { await supabase.storage.from('chat-media').remove(storagePaths); } catch (_) {}
+        try {
+          await supabase.storage.from('chat-media').remove(storagePaths);
+        } catch (cleanupError) {
+          // The database tombstone is authoritative and must stay committed.
+          // Surface storage cleanup failure instead of silently pretending the
+          // binary object was removed as well.
+          storageCleanupFailed = true;
+          debugPrint('Deleted message but Storage cleanup failed for $messageId: $cleanupError');
+        }
       }
       reactions.remove(messageId);
       attachments.remove(messageId);
@@ -16344,6 +16353,9 @@ class _ChatPageState extends State<ChatPage> {
       await _saveCachedChat(messages);
       // The row remains as a synchronized tombstone for every member, not as
       // the original text/media. Realtime UPDATE refreshes other devices.
+      if (storageCleanupFailed && mounted) {
+        showMsg(context, 'پیام برای همه حذف شد؛ اما پاک‌سازی فایل پیوست از فضای ذخیره‌سازی ناموفق بود.');
+      }
     } catch (e) {
       if (mounted) setState(() {
         timelineItems = previousTimeline;
