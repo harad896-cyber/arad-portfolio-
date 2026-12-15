@@ -203,8 +203,9 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
             .eq('user_id', uid).inFilter('message_id', candidateIds)
             .timeout(const Duration(seconds: 8));
         hidden.addAll((rows as List).map((r) => r['message_id'].toString()));
-        // Carry server tombstones into the in-memory guard as well, so an
+        // Carry server tombstones into the in-memory guard immediately, so an
         // overlapping page/realtime refresh cannot briefly re-render them.
+        _hiddenMessageIds.addAll(hidden);
       }
       page.removeWhere((r) => hidden.contains(r['id'].toString()) ||
           _hiddenMessageIds.contains(r['id'].toString()) ||
@@ -218,7 +219,6 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
           next[row['message_id'].toString()] = row;
         }
       }
-      _hiddenMessageIds.addAll(hidden);
       // Re-check both server and realtime tombstones immediately before
       // publishing the page. A failed deletion-marker read throws into the
       // load error state above; it is never treated as an empty deletion list.
