@@ -55,7 +55,8 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         callback: (payload) {
           final row = payload.newRecord.isNotEmpty ? payload.newRecord : payload.oldRecord;
           final id = row['id']?.toString();
-          final deleted = row['deleted_at'] != null ||
+          final isHardDelete = payload.eventType == PostgresChangeEvent.delete;
+          final deleted = isHardDelete || row['deleted_at'] != null ||
               (row['message_type'] ?? '').toString().toLowerCase() == 'system';
           if (deleted && id != null) {
             _hiddenMessageIds.add(id);
@@ -74,7 +75,16 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         callback: (payload) {
           final row = payload.oldRecord;
           final id = row['id']?.toString();
-          if (id == null || row['sender_id']?.toString() != widget.userId) return;
+          if (id == null) return;
+          // DELETE payloads are often reduced to the primary key by RLS.
+          // Only remove an item if it is already in this profile's loaded
+          // sender-filtered result set; that proves it belongs to this user
+          // without relying on sender_id being present in oldRecord.
+          final belongsToThisProfile = messages.any(
+            (message) => message['id']?.toString() == id,
+          );
+          if (!belongsToThisProfile) return;
+          _hiddenMessageIds.add(id);
           _removeMessageImmediately(id);
           _scheduleRefresh();
         },
