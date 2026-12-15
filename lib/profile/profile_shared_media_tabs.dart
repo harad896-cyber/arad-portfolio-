@@ -64,6 +64,21 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
           _scheduleRefresh();
         },
       )
+      // Postgres Realtime cannot apply a server-side filter to DELETE
+      // payloads consistently. Check the old row locally so hard-deleted
+      // messages disappear immediately while this profile remains open.
+      .onPostgresChanges(
+        event: PostgresChangeEvent.delete,
+        schema: 'public',
+        table: 'messages',
+        callback: (payload) {
+          final row = payload.oldRecord;
+          final id = row['id']?.toString();
+          if (id == null || row['sender_id']?.toString() != widget.userId) return;
+          _removeMessageImmediately(id);
+          _scheduleRefresh();
+        },
+      )
       .onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
