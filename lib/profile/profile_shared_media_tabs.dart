@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -22,11 +23,65 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
   bool loading = true, loadingMore = false, hasMore = true;
   int offset = 0;
   String? error;
+  RealtimeChannel? _realtimeChannel;
+  Timer? _refreshDebounce;
 
   @override
   bool get wantKeepAlive => true;
   @override
-  void initState() { super.initState(); load(reset: true); }
+  void initState() {
+    super.initState();
+    load(reset: true);
+    _bindRealtime();
+  }
+
+  void _bindRealtime() {
+    final uid = widget.client.auth.currentUser?.id;
+    if (uid == null || widget.userId.isEmpty || uid == widget.userId) return;
+    _realtimeChannel = widget.client.channel('profile-shared-media-${widget.userId}-$uid')
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'messages',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'sender_id', value: widget.userId),
+        callback: (_) => _scheduleRefresh(),
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'message_user_deletions',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
+        callback: (_) => _scheduleRefresh(),
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'message_attachments',
+        callback: (payload) {
+          final row = payload.newRecord.isNotEmpty ? payload.newRecord : payload.oldRecord;
+          final messageId = row['message_id']?.toString();
+          if (messageId != null && messages.any((m) => m['id'].toString() == messageId)) {
+            _scheduleRefresh();
+          }
+        },
+      )
+      .subscribe();
+  }
+
+  void _scheduleRefresh() {
+    _refreshDebounce?.cancel();
+    _refreshDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) load(reset: true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _refreshDebounce?.cancel();
+    final channel = _realtimeChannel;
+    if (channel != null) unawaited(widget.client.removeChannel(channel));
+    super.dispose();
+  }
 
   Future<void> load({required bool reset}) async {
     if (loadingMore || (!reset && !hasMore)) return;
@@ -56,16 +111,18 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
       final page = List<Map<String, dynamic>>.from(await query
           .order('created_at', ascending: false).order('id', ascending: false)
           .range(offset, offset + pageSize - 1).timeout(const Duration(seconds: 12)));
-      final ids = page.map((r) => r['id'].toString()).toList();
+      final candidateIds = page.map((r) => r['id'].toString()).toList();
       final hidden = <String>{};
-      if (ids.isNotEmpty) {
-        try {
-          final rows = await widget.client.from('message_user_deletions').select('message_id')
-              .eq('user_id', uid).inFilter('message_id', ids);
-          hidden.addAll((rows as List).map((r) => r['message_id'].toString()));
-        } catch (_) {}
+      if (candidateIds.isNotEmpty) {
+        // Fail closed: never show a message in profile media when its personal
+        // deletion marker cannot be checked (for example during an RLS/network error).
+        final rows = await widget.client.from('message_user_deletions').select('message_id')
+            .eq('user_id', uid).inFilter('message_id', candidateIds);
+        hidden.addAll((rows as List).map((r) => r['message_id'].toString()));
       }
-      page.removeWhere((r) => hidden.contains(r['id'].toString()));
+      page.removeWhere((r) => hidden.contains(r['id'].toString()) ||
+          r['deleted_at'] != null || '${r['message_type'] ?? ''}'.toLowerCase() == 'system');
+      final ids = page.map((r) => r['id'].toString()).toList();
       final next = <String, Map<String, dynamic>>{};
       if (ids.isNotEmpty) {
         final rows = await widget.client.from('message_attachments')
@@ -90,11 +147,12 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
     final attachment = attachments[m['id'].toString()];
     final mime = (attachment?['mime_type'] ?? '').toString().toLowerCase();
     final path = (attachment?['storage_path'] ?? '').toString().toLowerCase();
-    final isAudio = ['audio', 'voice', 'voice_message'].contains(type) || mime.startsWith('audio/') || RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(path);
-    final isMedia = ['image', 'video', 'gif'].contains(type) || mime.startsWith('image/') || mime.startsWith('video/');
+    final hasStoredAttachment = attachment != null && path.isNotEmpty;
+    final isAudio = hasStoredAttachment && (['audio', 'voice', 'voice_message'].contains(type) || mime.startsWith('audio/') || RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(path));
+    final isMedia = hasStoredAttachment && (['image', 'video', 'gif'].contains(type) || mime.startsWith('image/') || mime.startsWith('video/'));
     switch (tab) {
       case 0: return isMedia;
-      case 1: return !isMedia && !isAudio && (type == 'file' || (attachment != null && mime.isNotEmpty));
+      case 1: return hasStoredAttachment && !isMedia && !isAudio && (type == 'file' || mime.isNotEmpty);
       case 2: return isAudio;
       case 3: return type == 'text' && links.hasMatch((m['body'] ?? '').toString());
       default: return false;
