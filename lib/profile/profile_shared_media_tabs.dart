@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -91,7 +92,14 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
     });
     try {
       final uid = widget.client.auth.currentUser?.id;
-      if (uid == null || widget.userId.isEmpty) throw Exception('برای مشاهده رسانه‌ها وارد حساب شوید.');
+      if (uid == null || widget.userId.trim().isEmpty) throw Exception('برای مشاهده رسانه‌ها وارد حساب شوید.');
+      if (uid == widget.userId.trim()) {
+        if (mounted) setState(() {
+          messages.clear(); attachments.clear(); loading = false;
+          loadingMore = false; hasMore = false; offset = 0;
+        });
+        return;
+      }
       List<String>? sharedIds;
       if (uid != widget.userId) {
         final memberships = await Future.wait<dynamic>([
@@ -143,27 +151,63 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
   }
 
   List<Map<String, dynamic>> items(int tab) => messages.where((m) {
-    final type = (m['message_type'] ?? 'text').toString().toLowerCase();
+    final type = (m['message_type'] ?? m['kind'] ?? m['type'] ?? 'text').toString().toLowerCase();
     final attachment = attachments[m['id'].toString()];
     final mime = (attachment?['mime_type'] ?? '').toString().toLowerCase();
     final path = (attachment?['storage_path'] ?? '').toString().toLowerCase();
-    final hasStoredAttachment = attachment != null && path.isNotEmpty;
-    final isAudio = hasStoredAttachment && (['audio', 'voice', 'voice_message'].contains(type) || mime.startsWith('audio/') || RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(path));
-    final isMedia = hasStoredAttachment && (['image', 'video', 'gif'].contains(type) || mime.startsWith('image/') || mime.startsWith('video/'));
+    final body = (m['body'] ?? '').toString().trim();
+    final bodyUri = Uri.tryParse(body);
+    final bodyPath = (bodyUri?.path ?? body).toLowerCase();
+    final isAudio = type.contains('voice') || type.contains('audio') || mime.startsWith('audio/') ||
+        RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(path) ||
+        RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(bodyPath);
+    final isVideo = type == 'video' || mime.startsWith('video/') ||
+        RegExp(r'\.(mp4|mov|webm|mkv)(\?|$)').hasMatch(path) ||
+        RegExp(r'\.(mp4|mov|webm|mkv)(\?|$)').hasMatch(bodyPath);
+    final isImage = type == 'image' || type == 'gif' || mime.startsWith('image/') ||
+        RegExp(r'\.(jpe?g|png|webp|gif)(\?|$)').hasMatch(path) ||
+        RegExp(r'\.(jpe?g|png|webp|gif)(\?|$)').hasMatch(bodyPath);
+    final isMedia = isImage || isVideo;
+    final hasAttachment = (attachment != null && path.isNotEmpty) ||
+        (bodyUri != null && (bodyUri.scheme == 'https' || bodyUri.scheme == 'http') &&
+         (bodyUri.host.endsWith('supabase.co') || bodyUri.path.contains('/storage/v1/object/')));
     switch (tab) {
       case 0: return isMedia;
-      case 1: return hasStoredAttachment && !isMedia && !isAudio && (type == 'file' || mime.isNotEmpty);
+      case 1: return hasAttachment && !isMedia && !isAudio;
       case 2: return isAudio;
-      case 3: return type == 'text' && links.hasMatch((m['body'] ?? '').toString());
+      case 3:
+        return !hasAttachment && !isAudio && !isMedia && links.hasMatch(body) &&
+            !(bodyUri?.host.endsWith('supabase.co') ?? false);
       default: return false;
     }
   }).toList();
 
   Future<String?> signedUrl(Map<String, dynamic> message) async {
-    final path = attachments[message['id'].toString()]?['storage_path']?.toString() ?? '';
+    final storedPath = attachments[message['id'].toString()]?['storage_path']?.toString() ?? '';
+    final body = (message['body'] ?? '').toString().trim();
+    final uri = Uri.tryParse(body);
+    final path = storedPath.isNotEmpty ? storedPath :
+        (uri != null && (uri.scheme == 'https' || uri.scheme == 'http') ? body : '');
     if (path.isEmpty) return null;
+    final direct = Uri.tryParse(path);
+    if (direct != null && (direct.scheme == 'https' || direct.scheme == 'http')) return path;
     try { return await widget.client.storage.from('chat-media').createSignedUrl(path, 3600); }
     catch (_) { return null; }
+  }
+
+  Future<Uint8List> audioBytes(Map<String, dynamic> message) async {
+    final storedPath = attachments[message['id'].toString()]?['storage_path']?.toString() ?? '';
+    final body = (message['body'] ?? '').toString().trim();
+    final uri = Uri.tryParse(body);
+    final path = storedPath.isNotEmpty ? storedPath :
+        (uri != null && (uri.scheme == 'https' || uri.scheme == 'http') ? body : '');
+    if (path.isEmpty) throw Exception('مسیر فایل صوتی موجود نیست');
+    final direct = Uri.tryParse(path);
+    final bytes = direct != null && (direct.scheme == 'https' || direct.scheme == 'http')
+        ? (await NetworkAssetBundle(direct).load('')).buffer.asUint8List()
+        : await widget.client.storage.from('chat-media').download(path);
+    if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
+    return bytes;
   }
 
   Future<void> showImage(Map<String, dynamic> message) async {
@@ -194,6 +238,9 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
     final body = (message['body'] ?? '').toString().trim();
     final raw = links.firstMatch(body)?.group(0) ?? body;
     final uri = Uri.tryParse(raw.startsWith('http') ? raw : 'https://' + raw);
+    if (uri != null && (uri.host.endsWith('supabase.co') || uri.path.contains('/storage/v1/object/'))) {
+      snack('پیوند فایل در بخش رسانه نمایش داده می‌شود.'); return;
+    }
     if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } else { snack('لینک معتبر پیدا نشد.'); }
@@ -261,11 +308,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
             child: Align(alignment: AlignmentDirectional.centerStart, child: VoiceMessagePlayer(
               initialDurationMs: (a?['duration_ms'] as num?)?.toInt() ?? 0,
               mimeType: (a?['mime_type'] ?? 'audio/mp4').toString(),
-              loadAudio: () async {
-                final bytes = await widget.client.storage.from('chat-media').download(path);
-                if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
-                return bytes;
-              }))),
+              loadAudio: () => audioBytes(m)))),
         ]));
       }));
   }
