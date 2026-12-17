@@ -295,13 +295,13 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                 ),
               ),
               SizedBox(height: 14),
-              Text(displayName, textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+              SelectableText(displayName, textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
               if (verified) ...[SizedBox(height: 5), AnimatedVerifiedBadge(size: 19)],
               if (username.isNotEmpty) Padding(
                 padding: const EdgeInsets.only(top: 5),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('@$username', textDirection: TextDirection.ltr,
+                  SelectableText('@$username', textDirection: TextDirection.ltr,
                     style: TextStyle(color: s.primary, fontSize: 14, fontWeight: FontWeight.w800)),
                   const SizedBox(width: 7),
                   IconButton(
@@ -322,29 +322,11 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                 child: bio.trim().isEmpty
                     ? Text('بیوی خود را وارد نکرده است', textAlign: TextAlign.center,
                         style: TextStyle(color: s.onSurfaceVariant, fontSize: 13))
-                    : buildGapresanRichLinks(
-                  context, bio,
-                  onUsername: (value) async {
-                    final userRow = await supabase.from('profiles')
-                      .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
-                      .eq('username', value.toLowerCase()).maybeSingle();
-                    if (userRow != null && context.mounted) {
-                      await Navigator.push(context, MaterialPageRoute(
-                        builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(userRow))));
-                      return;
-                    }
-                    final groupRow = await supabase.from('conversations')
-                      .select('id,type,title,username').eq('username', value.toLowerCase()).maybeSingle();
-                    if (groupRow != null && context.mounted && groupRow['type'] != 'direct') {
-                      await openAradLink(context, Uri(scheme: 'arad', host: 'group',
-                        pathSegments: [value.toLowerCase()]));
-                    } else if (context.mounted) {
-                      showMsg(context, 'این آیدی پیدا نشد.');
-                    }
-                  },
-                  textColor: s.onSurfaceVariant,
-                  style: const TextStyle(fontSize: 13, height: 1.45),
-                ),
+                    : SelectableText(
+                        bio,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: s.onSurfaceVariant, fontSize: 13, height: 1.45),
+                      ),
               ),
               SizedBox(height: 4),
               Text(isSelf ? 'پروفایل شما' : (isContact ? 'در فهرست مخاطبین شما' : 'پروفایل کاربر'), style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
