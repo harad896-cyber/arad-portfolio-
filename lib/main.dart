@@ -6959,6 +6959,34 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   DateTime? _lastBackPressedAt;
   bool _chatTopGlowVisible = true;
   bool _homeChromeVisible = true;
+  final Set<String> _selectedConversationIds = <String>{};
+  bool get _isSelectingConversations => _selectedConversationIds.isNotEmpty;
+
+  void _toggleConversationSelection(String id) {
+    if (id.isEmpty) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (!_selectedConversationIds.add(id)) _selectedConversationIds.remove(id);
+    });
+  }
+
+  void _clearConversationSelection() {
+    if (_selectedConversationIds.isEmpty) return;
+    setState(_selectedConversationIds.clear);
+  }
+
+  Future<void> _applyBulkConversationAction(String action) async {
+    final selected = chats.where((c) => _selectedConversationIds.contains(c['id']?.toString())).toList();
+    if (selected.isEmpty) return;
+    for (final chat in selected) {
+      if (!mounted) break;
+      if (action == 'archive') await _toggleArchive(chat);
+      if (action == 'mute') await _toggleMute(chat);
+      if (action == 'pin') await _togglePin(chat);
+      if (action == 'read') await _toggleManualUnread(chat);
+    }
+    if (mounted) _clearConversationSelection();
+  }
 
   List<Map<String, dynamic>> get visibleChats {
     final type = selectedFilter >= 1 && selectedFilter <= 3
@@ -8526,6 +8554,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     return Column(children: [
+      if (_isSelectingConversations)
+        Material(
+          color: scheme.primaryContainer.withValues(alpha: .82),
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 6, 4),
+            child: Row(children: [
+              Expanded(child: Text('${_selectedConversationIds.length} گفتگو انتخاب شد', style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onPrimaryContainer))),
+              IconButton(tooltip: 'آرشیو', onPressed: () => _applyBulkConversationAction('archive'), icon: const Icon(Icons.archive_outlined)),
+              IconButton(tooltip: 'بی‌صدا', onPressed: () => _applyBulkConversationAction('mute'), icon: const Icon(Icons.notifications_off_outlined)),
+              IconButton(tooltip: 'سنجاق', onPressed: () => _applyBulkConversationAction('pin'), icon: const Icon(Icons.push_pin_outlined)),
+              IconButton(tooltip: 'خوانده‌شده', onPressed: () => _applyBulkConversationAction('read'), icon: const Icon(Icons.mark_email_read_outlined)),
+              IconButton(tooltip: 'لغو انتخاب', onPressed: _clearConversationSelection, icon: const Icon(Icons.close_rounded)),
+            ]),
+          ),
+        ),
       AnimatedSize(
         duration: const Duration(milliseconds: 230),
         curve: Curves.easeInOutCubic,
@@ -8780,13 +8824,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
                           onTap: () {
+                            if (_isSelectingConversations) {
+                              _toggleConversationSelection(id);
+                              return;
+                            }
                             HapticFeedback.selectionClick();
                             _markHomeConversationReadLocally(id);
                             Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(id: id, title: title)));
                           },
+                          onLongPress: () => _toggleConversationSelection(id),
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
                             child: Row(children: [
+                              if (_isSelectingConversations)
+                                Padding(
+                                  padding: const EdgeInsetsDirectional.only(end: 8),
+                                  child: Icon(
+                                    _selectedConversationIds.contains(id) ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                                    color: _selectedConversationIds.contains(id) ? scheme.primary : scheme.onSurfaceVariant,
+                                    size: 23,
+                                  ),
+                                ),
                               Stack(clipBehavior: Clip.none, children: [
                                 Container(
                                   padding: const EdgeInsets.all(2),
@@ -8843,7 +8901,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   ProfileBioLine(value: (peer?['bio'] ?? '').toString()),
                               ])),
                               SizedBox(width: 4),
-                              PopupMenuButton<String>(
+                              if (!_isSelectingConversations) PopupMenuButton<String>(
                                 tooltip: 'گزینه‌های گفتگو',
                                 icon: Icon(Icons.more_horiz_rounded, size: 21),
                                 onSelected: (action) {
