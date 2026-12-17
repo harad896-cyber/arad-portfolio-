@@ -10381,7 +10381,10 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
               .toSet();
           messages.removeWhere((message) => hiddenIds.contains('${message['id']}'));
         } catch (error) {
+          // Never render potentially deleted media if the per-user deletion
+          // markers cannot be verified; let the outer handler clear the view.
           debugPrint('Shared-media deletion filter unavailable: $error');
+          rethrow;
         }
       }
 
@@ -16349,7 +16352,7 @@ class _ChatPageState extends State<ChatPage> {
       _attachmentUrlCache.removeWhere((path, _) => storagePaths.contains(path));
       await _saveCachedChat(messages);
       if (storageCleanupFailed && mounted) {
-        showMsg(context, 'پیام برای همه حذف شد؛ پاک‌سازی فایل در صف تلاش مجدد باقی ماند.');
+        showMsg(context, 'پیام برای همه حذف شد؛ مسیر فایل برای تلاش مجدد حفظ شد.');
       }
     } catch (e) {
       if (mounted) setState(() {
