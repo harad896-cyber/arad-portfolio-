@@ -18411,15 +18411,22 @@ class _ChatPageState extends State<ChatPage> {
       if (id.isEmpty || updated['conversation_id']?.toString() != widget.id) return;
       if (!messages.any((message) => '${message['id']}' == id)) return;
 
-      if (updated['deleted_at'] != null) {
-        // A remote delete must evict every local representation of the media,
-        // not only the timeline row. Otherwise stale attachment metadata and
-        // signed URLs can keep deleted content alive in memory after Realtime.
+      final previousMessage = messages.firstWhere(
+        (message) => '${message['id']}' == id,
+        orElse: () => const <String, dynamic>{},
+      );
+      final isDeletedTombstone = updated['deleted_at'] != null ||
+          ('${updated['message_type'] ?? ''}'.toLowerCase() == 'system' &&
+              updated['body']?.toString() == 'این پیام حذف شد');
+      if (isDeletedTombstone) {
+        // A delete-for-everyone is represented as a system tombstone (the
+        // deleted_at column intentionally stays null). Evict the old media
+        // path, attachment metadata, reactions, receipts and signed URL cache.
         final attachment = attachments.remove(id);
         final storagePath = attachment?['storage_path']?.toString() ?? '';
-        final bodyPath = updated['body']?.toString() ?? '';
+        final previousBodyPath = previousMessage['body']?.toString() ?? '';
         if (storagePath.isNotEmpty) _attachmentUrlCache.remove(storagePath);
-        if (bodyPath.isNotEmpty) _attachmentUrlCache.remove(bodyPath);
+        if (previousBodyPath.isNotEmpty) _attachmentUrlCache.remove(previousBodyPath);
         reactions.remove(id);
         readReceipts.remove(id);
       }
