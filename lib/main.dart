@@ -10405,7 +10405,12 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => loading = false);
+        // Fail closed when per-user deletion markers cannot be verified.
+        setState(() {
+          rows = [];
+          attachments = {};
+          loading = false;
+        });
         showMsg(context, 'رسانه‌ها بارگذاری نشد: ${_friendlyError(error.toString())}');
       }
     }
@@ -16270,7 +16275,7 @@ class _ChatPageState extends State<ChatPage> {
       await supabase.from('message_user_deletions').upsert({
         'message_id': message['id'],
         'user_id': supabase.auth.currentUser!.id,
-      });
+      }, onConflict: 'message_id,user_id', ignoreDuplicates: true);
       await _saveCachedChat(messages);
       // The current screen is already updated optimistically; a full history
       // reload here only adds latency and another round-trip.
@@ -16317,50 +16322,34 @@ class _ChatPageState extends State<ChatPage> {
         row['__kind'] == 'message' && '${row['id']}' == messageId ? notice : row).toList();
     });
     try {
-      // Read every attachment path before the RPC removes its metadata.
-      // Fail closed: deleting the database row while silently losing the
-      // Storage paths would leave orphaned voice/photo/file objects behind.
-      final attachmentRows = List<Map<String, dynamic>>.from(
-        await supabase.from('message_attachments')
-            .select('storage_path')
-            .eq('message_id', message['id'])
-            .timeout(const Duration(seconds: 8)),
-      );
-      final storagePaths = attachmentRows
-          .map((row) => row['storage_path']?.toString().trim() ?? '')
-          .where((path) => path.isNotEmpty)
-          .toSet()
-          .toList(growable: false);
-      final result = await supabase.rpc('delete_message_for_everyone', params: {
-        'p_message_id': message['id'],
-      });
-      if (result != true) {
+      final storagePaths = <String>{
+        '${attachments[messageId]?['storage_path'] ?? ''}'.trim(),
+        '${message['body'] ?? ''}'.trim(),
+      }..removeWhere((path) => path.isEmpty);
+
+      // Privileged cleanup is isolated in the Edge Function. It performs the
+      // same authorization-checked RPC and retains attachment metadata until
+      // Storage deletion succeeds, so a failed cleanup can be retried.
+      final result = await supabase.functions.invoke(
+        'delete-message-for-everyone',
+        body: {'message_id': messageId},
+      ).timeout(const Duration(seconds: 25));
+      final responseData = result.data;
+      if (result.status < 200 ||
+          result.status >= 300 ||
+          responseData is! Map ||
+          responseData['deleted'] != true) {
         throw StateError('سرور حذف پیام را تأیید نکرد.');
       }
-      var storageCleanupFailed = false;
-      if (storagePaths.isNotEmpty) {
-        try {
-          await supabase.storage.from('chat-media').remove(storagePaths);
-        } catch (cleanupError) {
-          // The database tombstone is authoritative and must stay committed.
-          // Surface storage cleanup failure instead of silently pretending the
-          // binary object was removed as well.
-          storageCleanupFailed = true;
-          debugPrint('Deleted message but Storage cleanup failed for $messageId: $cleanupError');
-        }
-      }
+      final storageCleanupFailed = responseData['storage_cleanup_failed'] == true;
+
       reactions.remove(messageId);
       attachments.remove(messageId);
       readReceipts.remove(messageId);
-      // Signed URLs must not survive deletion: a later media row with the
-      // same path must obtain a fresh URL and deleted content must not render
-      // from an in-memory Future cache.
       _attachmentUrlCache.removeWhere((path, _) => storagePaths.contains(path));
       await _saveCachedChat(messages);
-      // The row remains as a synchronized tombstone for every member, not as
-      // the original text/media. Realtime UPDATE refreshes other devices.
       if (storageCleanupFailed && mounted) {
-        showMsg(context, 'پیام برای همه حذف شد؛ اما پاک‌سازی فایل پیوست از فضای ذخیره‌سازی ناموفق بود.');
+        showMsg(context, 'پیام برای همه حذف شد؛ پاک‌سازی فایل در صف تلاش مجدد باقی ماند.');
       }
     } catch (e) {
       if (mounted) setState(() {
