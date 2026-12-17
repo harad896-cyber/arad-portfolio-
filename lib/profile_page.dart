@@ -1001,7 +1001,7 @@ class _ProfilePageState extends State<ProfilePage> {
             ),
             const SizedBox(height: 12),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Flexible(child: Text(display, textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900))),
+              Flexible(child: SelectableText(display, textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900))),
               if ('${profile['name_emoji'] ?? ''}'.trim().isNotEmpty) ...[
                 const SizedBox(width: 5),
                 Text('${profile['name_emoji']}', style: const TextStyle(fontSize: 17)),
@@ -1023,7 +1023,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(color: s.surfaceContainerHighest.withValues(alpha: .65), borderRadius: BorderRadius.circular(30)),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('@$un', textDirection: TextDirection.ltr, style: TextStyle(color: s.primary, fontWeight: FontWeight.w800, letterSpacing: .2)),
+                  SelectableText('@$un', textDirection: TextDirection.ltr, style: TextStyle(color: s.primary, fontWeight: FontWeight.w800, letterSpacing: .2)),
                   const SizedBox(width: 7),
                   InkWell(
                     borderRadius: BorderRadius.circular(20),
@@ -1062,28 +1062,10 @@ class _ProfilePageState extends State<ProfilePage> {
                   ? Text('چند کلمه درباره خودت بنویس تا دیگران بهتر بشناسنت.',
                       textAlign: TextAlign.start,
                       style: TextStyle(color: s.onSurfaceVariant, height: 1.65, fontSize: 14))
-                  : buildGapresanRichLinks(
-                      context, b,
-                      onUsername: (value) async {
-                        final userRow = await supabase.from('profiles')
-                          .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
-                          .eq('username', value.toLowerCase()).maybeSingle();
-                        if (userRow != null && context.mounted) {
-                          await Navigator.push(context, MaterialPageRoute(
-                            builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(userRow))));
-                          return;
-                        }
-                        final groupRow = await supabase.from('conversations')
-                          .select('id,type,title,username').eq('username', value.toLowerCase()).maybeSingle();
-                        if (groupRow != null && context.mounted && groupRow['type'] != 'direct') {
-                          await openAradLink(context, Uri(scheme: 'arad', host: 'group',
-                            pathSegments: [value.toLowerCase()]));
-                          return;
-                        }
-                        if (context.mounted) showMsg(context, 'این آیدی کاربر، گروه یا کانال پیدا نشد.');
-                      },
-                      textColor: s.onSurface,
-                      style: const TextStyle(height: 1.65, fontSize: 14),
+                  : SelectableText(
+                      b,
+                      textAlign: TextAlign.start,
+                      style: TextStyle(color: s.onSurface, height: 1.65, fontSize: 14),
                     ),
                 if (b.isEmpty) ...[
                   const SizedBox(height: 10),
