@@ -10495,10 +10495,10 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
       final emptyText = tabIndex == 0
           ? 'هنوز رسانه‌ای در این گفتگو ارسال نشده است.'
           : tabIndex == 1
-              ? 'هنوز پیام صوتی در این گفتگو وجود ندارد.'
+              ? 'هنوز فایلی در این گفتگو ارسال نشده است.'
               : tabIndex == 2
-                  ? 'هنوز لینکی در این گفتگو به اشتراک گذاشته نشده است.'
-                  : 'هنوز فایلی در این گفتگو ارسال نشده است.';
+                  ? 'هنوز پیام صوتی در این گفتگو وجود ندارد.'
+                  : 'هنوز لینکی در این گفتگو به اشتراک گذاشته نشده است.';
       return RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -10507,11 +10507,11 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
             SizedBox(
               height: 300,
               child: AppEmptyState(
-                icon: tabIndex == 1
+                icon: tabIndex == 2
                     ? Icons.graphic_eq_rounded
-                    : tabIndex == 2
+                    : tabIndex == 3
                         ? Icons.link_rounded
-                        : tabIndex == 3
+                        : tabIndex == 1
                             ? Icons.insert_drive_file_outlined
                             : Icons.perm_media_outlined,
                 title: 'چیزی پیدا نشد',
@@ -10538,7 +10538,7 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
           final mimeType = (attachment?['mime_type'] ?? '').toString();
           final storagePath = (attachment?['storage_path'] ?? '').toString();
           final isAudio = type == 'audio' || type == 'voice' || mimeType.startsWith('audio/');
-          final icon = tabIndex == 2
+          final icon = tabIndex == 3
               ? Icons.link_rounded
               : type == 'image'
                   ? Icons.image_rounded
@@ -11553,7 +11553,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             .eq('conversation_id', widget.conversationId)
             .isFilter('deleted_at', null)
             .neq('message_type', 'system')
-$3
+            .order('created_at', ascending: false)
             .limit(120));
         final currentUid = supabase.auth.currentUser?.id;
         if (currentUid != null && shared.isNotEmpty) {
