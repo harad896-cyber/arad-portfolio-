@@ -10363,6 +10363,7 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
             .select('id,body,message_type,created_at,sender_id')
             .eq('conversation_id', id)
             .isFilter('deleted_at', null)
+            .neq('message_type', 'system')
             .order('created_at', ascending: false)
             .limit(200),
       );
@@ -10426,11 +10427,11 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
       case 0:
         return type == 'image' || type == 'video' || type == 'gif';
       case 1:
-        return type == 'audio' || type == 'voice';
-      case 2:
-        return RegExp(r'https?://|t\.me/|@[A-Za-z0-9_]{5,}').hasMatch(body);
-      case 3:
         return type == 'file';
+      case 2:
+        return type == 'audio' || type == 'voice';
+      case 3:
+        return RegExp(r'https?://|t\.me/|@[A-Za-z0-9_]{5,}').hasMatch(body);
       default:
         return false;
     }
@@ -10448,7 +10449,7 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
   }
 
   Future<void> _openItem(Map<String, dynamic> message, int tabIndex) async {
-    if (tabIndex == 2) {
+    if (tabIndex == 3) {
       final text = (message['body'] ?? '').toString().trim();
       final match = RegExp(r'https?://[^\s]+|t\.me/[^\s]+').firstMatch(text);
       final rawUrl = match?.group(0) ?? text;
@@ -10603,9 +10604,9 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
             isScrollable: true,
             tabs: const [
               Tab(text: 'رسانه'),
+              Tab(text: 'فایل‌ها'),
               Tab(text: 'صداها'),
               Tab(text: 'لینک‌ها'),
-              Tab(text: 'فایل‌ها'),
             ],
           ),
         ),
@@ -11551,7 +11552,8 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             .select('id,body,message_type,created_at')
             .eq('conversation_id', widget.conversationId)
             .isFilter('deleted_at', null)
-            .order('created_at', ascending: false)
+            .neq('message_type', 'system')
+$3
             .limit(120));
         final currentUid = supabase.auth.currentUser?.id;
         if (currentUid != null && shared.isNotEmpty) {
