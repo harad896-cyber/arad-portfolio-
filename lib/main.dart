@@ -12653,7 +12653,9 @@ class _ChatPageState extends State<ChatPage> {
   bool _hasLocalChatAlias = false;
   String _groupAvatarUrl = '';
   String _directPeerId = '';
-  List<Map<String, dynamic>> _mentionSuggestions = [];
+  // Mention suggestions update independently from the message timeline.
+  final ValueNotifier<List<Map<String, dynamic>>> _mentionSuggestions =
+      ValueNotifier<List<Map<String, dynamic>>>(<Map<String, dynamic>>[]);
   int _mentionStart = -1;
   int _groupMemberCount = 0;
   int _groupOnlineCount = 0;
@@ -13619,14 +13621,15 @@ class _ChatPageState extends State<ChatPage> {
 
   void _updateMentionSuggestions(String value) {
     if (_chatType != 'group') {
-      if (_mentionSuggestions.isNotEmpty) setState(() => _mentionSuggestions = []);
+      if (_mentionSuggestions.value.isNotEmpty) _mentionSuggestions.value = <Map<String, dynamic>>[];
       return;
     }
     final cursor = text.selection.baseOffset.clamp(0, value.length).toInt();
     final before = value.substring(0, cursor);
     final at = before.lastIndexOf('@');
     if (at < 0 || (before.substring(at).contains(' ') || before.substring(at).contains('\n'))) {
-      if (_mentionSuggestions.isNotEmpty) setState(() { _mentionSuggestions = []; _mentionStart = -1; });
+      if (_mentionSuggestions.value.isNotEmpty) _mentionSuggestions.value = <Map<String, dynamic>>[];
+      _mentionStart = -1;
       return;
     }
     final query = before.substring(at + 1).toLowerCase();
@@ -13635,8 +13638,11 @@ class _ChatPageState extends State<ChatPage> {
       final display = '${p['display_name'] ?? ''}'.toLowerCase();
       return username.isNotEmpty && (query.isEmpty || username.contains(query) || display.contains(query));
     }).take(8).map((p) => Map<String, dynamic>.from(p)).toList();
-    if (_mentionStart != at || matches.length != _mentionSuggestions.length || matches.any((p) => !_mentionSuggestions.any((old) => old['id'] == p['id']))) {
-      setState(() { _mentionStart = at; _mentionSuggestions = matches; });
+    final currentSuggestions = _mentionSuggestions.value;
+    if (_mentionStart != at || matches.length != currentSuggestions.length ||
+        matches.any((p) => !currentSuggestions.any((old) => old['id'] == p['id']))) {
+      _mentionStart = at;
+      _mentionSuggestions.value = matches;
     }
   }
 
@@ -13648,7 +13654,8 @@ class _ChatPageState extends State<ChatPage> {
     if (start < 0) return;
     final next = '${text.text.substring(0, start)}@$username ${text.text.substring(cursor)}';
     text.value = TextEditingValue(text: next, selection: TextSelection.collapsed(offset: start + username.length + 2));
-    setState(() { _mentionSuggestions = []; _mentionStart = -1; });
+    _mentionStart = -1;
+    _mentionSuggestions.value = <Map<String, dynamic>>[];
     _restoreComposerFocus();
   }
 
@@ -17609,31 +17616,37 @@ class _ChatPageState extends State<ChatPage> {
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const SizedBox(
-              width: 220,
-              height: 160,
+              width: 270,
+              height: 210,
               child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
             );
           }
           final url = snapshot.data;
           if (url == null || url.isEmpty) {
             return const SizedBox(
-              width: 220,
-              height: 130,
+              width: 270,
+              height: 210,
               child: Center(child: Icon(Icons.broken_image_rounded, size: 42)),
             );
           }
-          return Image.network(
-            url,
+          return CachedNetworkImage(
+            imageUrl: url,
             width: 270,
             height: 210,
-            cacheWidth: 540,
-            cacheHeight: 420,
-            filterQuality: FilterQuality.medium,
+            memCacheWidth: 540,
+            memCacheHeight: 420,
+            maxWidthDiskCache: 810,
+            maxHeightDiskCache: 630,
+            fadeInDuration: Duration.zero,
             fit: BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: (_, __, ___) => const SizedBox(
-              width: 220,
-              height: 130,
+            placeholder: (_, __) => const SizedBox(
+              width: 270,
+              height: 210,
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
+            errorWidget: (_, __, ___) => const SizedBox(
+              width: 270,
+              height: 210,
               child: Center(child: Icon(Icons.broken_image_rounded, size: 42)),
             ),
           );
@@ -19216,6 +19229,7 @@ class _ChatPageState extends State<ChatPage> {
     _draftSaveTimer?.cancel();
     text.removeListener(_scheduleComposerDraftSave);
     text.dispose();
+    _mentionSuggestions.dispose();
     super.dispose();
   }
 
@@ -20097,34 +20111,38 @@ class _ChatPageState extends State<ChatPage> {
                         ),
               ),
             ),
-            if (_mentionSuggestions.isNotEmpty)
-              Container(
-                constraints: BoxConstraints(maxHeight: 220),
-                margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                decoration: BoxDecoration(
-                  color: scheme.surface.withValues(alpha: .97),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: scheme.outline.withValues(alpha: .15)),
-                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .08), blurRadius: 14, offset: Offset(0, -3))],
-                ),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  itemCount: _mentionSuggestions.length,
-                  separatorBuilder: (_, __) => Divider(height: 1, color: scheme.outline.withValues(alpha: .08)),
-                  itemBuilder: (context, index) {
-                    final profile = _mentionSuggestions[index];
-                    
-                    return ListTile(
-                      dense: true,
-                      leading: avatar(profile, size: 34),
-                      title: Text('${profile['display_name'] ?? profile['username'] ?? 'کاربر'}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text('@${profile['username']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                      onTap: () => _insertMention(profile),
-                    );
-                  },
-                ),
-              ),
+            ValueListenableBuilder<List<Map<String, dynamic>>>(
+              valueListenable: _mentionSuggestions,
+              builder: (context, suggestions, _) {
+                if (suggestions.isEmpty) return const SizedBox.shrink();
+                return Container(
+                  constraints: const BoxConstraints(maxHeight: 220),
+                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                  decoration: BoxDecoration(
+                    color: scheme.surface.withValues(alpha: .97),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: scheme.outline.withValues(alpha: .15)),
+                    boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .08), blurRadius: 14, offset: const Offset(0, -3))],
+                  ),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    itemCount: suggestions.length,
+                    separatorBuilder: (_, __) => Divider(height: 1, color: scheme.outline.withValues(alpha: .08)),
+                    itemBuilder: (context, index) {
+                      final profile = suggestions[index];
+                      return ListTile(
+                        dense: true,
+                        leading: avatar(profile, size: 34),
+                        title: Text('${profile['display_name'] ?? profile['username'] ?? 'کاربر'}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text('@${profile['username']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                        onTap: () => _insertMention(profile),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
             AnimatedSize(
               duration: const Duration(milliseconds: 300),
               curve: Curves.easeOutCubic,
