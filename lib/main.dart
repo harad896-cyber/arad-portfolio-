@@ -6960,7 +6960,34 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _chatTopGlowVisible = true;
   bool _homeChromeVisible = true;
   final Set<String> _selectedConversationIds = <String>{};
+  final Set<String> _selectedContactIds = <String>{};
   bool get _isSelectingConversations => _selectedConversationIds.isNotEmpty;
+  bool get _isSelectingContacts => _selectedContactIds.isNotEmpty;
+
+  void _toggleContactSelection(String id) {
+    if (id.isEmpty) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (!_selectedContactIds.add(id)) _selectedContactIds.remove(id);
+    });
+  }
+
+  Future<void> _deleteSelectedContacts() async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || _selectedContactIds.isEmpty) return;
+    final ids = _selectedContactIds.toList(growable: false);
+    try {
+      await supabase.from('contacts').delete().eq('user_id', uid).inFilter('contact_id', ids);
+      if (!mounted) return;
+      setState(() {
+        _selectedContactIds.clear();
+        _contactsFuture = null;
+      });
+      showMsg(context, '${ids.length} مخاطب از فهرست حذف شد.');
+    } catch (error) {
+      if (mounted) showMsg(context, 'حذف مخاطبین ناموفق بود: ${_friendlyError(error.toString())}');
+    }
+  }
 
   void _toggleConversationSelection(String id) {
     if (id.isEmpty) return;
@@ -9008,7 +9035,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 14, 6),
         child: Row(children: [
-          Expanded(child: Text(trUi('مخاطبین'), style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800))),
+          Expanded(child: Text(_isSelectingContacts ? '${_selectedContactIds.length} مخاطب انتخاب شد' : trUi('مخاطبین'), style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800))),
+          if (_isSelectingContacts) ...[
+            IconButton(tooltip: 'حذف مخاطبین انتخاب‌شده', onPressed: _deleteSelectedContacts, icon: Icon(Icons.delete_outline_rounded, color: scheme.error)),
+            IconButton(tooltip: 'لغو انتخاب', onPressed: () => setState(_selectedContactIds.clear), icon: const Icon(Icons.close_rounded)),
+          ],
         ]),
       ),
       Padding(
@@ -9095,14 +9126,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ),
                 child: ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-                  leading: GestureDetector(
-                    onTap: () => _openAvatarPreview(context, p),
-                    child: avatar(p),
-                  ),
+                  leading: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (_isSelectingContacts)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: Icon(_selectedContactIds.contains(p['id']?.toString()) ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                          color: _selectedContactIds.contains(p['id']?.toString()) ? scheme.primary : scheme.onSurfaceVariant, size: 22),
+                      ),
+                    GestureDetector(
+                      onTap: _isSelectingContacts ? null : () => _openAvatarPreview(context, p),
+                      child: avatar(p),
+                    ),
+                  ]),
                   title: Text(title, style: TextStyle(fontWeight: FontWeight.w800)),
                   subtitle: Text((p['username'] == null || p['username'].toString().isEmpty) ? '' : '@' + p['username'].toString()),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicUserProfilePage(profile: p))),
-                  trailing: IconButton.filledTonal(
+                  onTap: () {
+                    final id = p['id']?.toString() ?? '';
+                    if (_isSelectingContacts) { _toggleContactSelection(id); return; }
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => PublicUserProfilePage(profile: p)));
+                  },
+                  onLongPress: () => _toggleContactSelection(p['id']?.toString() ?? ''),
+                  trailing: _isSelectingContacts ? null : IconButton.filledTonal(
                     tooltip: 'پیام',
                     onPressed: () => _openContactChat(p),
                     icon: Icon(Icons.chat_bubble_rounded),
