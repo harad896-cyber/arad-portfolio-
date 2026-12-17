@@ -12467,6 +12467,8 @@ class _ChatPageState extends State<ChatPage> {
   bool _enterToSend = false;
   Map<String, dynamic>? replyToMessage;
   String? _highlightedMessageId;
+  final Set<String> _selectedMessageIds = <String>{};
+  bool get _isSelectingMessages => _selectedMessageIds.isNotEmpty;
   Timer? _replyHighlightTimer;
   final AudioRecorder _voiceRecorder = AudioRecorder();
   final AudioPlayer _voicePlayer = AudioPlayer();
@@ -16863,6 +16865,139 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _toggleMessageSelection(Map<String, dynamic> message, {bool forceAdd = false}) {
+    final id = message['id']?.toString() ?? '';
+    if (id.isEmpty || id.startsWith('pending-') || message['message_type'] == 'system') return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (forceAdd) {
+        _selectedMessageIds.add(id);
+      } else if (_selectedMessageIds.contains(id)) {
+        _selectedMessageIds.remove(id);
+      } else {
+        _selectedMessageIds.add(id);
+      }
+    });
+  }
+
+  void _clearMessageSelection() {
+    if (_selectedMessageIds.isEmpty) return;
+    setState(_selectedMessageIds.clear);
+  }
+
+  List<Map<String, dynamic>> get _selectedMessages => messages
+      .where((m) => _selectedMessageIds.contains('${m['id']}'))
+      .toList(growable: false);
+
+  Future<void> _copySelectedMessages() async {
+    final selected = _selectedMessages;
+    final value = selected.map((m) => (m['body'] ?? '').toString().trim())
+        .where((v) => v.isNotEmpty).join('\n\n');
+    if (value.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: value));
+    _clearMessageSelection();
+    if (mounted) showMsg(context, 'متن پیام‌های انتخاب‌شده کپی شد.');
+  }
+
+  Future<void> _shareSelectedMessages() async {
+    final selected = _selectedMessages;
+    final value = selected.map((m) => (m['body'] ?? '').toString().trim())
+        .where((v) => v.isNotEmpty).join('\n\n');
+    if (value.isEmpty) {
+      if (mounted) showMsg(context, 'برای اشتراک‌گذاری، پیام متنی انتخاب کنید.');
+      return;
+    }
+    await Share.share(value);
+    _clearMessageSelection();
+  }
+
+  Future<void> _deleteSelectedForMe() async {
+    final selected = _selectedMessages;
+    if (selected.isEmpty) return;
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    final ids = selected.map((m) => m['id']).toList(growable: false);
+    try {
+      await supabase.from('message_user_deletions').upsert(
+        selected.map((m) => {'message_id': m['id'], 'user_id': uid}).toList(),
+        onConflict: 'message_id,user_id',
+        ignoreDuplicates: true,
+      );
+      for (final m in selected) {
+        final id = '${m['id']}';
+        await _setLocalMessageHidden(id, true);
+        attachments.remove(id);
+        reactions.remove(id);
+        readReceipts.remove(id);
+      }
+      if (!mounted) return;
+      setState(() {
+        messages.removeWhere((m) => ids.contains(m['id']));
+        timelineItems.removeWhere((m) => m['__kind'] == 'message' && ids.contains(m['id']));
+        _selectedMessageIds.clear();
+      });
+      await _saveCachedChat(messages);
+    } catch (error) {
+      if (mounted) showMsg(context, 'حذف گروهی برای من ناموفق بود: ${_friendlyError(error.toString())}');
+    }
+  }
+
+  Future<void> _deleteSelectedForEveryone() async {
+    final selected = _selectedMessages;
+    final uid = supabase.auth.currentUser?.id;
+    if (selected.isEmpty || uid == null || selected.any((m) => m['sender_id']?.toString() != uid)) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف پیام‌های انتخاب‌شده برای همه'),
+        content: Text('${selected.length} پیام برای همه اعضای گفتگو حذف شود؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('لغو')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    final succeeded = <String>{};
+    for (final message in selected) {
+      final id = message['id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      try {
+        final result = await supabase.functions.invoke(
+          'delete-message-for-everyone',
+          body: {'message_id': id},
+        ).timeout(const Duration(seconds: 25));
+        final data = result.data;
+        if (result.status >= 200 && result.status < 300 && data is Map && data['deleted'] == true) {
+          succeeded.add(id);
+          attachments.remove(id);
+          reactions.remove(id);
+          readReceipts.remove(id);
+        }
+      } catch (error) {
+        debugPrint('Bulk delete failed for $id: $error');
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      for (final id in succeeded) {
+        final index = messages.indexWhere((m) => '${m['id']}' == id);
+        if (index >= 0) {
+          messages[index] = {...messages[index], 'body': 'این پیام حذف شد', 'message_type': 'system'};
+        }
+        final timelineIndex = timelineItems.indexWhere((m) => m['__kind'] == 'message' && '${m['id']}' == id);
+        if (timelineIndex >= 0) {
+          timelineItems[timelineIndex] = {...timelineItems[timelineIndex], 'body': 'این پیام حذف شد', 'message_type': 'system'};
+        }
+      }
+      _selectedMessageIds.clear();
+    });
+    await _saveCachedChat(messages);
+    if (succeeded.length != selected.length && mounted) {
+      showMsg(context, 'تعداد ${succeeded.length} از ${selected.length} پیام حذف شد؛ موارد ناموفق را دوباره بررسی کنید.');
+    }
+  }
+
   Future<void> showMessageActions(Map<String, dynamic> message) async {
     // Message actions must never activate the composer or leave the IME visible.
     if (_composerFocus.hasFocus) _composerFocus.unfocus();
@@ -17970,6 +18105,25 @@ class _ChatPageState extends State<ChatPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
+            if (_isSelectingMessages && !isDeletionNotice)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 7, bottom: 8),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  width: 23,
+                  height: 23,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _selectedMessageIds.contains('${m['id']}')
+                        ? scheme.primary
+                        : scheme.surface,
+                    border: Border.all(color: scheme.primary, width: 1.6),
+                  ),
+                  child: _selectedMessageIds.contains('${m['id']}')
+                      ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+                      : null,
+                ),
+              ),
             if (showGroupSender) ...[
               GestureDetector(
                 onTap: () => _openGroupMemberProfile('${m['sender_id']}'),
@@ -17993,12 +18147,18 @@ class _ChatPageState extends State<ChatPage> {
                 behavior: HitTestBehavior.opaque,
                 onTap: isDeletionNotice
                     ? null
-                    : () => showMessageActions(m),
+                    : _isSelectingMessages
+                        ? () => _toggleMessageSelection(m)
+                        : () => showMessageActions(m),
                 onLongPress: isDeletionNotice
                     ? null
                     : () {
                         HapticFeedback.mediumImpact();
-                        showMessageActions(m);
+                        if (!_isSelectingMessages) {
+                          _toggleMessageSelection(m, forceAdd: true);
+                        } else {
+                          _toggleMessageSelection(m);
+                        }
                       },
                 onDoubleTap: isDeletionNotice || !_canReactInConversation
                     ? null
@@ -19413,6 +19573,29 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
         actions: [
+          if (_isSelectingMessages) ...[
+            IconButton(
+              tooltip: 'کپی',
+              onPressed: _copySelectedMessages,
+              icon: const Icon(Icons.copy_rounded),
+            ),
+            IconButton(
+              tooltip: 'اشتراک‌گذاری',
+              onPressed: _shareSelectedMessages,
+              icon: const Icon(Icons.share_rounded),
+            ),
+            IconButton(
+              tooltip: 'حذف برای من',
+              onPressed: _deleteSelectedForMe,
+              icon: const Icon(Icons.delete_outline_rounded),
+            ),
+            if (_selectedMessages.every((m) => m['sender_id']?.toString() == supabase.auth.currentUser?.id))
+              IconButton(
+                tooltip: 'حذف برای همه',
+                onPressed: _deleteSelectedForEveryone,
+                icon: const Icon(Icons.delete_forever_rounded),
+              ),
+          ],
           if (_chatType == 'direct')
             IconButton(
               tooltip: 'تماس تصویری',
@@ -19531,7 +19714,22 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ],
         titleSpacing: 6,
-        title: InkWell(
+        title: _isSelectingMessages
+            ? Row(
+                children: [
+                  Expanded(
+                    child: Text('${_selectedMessageIds.length} پیام انتخاب شد',
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                  ),
+                  IconButton(
+                    tooltip: 'لغو انتخاب',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _clearMessageSelection,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              )
+            : InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: _openChatProfile,
           onLongPress: _copyChatUsername,
