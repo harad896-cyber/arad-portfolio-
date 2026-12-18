@@ -2282,7 +2282,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 ),
                 ListTile(leading: const Icon(Icons.label_outline_rounded), title: const Text('برچسب گروه'),
                   subtitle: Text((customSettings['group_tag'] ?? 'بدون برچسب').toString()),
-                  onTap: !canChangeGroupRules || busy ? null : () async { final c=TextEditingController(text:(customSettings['group_tag']??'').toString()); final v=await showDialog<String>(context:context,builder:(d)=>AlertDialog(title:const Text('برچسب گروه'),content:TextField(controller:c,maxLength:48),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('لغو')),FilledButton(onPressed:()=>Navigator.pop(d,c.text),child:const Text('ذخیره'))])); c.dispose(); if(v!=null) updateCustomSettings(tag:v); }),
+                  onTap: !canChangeGroupRules || busy ? null : () async { final c=TextEditingController(text:(customSettings['group_tag']??'').toString()); final v=await showDialog<String>(context:context,builder:(d)=>AlertDialog(title:const Text('برچسب گروه'),content:TextField(controller:c,maxLength:32),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('لغو')),FilledButton(onPressed:()=>Navigator.pop(d,c.text),child:const Text('ذخیره'))])); c.dispose(); if(v!=null) updateCustomSettings(tag:v); }),
               ],
             ),
           ],
