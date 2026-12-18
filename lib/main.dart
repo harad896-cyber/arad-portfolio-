@@ -12587,6 +12587,9 @@ class _ChatPageState extends State<ChatPage> {
   bool _canModerateConversation = false;
   bool _chatTypeReady = false;
   bool _groupOnlyAdminsCanPost = false;
+  int _slowModeSeconds = 0;
+  int _slowModeRemainingSeconds = 0;
+  Timer? _slowModeTimer;
   String _channelMode = 'one_way';
   ConversationAccess? _conversationAccess;
   Map<String, String> _conversationMemberRoles = <String, String>{};
@@ -13754,6 +13757,51 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _refreshSlowModeCountdown() async {
+    if (_chatType != 'group' || !mounted) return;
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || _isConversationManager) {
+      _slowModeTimer?.cancel();
+      if (mounted && _slowModeRemainingSeconds != 0) setState(() => _slowModeRemainingSeconds = 0);
+      return;
+    }
+    try {
+      final settings = await supabase.from('group_custom_settings')
+        .select('slow_mode_seconds').eq('conversation_id', widget.id).maybeSingle();
+      final seconds = (settings?['slow_mode_seconds'] as num?)?.toInt() ?? 0;
+      final latest = seconds <= 0 ? null : await supabase.from('messages')
+        .select('created_at').eq('conversation_id', widget.id).eq('sender_id', uid)
+        .isFilter('deleted_at', null).neq('message_type', 'system')
+        .order('created_at', ascending: false).limit(1).maybeSingle();
+      var remaining = 0;
+      if (latest != null) {
+        final sentAt = DateTime.tryParse(latest['created_at']?.toString() ?? '')?.toUtc();
+        if (sentAt != null) {
+          remaining = (seconds - DateTime.now().toUtc().difference(sentAt).inSeconds).clamp(0, seconds);
+        }
+      }
+      if (!mounted) return;
+      _slowModeTimer?.cancel();
+      setState(() {
+        _slowModeSeconds = seconds;
+        _slowModeRemainingSeconds = remaining;
+      });
+      if (remaining > 0) {
+        _slowModeTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+          if (!mounted) { timer.cancel(); return; }
+          if (_slowModeRemainingSeconds <= 1) {
+            timer.cancel();
+            setState(() => _slowModeRemainingSeconds = 0);
+          } else {
+            setState(() => _slowModeRemainingSeconds--);
+          }
+        });
+      }
+    } catch (error) {
+      debugPrint('Slow mode status refresh failed: $error');
+    }
+  }
+
   Future<void> _loadChatType() async {
     try {
       final r = await supabase.from('conversations')
@@ -14841,6 +14889,10 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> sendText({bool keepKeyboardOpen = true}) async {
     final value = text.text.trim();
+    if (_slowModeRemainingSeconds > 0) {
+      showMsg(context, 'برای ارسال پیام بعدی $_slowModeRemainingSeconds ثانیه صبر کنید.');
+      return;
+    }
     final uid = supabase.auth.currentUser?.id;
     if (value.isEmpty || sending || uid == null) return;
     if (!_canSendText) {
@@ -19040,6 +19092,7 @@ class _ChatPageState extends State<ChatPage> {
     unawaited(_flushOfflineOutbox());
     unawaited(_flushOfflineMediaOutbox());
     _loadChatType();
+    unawaited(_refreshSlowModeCountdown());
     channel = supabase.channel('chat-${widget.id}')
       .onBroadcast(
         event: 'typing',
@@ -19050,7 +19103,12 @@ class _ChatPageState extends State<ChatPage> {
         schema: 'public',
         table: 'messages',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (payload) => _applyRealtimeMessageInsert(payload),
+        callback: (payload) {
+          _applyRealtimeMessageInsert(payload);
+          if (payload.newRecord['sender_id']?.toString() == supabase.auth.currentUser?.id) {
+            unawaited(_refreshSlowModeCountdown());
+          }
+        },
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.update,
@@ -19102,6 +19160,13 @@ class _ChatPageState extends State<ChatPage> {
         table: 'conversation_members',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
         callback: (_) { _scheduleChatReload(); _scheduleAccessRefresh(); },
+      )
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'group_custom_settings',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
+        callback: (_) => unawaited(_refreshSlowModeCountdown()),
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.update,
@@ -19189,6 +19254,7 @@ class _ChatPageState extends State<ChatPage> {
     }
     _chatReloadDebounce?.cancel();
     _replyHighlightTimer?.cancel();
+    _slowModeTimer?.cancel();
     _conversationAccessRefreshTimer?.cancel();
     _readSyncDebounce?.cancel();
     _deliveryReceiptDebounce?.cancel();
@@ -20563,7 +20629,7 @@ class _ChatPageState extends State<ChatPage> {
                                 );
                               },
                               onSubmitted: (_) {
-                                if (_enterToSend && !sending && _canSendText) {
+                                if (_enterToSend && !sending && _canSendText && _slowModeRemainingSeconds == 0) {
                                   unawaited(sendText());
                                 }
                               },
@@ -20579,7 +20645,7 @@ class _ChatPageState extends State<ChatPage> {
                                   ? TextInputAction.send
                                   : TextInputAction.newline,
                               decoration: InputDecoration(
-                                hintText: (_chatType == 'group' && _groupOnlyAdminsCanPost && !_isConversationManager) ? 'گروه بسته است؛ فقط مالک و مدیران می‌توانند پیام بدهند' : (_canSendText ? trUi('پیام خود را بنویسید…') : (_canPostToConversation ? 'ارسال پیام متنی برای اعضا غیرفعال است' : 'ارسال در این گفتگو مجاز نیست')),
+                                hintText: _slowModeRemainingSeconds > 0 ? 'ارسال مجدد تا $_slowModeRemainingSeconds ثانیه دیگر' : ((_chatType == 'group' && _groupOnlyAdminsCanPost && !_isConversationManager) ? 'گروه بسته است؛ فقط مالک و مدیران می‌توانند پیام بدهند' : (_canSendText ? trUi('پیام خود را بنویسید…') : (_canPostToConversation ? 'ارسال پیام متنی برای اعضا غیرفعال است' : 'ارسال در این گفتگو مجاز نیست'))),
                                 filled: true,
                                 fillColor: Colors.transparent,
                                 hintStyle: TextStyle(
@@ -20618,7 +20684,7 @@ class _ChatPageState extends State<ChatPage> {
                                   shape: const CircleBorder(),
                                   child: InkWell(
                                     customBorder: const CircleBorder(),
-                                    onTap: sending || !_canSendText ? null : sendText,
+                                    onTap: sending || !_canSendText || _slowModeRemainingSeconds > 0 ? null : sendText,
                                     child: SizedBox(
                                       width: 48,
                                       height: 48,
