@@ -13946,7 +13946,7 @@ class _ChatPageState extends State<ChatPage> {
         if (resolvedType != 'group') _groupThemeKey = 'default';
         _groupOnlyAdminsCanPost = resolvedType == 'group' && r['only_admins_can_post'] == true;
         _channelMode = resolvedType == 'channel' ? (r['channel_mode'] ?? 'one_way').toString() : 'one_way';
-        _channelProtectContent = resolvedType == 'channel' && r['group_protect_content'] == true;
+        _channelProtectContent = (resolvedType == 'channel' || resolvedType == 'group') && r['group_protect_content'] == true;
         _channelSignatureEnabled = resolvedType == 'channel' && r['channel_signature_enabled'] == true;
         _pinnedChannelMessageId = pinnedId;
         _pinnedChannelMessagePreview = pinnedPreview;
