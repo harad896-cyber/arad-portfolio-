@@ -16662,6 +16662,10 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> saveMessage(Map<String, dynamic> message) async {
+    if (_channelProtectContent) {
+      if (mounted) showMsg(context, 'ذخیره پیام‌های این کانال غیرفعال است.');
+      return;
+    }
     final uid = supabase.auth.currentUser?.id;
     final sourceId = message['id']?.toString();
     if (uid == null || sourceId == null || sourceId.startsWith('pending-')) {
