@@ -5547,22 +5547,14 @@ class _LoginPageState extends State<LoginPage>{
           'از گوگل ID token دریافت نشد. شناسه Web OAuth و تنظیمات OAuth اندروید را بررسی کنید.',
         );
       }
-      // Supabase's native Google flow needs both tokens.
-      const googleScopes = <String>['email', 'profile'];
-      final authorization =
-          await account.authorizationClient.authorizationForScopes(googleScopes) ??
-          await account.authorizationClient.authorizeScopes(googleScopes);
-      final accessToken = authorization.accessToken;
-      if (accessToken.isEmpty) {
-        throw AuthException(
-          'از گوگل access token دریافت نشد. مجوزهای OAuth و دسترسی email/profile را بررسی کنید.',
-        );
-      }
-      debugPrint('Gapresan Google Login: exchanging Google tokens with Supabase');
+      // Supabase accepts Google's ID token for native sign-in. Do not force
+      // an additional OAuth-scope authorization round-trip here: on Android
+      // it can fail with DEVELOPER_ERROR even when the account and ID token
+      // are valid, preventing an otherwise successful login.
+      debugPrint('Gapresan Google Login: exchanging Google ID token with Supabase');
       await supabase.auth.signInWithIdToken(
         provider: OAuthProvider.google,
         idToken: idToken,
-        accessToken: accessToken,
       );
       await rememberCurrentSession();
       await appTheme.loadForUser();
@@ -14187,20 +14179,41 @@ class _ChatPageState extends State<ChatPage> {
       // still load instead of the whole chat failing before its bubbles render.
       // Start history and metadata together. The first visible messages should
       // never wait for a slower optional conversation-header request.
-      final messageRowsFuture = (ChatCoreFeatureFlags.messageSequenceV1
-          ? supabase.from('messages')
+      final messageRowsFuture = (() async {
+        try {
+          final query = ChatCoreFeatureFlags.messageSequenceV1
+              ? supabase.from('messages')
+                  .select()
+                  .eq('conversation_id', widget.id)
+                  .isFilter('deleted_at', null)
+                  .order('seq', ascending: false)
+              : supabase.from('messages')
+                  .select()
+                  .eq('conversation_id', widget.id)
+                  .isFilter('deleted_at', null)
+                  .order('created_at', ascending: false)
+                  .order('id', ascending: false);
+          return await query
+              .limit(_chatPageSize)
+              .timeout(const Duration(seconds: 10));
+        } catch (primaryHistoryError) {
+          // Older Supabase deployments may not yet have deleted_at/seq
+          // columns. Retry with the stable legacy columns so one optional
+          // schema difference cannot make the entire conversation blank.
+          debugPrint('Primary chat history query failed; retrying legacy read: $primaryHistoryError');
+          final legacyRows = await supabase
+              .from('messages')
               .select()
               .eq('conversation_id', widget.id)
-              .isFilter('deleted_at', null)
-              .order('seq', ascending: false)
-          : supabase.from('messages')
-              .select()
-              .eq('conversation_id', widget.id)
-              .isFilter('deleted_at', null)
               .order('created_at', ascending: false)
-              .order('id', ascending: false))
-          .limit(_chatPageSize)
-          .timeout(const Duration(seconds: 10));
+              .order('id', ascending: false)
+              .limit(_chatPageSize)
+              .timeout(const Duration(seconds: 10));
+          return (legacyRows as List)
+              .where((row) => row is Map && row['deleted_at'] == null)
+              .toList(growable: false);
+        }
+      })();
 
       final conversationFuture = (() async {
         var conversation = <String, dynamic>{
