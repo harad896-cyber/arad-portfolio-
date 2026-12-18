@@ -1042,7 +1042,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       ..subscribe();
   }
 
-  Future<void> updateCustomSettings({int? slowMode, String? welcome, String? rules, bool? anonymous, String? tag}) async {
+  Future<void> updateCustomSettings({int? slowMode, String? welcome, String? rules, bool? anonymous, String? tag, String? themeKey}) async {
     if (!canChangeGroupRules || busy) return;
     setState(() => busy = true);
     try {
@@ -1053,6 +1053,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         'p_rules': rules,
         'p_anonymous_admins_enabled': anonymous,
         'p_group_tag': tag,
+        'p_theme_key': themeKey,
       });
       final saved = Map<String, dynamic>.from(await db.from('group_custom_settings')
         .select('visibility,slow_mode_seconds,welcome_message,rules,anonymous_admins_enabled,group_tag,theme_key,updated_at,updated_by')
@@ -2280,6 +2281,12 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   onTap: !canChangeGroupRules || busy ? null : () => editGroupTextSetting(title:'پیام خوشامدگویی',field:'welcome_message')),
                 SwitchListTile(title: const Text('مدیر ناشناس'), value: customSettings['anonymous_admins_enabled'] == true,
                   onChanged: owner && !busy ? (v)=>updateCustomSettings(anonymous:v) : null),
+                ListTile(leading: const Icon(Icons.palette_outlined), title: const Text('تم گروه'),
+                  subtitle: Text((customSettings['theme_key'] ?? 'default').toString()),
+                  trailing: DropdownButton<String>(value: ['default','ocean','forest','sunset','midnight'].contains((customSettings['theme_key'] ?? 'default').toString()) ? (customSettings['theme_key'] ?? 'default').toString() : 'default',
+                    items: const [DropdownMenuItem(value:'default',child:Text('پیش‌فرض')),DropdownMenuItem(value:'ocean',child:Text('اقیانوس')),DropdownMenuItem(value:'forest',child:Text('جنگل')),DropdownMenuItem(value:'sunset',child:Text('غروب')),DropdownMenuItem(value:'midnight',child:Text('نیمه‌شب'))],
+                    onChanged: !canChangeGroupRules || busy ? null : (v) { if(v!=null) updateCustomSettings(themeKey:v); }),
+                ),
                 ListTile(leading: const Icon(Icons.label_outline_rounded), title: const Text('برچسب گروه'),
                   subtitle: Text((customSettings['group_tag'] ?? 'بدون برچسب').toString()),
                   onTap: !canChangeGroupRules || busy ? null : () async { final c=TextEditingController(text:(customSettings['group_tag']??'').toString()); final v=await showDialog<String>(context:context,builder:(d)=>AlertDialog(title:const Text('برچسب گروه'),content:TextField(controller:c,maxLength:48),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('لغو')),FilledButton(onPressed:()=>Navigator.pop(d,c.text),child:const Text('ذخیره'))])); c.dispose(); if(v!=null) updateCustomSettings(tag:v); }),
