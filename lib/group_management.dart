@@ -1140,7 +1140,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         canRemoveMembers = owner || access.can('remove_members');
         canDeleteMessages = owner || access.can('delete_messages');
         canEditGroup = admin || access.can('edit_group_info');
-        canChangeGroupRules = admin || access.can('edit_group_info');
+        canChangeGroupRules = admin || access.can('edit_group_rules');
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
         canCreateInvite = access.can('create_invite_link');
@@ -1844,7 +1844,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         FilledButton.icon(onPressed: load, icon: const Icon(Icons.refresh), label: const Text('تلاش دوباره')),
       ])),
     );
-    if (!admin) return Scaffold(
+    if (!admin && !canChangeGroupRules) return Scaffold(
       appBar: AppBar(title: const Text('مدیریت گروه')),
       body: const Center(child: Text('برای مدیریت گروه مجوز لازم دارید.')),
     );
@@ -2223,7 +2223,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               ),
             ),
           ],
-          if (admin) ...[
+          if (admin || canChangeGroupRules) ...[
             const SizedBox(height: 8),
             AppOptionSection(
               icon: Icons.settings_suggest_rounded,
