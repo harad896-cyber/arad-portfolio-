@@ -34,6 +34,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -15570,12 +15571,20 @@ class _ChatPageState extends State<ChatPage> {
     if (_chatDisposed || !mounted || sending || recordingVoice || _voiceStarting || _voiceFinishing) return;
     _voiceStarting = true;
     try {
+      final permission = await Permission.microphone.request();
+      if (_chatDisposed || !mounted) return;
+      if (!permission.isGranted) {
+        debugPrint('Gapresan voice: microphone permission denied (' + permission.name + ').');
+        showMsg(context, permission.isPermanentlyDenied
+            ? 'دسترسی میکروفون از تنظیمات گوشی فعال نشده است.'
+            : 'برای ضبط ویس اجازه دسترسی به میکروفون را بدهید.');
+        return;
+      }
       final hasPermission = await _voiceRecorder.hasPermission();
-      // Permission prompts can outlive the chat route. Do not start a recorder
-      // after the user has already left this conversation.
       if (_chatDisposed || !mounted) return;
       if (!hasPermission) {
-        showMsg(context, 'دسترسی میکروفون فعال نیست.');
+        debugPrint('Gapresan voice: record plugin reports no microphone permission.');
+        showMsg(context, 'مجوز میکروفون توسط سیستم ضبط تأیید نشد.');
         return;
       }
       final tempDirectory = kIsWeb ? null : await getTemporaryDirectory();
@@ -15677,9 +15686,10 @@ class _ChatPageState extends State<ChatPage> {
       path = await _voiceRecorder.stop();
       // A distinct confirmation tone marks the end of recording.
       unawaited(GapresanSounds.play(GapSound.recordStop));
-    } catch (_) {
+    } catch (error) {
       path = null;
-      if (mounted) showMsg(context, 'ضبط ویس متوقف نشد؛ دوباره تلاش کنید.');
+      debugPrint('Gapresan voice stop failed: $error');
+      if (mounted) showMsg(context, 'ضبط ویس متوقف نشد: ' + _friendlyError(error.toString()));
     } finally {
       if (mounted) {
         setState(() {
@@ -15705,9 +15715,10 @@ class _ChatPageState extends State<ChatPage> {
         return;
       }
       final fileLength = await recordedFile.length();
-      if (fileLength < 1024) {
+      debugPrint('Gapresan voice capture: path=$path bytes=$fileLength elapsed_ms=$durationMilliseconds');
+      if (fileLength < 4096 || durationMilliseconds < 700) {
         await deleteLocalFile(recordedFile.path);
-        throw StateError('فایل ضبط‌شده بسیار کوتاه یا خالی است ($fileLength bytes).');
+        throw StateError('فایل ضبط‌شده خالی یا ناقص است (حجم: $fileLength بایت، مدت: ' + durationMilliseconds.toString() + ' میلی‌ثانیه).');
       }
       final bytes = await recordedFile.readAsBytes();
       if (_chatDisposed || !mounted) return;
@@ -15719,6 +15730,7 @@ class _ChatPageState extends State<ChatPage> {
         _pendingVoicePreviewWaveform = List<double>.unmodifiable(voiceWaveform);
       });
     } catch (error) {
+      debugPrint('Gapresan voice preview failed: $error');
       if (mounted) showMsg(context, 'آماده‌سازی پیش‌نمایش ویس ناموفق بود: ${_friendlyError(error.toString())}');
     } finally {
       _voiceFinishing = false;
@@ -20764,7 +20776,9 @@ class _ChatPageState extends State<ChatPage> {
                         ),
                 ),
               ),
-            if (!recordingVoice && _pendingVoicePreviewBytes == null && _canPostToConversation)
+            // Keep the composer/gesture subtree mounted while recording. Removing
+            // it on recordingVoice=true fires LongPressCancel and truncates audio.
+            if (_pendingVoicePreviewBytes == null && _canPostToConversation)
               AnimatedPadding(
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
