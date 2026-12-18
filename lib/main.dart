@@ -11612,6 +11612,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
   Map<String,dynamic> peer = {};
   List<Map<String,dynamic>> members = [];
   List<Map<String,dynamic>> sharedMessages = [];
+  int channelSubscriberCount = 0;
   bool canManageConversation = false;
 
   @override void initState() { super.initState(); _load(); }
@@ -11622,6 +11623,16 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
       final c = await supabase.from('conversations').select().eq('id', widget.conversationId).single();
       final type = '${c['type'] ?? 'direct'}';
       final memberRows = List<Map<String,dynamic>>.from(await supabase.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id', widget.conversationId));
+      var subscriberCount = memberRows.length;
+      if (type == 'channel') {
+        try {
+          subscriberCount = (await supabase.rpc('get_channel_subscriber_count', params: {
+            'p_conversation_id': widget.conversationId,
+          }) as num).toInt();
+        } catch (countError) {
+          debugPrint('Channel subscriber count unavailable: $countError');
+        }
+      }
       var canManage = false;
       if (type == 'group' || type == 'channel') {
         // Use the same server-resolved role as the management pages. Group
@@ -11676,6 +11687,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
         peer = p;
         members = ms;
         sharedMessages = shared;
+        channelSubscriberCount = subscriberCount;
         canManageConversation = canManage;
         loading = false;
       });
@@ -11875,7 +11887,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
                     const SizedBox(width: 8),
                     Expanded(child: Text(type == 'group' ? 'اعضای گروه' : 'مشترکین کانال',
                       style: const TextStyle(fontWeight: FontWeight.w900))),
-                    Text('${members.length}', style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w800)),
+                    Text(type == 'channel' ? '$channelSubscriberCount' : '${members.length}', style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w800)),
                   ]),
                   if (members.isEmpty)
                     Padding(padding: const EdgeInsets.symmetric(vertical: 10),
