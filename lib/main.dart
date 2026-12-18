@@ -19312,6 +19312,20 @@ class _ChatPageState extends State<ChatPage> {
         callback: (_) => unawaited(_refreshSlowModeCountdown()),
       )
       .onPostgresChanges(
+        event: PostgresChangeEvent.insert,
+        schema: 'public',
+        table: 'channel_message_views',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
+        callback: (payload) {
+          if (_chatType != 'channel' || !_isConversationManager || !mounted) return;
+          final messageId = payload.newRecord['message_id']?.toString() ?? '';
+          if (messageId.isEmpty) return;
+          setState(() {
+            _channelViewCounts[messageId] = (_channelViewCounts[messageId] ?? 0) + 1;
+          });
+        },
+      )
+      .onPostgresChanges(
         event: PostgresChangeEvent.update,
         schema: 'public',
         table: 'conversations',
