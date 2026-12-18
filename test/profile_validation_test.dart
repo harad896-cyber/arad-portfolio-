@@ -40,6 +40,30 @@ void main() {
       ), contains('آیدی باید'));
     });
 
+    test('allows editing name and bio when an unchanged legacy username is short', () {
+      expect(ProfileValidation.validate(
+        displayName: 'نام تازه',
+        username: 'old',
+        currentUsername: 'old',
+        bio: 'بیوی تازه',
+        profileStatus: '',
+        statusEmoji: '',
+        nameEmoji: '',
+      ), isNull);
+    });
+
+    test('still rejects a newly changed username below the minimum length', () {
+      expect(ProfileValidation.validate(
+        displayName: 'نام تازه',
+        username: 'new',
+        currentUsername: 'existing_handle',
+        bio: '',
+        profileStatus: '',
+        statusEmoji: '',
+        nameEmoji: '',
+      ), contains('آیدی باید'));
+    });
+
     test('accepts a bio at the 150-character limit', () {
       expect(ProfileValidation.validate(
         displayName: 'آراد',
