@@ -21082,12 +21082,17 @@ class _ChatPageState extends State<ChatPage> {
                                 onLongPressEnd: (_) {
                                   if (!_voiceHoldGestureActive) return;
                                   _voiceHoldGestureActive = false;
-                                  if (recordingVoice && !voiceLocked) unawaited(_finishVoiceRecording());
+                                  // The finger can be released while the native recorder is
+                                  // still starting. _finishVoiceRecording queues the stop and
+                                  // the start completion drains it, instead of leaving capture
+                                  // running until the platform finalizes a short silent clip.
+                                  if (!voiceLocked) unawaited(_finishVoiceRecording());
                                 },
                                 onLongPressCancel: () {
                                   if (!_voiceHoldGestureActive) return;
                                   _voiceHoldGestureActive = false;
-                                  if (recordingVoice) unawaited(_finishVoiceRecording(cancel: true));
+                                  // Also cancel a pending start, not only an already-live UI.
+                                  unawaited(_finishVoiceRecording(cancel: true));
                                 },
                                 child: IconButton(
                                   style: IconButton.styleFrom(
