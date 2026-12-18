@@ -12591,6 +12591,9 @@ class _ChatPageState extends State<ChatPage> {
   int _slowModeRemainingSeconds = 0;
   Timer? _slowModeTimer;
   String _channelMode = 'one_way';
+  bool _channelProtectContent = false;
+  bool _channelSignatureEnabled = false;
+  String? _pinnedChannelMessageId;
   ConversationAccess? _conversationAccess;
   Map<String, String> _conversationMemberRoles = <String, String>{};
   String? _lastSecureInviteUrl;
@@ -13812,7 +13815,7 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _loadChatType() async {
     try {
       final r = await supabase.from('conversations')
-          .select('type,only_admins_can_post,channel_mode,created_by').eq('id', widget.id).maybeSingle()
+          .select('type,only_admins_can_post,channel_mode,created_by,group_protect_content,channel_signature_enabled,pinned_message_id').eq('id', widget.id).maybeSingle()
           .timeout(const Duration(seconds: 6));
       if (!mounted || r == null) return;
       final resolvedType = (r['type'] ?? 'direct').toString();
@@ -13820,6 +13823,9 @@ class _ChatPageState extends State<ChatPage> {
         _chatType = resolvedType;
         _groupOnlyAdminsCanPost = resolvedType == 'group' && r['only_admins_can_post'] == true;
         _channelMode = resolvedType == 'channel' ? (r['channel_mode'] ?? 'one_way').toString() : 'one_way';
+        _channelProtectContent = resolvedType == 'channel' && r['group_protect_content'] == true;
+        _channelSignatureEnabled = resolvedType == 'channel' && r['channel_signature_enabled'] == true;
+        _pinnedChannelMessageId = resolvedType == 'channel' ? r['pinned_message_id']?.toString() : null;
         _canManageConversation = false;
         _canModerateConversation = false;
         _conversationAccess = null;
@@ -17283,11 +17289,11 @@ class _ChatPageState extends State<ChatPage> {
             if (mounted) setReply(message);
           }),
           action(Icons.bookmark_add_rounded, 'ذخیره', () => saveMessage(message)),
-          if (body.trim().isNotEmpty) action(Icons.copy_rounded, 'کپی', () async {
+          if (body.trim().isNotEmpty && !_channelProtectContent) action(Icons.copy_rounded, 'کپی', () async {
             await Clipboard.setData(ClipboardData(text: body));
             if (mounted) showMsg(this.context, trUi('متن پیام کپی شد.'));
           }),
-          if (body.trim().isNotEmpty) action(Icons.share_rounded, 'اشتراک‌گذاری', () async {
+          if (body.trim().isNotEmpty && !_channelProtectContent) action(Icons.share_rounded, 'اشتراک‌گذاری', () async {
             var shareText = body;
             if (shareText.startsWith('[[ARAD_FORWARD]]')) {
               final lineEnd = shareText.indexOf('\\n');
@@ -17299,6 +17305,10 @@ class _ChatPageState extends State<ChatPage> {
         SizedBox(height: 2),
         Row(children: [
           action(Icons.add_reaction_outlined, 'واکنش', () => _showMoreReactions(message)),
+          if (_chatType == 'channel' && _conversationAccess?.can('pin_messages') == true)
+            action(_pinnedChannelMessageId == message['id']?.toString() ? Icons.push_pin : Icons.push_pin_outlined,
+              _pinnedChannelMessageId == message['id']?.toString() ? 'برداشتن سنجاق' : 'سنجاق',
+              () => _pinChannelMessage(message)),
           if (canEdit) action(Icons.edit_outlined, 'ویرایش', () => editMessage(message)),
           if (mine) action(Icons.delete_outline_rounded, 'حذف', () => deleteForEveryone(message)),
           if (_chatType == 'group' && !mine)
@@ -17306,6 +17316,27 @@ class _ChatPageState extends State<ChatPage> {
         ]),
       ]),
     );
+  }
+
+  Future<void> _pinChannelMessage(Map<String, dynamic> message) async {
+    if (_chatType != 'channel' || _conversationAccess?.can('pin_messages') != true) return;
+    final messageId = message['id']?.toString();
+    if (messageId == null || messageId.isEmpty) return;
+    try {
+      if (_pinnedChannelMessageId == messageId) {
+        await supabase.rpc('unpin_channel_message', params: {'p_conversation_id': widget.id});
+        if (mounted) showMsg(context, 'سنجاق پیام برداشته شد.');
+      } else {
+        await supabase.rpc('pin_channel_message', params: {
+          'p_conversation_id': widget.id,
+          'p_message_id': messageId,
+        });
+        if (mounted) showMsg(context, 'پیام کانال سنجاق شد.');
+      }
+      await _loadChatType();
+    } catch (error) {
+      if (mounted) showMsg(context, 'عملیات سنجاق پیام ناموفق بود: $error');
+    }
   }
 
   Future<void> _showMoreReactions(Map<String, dynamic> message) async {
