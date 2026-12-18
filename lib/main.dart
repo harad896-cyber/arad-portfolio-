@@ -17093,6 +17093,7 @@ class _ChatPageState extends State<ChatPage> {
       .toList(growable: false);
 
   Future<void> _copySelectedMessages() async {
+    if (_channelProtectContent) return;
     final selected = _selectedMessages;
     final value = selected.map((m) => (m['body'] ?? '').toString().trim())
         .where((v) => v.isNotEmpty).join('\n\n');
@@ -17103,6 +17104,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _shareSelectedMessages() async {
+    if (_channelProtectContent) return;
     final selected = _selectedMessages;
     final value = selected.map((m) => (m['body'] ?? '').toString().trim())
         .where((v) => v.isNotEmpty).join('\n\n');
@@ -19837,16 +19839,18 @@ class _ChatPageState extends State<ChatPage> {
         ),
         actions: [
           if (_isSelectingMessages) ...[
-            IconButton(
-              tooltip: 'کپی',
-              onPressed: _copySelectedMessages,
-              icon: const Icon(Icons.copy_rounded),
-            ),
-            IconButton(
-              tooltip: 'اشتراک‌گذاری',
-              onPressed: _shareSelectedMessages,
-              icon: const Icon(Icons.share_rounded),
-            ),
+            if (!_channelProtectContent) ...[
+              IconButton(
+                tooltip: 'کپی',
+                onPressed: _copySelectedMessages,
+                icon: const Icon(Icons.copy_rounded),
+              ),
+              IconButton(
+                tooltip: 'اشتراک‌گذاری',
+                onPressed: _shareSelectedMessages,
+                icon: const Icon(Icons.share_rounded),
+              ),
+            ],
             IconButton(
               tooltip: 'حذف برای من',
               onPressed: _deleteSelectedForMe,
