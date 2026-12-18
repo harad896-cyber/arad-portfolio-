@@ -31,6 +31,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
         db.from('conversations').select('join_approval').eq('id',widget.conversationId).maybeSingle(),
         db.rpc('get_active_conversation_invite',params:{'p_conversation_id':widget.conversationId}),
         ConversationSecurityService(db).loadAccess(widget.conversationId),
+        db.rpc('get_channel_subscriber_count', params: {'p_conversation_id': widget.conversationId}),
         () async {
           try {
             return await db.rpc('list_conversation_member_restrictions', params: {'p_conversation_id': widget.conversationId});
@@ -183,7 +184,7 @@ class ChannelManagementPage extends StatefulWidget{
   @override State<ChannelManagementPage> createState()=>_ChannelManagementPageState();
 }
 class _ChannelManagementPageState extends State<ChannelManagementPage>{
-  final db=Supabase.instance.client; Map<String,dynamic>? c; List<Map<String,dynamic>> subscribers=[]; List<Map<String,dynamic>> channelAdmins=[]; bool loading=true,busy=false,canManage=false,canEditChannel=false,canAddSubscribers=false,canRemoveSubscribers=false,canMuteSubscribers=false; String? loadError;
+  final db=Supabase.instance.client; Map<String,dynamic>? c; List<Map<String,dynamic>> subscribers=[]; List<Map<String,dynamic>> channelAdmins=[]; int subscriberCount=0; bool loading=true,busy=false,canManage=false,canEditChannel=false,canAddSubscribers=false,canRemoveSubscribers=false,canMuteSubscribers=false; String? loadError;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   bool get owner=>c!=null&&c!['created_by']?.toString().isEmpty==false&&c!['created_by'].toString()==db.auth.currentUser?.id;
   String _roleFor(Map<String, dynamic> member) {
@@ -211,7 +212,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
       // wait for each Supabase round-trip in sequence.
       final results = await Future.wait<dynamic>([
         db.from('conversations')
-            .select('id,type,title,description,avatar_url,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds,channel_mode,channel_id,external_mapping_enabled')
+            .select('id,type,title,description,avatar_url,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds,channel_mode,channel_id,external_mapping_enabled,channel_signature_enabled,pinned_message_id')
             .eq('id', widget.conversationId).single(),
         db.from('conversation_members').select('user_id,role,joined_at')
             .eq('conversation_id', widget.conversationId).order('joined_at'),
@@ -237,12 +238,14 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
       final isOwner = access.role == 'owner';
       final loadedMembers = List<Map<String, dynamic>>.from(results[1] as List);
       final loadedAdmins = List<Map<String, dynamic>>.from(results[2] as List);
-      final loadedRestrictions = List<Map<String, dynamic>>.from(results[4] as List);
+      final loadedRestrictions = List<Map<String, dynamic>>.from(results[5] as List);
+      final loadedSubscriberCount = (results[4] as num?)?.toInt() ?? 0;
       if (!mounted) return;
       setState(() {
         c = r;
         subscribers = loadedMembers;
         channelAdmins = loadedAdmins;
+        subscriberCount = loadedSubscriberCount;
         canManage = access.isManager;
         canEditChannel = access.can('edit_group_info');
         canAddSubscribers = access.can('add_members');
@@ -309,6 +312,29 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
       if (mounted) setState(() => busy = false);
     }
   }
+  Future<void> updateSignatureSetting(bool enabled) async {
+    if (!canEditChannel || busy) return;
+    setState(() => busy = true);
+    try {
+      await db.rpc('update_channel_signature_setting', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_enabled': enabled,
+      });
+      final persisted = await db.from('conversations')
+          .select('channel_signature_enabled')
+          .eq('id', widget.conversationId).single();
+      if (persisted['channel_signature_enabled'] != enabled) {
+        throw StateError('تنظیم امضای کانال از سرور تأیید نشد.');
+      }
+      if (mounted) setState(() => c = {...?c, ...persisted});
+      toast(enabled ? 'امضای مدیران زیر پست‌ها فعال شد.' : 'امضای مدیران غیرفعال شد.');
+    } catch (e) {
+      toast('تغییر تنظیم امضا ناموفق بود: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> updatePublicationSettings({String? channelId, String? mode, bool? mapping}) async {
     if (!owner || c == null || busy) return;
     final current = c!;
@@ -1023,7 +1049,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                       Chip(
                         visualDensity: VisualDensity.compact,
                         avatar: const Icon(Icons.people_alt_outlined, size: 16),
-                        label: Text('$_subscriberCount مشترک'),
+                        label: Text('$subscriberCount مشترک'),
                       ),
                       Chip(
                         visualDensity: VisualDensity.compact,
@@ -1054,7 +1080,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
             child: ExpansionTile(
               leading: const Icon(Icons.people_alt_rounded),
               title: const Text('مشترکان و مدیران'),
-              subtitle: Text('${subscribers.length} مشترک • $_adminCount مدیر'),
+              subtitle: Text('$subscriberCount مشترک • $_adminCount مدیر'),
               children: [
                 ListTile(
                   leading: const Icon(Icons.people_outline_rounded),
@@ -1103,6 +1129,13 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                   title: const Text('تأیید عضویت توسط مدیریت'),
                   value: x['join_approval'] == true,
                   onChanged: canEditChannel && !busy ? (v) => save(approval: v) : null,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.verified_outlined),
+                  title: const Text('نمایش امضای مدیر زیر پست‌ها'),
+                  subtitle: const Text('نام مدیر منتشرکننده زیر پیام‌های کانال نمایش داده می‌شود.'),
+                  value: x['channel_signature_enabled'] == true,
+                  onChanged: canEditChannel && !busy ? updateSignatureSetting : null,
                 ),
                 SwitchListTile(
                   secondary: const Icon(Icons.emoji_emotions_outlined),
