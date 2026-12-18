@@ -27,7 +27,7 @@ drop policy if exists group_custom_settings_select_member on public.group_custom
 create policy group_custom_settings_select_member
 on public.group_custom_settings
 for select to authenticated
-using (public.conversation_actor_role(conversation_id,(select auth.uid())) is not null);
+using (private.is_conversation_member(conversation_id,(select auth.uid())));
 grant select on public.group_custom_settings to authenticated;
 
 create or replace function private.ensure_group_custom_settings_row()
@@ -96,16 +96,22 @@ begin
   if p_visibility is not null and p_visibility not in ('private','public','discoverable') then
     raise exception using errcode='22023',message='invalid_group_visibility';
   end if;
-  if p_theme_key is not null and p_theme_key !~ '^[a-z0-9_-]{1,32}$' then
+  if p_welcome_message is not null and char_length(p_welcome_message)>500 then
+    raise exception using errcode='22023',message='welcome_message_too_long';
+  end if;
+  if p_group_tag is not null and char_length(trim(p_group_tag))>32 then
+    raise exception using errcode='22023',message='group_tag_too_long';
+  end if;
+  if p_theme_key is not null and p_theme_key not in ('default','blue','green','purple','rose','amber') then
     raise exception using errcode='22023',message='invalid_group_theme';
   end if;
 
   update public.group_custom_settings set
     slow_mode_seconds=coalesce(p_slow_mode_seconds,slow_mode_seconds),
-    welcome_message=case when p_welcome_message is null then welcome_message else left(p_welcome_message,1000) end,
+    welcome_message=case when p_welcome_message is null then welcome_message else left(p_welcome_message,500) end,
     rules=case when p_rules is null then rules else left(p_rules,4000) end,
     anonymous_admins_enabled=coalesce(p_anonymous_admins_enabled,anonymous_admins_enabled),
-    group_tag=case when p_group_tag is null then group_tag else nullif(left(trim(p_group_tag),48),'') end,
+    group_tag=case when p_group_tag is null then group_tag else nullif(left(trim(p_group_tag),32),'') end,
     theme_key=coalesce(p_theme_key,theme_key),
     visibility=coalesce(p_visibility,visibility),
     updated_at=now(),updated_by=auth.uid()
