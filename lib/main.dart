@@ -12601,7 +12601,6 @@ class _ChatPageState extends State<ChatPage> {
 
   bool get _canPostToConversation {
     if (!_chatTypeReady) return false;
-    if (_chatType == 'group' && _slowModeRemainingSeconds > 0) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
     final access = _conversationAccess;
     if (access == null) return false;
@@ -12618,7 +12617,6 @@ class _ChatPageState extends State<ChatPage> {
 
   bool get _canSendText {
     if (!_chatTypeReady) return false;
-    if (_chatType == 'group' && _slowModeRemainingSeconds > 0) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
     final access = _conversationAccess;
     if (access == null) return false;
@@ -12633,7 +12631,6 @@ class _ChatPageState extends State<ChatPage> {
 
   bool get _canSendMedia {
     if (!_chatTypeReady) return false;
-    if (_chatType == 'group' && _slowModeRemainingSeconds > 0) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
     final access = _conversationAccess;
     if (access == null) return false;
@@ -12646,7 +12643,6 @@ class _ChatPageState extends State<ChatPage> {
 
   bool get _canSendStickersGifs {
     if (!_chatTypeReady) return false;
-    if (_chatType == 'group' && _slowModeRemainingSeconds > 0) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
     final access = _conversationAccess;
     if (access == null) return false;
@@ -15347,6 +15343,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> sendFile() async {
+    if (_chatType == 'group' && _slowModeRemainingSeconds > 0) { showMsg(context, 'برای ارسال پیام بعدی $_slowModeRemainingSeconds ثانیه صبر کنید.'); return; }
     if (!_canSendMedia) { showMsg(context, 'مجوز ارسال فایل و رسانه در این گفتگو فعال نیست.'); return; }
     if (sending) return;
     setState(() => sending = true);
@@ -15377,6 +15374,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _startVoiceRecording() async {
+    if (_chatType == 'group' && _slowModeRemainingSeconds > 0) { showMsg(context, 'برای ارسال پیام بعدی $_slowModeRemainingSeconds ثانیه صبر کنید.'); return; }
     if (!_canSendMedia) { showMsg(context, 'مجوز ارسال پیام صوتی در این گفتگو فعال نیست.'); return; }
     if (_chatDisposed || !mounted || sending || recordingVoice || _voiceStarting || _voiceFinishing) return;
     _voiceStarting = true;
@@ -15650,6 +15648,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _showAttachmentPanel() async {
+    if (_chatType == 'group' && _slowModeRemainingSeconds > 0) { showMsg(context, 'برای ارسال پیام بعدی $_slowModeRemainingSeconds ثانیه صبر کنید.'); return; }
     if (!_canSendMedia) { showMsg(context, 'مجوز ارسال فایل و رسانه در این گفتگو فعال نیست.'); return; }
     await showModalBottomSheet<void>(
       context: context, backgroundColor: Colors.transparent, isScrollControlled: true, showDragHandle: false,
