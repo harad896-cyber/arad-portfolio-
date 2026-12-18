@@ -4,7 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../call_session.dart';
 import '../ludo_lobby.dart';
-import '../main.dart' show supabase, showMsg, avatar;
+import '../main.dart' show supabase, showMsg, avatar, trUi, friendlyError, ensureDirectConversationForUser, ChatPage, openAvatarPreview, SharedMediaPage;
 import '../polish_widgets.dart';
 import 'profile_realtime_sync.dart';
 import 'profile_shared_media_tabs.dart';
