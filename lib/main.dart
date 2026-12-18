@@ -17365,7 +17365,8 @@ class _ChatPageState extends State<ChatPage> {
             await Future<void>.delayed(const Duration(milliseconds: 180));
             if (mounted) setReply(message);
           }),
-          action(Icons.bookmark_add_rounded, 'ذخیره', () => saveMessage(message)),
+          if (!_channelProtectContent)
+            action(Icons.bookmark_add_rounded, 'ذخیره', () => saveMessage(message)),
           if (body.trim().isNotEmpty && !_channelProtectContent) action(Icons.copy_rounded, 'کپی', () async {
             await Clipboard.setData(ClipboardData(text: body));
             if (mounted) showMsg(this.context, trUi('متن پیام کپی شد.'));
