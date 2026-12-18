@@ -12910,9 +12910,14 @@ class _ChatPageState extends State<ChatPage> {
       if (connectivity.contains(ConnectivityResult.none)) return;
       for (final item in List<Map<String, dynamic>>.from(_offlineOutbox)) {
         if (!mounted) break;
+        if (_chatType == 'group' && _slowModeRemainingSeconds > 0) break;
         try {
           await _deliverOfflineMessage(item);
         } catch (error) {
+          if (_chatType == 'group') {
+            await _refreshSlowModeCountdown();
+            if (_slowModeRemainingSeconds > 0) break;
+          }
           if (_isPermanentMessageWriteError(error)) {
             final clientId = item['client_message_id']?.toString() ?? '';
             _offlineOutbox.removeWhere((entry) => entry['client_message_id'] == clientId);
@@ -13792,6 +13797,8 @@ class _ChatPageState extends State<ChatPage> {
           if (_slowModeRemainingSeconds <= 1) {
             timer.cancel();
             setState(() => _slowModeRemainingSeconds = 0);
+            unawaited(_flushOfflineOutbox());
+            unawaited(_flushOfflineMediaOutbox());
           } else {
             setState(() => _slowModeRemainingSeconds--);
           }
