@@ -15512,6 +15512,7 @@ class _ChatPageState extends State<ChatPage> {
         _restoreComposerFocus();
       }
     } catch (error) {
+      debugPrint('Gapresan media upload failed (type=$messageType, file=$fileName): $error');
       final nowOnline = await Connectivity().checkConnectivity();
       final networkFailure = _isNetworkFailure(error) ||
           error.toString().toLowerCase().contains('timeout') ||
@@ -15803,9 +15804,11 @@ class _ChatPageState extends State<ChatPage> {
           _pendingVoicePreviewWaveform = const <double>[];
         });
       } else if (mounted && !sent) {
+        debugPrint('Gapresan voice upload returned false; local preview retained.');
         showMsg(context, 'ویس ارسال نشد؛ پیش‌نمایش حفظ شد تا دوباره تلاش کنید.');
       }
     } catch (error) {
+      debugPrint('Gapresan voice upload failed: $error');
       if (mounted) {
         showMsg(context, 'ارسال ویس ناموفق بود: ${_friendlyError(error.toString())}');
       }
