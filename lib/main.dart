@@ -13864,6 +13864,28 @@ class _ChatPageState extends State<ChatPage> {
         return;
       }
       final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
+      if (resolvedType == 'channel') {
+        try {
+          final recentRows = await supabase.from('messages')
+              .select('id')
+              .eq('conversation_id', widget.id)
+              .isFilter('deleted_at', null)
+              .order('created_at', ascending: false)
+              .limit(30);
+          final recentIds = (recentRows as List)
+              .map((row) => row['id']?.toString() ?? '')
+              .where((id) => id.isNotEmpty)
+              .toList(growable: false);
+          if (recentIds.isNotEmpty) {
+            await supabase.rpc('record_channel_recent_views', params: {
+              'p_conversation_id': widget.id,
+              'p_message_ids': recentIds,
+            });
+          }
+        } catch (viewError) {
+          debugPrint('Channel post view tracking unavailable: $viewError');
+        }
+      }
       final memberRoles = <String, String>{};
       if (resolvedType == 'group') {
         try {
@@ -18526,6 +18548,12 @@ class _ChatPageState extends State<ChatPage> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text('${_dateLabel(m['created_at'])}  ${_time(m['created_at'])}', style: TextStyle(fontSize: 10,  color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant)),
+                        if (_chatType == 'channel' && _isConversationManager && m['channel_view_count'] != null) ...[
+                          const SizedBox(width: 6),
+                          Icon(Icons.visibility_outlined, size: 12, color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant),
+                          const SizedBox(width: 2),
+                          Text('${m['channel_view_count']}', style: TextStyle(fontSize: 10, color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant)),
+                        ],
                         if (m['edited_at'] != null) ...[
                           SizedBox(width: 4),
                           Text(trUi('ویرایش‌شده'), style: TextStyle(fontSize: 9, color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant, fontStyle: FontStyle.italic)),
