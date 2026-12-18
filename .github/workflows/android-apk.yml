@@ -86,8 +86,7 @@ jobs:
               match = re.search(r"plugins\s*\{", source)
               if not match:
                   raise SystemExit("Could not find plugins block in settings.gradle.kts")
-              source = source[:match.end()] + "
-" + plugin + source[match.end():]
+              source = source[:match.end()] + "\n" + plugin + source[match.end():]
               settings.write_text(source)
 
           app = Path("android/app/build.gradle.kts")
@@ -97,8 +96,7 @@ jobs:
               match = re.search(r"plugins\s*\{", source)
               if not match:
                   raise SystemExit("Could not find plugins block in app/build.gradle.kts")
-              source = source[:match.end()] + "
-" + apply + source[match.end():]
+              source = source[:match.end()] + "\n" + apply + source[match.end():]
               app.write_text(source)
           print("Firebase Google Services plugin configured")
           PY
@@ -181,18 +179,14 @@ jobs:
           if not path.exists():
               raise SystemExit("Generated Android settings.gradle.kts is missing")
           source = path.read_text()
-          match = re.search(r"(pluginManagement\s*\{[\s\S]*?repositories\s*\{)([\s\S]*?)(
-\s*\})", source)
+          match = re.search(r"(pluginManagement\s*\{[\s\S]*?repositories\s*\{)([\s\S]*?)(\n\s*\})", source)
           if not match:
               raise SystemExit("Could not locate pluginManagement.repositories in Android settings")
           body = match.group(2)
           required = ("google()", "mavenCentral()", "gradlePluginPortal()")
           additions = [repo for repo in required if not re.search(r"(?m)^\s*" + re.escape(repo) + r"\s*$", body)]
           if additions:
-              body = body.rstrip() + "
-        " + "
-        ".join(additions) + "
-      "
+              body = body.rstrip() + "\n        " + "\n        ".join(additions) + "\n      "
               source = source[:match.start(2)] + body + source[match.end(2):]
               path.write_text(source)
           print("Android plugin repositories:", ", ".join(required))
@@ -259,8 +253,7 @@ jobs:
               match = re.search(r"(?m)^\s*android\s*\{", source)
               if not match:
                   raise SystemExit(f"Could not find android {{ }} block in {path}")
-              source = source[:match.end()] + "
-    " + assignment + source[match.end():]
+              source = source[:match.end()] + "\n    " + assignment + source[match.end():]
           path.write_text(source)
           print(f"Gradle NDK pinned in {path} to 28.2.13676358")
           PY
@@ -329,8 +322,7 @@ jobs:
           [[ -n "${ANDROID_KEY_ALIAS}" ]] || missing+=("ANDROID_KEY_ALIAS")
           [[ -n "${ANDROID_KEY_PASSWORD}" ]] || missing+=("ANDROID_KEY_PASSWORD")
           if (( ${#missing[@]} )); then
-            printf 'Missing GitHub Actions secret(s): %s
-' "${missing[*]}"
+            printf 'Missing GitHub Actions secret(s): %s\n' "${missing[*]}"
             echo "::error::One or more Android signing secrets are missing or unavailable to this workflow."
             exit 1
           fi
@@ -389,34 +381,20 @@ jobs:
               if "isCoreLibraryDesugaringEnabled" not in src:
                   pattern = r"(?m)^(\s*)compileOptions\s*\{"
                   if re.search(pattern, src):
-                      src = re.sub(pattern, r"\1compileOptions {
-\1    isCoreLibraryDesugaringEnabled = true", src, count=1)
+                      src = re.sub(pattern, r"\1compileOptions {\n\1    isCoreLibraryDesugaringEnabled = true", src, count=1)
                   else:
-                      src = re.sub(r"(?m)^(\s*)android\s*\{", r"\1android {
-\1    compileOptions { isCoreLibraryDesugaringEnabled = true }", src, count=1)
+                      src = re.sub(r"(?m)^(\s*)android\s*\{", r"\1android {\n\1    compileOptions { isCoreLibraryDesugaringEnabled = true }", src, count=1)
               if "coreLibraryDesugaring(" not in src:
-                  src += '
-
-dependencies {
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
-}
-'
+                  src += '\n\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
           else:
               if "coreLibraryDesugaringEnabled" not in src:
                   pattern = r"(?m)^(\s*)compileOptions\s*\{"
                   if re.search(pattern, src):
-                      src = re.sub(pattern, r"\1compileOptions {
-\1    coreLibraryDesugaringEnabled true", src, count=1)
+                      src = re.sub(pattern, r"\1compileOptions {\n\1    coreLibraryDesugaringEnabled true", src, count=1)
                   else:
-                      src = re.sub(r"(?m)^(\s*)android\s*\{", r"\1android {
-\1    compileOptions { coreLibraryDesugaringEnabled true }", src, count=1)
+                      src = re.sub(r"(?m)^(\s*)android\s*\{", r"\1android {\n\1    compileOptions { coreLibraryDesugaringEnabled true }", src, count=1)
               if "coreLibraryDesugaring " not in src and "coreLibraryDesugaring(" not in src:
-                  src += "
-
-dependencies {
-    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
-}
-"
+                  src += "\n\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
           path.write_text(src)
           print(f"Core library desugaring enabled in {path}")
           PY
@@ -470,11 +448,7 @@ dependencies {
           set -euo pipefail
           APP_VERSION="$(grep '^version:' pubspec.yaml | awk '{print $2}')"
           BUILD_NUMBER="$((2000000 + GITHUB_RUN_NUMBER))"
-          printf 'version=%s
-build_number=%s
-commit=%s
-branch=%s
-' "$APP_VERSION" "$BUILD_NUMBER" "$GITHUB_SHA" "$GITHUB_REF_NAME" > build/app/outputs/flutter-apk/GapResan-build-info.txt
+          printf 'version=%s\nbuild_number=%s\ncommit=%s\nbranch=%s\n' "$APP_VERSION" "$BUILD_NUMBER" "$GITHUB_SHA" "$GITHUB_REF_NAME" > build/app/outputs/flutter-apk/GapResan-build-info.txt
           cat build/app/outputs/flutter-apk/GapResan-build-info.txt
 
       - name: Upload Android APK artifact (ZIP fallback)
@@ -483,8 +457,7 @@ branch=%s
           name: gapresan-android-release
           path: |
             build/app/outputs/flutter-apk/app-release.apk
-            build/app/outputs/flutter-apk/GapResan-build-info.txt
-          if-no-files-found: error
+            build/app/outputs/flutter-apk/GapResan-build-info.txt\n          if-no-files-found: error
           retention-days: 14
 
       - name: Publish direct APK download
