@@ -212,7 +212,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
       // wait for each Supabase round-trip in sequence.
       final results = await Future.wait<dynamic>([
         db.from('conversations')
-            .select('id,type,title,description,avatar_url,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds,channel_mode,channel_id,external_mapping_enabled,channel_signature_enabled,pinned_message_id')
+            .select('id,type,title,description,avatar_url,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds,channel_mode,channel_id,external_mapping_enabled,channel_signature_enabled,pinned_message_id,group_protect_content')
             .eq('id', widget.conversationId).single(),
         db.from('conversation_members').select('user_id,role,joined_at')
             .eq('conversation_id', widget.conversationId).order('joined_at'),
@@ -333,6 +333,31 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
       toast(enabled ? 'امضای مدیران زیر پست‌ها فعال شد.' : 'امضای مدیران غیرفعال شد.');
     } catch (e) {
       toast('تغییر تنظیم امضا ناموفق بود: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> updateContentProtection(bool enabled) async {
+    if (!canEditChannel || busy) return;
+    setState(() => busy = true);
+    try {
+      await db.rpc('update_channel_protection_setting', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_enabled': enabled,
+      });
+      final persisted = await db.from('conversations')
+          .select('group_protect_content')
+          .eq('id', widget.conversationId).single();
+      if (persisted['group_protect_content'] != enabled) {
+        throw StateError('تنظیم محافظت محتوا از سرور تأیید نشد.');
+      }
+      if (mounted) setState(() => c = {...?c, ...persisted});
+      toast(enabled
+          ? 'محافظت محتوا فعال شد؛ گزینه‌های کپی و اشتراک‌گذاری در برنامه بسته شدند.'
+          : 'محافظت محتوا غیرفعال شد.');
+    } catch (e) {
+      toast('تغییر محافظت محتوا ناموفق بود: $e');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -1132,6 +1157,13 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                   title: const Text('تأیید عضویت توسط مدیریت'),
                   value: x['join_approval'] == true,
                   onChanged: canEditChannel && !busy ? (v) => save(approval: v) : null,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.shield_outlined),
+                  title: const Text('محافظت از محتوای کانال'),
+                  subtitle: const Text('گزینه‌های کپی و اشتراک‌گذاری پست‌ها در برنامه غیرفعال می‌شوند.'),
+                  value: x['group_protect_content'] == true,
+                  onChanged: canEditChannel && !busy ? updateContentProtection : null,
                 ),
                 SwitchListTile(
                   secondary: const Icon(Icons.verified_outlined),
