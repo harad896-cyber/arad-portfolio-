@@ -83,6 +83,39 @@ jobs:
         run: flutter test test/ludo_xp_service_test.dart
       - name: Generate Android platform scaffolding
         run: flutter create --platforms=android --org com.gapresan --project-name arad_messenger .
+      - name: Enable Android core library desugaring
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          path = next((p for p in candidates if p.is_file()), None)
+          if path is None:
+              raise SystemExit("Android app Gradle file not found")
+          src = path.read_text()
+          if path.suffix == ".kts":
+              if "isCoreLibraryDesugaringEnabled" not in src:
+                  pattern = r"(?m)^(\\s*)compileOptions\\s*\\{"
+                  if re.search(pattern, src):
+                      src = re.sub(pattern, r"\\1compileOptions {\\n\\1    isCoreLibraryDesugaringEnabled = true", src, count=1)
+                  else:
+                      src = re.sub(r"(?m)^(\\s*)android\\s*\\{", r"\\1android {\\n\\1    compileOptions { isCoreLibraryDesugaringEnabled = true }", src, count=1)
+              if "coreLibraryDesugaring(" not in src:
+                  src += '\\n\\ndependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\\n}\\n'
+          else:
+              if "coreLibraryDesugaringEnabled" not in src:
+                  pattern = r"(?m)^(\\s*)compileOptions\\s*\\{"
+                  if re.search(pattern, src):
+                      src = re.sub(pattern, r"\\1compileOptions {\\n\\1    coreLibraryDesugaringEnabled true", src, count=1)
+                  else:
+                      src = re.sub(r"(?m)^(\\s*)android\\s*\\{", r"\\1android {\\n\\1    compileOptions { coreLibraryDesugaringEnabled true }", src, count=1)
+              if "coreLibraryDesugaring " not in src and "coreLibraryDesugaring(" not in src:
+                  src += "\\n\\ndependencies {\\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\\n}\\n"
+          path.write_text(src)
+          print(f"Core library desugaring enabled in {path}")
+          PY
       - name: Build Android debug APK
         run: flutter build apk --debug --build-number=${{ github.run_number }}
       - name: Upload Android test APK
