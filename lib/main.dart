@@ -20673,7 +20673,7 @@ class _ChatPageState extends State<ChatPage> {
                               shape: CircleBorder(),
                               padding: const EdgeInsets.all(10),
                             ),
-                            onPressed: _canSendMedia ? _showAttachmentPanel : null,
+                            onPressed: _canSendMedia && _slowModeRemainingSeconds == 0 ? _showAttachmentPanel : null,
                             tooltip: trUi('پیوست‌ها'),
                             icon: Icon(Icons.attach_file_rounded, color: scheme.primary, size: 27),
                           ),
@@ -20702,7 +20702,7 @@ class _ChatPageState extends State<ChatPage> {
                                 );
                               }
                               return GestureDetector(
-                                onLongPressStart: !_canSendMedia || _voiceStarting || _pendingVoicePreviewBytes != null
+                                onLongPressStart: !_canSendMedia || _voiceStarting || _pendingVoicePreviewBytes != null || _slowModeRemainingSeconds > 0
                                     ? null
                                     : (_) {
                                         _voiceHoldGestureActive = true;
