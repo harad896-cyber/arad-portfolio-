@@ -369,8 +369,13 @@ class _ProfilePageState extends State<ProfilePage> {
           .select('id,display_name,full_name,username,bio,avatar_url,profile_status,status_emoji,name_emoji')
           .maybeSingle();
       if (saved == null) {
+        // INSERT grants intentionally exclude presence columns; let their
+        // database defaults apply when a legacy account has no profile row.
+        final insertData = Map<String, dynamic>.from(data)
+          ..remove('is_online')
+          ..remove('last_seen');
         saved = await supabase.from('profiles')
-            .insert({'id': user.id, ...data})
+            .insert({'id': user.id, ...insertData})
             .select('id,display_name,username,bio,avatar_url,profile_status,status_emoji,name_emoji')
             .single();
       }
