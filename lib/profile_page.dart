@@ -14,7 +14,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'main.dart' show supabase, showMsg, appTheme;
+import 'main.dart' show supabase, showMsg, appTheme, avatar, rememberedAccountEmails, rememberCurrentSession, LoginPage, ContactsToolsPage, ProfessionalSettingsPage, SavedMessagesPage;
 import 'profile/public_user_profile_page.dart';
 import 'profile/profile_realtime_sync.dart';
 import 'profile/profile_shared_media_tabs.dart';
