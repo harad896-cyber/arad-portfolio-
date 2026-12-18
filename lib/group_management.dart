@@ -74,41 +74,6 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       ..subscribe();
   }
 
-  Future<void> updateCustomSettings({int? slowMode, String? welcome, String? rules, bool? anonymous, String? tag}) async {
-    if (!canChangeGroupRules || busy) return;
-    setState(() => busy = true);
-    try {
-      await db.rpc('update_group_custom_settings', params: {
-        'p_conversation_id': widget.conversationId,
-        'p_slow_mode_seconds': slowMode,
-        'p_welcome_message': welcome,
-        'p_rules': rules,
-        'p_anonymous_admins_enabled': anonymous,
-        'p_group_tag': tag,
-      });
-      final saved = Map<String, dynamic>.from(await db.from('group_custom_settings')
-        .select('visibility,slow_mode_seconds,welcome_message,rules,anonymous_admins_enabled,group_tag,theme_key,updated_at,updated_by')
-        .eq('conversation_id', widget.conversationId).single());
-      if (mounted) setState(() => customSettings = saved);
-      toast('تنظیمات گروه ذخیره شد.');
-    } catch (e) { toast('ذخیره تنظیمات گروه ناموفق بود: $e'); }
-    finally { if (mounted) setState(() => busy = false); }
-  }
-
-  Future<void> editGroupTextSetting({required String title, required String field}) async {
-    final controller = TextEditingController(text: (customSettings[field] ?? '').toString());
-    final value = await showDialog<String>(context: context, builder: (dialog) => AlertDialog(
-      title: Text(title), content: TextField(controller: controller, autofocus: true, maxLines: field == 'rules' ? 8 : 4,
-        maxLength: field == 'rules' ? 4000 : 1000),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('لغو')),
-        FilledButton(onPressed: () => Navigator.pop(dialog, controller.text), child: const Text('ذخیره'))],
-    ));
-    controller.dispose();
-    if (value == null) return;
-    if (field == 'rules') await updateCustomSettings(rules: value);
-    if (field == 'welcome_message') await updateCustomSettings(welcome: value);
-  }
-
   String nameOf(String id) => (profiles[id]?['display_name'] ?? profiles[id]?['username'] ?? 'کاربر').toString();
   String avatarOf(String id) => (profiles[id]?['avatar_url'] ?? '').toString();
   void toast(String s) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s))); }
@@ -299,6 +264,13 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       sharedItems = mediaRows;
       sharedAttachments = {for (final a in attachments) a['message_id'].toString(): a};
     });
+  }
+
+  @override
+  void dispose() {
+    if (_groupSettingsChannel != null) db.removeChannel(_groupSettingsChannel!);
+    _memberSearchController.dispose();
+    super.dispose();
   }
 
   @override
@@ -1048,6 +1020,63 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   String memberQuery = '';
   String? loadError;
+  Map<String, dynamic> customSettings = <String, dynamic>{};
+  RealtimeChannel? _groupSettingsChannel;
+
+  void _watchGroupSettings() {
+    final id = widget.conversationId;
+    if (_groupSettingsChannel != null) db.removeChannel(_groupSettingsChannel!);
+    _groupSettingsChannel = db.channel('group-settings-management-$id')
+      ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'conversations',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'id', value: id),
+        callback: (payload) {
+          if (!mounted || widget.conversationId != id || payload.newRecord.isEmpty) return;
+          setState(() => group = {...?group, ...payload.newRecord});
+        })
+      ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'group_custom_settings',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: id),
+        callback: (payload) {
+          if (!mounted || widget.conversationId != id || payload.newRecord.isEmpty) return;
+          setState(() => customSettings = {...customSettings, ...payload.newRecord});
+        })
+      ..subscribe();
+  }
+
+  Future<void> updateCustomSettings({int? slowMode, String? welcome, String? rules, bool? anonymous, String? tag}) async {
+    if (!canChangeGroupRules || busy) return;
+    setState(() => busy = true);
+    try {
+      await db.rpc('update_group_custom_settings', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_slow_mode_seconds': slowMode,
+        'p_welcome_message': welcome,
+        'p_rules': rules,
+        'p_anonymous_admins_enabled': anonymous,
+        'p_group_tag': tag,
+      });
+      final saved = Map<String, dynamic>.from(await db.from('group_custom_settings')
+        .select('visibility,slow_mode_seconds,welcome_message,rules,anonymous_admins_enabled,group_tag,theme_key,updated_at,updated_by')
+        .eq('conversation_id', widget.conversationId).single());
+      if (mounted) setState(() => customSettings = saved);
+      toast('تنظیمات گروه ذخیره شد.');
+    } catch (e) { toast('ذخیره تنظیمات گروه ناموفق بود: $e'); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+
+  Future<void> editGroupTextSetting({required String title, required String field}) async {
+    final controller = TextEditingController(text: (customSettings[field] ?? '').toString());
+    final value = await showDialog<String>(context: context, builder: (dialog) => AlertDialog(
+      title: Text(title), content: TextField(controller: controller, autofocus: true, maxLines: field == 'rules' ? 8 : 4,
+        maxLength: field == 'rules' ? 4000 : 1000),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('لغو')),
+        FilledButton(onPressed: () => Navigator.pop(dialog, controller.text), child: const Text('ذخیره'))],
+    ));
+    controller.dispose();
+    if (value == null) return;
+    if (field == 'rules') await updateCustomSettings(rules: value);
+    if (field == 'welcome_message') await updateCustomSettings(welcome: value);
+  }
+
 
   String nameOf(String id) => (profiles[id]?['display_name'] ?? profiles[id]?['username'] ?? 'کاربر').toString();
   String avatarOf(String id) => (profiles[id]?['avatar_url'] ?? '').toString();
@@ -1088,6 +1117,9 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.conversationId != widget.conversationId) {
       // Never let one group's settings or members remain visible in another group.
+      if (_groupSettingsChannel != null) db.removeChannel(_groupSettingsChannel!);
+      _groupSettingsChannel = null;
+      customSettings = {};
       group = null;
       members = [];
       profiles = {};
@@ -1119,6 +1151,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds,group_protect_content,group_hide_members')
             .eq('id', conversationId).single(),
         ConversationSecurityService(db).loadAccess(conversationId),
+        db.from('group_custom_settings').select('visibility,slow_mode_seconds,welcome_message,rules,anonymous_admins_enabled,group_tag,theme_key,updated_at,updated_by').eq('conversation_id', conversationId).maybeSingle(),
       ]);
       if (!mounted || widget.conversationId != conversationId) return;
       final g = Map<String, dynamic>.from(results[0] as Map);
@@ -1127,9 +1160,11 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       }
       final access = results[1] as ConversationAccess;
       final custom = Map<String, dynamic>.from((results[2] as Map?) ?? const <String, dynamic>{});
+      final custom = Map<String, dynamic>.from((results[2] as Map?) ?? const <String, dynamic>{});
       if (!mounted || widget.conversationId != conversationId) return;
       setState(() {
         group = g;
+        customSettings = custom;
         members = [];
         profiles = {};
         loadError = null;
@@ -1148,6 +1183,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         memberRestrictions = {};
         loading = false;
       });
+      _watchGroupSettings();
       _watchGroupSettings();
       // Member lists and profile hydration are secondary to opening settings.
       // Fetch them after the page is visible and only for authorized managers.
