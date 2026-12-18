@@ -12607,6 +12607,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _channelSignatureEnabled = false;
   String? _pinnedChannelMessageId;
   String _pinnedChannelMessagePreview = '';
+  Map<String, int> _channelViewCounts = <String, int>{};
   ConversationAccess? _conversationAccess;
   Map<String, String> _conversationMemberRoles = <String, String>{};
   String? _lastSecureInviteUrl;
@@ -13864,6 +13865,7 @@ class _ChatPageState extends State<ChatPage> {
         return;
       }
       final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
+      var recentChannelMessageIds = <String>[];
       if (resolvedType == 'channel') {
         try {
           final recentRows = await supabase.from('messages')
@@ -13872,18 +13874,35 @@ class _ChatPageState extends State<ChatPage> {
               .isFilter('deleted_at', null)
               .order('created_at', ascending: false)
               .limit(30);
-          final recentIds = (recentRows as List)
+          recentChannelMessageIds = (recentRows as List)
               .map((row) => row['id']?.toString() ?? '')
               .where((id) => id.isNotEmpty)
               .toList(growable: false);
-          if (recentIds.isNotEmpty) {
+          if (recentChannelMessageIds.isNotEmpty) {
             await supabase.rpc('record_channel_recent_views', params: {
               'p_conversation_id': widget.id,
-              'p_message_ids': recentIds,
+              'p_message_ids': recentChannelMessageIds,
             });
           }
         } catch (viewError) {
           debugPrint('Channel post view tracking unavailable: $viewError');
+        }
+      }
+      var loadedChannelViewCounts = <String, int>{};
+      if (resolvedType == 'channel' && access.isManager && recentChannelMessageIds.isNotEmpty) {
+        try {
+          final countRows = await supabase.rpc('get_channel_message_view_counts', params: {
+            'p_conversation_id': widget.id,
+            'p_message_ids': recentChannelMessageIds,
+          });
+          for (final row in List<Map<String, dynamic>>.from(countRows as List)) {
+            final id = row['message_id']?.toString();
+            if (id != null && id.isNotEmpty) {
+              loadedChannelViewCounts[id] = (row['view_count'] as num?)?.toInt() ?? 0;
+            }
+          }
+        } catch (countError) {
+          debugPrint('Channel post view counts unavailable: $countError');
         }
       }
       final memberRoles = <String, String>{};
@@ -13907,6 +13926,7 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) setState(() {
         _conversationAccess = access;
         _conversationMemberRoles = memberRoles;
+        _channelViewCounts = loadedChannelViewCounts;
         _chatType = access.type;
         _canManageConversation = access.isManager;
         _canModerateConversation = access.can('add_members') || access.can('remove_members') || access.can('ban_members') || access.can('mute_members');
@@ -18548,11 +18568,11 @@ class _ChatPageState extends State<ChatPage> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text('${_dateLabel(m['created_at'])}  ${_time(m['created_at'])}', style: TextStyle(fontSize: 10,  color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant)),
-                        if (_chatType == 'channel' && _isConversationManager && m['channel_view_count'] != null) ...[
+                        if (_chatType == 'channel' && _isConversationManager && _channelViewCounts['${m['id']}'] != null) ...[
                           const SizedBox(width: 6),
                           Icon(Icons.visibility_outlined, size: 12, color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant),
                           const SizedBox(width: 2),
-                          Text('${m['channel_view_count']}', style: TextStyle(fontSize: 10, color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant)),
+                          Text('${_channelViewCounts['${m['id']}']}', style: TextStyle(fontSize: 10, color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant)),
                         ],
                         if (m['edited_at'] != null) ...[
                           SizedBox(width: 4),
