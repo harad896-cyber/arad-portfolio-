@@ -1063,7 +1063,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     final controller = TextEditingController(text: (customSettings[field] ?? '').toString());
     final value = await showDialog<String>(context: context, builder: (dialog) => AlertDialog(
       title: Text(title), content: TextField(controller: controller, autofocus: true, maxLines: field == 'rules' ? 8 : 4,
-        maxLength: field == 'rules' ? 4000 : 1000),
+        maxLength: field == 'rules' ? 4000 : 500),
       actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('لغو')),
         FilledButton(onPressed: () => Navigator.pop(dialog, controller.text), child: const Text('ذخیره'))],
     ));
@@ -2276,8 +2276,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   onChanged: owner && !busy ? (v)=>updateCustomSettings(anonymous:v) : null),
                 ListTile(leading: const Icon(Icons.palette_outlined), title: const Text('تم گروه'),
                   subtitle: Text((customSettings['theme_key'] ?? 'default').toString()),
-                  trailing: DropdownButton<String>(value: ['default','ocean','forest','sunset','midnight'].contains((customSettings['theme_key'] ?? 'default').toString()) ? (customSettings['theme_key'] ?? 'default').toString() : 'default',
-                    items: const [DropdownMenuItem(value:'default',child:Text('پیش‌فرض')),DropdownMenuItem(value:'ocean',child:Text('اقیانوس')),DropdownMenuItem(value:'forest',child:Text('جنگل')),DropdownMenuItem(value:'sunset',child:Text('غروب')),DropdownMenuItem(value:'midnight',child:Text('نیمه‌شب'))],
+                  trailing: DropdownButton<String>(value: ['default','blue','green','purple','rose','amber'].contains((customSettings['theme_key'] ?? 'default').toString()) ? (customSettings['theme_key'] ?? 'default').toString() : 'default',
+                    items: const [DropdownMenuItem(value:'default',child:Text('پیش‌فرض')),DropdownMenuItem(value:'blue',child:Text('آبی')),DropdownMenuItem(value:'green',child:Text('سبز')),DropdownMenuItem(value:'purple',child:Text('بنفش')),DropdownMenuItem(value:'rose',child:Text('رز')),DropdownMenuItem(value:'amber',child:Text('کهربایی'))],
                     onChanged: !canChangeGroupRules || busy ? null : (v) { if(v!=null) updateCustomSettings(themeKey:v); }),
                 ),
                 ListTile(leading: const Icon(Icons.label_outline_rounded), title: const Text('برچسب گروه'),
