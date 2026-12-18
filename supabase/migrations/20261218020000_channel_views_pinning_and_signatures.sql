@@ -168,10 +168,10 @@ begin
      or not public.has_conversation_permission(p_conversation_id,'pin_messages',auth.uid()) then
     raise exception using errcode='42501',message='unpin_message_not_permitted';
   end if;
-  update public.conversations set pinned_message_id=null
-  where id=p_conversation_id and type='channel' and pinned_message_id is not null
-  returning pinned_message_id into v_old_message;
+  select pinned_message_id into v_old_message
+  from public.conversations where id=p_conversation_id and type='channel' for update;
   if v_old_message is not null then
+    update public.conversations set pinned_message_id=null where id=p_conversation_id;
     insert into public.group_audit_logs(conversation_id,actor_id,action,details)
     values(p_conversation_id,auth.uid(),'channel_message_unpinned',jsonb_build_object('message_id',v_old_message));
   end if;
