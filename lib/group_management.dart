@@ -127,6 +127,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         throw Exception('این شناسه مربوط به گروه نیست؛ برای کانال از مدیریت کانال استفاده کنید.');
       }
       final access = initialReads[1] as ConversationAccess;
+      final custom = Map<String, dynamic>.from((initialReads[2] as Map?) ?? const <String, dynamic>{});
 
       setState(() {
         group = g;
@@ -264,13 +265,6 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       sharedItems = mediaRows;
       sharedAttachments = {for (final a in attachments) a['message_id'].toString(): a};
     });
-  }
-
-  @override
-  void dispose() {
-    if (_groupSettingsChannel != null) db.removeChannel(_groupSettingsChannel!);
-    _memberSearchController.dispose();
-    super.dispose();
   }
 
   @override
@@ -700,6 +694,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
 
   @override
   void dispose() {
+    if (_groupSettingsChannel != null) db.removeChannel(_groupSettingsChannel!);
     _memberSearchController.dispose();
     super.dispose();
   }
