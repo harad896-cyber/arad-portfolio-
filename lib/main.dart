@@ -54,7 +54,10 @@ import 'conversation_security_service.dart';
 import 'conversation_action_bar.dart';
 import 'conversation_permission_matrix_page.dart';
 import 'conversation_add_members_page.dart';
-import 'profile_page.dart' hide PostgrestException;
+// Avoid circular re-export collisions with Flutter Material widgets. ProfilePage
+// imports this library for app helpers, so hide these widget names on the
+// reverse edge of the import cycle.
+import 'profile_page.dart' hide SizedBox, SwitchListTile, TextField, InputDecoration;
 import 'profile/profile_bio_line.dart';
 import 'profile/public_user_profile_page.dart';
 import 'profile/profile_realtime_sync.dart';
