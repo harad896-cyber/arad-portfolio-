@@ -219,6 +219,9 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
         db.from('conversation_admins').select('user_id,role')
             .eq('conversation_id', widget.conversationId),
         ConversationSecurityService(db).loadAccess(widget.conversationId),
+        db.rpc('get_channel_subscriber_count', params: {
+          'p_conversation_id': widget.conversationId,
+        }),
         () async {
           try {
             return await db.rpc('list_conversation_member_restrictions', params: {
