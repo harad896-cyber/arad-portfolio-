@@ -350,48 +350,59 @@ class _ProfilePageState extends State<ProfilePage> {
     setState(() => saving = true);
     try {
       final data = <String, dynamic>{
-        'id': user.id,
         'display_name': display,
-        'full_name': display,
         'username': cleanUsername,
         'bio': bio.text.trim(),
         'profile_status': profileStatus.text.trim(),
         'status_emoji': statusEmoji.text.trim(),
         'name_emoji': nameEmoji.text.trim(),
         'is_online': true,
-        'last_seen': DateTime.now().toIso8601String(),
+        'last_seen': DateTime.now().toUtc().toIso8601String(),
       };
-      try {
-        await supabase.from('profiles').upsert(data);
-      } on PostgrestException catch (schemaError) {
-        // Older deployed schemas may not yet include the additive full_name alias.
-        if (!schemaError.message.toLowerCase().contains('full_name')) rethrow;
-        data.remove('full_name');
-        await supabase.from('profiles').upsert(data);
+      // Update the authenticated user's existing row explicitly; do not rely on
+      // an upsert that may be rejected by the deployed INSERT/UPDATE RLS pair.
+      var saved = await supabase.from('profiles')
+          .update(data)
+          .eq('id', user.id)
+          .select('id,display_name,username,bio,avatar_url,profile_status,status_emoji,name_emoji')
+          .maybeSingle();
+      if (saved == null) {
+        saved = await supabase.from('profiles')
+            .insert({'id': user.id, ...data})
+            .select('id,display_name,username,bio,avatar_url,profile_status,status_emoji,name_emoji')
+            .single();
       }
-      profile.addAll(data);
-      // Keep the local profile snapshot in sync so the next open is instant and not stale.
+      profile = <String, dynamic>{...profile, ...Map<String, dynamic>.from(saved)};
+      name.text = (profile['display_name'] ?? '').toString();
+      username.text = (profile['username'] ?? '').toString();
+      bio.text = (profile['bio'] ?? '').toString();
+      profileStatus.text = (profile['profile_status'] ?? '').toString();
+      statusEmoji.text = (profile['status_emoji'] ?? '').toString();
+      nameEmoji.text = (profile['name_emoji'] ?? '').toString();
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('arad_profile_cache_${user.id}', jsonEncode(profile));
-      } catch (_) {}
+      } catch (cacheError) {
+        debugPrint('Profile cache refresh failed: $cacheError');
+      }
       if (mounted) {
-        // Dismiss the editor sheet, not the profile page behind it.
         Navigator.of(editorContext ?? context).pop();
         showMsg(context, 'پروفایل ذخیره شد.');
         setState(() {});
       }
     } on PostgrestException catch (e) {
+      debugPrint('Profile save failed [${e.code}]: ${e.message} ${e.details}');
       if (mounted) {
         final message = e.message.toLowerCase();
         if (message.contains('username') && (message.contains('duplicate') || message.contains('unique'))) {
           showMsg(context, 'این آیدی قبلاً انتخاب شده است؛ یک آیدی دیگر امتحان کنید.');
         } else {
-          showMsg(context, 'ذخیره پروفایل ناموفق بود. اتصال و اطلاعات واردشده را بررسی کنید.');
+          showMsg(context, 'ذخیره پروفایل ناموفق بود: ${_friendlyError(e.message)}');
         }
       }
-    } catch (_) {
-      if (mounted) showMsg(context, 'ذخیره پروفایل ناموفق بود؛ اینترنت را بررسی و دوباره تلاش کنید.');
+    } catch (e) {
+      debugPrint('Profile save failed: $e');
+      if (mounted) showMsg(context, 'ذخیره پروفایل ناموفق بود: ${_friendlyError(e.toString())}');
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -496,7 +507,20 @@ class _ProfilePageState extends State<ProfilePage> {
       final canonicalUrl = '${supabase.storage.from('profile-avatars').getPublicUrl(path)}?v=${DateTime.now().millisecondsSinceEpoch}';
       // Store a stable Storage URL in profiles; resolve public/signed URL at read time
       // so private bucket changes and cached signed URLs do not break the profile.
-      await supabase.from('profiles').upsert({'id': uid, 'avatar_url': canonicalUrl});
+      var savedAvatar = await supabase.from('profiles')
+          .update({'avatar_url': canonicalUrl})
+          .eq('id', uid)
+          .select('id,avatar_url')
+          .maybeSingle();
+      if (savedAvatar == null) {
+        savedAvatar = await supabase.from('profiles')
+            .insert({'id': uid, 'avatar_url': canonicalUrl})
+            .select('id,avatar_url')
+            .single();
+      }
+      if ((savedAvatar['avatar_url'] ?? '').toString() != canonicalUrl) {
+        throw StateError('نشانی عکس در پروفایل ذخیره نشد.');
+      }
       profile['avatar_url'] = canonicalUrl;
       final resolvedUrl = await _resolveProfileAvatarUrl(canonicalUrl, uid);
       try {
