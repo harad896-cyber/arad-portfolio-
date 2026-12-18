@@ -13853,6 +13853,24 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _refreshConversationProtection() async {
+    final conversationId = widget.id;
+    if (!mounted || (_chatType != 'group' && _chatType != 'channel')) return;
+    try {
+      final row = await supabase.from('conversations')
+          .select('group_protect_content')
+          .eq('id', conversationId)
+          .maybeSingle();
+      if (!mounted || widget.id != conversationId || row == null) return;
+      final enabled = row['group_protect_content'] == true;
+      if (_channelProtectContent != enabled) {
+        setState(() => _channelProtectContent = enabled);
+      }
+    } catch (error) {
+      debugPrint('Conversation content-protection refresh failed for $conversationId: $error');
+    }
+  }
+
   Future<void> _refreshGroupTheme() async {
     if (!mounted || _chatType != 'group') return;
     final conversationId = widget.id;
@@ -19489,7 +19507,10 @@ class _ChatPageState extends State<ChatPage> {
         schema: 'public',
         table: 'conversations',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'id', value: widget.id),
-        callback: (_) => _scheduleAccessRefresh(),
+        callback: (_) {
+          _scheduleAccessRefresh();
+          unawaited(_refreshConversationProtection());
+        },
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.all,
