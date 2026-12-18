@@ -1161,7 +1161,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       }
       final access = results[1] as ConversationAccess;
       final custom = Map<String, dynamic>.from((results[2] as Map?) ?? const <String, dynamic>{});
-      final custom = Map<String, dynamic>.from((results[2] as Map?) ?? const <String, dynamic>{});
       if (!mounted || widget.conversationId != conversationId) return;
       setState(() {
         group = g;
@@ -1184,7 +1183,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         memberRestrictions = {};
         loading = false;
       });
-      _watchGroupSettings();
       _watchGroupSettings();
       // Member lists and profile hydration are secondary to opening settings.
       // Fetch them after the page is visible and only for authorized managers.
