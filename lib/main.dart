@@ -15689,6 +15689,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _finishVoiceRecording({bool cancel = false}) async {
     if (_voiceStarting) {
+      debugPrint('Gapresan voice: stop queued while recorder start is pending (cancel=$cancel).');
       _voiceStopRequested = true;
       _voiceCancelRequested = _voiceCancelRequested || cancel;
       return;
