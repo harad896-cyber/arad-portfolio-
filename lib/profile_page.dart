@@ -320,6 +320,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final validationError = ProfileValidation.validate(
       displayName: display,
       username: cleanUsername,
+      currentUsername: currentUsername,
       bio: bio.text.trim(),
       profileStatus: profileStatus.text.trim(),
       statusEmoji: statusEmoji.text.trim(),
@@ -351,6 +352,7 @@ class _ProfilePageState extends State<ProfilePage> {
     try {
       final data = <String, dynamic>{
         'display_name': display,
+        'full_name': display,
         'username': cleanUsername,
         'bio': bio.text.trim(),
         'profile_status': profileStatus.text.trim(),
@@ -364,7 +366,7 @@ class _ProfilePageState extends State<ProfilePage> {
       var saved = await supabase.from('profiles')
           .update(data)
           .eq('id', user.id)
-          .select('id,display_name,username,bio,avatar_url,profile_status,status_emoji,name_emoji')
+          .select('id,display_name,full_name,username,bio,avatar_url,profile_status,status_emoji,name_emoji')
           .maybeSingle();
       if (saved == null) {
         saved = await supabase.from('profiles')
@@ -785,7 +787,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     const SizedBox(height: 7),
                     TextField(controller: username, textDirection: TextDirection.ltr, textInputAction: TextInputAction.next, maxLength: 32, decoration: const InputDecoration(hintText: 'your_username', counterText: '', prefixText: '@', prefixIcon: Icon(Icons.alternate_email_rounded))),
                     const SizedBox(height: 4),
-                    Text('فقط حروف انگلیسی، عدد و زیرخط؛ حداقل ۳ کاراکتر', textDirection: TextDirection.rtl, style: TextStyle(color: Theme.of(sheet).colorScheme.onSurfaceVariant, fontSize: 11.5)),
+                    Text('فقط حروف انگلیسی، عدد و زیرخط؛ حداقل ۵ کاراکتر', textDirection: TextDirection.rtl, style: TextStyle(color: Theme.of(sheet).colorScheme.onSurfaceVariant, fontSize: 11.5)),
                     const SizedBox(height: 14),
                     _profileFieldLabel(sheet, 'بیوگرافی', Icons.notes_rounded),
                     const SizedBox(height: 7),
