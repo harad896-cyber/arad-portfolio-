@@ -404,12 +404,12 @@ class _ProfilePageState extends State<ProfilePage> {
         if (message.contains('username') && (message.contains('duplicate') || message.contains('unique'))) {
           showMsg(context, 'این آیدی قبلاً انتخاب شده است؛ یک آیدی دیگر امتحان کنید.');
         } else {
-          showMsg(context, 'ذخیره پروفایل ناموفق بود: ${_friendlyError(e.message)}');
+          showMsg(context, 'ذخیره پروفایل ناموفق بود: ${e.message}');
         }
       }
     } catch (e) {
       debugPrint('Profile save failed: $e');
-      if (mounted) showMsg(context, 'ذخیره پروفایل ناموفق بود: ${_friendlyError(e.toString())}');
+      if (mounted) showMsg(context, 'ذخیره پروفایل ناموفق بود: ${e.toString()}');
     } finally {
       if (mounted) setState(() => saving = false);
     }
