@@ -22,6 +22,14 @@ select c.id from public.conversations c
 where c.type='group'
 on conflict (conversation_id) do nothing;
 
+alter table public.group_custom_settings enable row level security;
+drop policy if exists group_custom_settings_select_member on public.group_custom_settings;
+create policy group_custom_settings_select_member
+on public.group_custom_settings
+for select to authenticated
+using (public.conversation_actor_role(conversation_id,(select auth.uid())) is not null);
+grant select on public.group_custom_settings to authenticated;
+
 create or replace function private.ensure_group_custom_settings_row()
 returns trigger
 language plpgsql
