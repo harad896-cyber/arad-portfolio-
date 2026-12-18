@@ -15190,13 +15190,15 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _flushOfflineMediaOutbox() async {
-    if (_flushingMediaOutbox || _offlineMediaOutbox.isEmpty || !mounted || !_canSendMedia) return;
+    if (_flushingMediaOutbox || _offlineMediaOutbox.isEmpty || !mounted || !_canSendMedia ||
+        (_chatType == 'group' && _slowModeRemainingSeconds > 0)) return;
     _flushingMediaOutbox = true;
     try {
       final connectivity = await Connectivity().checkConnectivity();
       if (connectivity.contains(ConnectivityResult.none)) return;
       for (final item in List<Map<String, dynamic>>.from(_offlineMediaOutbox)) {
         if (!mounted) break;
+        if (_chatType == 'group' && _slowModeRemainingSeconds > 0) break;
         try {
           if (mounted) {
             setState(() {
@@ -15207,7 +15209,15 @@ class _ChatPageState extends State<ChatPage> {
             });
           }
           await _commitUploadedMedia(item);
+          if (_chatType == 'group') {
+            await _refreshSlowModeCountdown();
+            if (_slowModeRemainingSeconds > 0) break;
+          }
         } catch (error) {
+          if (_chatType == 'group') {
+            await _refreshSlowModeCountdown();
+            if (_slowModeRemainingSeconds > 0) break;
+          }
           debugPrint('Queued media upload remains pending: $error');
           break;
         } finally {
