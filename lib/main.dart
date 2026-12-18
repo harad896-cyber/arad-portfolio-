@@ -12674,6 +12674,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _groupOnlyAdminsCanPost = false;
   int _slowModeSeconds = 0;
   int _slowModeRemainingSeconds = 0;
+  String _groupThemeKey = 'default';
   Timer? _slowModeTimer;
   String _channelMode = 'one_way';
   bool _channelProtectContent = false;
@@ -13852,6 +13853,27 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _refreshGroupTheme() async {
+    if (!mounted || _chatType != 'group') return;
+    final conversationId = widget.id;
+    try {
+      final row = await supabase.from('group_custom_settings')
+          .select('theme_key')
+          .eq('conversation_id', conversationId)
+          .maybeSingle();
+      if (!mounted || widget.id != conversationId || _chatType != 'group') return;
+      final key = (row?['theme_key'] ?? 'default').toString();
+      const supported = {'default', 'blue', 'green', 'purple', 'rose', 'amber'};
+      if (!supported.contains(key)) {
+        debugPrint('Group theme ignored: unsupported theme_key=$key for $conversationId');
+        return;
+      }
+      if (_groupThemeKey != key) setState(() => _groupThemeKey = key);
+    } catch (error) {
+      debugPrint('Group theme load failed for $conversationId: $error');
+    }
+  }
+
   Future<void> _refreshSlowModeCountdown() async {
     if (_chatType != 'group' || !mounted) return;
     final uid = supabase.auth.currentUser?.id;
@@ -13921,6 +13943,7 @@ class _ChatPageState extends State<ChatPage> {
       }
       setState(() {
         _chatType = resolvedType;
+        if (resolvedType != 'group') _groupThemeKey = 'default';
         _groupOnlyAdminsCanPost = resolvedType == 'group' && r['only_admins_can_post'] == true;
         _channelMode = resolvedType == 'channel' ? (r['channel_mode'] ?? 'one_way').toString() : 'one_way';
         _channelProtectContent = resolvedType == 'channel' && r['group_protect_content'] == true;
@@ -13932,6 +13955,7 @@ class _ChatPageState extends State<ChatPage> {
         _conversationAccess = null;
         _chatTypeReady = false;
       });
+      if (resolvedType == 'group') unawaited(_refreshGroupTheme());
       if (resolvedType != 'group' && resolvedType != 'channel') {
         if (mounted) setState(() { _groupOnlyAdminsCanPost = false; _chatTypeReady = true; });
         unawaited(_flushOfflineMediaOutbox());
@@ -18288,7 +18312,21 @@ class _ChatPageState extends State<ChatPage> {
     final senderProfile = profiles['${m['sender_id']}'] is Map
         ? Map<String, dynamic>.from(profiles['${m['sender_id']}'] as Map)
         : <String, dynamic>{'id': m['sender_id'], 'display_name': sender, 'avatar_url': avatarUrl};
-    final scheme = Theme.of(context).colorScheme;
+    final baseScheme = Theme.of(context).colorScheme;
+    final groupThemePrimary = switch (_groupThemeKey) {
+      'blue' => const Color(0xFF2878D0),
+      'green' => const Color(0xFF27865A),
+      'purple' => const Color(0xFF8052B8),
+      'rose' => const Color(0xFFC65375),
+      'amber' => const Color(0xFFB77A1E),
+      _ => baseScheme.primary,
+    };
+    final scheme = _chatType == 'group'
+        ? baseScheme.copyWith(
+            primary: groupThemePrimary,
+            primaryContainer: groupThemePrimary.withValues(alpha: .18),
+          )
+        : baseScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     // Use the active app accent in both light and dark modes so selecting a
     // palette changes real message bubbles, not just the settings preview.
@@ -19425,7 +19463,10 @@ class _ChatPageState extends State<ChatPage> {
         schema: 'public',
         table: 'group_custom_settings',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
-        callback: (_) => unawaited(_refreshSlowModeCountdown()),
+        callback: (_) {
+          unawaited(_refreshSlowModeCountdown());
+          unawaited(_refreshGroupTheme());
+        },
       )
       .onPostgresChanges(
         event: PostgresChangeEvent.insert,
