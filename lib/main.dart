@@ -12601,6 +12601,7 @@ class _ChatPageState extends State<ChatPage> {
 
   bool get _canPostToConversation {
     if (!_chatTypeReady) return false;
+    if (_chatType == 'group' && _slowModeRemainingSeconds > 0) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
     final access = _conversationAccess;
     if (access == null) return false;
@@ -12617,6 +12618,7 @@ class _ChatPageState extends State<ChatPage> {
 
   bool get _canSendText {
     if (!_chatTypeReady) return false;
+    if (_chatType == 'group' && _slowModeRemainingSeconds > 0) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
     final access = _conversationAccess;
     if (access == null) return false;
@@ -12631,6 +12633,7 @@ class _ChatPageState extends State<ChatPage> {
 
   bool get _canSendMedia {
     if (!_chatTypeReady) return false;
+    if (_chatType == 'group' && _slowModeRemainingSeconds > 0) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
     final access = _conversationAccess;
     if (access == null) return false;
@@ -12643,6 +12646,7 @@ class _ChatPageState extends State<ChatPage> {
 
   bool get _canSendStickersGifs {
     if (!_chatTypeReady) return false;
+    if (_chatType == 'group' && _slowModeRemainingSeconds > 0) return false;
     if (_chatType != 'group' && _chatType != 'channel') return true;
     final access = _conversationAccess;
     if (access == null) return false;
