@@ -9882,9 +9882,11 @@ class ContactSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
 }
 
 class ChannelCreatePage extends StatefulWidget {
-  ChannelCreatePage({super.key});
-  @override State<ChannelCreatePage> createState() => _ChannelCreatePageState();
+  const ChannelCreatePage({super.key});
+  @override
+  State<ChannelCreatePage> createState() => _ChannelCreatePageState();
 }
+
 class _ChannelCreatePageState extends State<ChannelCreatePage> {
   final title = TextEditingController();
   final about = TextEditingController();
@@ -9897,81 +9899,146 @@ class _ChannelCreatePageState extends State<ChannelCreatePage> {
   String? channelTitleError;
   String? channelIdError;
   String? usernameError;
+
   Future<void> create() async {
+    final channelTitle = title.text.trim();
     final id = channelId.text.trim().toLowerCase();
     final channelUsername = username.text.trim().replaceFirst('@', '').toLowerCase();
-    final validId = RegExp(r'^[a-z0-9._]{6,64}
+    setState(() {
+      channelTitleError = channelTitle.isEmpty ? 'نام کانال را وارد کنید.' : null;
+      channelIdError = RegExp(r'^[a-z0-9._]{6,64}$').hasMatch(id)
+          ? null : 'شناسه باید ۶ تا ۶۴ کاراکتر و شامل حروف کوچک انگلیسی، عدد، نقطه یا آندرلاین باشد.';
+      usernameError = (channelUsername.isEmpty && !isPublic) ||
+              (channelUsername.isNotEmpty && RegExp(r'^[a-z0-9_]{3,32}$').hasMatch(channelUsername))
+          ? null : 'شناسه عمومی باید ۳ تا ۳۲ کاراکتر و شامل حروف کوچک انگلیسی، عدد یا آندرلاین باشد.';
+    });
+    if (channelTitleError != null || channelIdError != null || usernameError != null) return;
+
     setState(() => busy = true);
     try {
-      final conversationId = await supabase.rpc('create_channel_with_owner_and_username', params: {
-        'p_title': title.text.trim(),
-        'p_description': about.text.trim(),
-        'p_channel_id': id,
-        'p_channel_mode': channelMode,
-        'p_external_mapping_enabled': false,
-        'p_username': channelUsername.isEmpty ? null : channelUsername,
-        'p_is_public': isPublic,
-        'p_join_approval': joinApproval,
-      });
-      if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(
-        builder: (_) => ChatPage(id: conversationId.toString(), title: title.text.trim()),
+      final conversationId = await supabase.rpc(
+        'create_channel_with_owner_and_username',
+        params: {
+          'p_title': channelTitle,
+          'p_description': about.text.trim(),
+          'p_channel_id': id,
+          'p_channel_mode': channelMode,
+          'p_external_mapping_enabled': false,
+          'p_username': channelUsername.isEmpty ? null : channelUsername,
+          'p_is_public': isPublic,
+          'p_join_approval': joinApproval,
+        },
+      );
+      if (!mounted) return;
+      Navigator.pushReplacement(context, MaterialPageRoute(
+        builder: (_) => ChatPage(id: conversationId.toString(), title: channelTitle),
       ));
-    } catch(e) { if(mounted) showMsg(context, 'ساخت کانال ناموفق بود: ' + e.toString()); }
-    finally { if(mounted) setState(() => busy=false); }
+    } catch (error) {
+      if (mounted) showMsg(context, 'ساخت کانال ناموفق بود: \${_friendlyError(error.toString())}');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
-  @override Widget build(BuildContext context) => Scaffold(
-    extendBodyBehindAppBar: true, appBar: AppBar(title: Text(trUi('ایجاد کانال')), backgroundColor: Colors.transparent),
-    body: Center(child: Padding(padding: const EdgeInsets.all(18), child: ClipRRect(
-      borderRadius: BorderRadius.circular(kAppRadius),
-      child: BackdropFilter(filter: ImageFilter.blur(sigmaX:20,sigmaY:20), child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface.withValues(alpha:.76), borderRadius: BorderRadius.circular(kAppRadius)),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.campaign_rounded, size: 58), SizedBox(height: 12),
-          TextField(controller:title, onChanged:(v)=>setState(()=>channelTitleError=v.trim().isEmpty?'نام کانال را وارد کنید.':null), decoration:InputDecoration(labelText:'نام کانال',errorText:channelTitleError,prefixIcon:Icon(Icons.campaign_outlined))),
-          SizedBox(height:10),
-          TextField(
-            controller: channelId,
-            textDirection: ui.TextDirection.ltr,
-            autocorrect: false,
-            onChanged: (value) => setState(() => channelIdError =
-              RegExp(r'^[a-z0-9._]{6,64}$').hasMatch(value.trim().toLowerCase())
-                ? null : 'شناسه ۶ تا ۶۴ کاراکتر؛ فقط حروف کوچک انگلیسی، عدد، نقطه و آندرلاین'),
-            decoration: InputDecoration(
-              labelText: 'شناسه (ID) اجباری',
-              hintText: 'gapresan.news',
-              errorText: channelIdError,
-              prefixIcon: Icon(Icons.tag_rounded),
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(trUi('ایجاد کانال'))),
+    body: SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(18),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Icon(Icons.campaign_rounded, size: 54, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: title,
+                  onChanged: (value) => setState(() => channelTitleError = value.trim().isEmpty ? 'نام کانال را وارد کنید.' : null),
+                  decoration: InputDecoration(labelText: 'نام کانال', errorText: channelTitleError, prefixIcon: const Icon(Icons.campaign_outlined)),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: channelId,
+                  textDirection: ui.TextDirection.ltr,
+                  autocorrect: false,
+                  onChanged: (value) => setState(() => channelIdError =
+                    RegExp(r'^[a-z0-9._]{6,64}$').hasMatch(value.trim().toLowerCase())
+                      ? null : 'شناسه ۶ تا ۶۴ کاراکتر؛ فقط حروف کوچک انگلیسی، عدد، نقطه و آندرلاین'),
+                  decoration: InputDecoration(labelText: 'شناسه داخلی کانال (اجباری)', hintText: 'gapresan.news', errorText: channelIdError, prefixIcon: const Icon(Icons.tag_rounded)),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: username,
+                  textDirection: ui.TextDirection.ltr,
+                  autocorrect: false,
+                  onChanged: (value) => setState(() {
+                    final normalized = value.trim().replaceFirst('@', '').toLowerCase();
+                    usernameError = (normalized.isEmpty && !isPublic) ||
+                            (normalized.isNotEmpty && RegExp(r'^[a-z0-9_]{3,32}$').hasMatch(normalized))
+                        ? null : 'شناسه عمومی باید ۳ تا ۳۲ کاراکتر باشد.';
+                  }),
+                  decoration: InputDecoration(labelText: 'شناسه عمومی (اختیاری)', hintText: '@gapresan_news', errorText: usernameError, prefixIcon: const Icon(Icons.alternate_email_rounded)),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: isPublic,
+                  onChanged: busy ? null : (value) => setState(() => isPublic = value),
+                  title: const Text('کانال عمومی'),
+                  subtitle: const Text('امکان پیدا کردن کانال با شناسه عمومی'),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: joinApproval,
+                  onChanged: busy ? null : (value) => setState(() => joinApproval = value),
+                  title: const Text('تأیید مدیر برای عضویت'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: channelMode,
+                  decoration: const InputDecoration(labelText: 'نوع کانال'),
+                  items: const [
+                    DropdownMenuItem(value: 'one_way', child: Text('یک‌طرفه • فقط مدیران')),
+                    DropdownMenuItem(value: 'two_way', child: Text('دوطرفه • گفت‌وگو زیر پست‌ها')),
+                  ],
+                  onChanged: busy ? null : (value) {
+                    if (value != null) setState(() => channelMode = value);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: about,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'توضیحات کانال', alignLabelWithHint: true),
+                ),
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: busy ? null : create,
+                  icon: busy
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.add_circle_outline),
+                  label: Text(busy ? 'در حال ساخت...' : 'ساخت کانال'),
+                ),
+              ],
             ),
           ),
-          SizedBox(height:10),
-          TextField(
-            controller: username,
-            textDirection: ui.TextDirection.ltr,
-            autocorrect: false,
-            onChanged: (value) => setState(() {
-              final normalized = value.trim().replaceFirst('@', '').toLowerCase();
-              usernameError = normalized.isEmpty && !isPublic
-                  ? null
-                  : RegExp(r'^[a-z0-9_]{3,32}
-            decoration: InputDecoration(labelText: 'نوع کانال'),
-            items: const [
-              DropdownMenuItem(value: 'one_way', child: Text('یک‌طرفه • فقط سازنده کانال')),
-              DropdownMenuItem(value: 'two_way', child: Text('دوطرفه • گفت‌وگو فقط زیر پست‌ها')),
-            ],
-            onChanged: busy ? null : (value) { if (value != null) setState(() => channelMode = value); },
-          ),
-          SizedBox(height:10),
-          TextField(controller:about,maxLines:3,decoration:InputDecoration(labelText:'توضیحات کانال')),
-          SizedBox(height:16),
-          SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:create,icon:Icon(Icons.add_circle_outline),label:Text(busy?'در حال ساخت...':'ساخت کانال'))),
-        ]),
-      )),
-    ))),
+        ),
+      ),
+    ),
   );
-  @override void dispose(){title.dispose();about.dispose();channelId.dispose();username.dispose();super.dispose();}
-}
 
+  @override
+  void dispose() {
+    title.dispose();
+    about.dispose();
+    channelId.dispose();
+    username.dispose();
+    super.dispose();
+  }
+}
 
 class ConversationToolsPage extends StatefulWidget {
   final String conversationId;
@@ -21598,70 +21665,6 @@ class _AnimatedTypingIndicatorState extends State<AnimatedTypingIndicator>
     );
   }
 }
-
-).hasMatch(id);
-    final validUsername = channelUsername.isEmpty || RegExp(r'^[a-z0-9_]{3,32}
-    setState(() => busy = true);
-    try {
-      final conversationId = await supabase.rpc('create_channel_with_owner', params: {
-        'p_title': title.text.trim(),
-        'p_description': about.text.trim(),
-        'p_channel_id': id,
-        'p_channel_mode': channelMode,
-        'p_external_mapping_enabled': false,
-      });
-      if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(
-        builder: (_) => ChatPage(id: conversationId.toString(), title: title.text.trim()),
-      ));
-    } catch(e) { if(mounted) showMsg(context, 'ساخت کانال ناموفق بود: ' + e.toString()); }
-    finally { if(mounted) setState(() => busy=false); }
-  }
-  @override Widget build(BuildContext context) => Scaffold(
-    extendBodyBehindAppBar: true, appBar: AppBar(title: Text(trUi('ایجاد کانال')), backgroundColor: Colors.transparent),
-    body: Center(child: Padding(padding: const EdgeInsets.all(18), child: ClipRRect(
-      borderRadius: BorderRadius.circular(kAppRadius),
-      child: BackdropFilter(filter: ImageFilter.blur(sigmaX:20,sigmaY:20), child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface.withValues(alpha:.76), borderRadius: BorderRadius.circular(kAppRadius)),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.campaign_rounded, size: 58), SizedBox(height: 12),
-          TextField(controller:title, onChanged:(v)=>setState(()=>channelTitleError=v.trim().isEmpty?'نام کانال را وارد کنید.':null), decoration:InputDecoration(labelText:'نام کانال',errorText:channelTitleError,prefixIcon:Icon(Icons.campaign_outlined))),
-          SizedBox(height:10),
-          TextField(
-            controller: channelId,
-            textDirection: ui.TextDirection.ltr,
-            autocorrect: false,
-            onChanged: (value) => setState(() => channelIdError =
-              RegExp(r'^[a-z0-9._]{6,64}$').hasMatch(value.trim().toLowerCase())
-                ? null : 'شناسه ۶ تا ۶۴ کاراکتر؛ فقط حروف کوچک انگلیسی، عدد، نقطه و آندرلاین'),
-            decoration: InputDecoration(
-              labelText: 'شناسه (ID) اجباری',
-              hintText: 'gapresan.news',
-              errorText: channelIdError,
-              prefixIcon: Icon(Icons.tag_rounded),
-            ),
-          ),
-          SizedBox(height:10),
-          DropdownButtonFormField<String>(
-            value: channelMode,
-            decoration: InputDecoration(labelText: 'نوع کانال'),
-            items: const [
-              DropdownMenuItem(value: 'one_way', child: Text('یک‌طرفه • فقط سازنده کانال')),
-              DropdownMenuItem(value: 'two_way', child: Text('دوطرفه • گفت‌وگو فقط زیر پست‌ها')),
-            ],
-            onChanged: busy ? null : (value) { if (value != null) setState(() => channelMode = value); },
-          ),
-          SizedBox(height:10),
-          TextField(controller:about,maxLines:3,decoration:InputDecoration(labelText:'توضیحات کانال')),
-          SizedBox(height:16),
-          SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:create,icon:Icon(Icons.add_circle_outline),label:Text(busy?'در حال ساخت...':'ساخت کانال'))),
-        ]),
-      )),
-    ))),
-  );
-  @override void dispose(){title.dispose();about.dispose();channelId.dispose();super.dispose();}
-}
-
 
 class ConversationToolsPage extends StatefulWidget {
   final String conversationId;
