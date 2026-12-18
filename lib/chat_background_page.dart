@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 
-import 'main.dart';
+import 'main.dart' show appTheme;
 import 'chat_wallpaper_pattern.dart';
 import 'wallpaper_storage.dart';
 import 'gapresan_studio.dart';
