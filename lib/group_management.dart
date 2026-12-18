@@ -143,7 +143,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         admin = access.isManager;
         canAddMembers = owner || access.can('add_members');
         canRemoveMembers = owner || access.can('remove_members');
-        canEditGroup = admin || access.can('edit_group_info');
+        canEditGroup = admin;
         canMuteMembers = owner || access.can('mute_members');
         canApproveJoin = owner || access.can('approve_join');
         canCreateInvite = owner || access.can('create_invite_link');
@@ -371,7 +371,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   }
 
   Future<void> updateGroupDisplaySettings({bool? protectContent, bool? hideMembers}) async {
-    if (!owner || busy || group == null) return;
+    if (!admin || busy || group == null) return;
     final current = group!;
     final nextProtect = protectContent ?? current['group_protect_content'] == true;
     final nextHide = hideMembers ?? current['group_hide_members'] == true;
@@ -1079,7 +1079,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   void toast(String s) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s))); }
 
   Future<void> updateGroupDisplaySettings({bool? protectContent, bool? hideMembers}) async {
-    if (!owner || busy || group == null) return;
+    if (!admin || busy || group == null) return;
     final current = group!;
     final nextProtect = protectContent ?? current['group_protect_content'] == true;
     final nextHide = hideMembers ?? current['group_hide_members'] == true;
@@ -1169,8 +1169,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         canAddMembers = owner || access.can('add_members');
         canRemoveMembers = owner || access.can('remove_members');
         canDeleteMessages = owner || access.can('delete_messages');
-        canEditGroup = admin || access.can('edit_group_info');
-        canChangeGroupRules = admin || access.can('edit_group_rules');
+        canEditGroup = admin;
+        canChangeGroupRules = admin;
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
         canCreateInvite = access.can('create_invite_link');
@@ -2188,7 +2188,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               ],
             ),
 
-          if (owner) ...[
+          if (admin) ...[
             const SizedBox(height: 8),
             Card(
               clipBehavior: Clip.antiAlias,
@@ -2253,7 +2253,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               ),
             ),
           ],
-          if (admin || canChangeGroupRules) ...[
+          if (admin) ...[
             const SizedBox(height: 8),
             AppOptionSection(
               icon: Icons.settings_suggest_rounded,
