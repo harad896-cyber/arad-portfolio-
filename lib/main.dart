@@ -12594,6 +12594,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _channelProtectContent = false;
   bool _channelSignatureEnabled = false;
   String? _pinnedChannelMessageId;
+  String _pinnedChannelMessagePreview = '';
   ConversationAccess? _conversationAccess;
   Map<String, String> _conversationMemberRoles = <String, String>{};
   String? _lastSecureInviteUrl;
@@ -13819,13 +13820,27 @@ class _ChatPageState extends State<ChatPage> {
           .timeout(const Duration(seconds: 6));
       if (!mounted || r == null) return;
       final resolvedType = (r['type'] ?? 'direct').toString();
+      final pinnedId = resolvedType == 'channel' ? r['pinned_message_id']?.toString() : null;
+      var pinnedPreview = '';
+      if (pinnedId != null && pinnedId.isNotEmpty) {
+        try {
+          final pinned = await supabase.from('messages').select('body,message_type')
+              .eq('conversation_id', widget.id).eq('id', pinnedId).maybeSingle()
+              .timeout(const Duration(seconds: 4));
+          final pinnedBody = (pinned?['body'] ?? '').toString().trim();
+          pinnedPreview = pinnedBody.isNotEmpty ? pinnedBody : 'پیام رسانه‌ای سنجاق‌شده';
+        } catch (_) {
+          pinnedPreview = 'پیام سنجاق‌شده';
+        }
+      }
       setState(() {
         _chatType = resolvedType;
         _groupOnlyAdminsCanPost = resolvedType == 'group' && r['only_admins_can_post'] == true;
         _channelMode = resolvedType == 'channel' ? (r['channel_mode'] ?? 'one_way').toString() : 'one_way';
         _channelProtectContent = resolvedType == 'channel' && r['group_protect_content'] == true;
         _channelSignatureEnabled = resolvedType == 'channel' && r['channel_signature_enabled'] == true;
-        _pinnedChannelMessageId = resolvedType == 'channel' ? r['pinned_message_id']?.toString() : null;
+        _pinnedChannelMessageId = pinnedId;
+        _pinnedChannelMessagePreview = pinnedPreview;
         _canManageConversation = false;
         _canModerateConversation = false;
         _conversationAccess = null;
@@ -20150,6 +20165,44 @@ class _ChatPageState extends State<ChatPage> {
               Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
                 child: buildConversationQuickBar(),
+              ),
+            if (_chatType == 'channel' && _pinnedChannelMessageId != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
+                child: Material(
+                  color: scheme.primaryContainer.withValues(alpha: .72),
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => _scrollToMessage(_pinnedChannelMessageId!),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                      child: Row(children: [
+                        Icon(Icons.push_pin_rounded, color: scheme.primary, size: 19),
+                        const SizedBox(width: 8),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('پیام سنجاق‌شده', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: scheme.primary)),
+                          Text(_pinnedChannelMessagePreview, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: scheme.onSurface)),
+                        ])),
+                        if (_conversationAccess?.can('pin_messages') == true)
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: 'برداشتن سنجاق',
+                            onPressed: () async {
+                              try {
+                                await supabase.rpc('unpin_channel_message', params: {'p_conversation_id': widget.id});
+                                await _loadChatType();
+                              } catch (error) {
+                                if (mounted) showMsg(context, 'برداشتن سنجاق ناموفق بود: $error');
+                              }
+                            },
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                          ),
+                      ]),
+                    ),
+                  ),
+                ),
               ),
             Expanded(
               child: GestureDetector(
