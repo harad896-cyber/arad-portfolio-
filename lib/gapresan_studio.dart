@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'main.dart';
+import 'main.dart' show appAccessibility, appTheme;
 
 class GapresanStudioPage extends StatefulWidget {
   const GapresanStudioPage({super.key});
