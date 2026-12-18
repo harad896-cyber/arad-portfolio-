@@ -13850,6 +13850,7 @@ class _ChatPageState extends State<ChatPage> {
         _canModerateConversation = access.can('add_members') || access.can('remove_members') || access.can('ban_members') || access.can('mute_members');
         _chatTypeReady = true;
       });
+      unawaited(_refreshSlowModeCountdown());
       unawaited(_flushOfflineMediaOutbox());
     } catch (error) {
       debugPrint('Chat type/management access could not be resolved: $error');
