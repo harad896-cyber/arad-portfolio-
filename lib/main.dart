@@ -13926,7 +13926,13 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) setState(() {
         _conversationAccess = access;
         _conversationMemberRoles = memberRoles;
-        _channelViewCounts = loadedChannelViewCounts;
+        final mergedViewCounts = Map<String, int>.from(_channelViewCounts);
+        for (final entry in loadedChannelViewCounts.entries) {
+          if (entry.value > (mergedViewCounts[entry.key] ?? 0)) {
+            mergedViewCounts[entry.key] = entry.value;
+          }
+        }
+        _channelViewCounts = mergedViewCounts;
         _chatType = access.type;
         _canManageConversation = access.isManager;
         _canModerateConversation = access.can('add_members') || access.can('remove_members') || access.can('ban_members') || access.can('mute_members');
@@ -19318,6 +19324,7 @@ class _ChatPageState extends State<ChatPage> {
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
         callback: (payload) {
           if (_chatType != 'channel' || !_isConversationManager || !mounted) return;
+          if (payload.newRecord['user_id']?.toString() == supabase.auth.currentUser?.id) return;
           final messageId = payload.newRecord['message_id']?.toString() ?? '';
           if (messageId.isEmpty) return;
           setState(() {
