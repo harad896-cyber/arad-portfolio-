@@ -12,7 +12,8 @@ import '../voice_message_player.dart';
 class ProfileSharedMediaTabs extends StatefulWidget {
   final SupabaseClient client;
   final String userId;
-  const ProfileSharedMediaTabs({super.key, required this.client, required this.userId});
+  final String? conversationId;
+  const ProfileSharedMediaTabs({super.key, required this.client, required this.userId, this.conversationId});
   @override
   State<ProfileSharedMediaTabs> createState() => _ProfileSharedMediaTabsState();
 }
@@ -45,13 +46,13 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
 
   void _bindRealtime() {
     final uid = widget.client.auth.currentUser?.id;
-    if (uid == null || widget.userId.isEmpty || uid == widget.userId) return;
-    _realtimeChannel = widget.client.channel('profile-shared-media-${widget.userId}-$uid')
+    if (uid == null || (widget.userId.isEmpty && (widget.conversationId ?? '').isEmpty) || (widget.conversationId == null && uid == widget.userId)) return;
+    _realtimeChannel = widget.client.channel('profile-shared-media-${widget.conversationId ?? widget.userId}-$uid')
       .onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'messages',
-        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'sender_id', value: widget.userId),
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: widget.conversationId == null ? 'sender_id' : 'conversation_id', value: widget.conversationId ?? widget.userId),
         callback: (payload) {
           final row = payload.newRecord.isNotEmpty ? payload.newRecord : payload.oldRecord;
           final id = row['id']?.toString();
@@ -164,9 +165,12 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
       if (uid == null || widget.userId.trim().isEmpty) throw Exception('برای مشاهده رسانه‌ها وارد حساب شوید.');
       // Own profiles must query the signed-in user's messages too; RLS already
       // limits the result to conversations the current account can read.
-      debugPrint('[ProfileSharedMedia] start viewer=$uid profileUser=${widget.userId} selfProfile=${uid == widget.userId.trim()}');
+      final conversationId = widget.conversationId?.trim();
+      debugPrint('[ProfileSharedMedia] start viewer=$uid profileUser=${widget.userId} conversation=$conversationId selfProfile=${uid == widget.userId.trim()}');
       List<String>? sharedIds;
-      if (uid != widget.userId) {
+      if (conversationId != null && conversationId.isNotEmpty) {
+        sharedIds = <String>[conversationId];
+      } else if (uid != widget.userId) {
         final memberships = await Future.wait<dynamic>([
           widget.client.from('conversation_members').select('conversation_id').eq('user_id', uid),
           widget.client.from('conversation_members').select('conversation_id').eq('user_id', widget.userId),
@@ -183,7 +187,8 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         }
       }
       var query = widget.client.from('messages').select('id,conversation_id,sender_id,body,message_type,created_at,deleted_at')
-          .eq('sender_id', widget.userId).isFilter('deleted_at', null);
+          .isFilter('deleted_at', null);
+      if (conversationId == null || conversationId.isEmpty) query = query.eq('sender_id', widget.userId);
       if (sharedIds != null) query = query.inFilter('conversation_id', sharedIds);
       final rawPage = List<Map<String, dynamic>>.from(await query
           .order('created_at', ascending: false).order('id', ascending: false)
@@ -196,15 +201,17 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
       if (reset) {
         var mediaQuery = widget.client.from('messages')
             .select('id,conversation_id,sender_id,body,message_type,created_at,deleted_at')
-            .eq('sender_id', widget.userId)
             .isFilter('deleted_at', null)
             .neq('message_type', 'text')
             .neq('message_type', 'system');
         var deletedQuery = widget.client.from('messages')
             .select('id')
-            .eq('sender_id', widget.userId)
             .not('deleted_at', 'is', null)
             .neq('message_type', 'system');
+        if (conversationId == null || conversationId.isEmpty) {
+          mediaQuery = mediaQuery.eq('sender_id', widget.userId);
+          deletedQuery = deletedQuery.eq('sender_id', widget.userId);
+        }
         if (sharedIds != null) {
           mediaQuery = mediaQuery.inFilter('conversation_id', sharedIds);
           deletedQuery = deletedQuery.inFilter('conversation_id', sharedIds);
