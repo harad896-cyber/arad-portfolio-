@@ -39,6 +39,7 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
     liveProfile = Map<String, dynamic>.from(widget.profile);
     final targetId = liveProfile['id']?.toString() ?? '';
     _mutualGroupsFuture = _loadMutualGroups(targetId);
+    unawaited(_restoreCachedPublicProfile(targetId));
     _profileSync.bind(
       channelName: 'public-profile-$targetId',
       profileIds: [targetId],
@@ -48,6 +49,31 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
       },
     );
     _loadLocalContactSettings();
+  }
+
+  String _publicProfileCacheKey(String targetId) =>
+      'arad_public_profile_v1_${targetId}';
+
+  Future<void> _restoreCachedPublicProfile(String targetId) async {
+    if (targetId.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
+      final raw = prefs.getString(_publicProfileCacheKey(targetId));
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map && mounted && profile['id']?.toString() == targetId) {
+          final cached = Map<String, dynamic>.from(decoded);
+          final merged = <String, dynamic>{...cached, ...liveProfile};
+          final changed = ['display_name','full_name','username','bio','avatar_url','is_verified']
+              .any((key) => (liveProfile[key] == null || '${liveProfile[key]}'.trim().isEmpty) && cached[key] != null);
+          if (changed) setState(() => liveProfile = merged);
+        }
+      }
+      // Keep the latest profile snapshot available for the next offline open.
+      await prefs.setString(_publicProfileCacheKey(targetId), jsonEncode(liveProfile));
+    } catch (error) {
+      debugPrint('Public profile local cache unavailable: $error');
+    }
   }
 
   @override
