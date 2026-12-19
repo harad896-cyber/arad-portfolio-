@@ -237,7 +237,9 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
           ),
         ],
       ),
-      body: NotificationListener<ScrollNotification>(
+      body: SafeArea(
+        top: false,
+        child: NotificationListener<ScrollNotification>(
         onNotification: (notification) {
           final next = notification.metrics.pixels;
           // A downward pull at the top expands the portrait; scrolling up
@@ -332,20 +334,43 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
               Text(isSelf ? 'پروفایل شما' : (isContact ? 'در فهرست مخاطبین شما' : 'پروفایل کاربر'), style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
             ]),
           ),
+          if (!isSelf) ...[
+            const SizedBox(height: 14),
+            if (isBlocked)
+              SizedBox(
+                width: double.infinity,
+                child: _profileAction(context, Icons.block_rounded, 'این کاربر مسدود است', null),
+              )
+            else Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: 48,
+                  child: _profileAction(context, Icons.chat_bubble_rounded, 'ارسال پیام', busy ? null : _openChat),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: _profileAction(context, Icons.call_rounded, 'تماس صوتی', busy ? null : () => _startCall(video: false)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: _profileAction(context, Icons.videocam_rounded, 'تماس تصویری', busy ? null : () => _startCall(video: true)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 14),
           ProfileSharedMediaTabs(client: supabase, userId: profile['id']?.toString() ?? ''),
-          const SizedBox(height: 14),
-          if (!isSelf) Row(children: [
-            if (isBlocked)
-              Expanded(child: _profileAction(context, Icons.block_rounded, 'این کاربر مسدود است', null))
-            else ...[
-              Expanded(child: _profileAction(context, Icons.chat_bubble_rounded, 'پیام', busy ? null : _openChat)),
-              SizedBox(width: 6),
-              Expanded(child: _profileAction(context, Icons.call_rounded, 'تماس صوتی', busy ? null : () => _startCall(video: false))),
-              SizedBox(width: 6),
-              Expanded(child: _profileAction(context, Icons.videocam_rounded, 'تماس تصویری', busy ? null : () => _startCall(video: true))),
-            ],
-          ]),
           if (!isSelf) ...[
             SizedBox(height: 10),
             SizedBox(width: double.infinity, child: OutlinedButton.icon(
@@ -388,6 +413,7 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
           SizedBox(height: 12),
         ],
       ),
+        ),
       ),
     );
   }
