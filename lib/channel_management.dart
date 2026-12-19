@@ -238,7 +238,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
       }
       final access = results[3] as ConversationAccess;
       if (access.type != 'channel') throw StateError('این صفحه فقط برای کانال است.');
-      final isOwner = access.role == 'owner';
+      final isOwner = r['created_by']?.toString() == uid || access.role == 'owner';
       final loadedMembers = List<Map<String, dynamic>>.from(results[1] as List);
       final loadedAdmins = List<Map<String, dynamic>>.from(results[2] as List);
       final loadedRestrictions = List<Map<String, dynamic>>.from(results[5] as List);
@@ -249,8 +249,8 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
         subscribers = loadedMembers;
         channelAdmins = loadedAdmins;
         subscriberCount = loadedSubscriberCount;
-        canManage = access.isManager;
-        canEditChannel = access.can('edit_group_info');
+        canManage = isOwner || access.role == 'admin';
+        canEditChannel = isOwner || access.role == 'admin' || access.can('edit_group_info');
         canAddSubscribers = access.can('add_members');
         canRemoveSubscribers = access.can('ban_members');
         canMuteSubscribers = access.can('mute_members');
