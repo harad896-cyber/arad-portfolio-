@@ -28,6 +28,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
   bool _compactHeader = false;
   bool _showPreview = true;
   bool _saving = false;
+  bool _applyingPreset = false;
   bool _highContrast = false;
   String _presetFilter = 'همه';
 
@@ -105,21 +106,36 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
   }
 
   Future<void> _apply(_StudioPreset preset) async {
-    await appTheme.setSeed(preset.accent);
-    await appTheme.setDark(preset.dark);
-    await appTheme.setStudioOptions(
-      bubbleStyle: 'نرم', density: 'متعادل', glass: .78,
-      motion: true, compactHeader: false, preview: true,
-    );
-    if (!mounted) return;
-    setState(() {
-      _bubble = 'نرم'; _density = 'متعادل'; _glass = .78;
-      _motion = true; _compactHeader = false; _showPreview = true;
-    });
-    setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('رنگ «${preset.name}» اعمال شد.')),
-    );
+    if (_applyingPreset || _saving) return;
+    setState(() => _applyingPreset = true);
+    try {
+      await appTheme.setSeed(preset.accent);
+      await appTheme.setDark(preset.dark);
+      await appTheme.setStudioOptions(
+        bubbleStyle: 'نرم', density: 'متعادل', glass: .78,
+        motion: true, compactHeader: false, preview: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _bubble = 'نرم';
+        _density = 'متعادل';
+        _glass = .78;
+        _motion = true;
+        _compactHeader = false;
+        _showPreview = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('قالب «${preset.name}» اعمال شد.')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('اعمال قالب انجام نشد؛ دوباره تلاش کنید.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _applyingPreset = false);
+    }
   }
 
   @override
