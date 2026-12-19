@@ -117,9 +117,10 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         db.from('conversations')
             .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds,group_protect_content,group_hide_members')
             .eq('id', conversationId)
-            .single(),
+            .single()
+            .timeout(const Duration(seconds: 8)),
         ConversationSecurityService(db).loadAccess(conversationId),
-        db.from('group_custom_settings').select('conversation_id,visibility,slow_mode_seconds,welcome_message,rules,anonymous_admins_enabled,group_tag,theme_key,updated_at,updated_by').eq('conversation_id', conversationId).maybeSingle(),
+        db.from('group_custom_settings').select('conversation_id,visibility,slow_mode_seconds,welcome_message,rules,anonymous_admins_enabled,group_tag,theme_key,updated_at,updated_by').eq('conversation_id', conversationId).maybeSingle().timeout(const Duration(seconds: 6)),
       ]);
 
       if (!mounted || widget.conversationId != conversationId) return;
@@ -176,7 +177,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       final rows = await db.from('conversation_members')
           .select('user_id,role,joined_at,added_by')
           .eq('conversation_id', conversationId)
-          .order('joined_at');
+          .order('joined_at')
+          .timeout(const Duration(seconds: 8));
       final ownerId = (group?['created_by'] ?? '').toString();
       final loadedMembers = List<Map<String, dynamic>>.from(rows).map((member) {
         final copy = Map<String, dynamic>.from(member);
@@ -189,7 +191,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         try {
           loadedProfiles = List<Map<String, dynamic>>.from(await db.from('profiles')
               .select('id,display_name,username,avatar_url,is_verified,is_online,last_seen')
-              .inFilter('id', ids));
+              .inFilter('id', ids).timeout(const Duration(seconds: 6)));
         } catch (_) {
           loadedProfiles = List<Map<String, dynamic>>.from(await db.from('profiles')
               .select('id,display_name,username,avatar_url')
