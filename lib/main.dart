@@ -13421,7 +13421,7 @@ class _ChatPageState extends State<ChatPage> {
             }
             final ownerId = r['created_by']?.toString();
             if (ownerId != null && ownerId.isNotEmpty) memberRoles[ownerId] = 'owner';
-            if (mounted && widget.id == widget.id) {
+            if (mounted) {
               setState(() => _conversationMemberRoles = memberRoles);
             }
           } catch (roleError) {
