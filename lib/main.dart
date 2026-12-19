@@ -5143,6 +5143,33 @@ class _ProfileGateState extends State<ProfileGate> {
         (user.phone == null || user.phone!.isEmpty) && !privileged) {
       throw StateError('ایمیل حساب هنوز تأیید نشده است. ابتدا کد تأیید ایمیل را وارد کنید.');
     }
+    final profileCacheKey = 'arad_profile_cache_${user.id}';
+    try {
+      final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
+      final cachedRaw = prefs.getString(profileCacheKey);
+      if (cachedRaw != null && cachedRaw.isNotEmpty) {
+        final cached = jsonDecode(cachedRaw);
+        if (cached is Map &&
+            (cached['display_name'] ?? cached['full_name'] ?? '').toString().trim().isNotEmpty) {
+          // A previously verified local profile keeps the app usable without a connection.
+          // Server-side authorization remains enforced for every remote operation.
+          unawaited(() async {
+            try {
+              final latest = await supabase.from('profiles')
+                  .select('id,display_name').eq('id', user!.id).maybeSingle()
+                  .timeout(const Duration(seconds: 6));
+              if (latest != null) {
+                final merged = <String, dynamic>{...Map<String, dynamic>.from(cached), ...Map<String, dynamic>.from(latest)};
+                await prefs.setString(profileCacheKey, jsonEncode(merged));
+              }
+            } catch (_) {}
+          }());
+          return true;
+        }
+      }
+    } catch (cacheError) {
+      debugPrint('ProfileGate local profile cache unavailable: $cacheError');
+    }
     try {
       final profileRow = await supabase
           .from('profiles')
