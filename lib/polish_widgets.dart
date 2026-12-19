@@ -193,7 +193,7 @@ class AppSectionHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(4, 18, 4, 9),
+      padding: const EdgeInsetsDirectional.fromSTEB(5, 22, 5, 12),
       child: Row(
         children: [
           Container(
@@ -263,10 +263,10 @@ class _AppPressableTileState extends State<AppPressableTile> {
       curve: Curves.easeOutCubic,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        margin: const EdgeInsets.symmetric(vertical: 4),
+        margin: const EdgeInsets.symmetric(vertical: 6),
         decoration: BoxDecoration(
           color: scheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: _pressed && active ? tint.withValues(alpha: .48) : scheme.outlineVariant.withValues(alpha: .42),
           ),
@@ -286,20 +286,20 @@ class _AppPressableTileState extends State<AppPressableTile> {
               if (mounted && _pressed != value) setState(() => _pressed = value);
             },
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
               child: Row(
                 children: [
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 150),
-                    width: 42,
-                    height: 42,
+                    width: 46,
+                    height: 46,
                     decoration: BoxDecoration(
                       color: tint.withValues(alpha: active ? .13 : .06),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                     ),
                     child: Icon(widget.icon, color: active ? tint : scheme.onSurfaceVariant, size: 21),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -347,11 +347,11 @@ class AppOptionSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Card(
-      margin: const EdgeInsets.symmetric(vertical: 5),
+      margin: const EdgeInsets.symmetric(vertical: 8),
       elevation: 0,
       color: scheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         side: BorderSide(color: scheme.outlineVariant.withValues(alpha: .42)),
       ),
       clipBehavior: Clip.antiAlias,
@@ -359,8 +359,8 @@ class AppOptionSection extends StatelessWidget {
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
           initiallyExpanded: initiallyExpanded,
-          tilePadding: const EdgeInsetsDirectional.fromSTEB(14, 7, 14, 7),
-          childrenPadding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 12),
+          tilePadding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 10),
+          childrenPadding: const EdgeInsetsDirectional.fromSTEB(14, 2, 14, 16),
           leading: Container(
             width: 42,
             height: 42,
