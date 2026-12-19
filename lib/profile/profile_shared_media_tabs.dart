@@ -433,8 +433,8 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
     final data = items(index);
     if (data.isEmpty) return RefreshIndicator(onRefresh: () => load(reset: true), child: empty(index, s));
     if (index == 0) return RefreshIndicator(onRefresh: () => load(reset: true),
-      child: GridView.builder(padding: const EdgeInsets.all(8),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 5, mainAxisSpacing: 5),
+      child: GridView.builder(padding: const EdgeInsets.all(12),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 8, mainAxisSpacing: 8, childAspectRatio: .96),
         itemCount: data.length + (hasMore ? 1 : 0), itemBuilder: (ctx, i) {
           if (i == data.length) return IconButton(onPressed: loadingMore ? null : () => load(reset: false),
             icon: loadingMore ? const CircularProgressIndicator() : const Icon(Icons.more_horiz_rounded));
@@ -444,7 +444,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
           final type = (m['message_type'] ?? '').toString().toLowerCase();
           final isVideo = type == 'video' || mime.startsWith('video/');
           return FutureBuilder<String?>(future: signedUrl(m), builder: (ctx, snap) => ClipRRect(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(15),
             child: Material(
               color: s.surfaceContainerHighest,
               child: InkWell(
@@ -493,9 +493,9 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
     super.build(context);
     final s = Theme.of(context).colorScheme;
     return DefaultTabController(length: 4, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Material(color: s.surface, child: TabBar(isScrollable: true, tabAlignment: TabAlignment.start,
+      Material(color: s.surfaceContainerLow, borderRadius: BorderRadius.circular(16), child: TabBar(isScrollable: true, tabAlignment: TabAlignment.start,
         tabs: const [Tab(text: 'رسانه'), Tab(text: 'فایل‌ها'), Tab(text: 'صداها'), Tab(text: 'لینک‌ها')])),
-      SizedBox(height: 370, child: TabBarView(children: List.generate(4, (i) => tab(i, s)))),
+      SizedBox(height: 390, child: TabBarView(children: List.generate(4, (i) => tab(i, s)))),
     ]));
   }
 }
