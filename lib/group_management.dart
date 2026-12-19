@@ -119,7 +119,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             .eq('id', conversationId)
             .single(),
         ConversationSecurityService(db).loadAccess(conversationId),
-        db.from('group_custom_settings').select('visibility,slow_mode_seconds,welcome_message,rules,anonymous_admins_enabled,group_tag,theme_key,updated_at,updated_by').eq('conversation_id', conversationId).maybeSingle(),
+        db.from('group_custom_settings').select('conversation_id,visibility,slow_mode_seconds,welcome_message,rules,anonymous_admins_enabled,group_tag,theme_key,updated_at,updated_by').eq('conversation_id', conversationId).maybeSingle(),
       ]);
 
       if (!mounted || widget.conversationId != conversationId) return;
@@ -128,7 +128,13 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         throw Exception('این شناسه مربوط به گروه نیست؛ برای کانال از مدیریت کانال استفاده کنید.');
       }
       final access = initialReads[1] as ConversationAccess;
-      final custom = Map<String, dynamic>.from((initialReads[2] as Map?) ?? const <String, dynamic>{});
+      final customRow = initialReads[2] as Map?;
+      final custom = customRow == null
+          ? <String, dynamic>{'conversation_id': conversationId}
+          : Map<String, dynamic>.from(customRow);
+      if (custom['conversation_id']?.toString() != conversationId) {
+        throw StateError('تنظیمات دریافت‌شده متعلق به این گروه نیست.');
+      }
 
       setState(() {
         group = g;
@@ -154,6 +160,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       });
       // Render the group header and controls as soon as the group + role are
       // known. Member profiles, audit history and shared media hydrate later.
+      _watchGroupSettings();
       unawaited(_loadGroupMembersAndProfiles(conversationId));
       unawaited(_loadSecondaryGroupData());
     } catch (e) {
