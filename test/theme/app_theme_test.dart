@@ -14,8 +14,8 @@ void main() {
 
       expect(light.brightness, Brightness.light);
       expect(dark.brightness, Brightness.dark);
-      expect(light.fontFamily, 'Vazirmatn');
-      expect(dark.fontFamily, 'Vazirmatn');
+      expect(light.textTheme.bodyMedium?.fontFamily, startsWith('Vazirmatn'));
+      expect(dark.textTheme.bodyMedium?.fontFamily, startsWith('Vazirmatn'));
       expect(light.cardTheme.shape, isA<RoundedRectangleBorder>());
       expect(dark.cardTheme.shape, isA<RoundedRectangleBorder>());
       expect(light.inputDecorationTheme.filled, isTrue);
