@@ -195,7 +195,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         } catch (_) {
           loadedProfiles = List<Map<String, dynamic>>.from(await db.from('profiles')
               .select('id,display_name,username,avatar_url')
-              .inFilter('id', ids));
+              .inFilter('id', ids)
+              .timeout(const Duration(seconds: 5)));
         }
       }
       if (!mounted || widget.conversationId != conversationId ||
