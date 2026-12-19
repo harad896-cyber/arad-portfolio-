@@ -7225,8 +7225,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
         if (supabase.auth.currentUser?.id != uid) return;
         await prefs.setString('arad_home_chats_cache_$uid', jsonEncode(nextChats)).timeout(const Duration(seconds: 2));
-        // Persist the minimal peer snapshot alongside each direct chat so its
-        // profile can still open when the device has no network connection.
+        // Persist peer snapshots in parallel so a large chat list does not
+        // turn local caching into a sequential startup delay.
+        final peerCacheWrites = <Future<bool>>[];
         for (final chat in nextChats) {
           if ((chat['type'] ?? '').toString() != 'direct') continue;
           final peer = chat['_peer'];
@@ -7236,7 +7237,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           final conversationId = (chat['id'] ?? '').toString();
           if (peerId.isEmpty || conversationId.isEmpty) continue;
           peerRow['id'] = peerId;
-          await prefs.setString('arad_chat_peer_v1_${uid}_${conversationId}', jsonEncode(peerRow));
+          peerCacheWrites.add(prefs.setString(
+            'arad_chat_peer_v1_${uid}_${conversationId}',
+            jsonEncode(peerRow),
+          ));
+        }
+        if (peerCacheWrites.isNotEmpty) {
+          await Future.wait(peerCacheWrites).timeout(const Duration(seconds: 2));
         }
       } catch (cacheError) {
         debugPrint('Conversation cache save failed: $cacheError');
