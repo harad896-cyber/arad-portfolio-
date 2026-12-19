@@ -12362,32 +12362,14 @@ class _ChatPageState extends State<ChatPage> {
     if (!_canSendText) throw StateError('مجوز ارسال پیام متنی در این گفتگو فعال نیست.');
     final clientId = item['client_message_id']?.toString() ?? '';
     if (clientId.isEmpty) return;
-    final payload = <String, dynamic>{
-      'conversation_id': widget.id,
-      'sender_id': item['sender_id'],
-      'body': item['body'],
-      'message_type': 'text',
-      'reply_to': item['reply_to'],
-      'client_message_id': clientId,
-    };
-    Map<String, dynamic> saved;
-    try {
-      saved = Map<String, dynamic>.from(await supabase.from('messages')
-          .insert(payload).select().single().timeout(const Duration(seconds: 15)));
-      unawaited(_notifyMessageRecipients(saved['id'].toString()));
-    } catch (_) {
-      // A timed-out insert may already have committed. Resolve by the unique
-      // client ID instead of retrying with a second server-side message.
-      final existing = await supabase.from('messages')
-          .select()
-          .eq('conversation_id', widget.id)
-          .eq('sender_id', item['sender_id'])
-          .eq('client_message_id', clientId)
-          .maybeSingle()
-          .timeout(const Duration(seconds: 8));
-      if (existing == null) rethrow;
-      saved = Map<String, dynamic>.from(existing);
-    }
+    // Offline and direct text sends share the same idempotent insert path.
+    final saved = await _insertChatMessage(
+      body: item['body']?.toString() ?? '',
+      messageType: 'text',
+      replyTo: item['reply_to']?.toString(),
+      clientMessageId: clientId,
+      playSentSound: false,
+    );
     _offlineOutbox.removeWhere((entry) => entry['client_message_id'] == clientId);
     await _persistOfflineOutbox();
     if (!mounted) return;
@@ -18283,8 +18265,8 @@ class _ChatPageState extends State<ChatPage> {
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.error_outline_rounded,
-                                      size: 15, color: scheme.error),
+                                    Icon(Icons.schedule_rounded,
+                                      size: 15, color: scheme.tertiary),
                                     SizedBox(width: 3),
                                     Text(trUi('در صف ارسال • تلاش دوباره'),
                                       style: TextStyle(fontSize: 9,
