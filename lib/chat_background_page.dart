@@ -43,7 +43,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     _WallpaperPreset('studio', 'استودیو موسیقی', 'موسیقی', 'سازها و نور صحنه', 'https://images.unsplash.com/photo-1511379938547-c1f69419868d?fit=crop&w=960&q=72&fm=jpg', 0xFFFF9B75),
     _WallpaperPreset('headphones', 'هدفون و صدا', 'موسیقی', 'فضای شنیدن موسیقی', 'https://images.unsplash.com/photo-1505774903704-9b6b7b6d2b7c?fit=crop&w=960&q=72&fm=jpg', 0xFF78BFFF),
     _WallpaperPreset('vinyl', 'صفحه موسیقی', 'موسیقی', 'حس نوستالژیک و گرم', 'https://images.unsplash.com/photo-1461360228754-6e81c478b882?fit=crop&w=960&q=72&fm=jpg', 0xFFFFC078),
-    _WallpaperPreset('anime', 'انیمه هنری', 'انیمه', 'تصویرسازی ژاپنی با رنگ‌های زنده', 'https://images.wallpaperscraft.com/image/single/girl_smile_paint_1041638_2560x1440.jpg', 0xFFFF83B8),
+    _WallpaperPreset('anime-art', 'انیمه هنری', 'انیمه', 'تصویرسازی ژاپنی با رنگ‌های زنده', 'https://images.wallpaperscraft.com/image/single/girl_smile_paint_1041638_2560x1440.jpg', 0xFFFF83B8),
     _WallpaperPreset('anime-night', 'انیمه شبانه', 'انیمه', 'فضای شب و نورهای سینمایی', 'https://images.unsplash.com/photo-1614583225154-5fcdda07019e?fit=crop&w=960&q=78&fm=jpg', 0xFF9D8BFF),
     _WallpaperPreset('anime-forest', 'انیمه جنگلی', 'انیمه', 'کاراکتر انیمه در فضای سبز و مه‌آلود', 'https://c4.wallpaperflare.com/wallpaper/407/840/955/anime-digital-art-illustration-artwork-fan-art-hd-wallpaper-preview.jpg', 0xFF8FCB91),
     _WallpaperPreset('anime-portrait', 'شخصیت انیمه‌ای', 'انیمه', 'تصویرسازی شخصیت با رنگ‌های زنده', 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=960&q=78', 0xFFFF91C8),
@@ -60,9 +60,9 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     _WallpaperPreset('character-hero', 'قهرمان داستان', 'کاراکتر', 'پرتره سینمایی با حال‌وهوای داستانی', 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?fit=crop&w=960&q=78&fm=jpg', 0xFF8DBBFF),
     _WallpaperPreset('character-dream', 'شخصیت رویایی', 'کاراکتر', 'پرتره هنری با نور نرم', 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?fit=crop&w=960&q=78&fm=jpg', 0xFFFFA6C8),
     _WallpaperPreset('character-urban', 'شخصیت شهری', 'کاراکتر', 'پرتره مدرن با رنگ‌های سرد', 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?fit=crop&w=960&q=78&fm=jpg', 0xFF8FC9C0),
-    _WallpaperPreset('aurora', 'شفق قطبی', 'طبیعت', 'نورهای رنگی در آسمان', 'https://images.unsplash.com/photo-1531366936337-7c912a4589a7?fit=crop&w=960&q=72&fm=jpg', 0xFF65E3C0),
+    _WallpaperPreset('aurora-photo', 'شفق قطبی', 'طبیعت', 'نورهای رنگی در آسمان', 'https://images.unsplash.com/photo-1531366936337-7c912a4589a7?fit=crop&w=960&q=72&fm=jpg', 0xFF65E3C0),
     _WallpaperPreset('mountain', 'کوهستان', 'طبیعت', 'منظره واقعی و آرام', 'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?fit=crop&w=960&q=72&fm=jpg', 0xFF8DC9A8),
-    _WallpaperPreset('ocean', 'اقیانوس', 'طبیعت', 'آب عمیق و موج دریا', 'https://images.unsplash.com/photo-1500375592092-40eb2168fd21?fit=crop&w=960&q=72&fm=jpg', 0xFF59C7E8),
+    _WallpaperPreset('ocean-photo', 'اقیانوس', 'طبیعت', 'آب عمیق و موج دریا', 'https://images.unsplash.com/photo-1500375592092-40eb2168fd21?fit=crop&w=960&q=72&fm=jpg', 0xFF59C7E8),
     _WallpaperPreset('forest', 'جنگل مه‌آلود', 'طبیعت', 'سبزی و آرامش طبیعت', 'https://images.unsplash.com/photo-1448375240586-882707db888b?fit=crop&w=960&q=72&fm=jpg', 0xFF86C99C),
     _WallpaperPreset('city', 'شهر در شب', 'شهر و هنر', 'نورهای شهری و خیابان', 'https://images.unsplash.com/photo-1519608487953-e999c86e7455?fit=crop&w=960&q=72&fm=jpg', 0xFFFFA06E),
     _WallpaperPreset('architecture', 'معماری مدرن', 'شهر و هنر', 'خطوط و فرم‌های هنری', 'https://images.unsplash.com/photo-1487958449943-2429e8be8625?fit=crop&w=960&q=72&fm=jpg', 0xFF9AB7FF),
@@ -379,17 +379,23 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
             final p = visiblePresets[index];
             final busy = loadingId == p.id;
             final selected = p.localMotion ? appTheme.backgroundStyle == p.id : appTheme.backgroundStyle == 'photo_${p.id}';
-            return Material(
-              color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(22), clipBehavior: Clip.antiAlias,
-              child: InkWell(
+            return RepaintBoundary(
+              child: Material(
+                color: scheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(22),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
                 onTap: loadingId == null ? () => _previewPreset(p) : null,
                 child: Stack(fit: StackFit.expand, children: [
                   // Thumbnails only need a small decoded bitmap. The full
                   // image is fetched only when the user opens a preview.
                   if (p.localMotion)
-                    Container(
-                      color: const Color(0xFF081326),
-                      child: ChatWallpaperPattern(style: p.id, accent: Color(p.accent)),
+                    TickerMode(
+                      enabled: false,
+                      child: Container(
+                        color: const Color(0xFF081326),
+                        child: ChatWallpaperPattern(style: p.id, accent: Color(p.accent)),
+                      ),
                     )
                   else
                     Image.network(p.url, cacheWidth: 480, cacheHeight: 420,
@@ -420,6 +426,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                       : Icon(selected ? Icons.check_rounded : Icons.download_rounded, size: 17, color: Colors.white),
                   )),
                 ]),
+              ),
               ),
             );
           },
