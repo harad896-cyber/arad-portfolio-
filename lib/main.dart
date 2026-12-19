@@ -80,8 +80,6 @@ import 'gapresan_push_service.dart';
 import 'gapresan_notification_service.dart';
 import 'polish_widgets.dart';
 import 'wallpaper_storage.dart';
-
-enum _VoiceCapturePhase { idle, starting, recording, stopping }
 import 'advanced_features.dart';
 import 'stories.dart';
 import 'fun_zone.dart';
@@ -1969,6 +1967,8 @@ String? authRedirectUrl() {
   if (uri.scheme != 'http' && uri.scheme != 'https') return null;
   return '${uri.origin}${uri.path}';
 }
+
+enum _VoiceCapturePhase { idle, starting, recording, stopping }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
