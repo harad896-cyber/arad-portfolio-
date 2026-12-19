@@ -8711,11 +8711,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                             child: avatar(peer ?? <String, dynamic>{}, size: 46),
                                           ),
                                         )
-                                      : avatar({
-                                           'id': id,
-                                           'display_name': title,
-                                           'avatar_url': avatarUrl,
-                                         }, size: 50),
+                                      : GestureDetector(
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: () {
+                                            if (type == 'group') {
+                                              Navigator.push(context, MaterialPageRoute(
+                                                builder: (_) => group_management.GroupProfilePage(
+                                                  conversationId: id,
+                                                  title: title,
+                                                ),
+                                              ));
+                                            } else if (type == 'channel') {
+                                              Navigator.push(context, MaterialPageRoute(
+                                                builder: (_) => ConversationInfoPage(
+                                                  conversationId: id,
+                                                  fallbackTitle: title,
+                                                ),
+                                              ));
+                                            }
+                                          },
+                                          child: avatar({
+                                            'id': id,
+                                            'display_name': title,
+                                            'avatar_url': avatarUrl,
+                                          }, size: 50),
+                                        ),
                                 ),
                                 if (c['is_online'] == true)
                                   Positioned(right: -1, bottom: -1, child: Container(width: 13, height: 13, decoration: BoxDecoration(color: Color(0xFF22C55E), shape: BoxShape.circle, border: Border.all(color: scheme.surface, width: 2.3)))),
