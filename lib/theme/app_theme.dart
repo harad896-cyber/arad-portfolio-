@@ -1,6 +1,5 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 /// Shared visual tokens and Material themes for Gapresan.
 abstract final class AppSpacing {
@@ -77,9 +76,8 @@ abstract final class AppTheme {
       brightness: brightness,
       colorScheme: scheme,
       fontFamily: 'Vazirmatn',
-      textTheme: GoogleFonts.vazirmatnTextTheme(
-        ThemeData(brightness: brightness).textTheme,
-      ).apply(
+      textTheme: ThemeData(brightness: brightness).textTheme.apply(
+        fontFamily: 'Vazirmatn',
         bodyColor: foreground,
         displayColor: foreground,
       ),
@@ -99,7 +97,7 @@ abstract final class AppTheme {
         backgroundColor: dark ? const Color(0xFF071A2D) : Colors.white.withValues(alpha: .92),
         surfaceTintColor: Colors.transparent,
         centerTitle: false,
-        titleTextStyle: GoogleFonts.vazirmatn(
+        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn',
           fontSize: AppType.header,
           fontWeight: FontWeight.w800,
           color: foreground,
@@ -126,12 +124,12 @@ abstract final class AppTheme {
         selectedTileColor: primary.withValues(alpha: dark ? .25 : .12),
         iconColor: muted,
         minVerticalPadding: AppSpacing.sm,
-        titleTextStyle: GoogleFonts.vazirmatn(
+        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn',
           color: foreground,
           fontSize: 14,
           fontWeight: FontWeight.w600,
         ),
-        subtitleTextStyle: GoogleFonts.vazirmatn(
+        subtitleTextStyle: TextStyle(fontFamily: 'Vazirmatn',
           color: muted,
           fontSize: AppType.caption,
         ),
@@ -143,14 +141,14 @@ abstract final class AppTheme {
           horizontal: AppSpacing.lg,
           vertical: AppSpacing.md,
         ),
-        hintStyle: GoogleFonts.vazirmatn(color: muted, fontSize: 14),
-        labelStyle: GoogleFonts.vazirmatn(color: foreground, fontSize: 14),
-        floatingLabelStyle: GoogleFonts.vazirmatn(
+        hintStyle: TextStyle(fontFamily: 'Vazirmatn',color: muted, fontSize: 14),
+        labelStyle: TextStyle(fontFamily: 'Vazirmatn',color: foreground, fontSize: 14),
+        floatingLabelStyle: TextStyle(fontFamily: 'Vazirmatn',
           color: primary,
           fontWeight: FontWeight.w700,
         ),
-        helperStyle: GoogleFonts.vazirmatn(color: muted, fontSize: AppType.caption),
-        errorStyle: GoogleFonts.vazirmatn(
+        helperStyle: TextStyle(fontFamily: 'Vazirmatn',color: muted, fontSize: AppType.caption),
+        errorStyle: TextStyle(fontFamily: 'Vazirmatn',
           color: dark ? const Color(0xFFFF8A8A) : const Color(0xFFB42318),
           fontSize: AppType.caption,
         ),
@@ -176,7 +174,7 @@ abstract final class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadii.button),
           ),
-          textStyle: GoogleFonts.vazirmatn(
+          textStyle: TextStyle(fontFamily: 'Vazirmatn',
             fontSize: 14,
             fontWeight: FontWeight.w700,
           ),
@@ -189,13 +187,13 @@ abstract final class AppTheme {
             borderRadius: BorderRadius.circular(AppRadii.button),
           ),
           side: BorderSide(color: outline),
-          textStyle: GoogleFonts.vazirmatn(fontWeight: FontWeight.w700),
+          textStyle: TextStyle(fontFamily: 'Vazirmatn',fontWeight: FontWeight.w700),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           minimumSize: const Size(44, 44),
-          textStyle: GoogleFonts.vazirmatn(fontWeight: FontWeight.w700),
+          textStyle: TextStyle(fontFamily: 'Vazirmatn',fontWeight: FontWeight.w700),
         ),
       ),
       iconTheme: IconThemeData(color: muted, size: 22),
@@ -206,12 +204,12 @@ abstract final class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
         ),
-        labelStyle: GoogleFonts.vazirmatn(
+        labelStyle: TextStyle(fontFamily: 'Vazirmatn',
           color: foreground,
           fontSize: AppType.caption,
           fontWeight: FontWeight.w600,
         ),
-        secondaryLabelStyle: GoogleFonts.vazirmatn(
+        secondaryLabelStyle: TextStyle(fontFamily: 'Vazirmatn',
           color: primary,
           fontSize: AppType.caption,
           fontWeight: FontWeight.w700,
@@ -224,12 +222,12 @@ abstract final class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.sheet),
         ),
-        titleTextStyle: GoogleFonts.vazirmatn(
+        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn',
           color: foreground,
           fontSize: AppType.section,
           fontWeight: FontWeight.w800,
         ),
-        contentTextStyle: GoogleFonts.vazirmatn(color: muted, fontSize: 14),
+        contentTextStyle: TextStyle(fontFamily: 'Vazirmatn',color: muted, fontSize: 14),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: surface,
@@ -258,7 +256,7 @@ abstract final class AppTheme {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: dark ? const Color(0xFF20344C) : const Color(0xFF17263A),
-        contentTextStyle: GoogleFonts.vazirmatn(color: Colors.white, fontSize: 13),
+        contentTextStyle: TextStyle(fontFamily: 'Vazirmatn',color: Colors.white, fontSize: 13),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.button),
         ),
