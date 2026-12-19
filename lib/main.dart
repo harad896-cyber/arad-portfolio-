@@ -18285,9 +18285,9 @@ class _ChatPageState extends State<ChatPage> {
                                       : Icons.done_rounded,
                               size: 15,
                               color: isRead
-                                  ? scheme.onPrimary
+                                  ? const Color(0xFF42A5F5)
                                   : isDelivered
-                                      ? scheme.onPrimary.withValues(alpha: .76)
+                                      ? (mine ? Colors.white70 : scheme.onSurfaceVariant)
                                       : textColor.withValues(alpha: .7),
                             ),
                             SizedBox(width: 2),
@@ -18303,9 +18303,11 @@ class _ChatPageState extends State<ChatPage> {
                                           : trUi('ارسال شد'),
                               style: TextStyle(
                                 fontSize: 9,
-                                color: isRead || isDelivered
-                                    ? scheme.onPrimary
-                                    : textColor.withValues(alpha: .72),
+                                color: isRead
+                                    ? const Color(0xFF42A5F5)
+                                    : isDelivered
+                                        ? (mine ? Colors.white70 : scheme.onSurfaceVariant)
+                                        : textColor.withValues(alpha: .72),
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
