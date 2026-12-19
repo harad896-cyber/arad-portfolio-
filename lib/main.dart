@@ -19385,6 +19385,26 @@ class _ChatPageState extends State<ChatPage> {
       final uid = supabase.auth.currentUser?.id;
       if (uid == null) return;
 
+      // A direct-chat peer snapshot is stored locally after a successful
+      // profile open. When offline, use it immediately instead of waiting for
+      // peer/profile RPCs that cannot succeed without a connection.
+      try {
+        final localPrefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
+        final rawPeer = localPrefs.getString('arad_chat_peer_v1_${uid}_${widget.id}');
+        final connectivity = await Connectivity().checkConnectivity().timeout(const Duration(seconds: 1));
+        if (connectivity.contains(ConnectivityResult.none) && rawPeer != null && rawPeer.isNotEmpty) {
+          final decodedPeer = jsonDecode(rawPeer);
+          if (decodedPeer is Map && mounted) {
+            await Navigator.push(context, MaterialPageRoute(
+              builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(decodedPeer)),
+            ));
+            return;
+          }
+        }
+      } catch (cacheError) {
+        debugPrint('Offline peer profile cache unavailable: $cacheError');
+      }
+
       // Resolve the other participant with the same membership-checked RPC used
       // by the home chat list. Direct membership rows can be hidden by RLS, so
       // querying conversation_members first incorrectly reported missing peers.
@@ -19436,6 +19456,12 @@ class _ChatPageState extends State<ChatPage> {
         if (profileRow != null) row = Map<String, dynamic>.from(profileRow);
       }
       if (!mounted) return;
+      try {
+        final localPrefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
+        await localPrefs.setString('arad_chat_peer_v1_${uid}_${widget.id}', jsonEncode(row));
+      } catch (cacheError) {
+        debugPrint('Peer profile cache save deferred: $cacheError');
+      }
       await Navigator.push(context, MaterialPageRoute(
         builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(row)),
       ));
