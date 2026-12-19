@@ -68,8 +68,9 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'group_custom_settings',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: id),
         callback: (payload) {
-          if (!mounted || widget.conversationId != id || payload.newRecord.isEmpty) return;
-          setState(() => customSettings = {...customSettings, ...payload.newRecord});
+          final rowId = payload.newRecord['conversation_id']?.toString();
+          if (!mounted || widget.conversationId != id || rowId != id) return;
+          setState(() => customSettings = Map<String, dynamic>.from(payload.newRecord));
         })
       ..subscribe();
   }
@@ -1039,10 +1040,13 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
 
   Future<void> updateCustomSettings({int? slowMode, String? welcome, String? rules, bool? anonymous, String? tag, String? themeKey}) async {
     if (!canChangeGroupRules || busy) return;
+    // Pin every async operation to the group that opened this page. A late
+    // response from a previous route must never overwrite the next group's UI.
+    final conversationId = widget.conversationId;
     setState(() => busy = true);
     try {
       await db.rpc('update_group_custom_settings', params: {
-        'p_conversation_id': widget.conversationId,
+        'p_conversation_id': conversationId,
         'p_slow_mode_seconds': slowMode,
         'p_welcome_message': welcome,
         'p_rules': rules,
@@ -1050,13 +1054,23 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         'p_group_tag': tag,
         'p_theme_key': themeKey,
       });
+      if (!mounted || widget.conversationId != conversationId) return;
       final saved = Map<String, dynamic>.from(await db.from('group_custom_settings')
-        .select('visibility,slow_mode_seconds,welcome_message,rules,anonymous_admins_enabled,group_tag,theme_key,updated_at,updated_by')
-        .eq('conversation_id', widget.conversationId).single());
-      if (mounted) setState(() => customSettings = saved);
+        .select('conversation_id,visibility,slow_mode_seconds,welcome_message,rules,anonymous_admins_enabled,group_tag,theme_key,updated_at,updated_by')
+        .eq('conversation_id', conversationId).single());
+      if (!mounted || widget.conversationId != conversationId ||
+          saved['conversation_id']?.toString() != conversationId) return;
+      setState(() => customSettings = saved);
       toast('تنظیمات گروه ذخیره شد.');
-    } catch (e) { toast('ذخیره تنظیمات گروه ناموفق بود: $e'); }
-    finally { if (mounted) setState(() => busy = false); }
+    } catch (e) {
+      if (mounted && widget.conversationId == conversationId) {
+        toast('ذخیره تنظیمات گروه ناموفق بود: $e');
+      }
+    } finally {
+      if (mounted && widget.conversationId == conversationId) {
+        setState(() => busy = false);
+      }
+    }
   }
 
   Future<void> editGroupTextSetting({required String title, required String field}) async {
@@ -1132,6 +1146,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       canCreateInvite = false;
       canRevokeInvite = false;
       memberQuery = '';
+      busy = false;
       loading = true;
       loadError = null;
       load();
@@ -1147,7 +1162,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             .select('id,type,title,avatar_url,description,created_by,username,is_public,join_approval,only_admins_can_post,group_allow_member_text,group_allow_member_media,group_allow_member_stickers_gifs,only_admins_can_add,allow_reactions,auto_delete_seconds,group_protect_content,group_hide_members')
             .eq('id', conversationId).single(),
         ConversationSecurityService(db).loadAccess(conversationId),
-        db.from('group_custom_settings').select('visibility,slow_mode_seconds,welcome_message,rules,anonymous_admins_enabled,group_tag,theme_key,updated_at,updated_by').eq('conversation_id', conversationId).maybeSingle(),
+        db.from('group_custom_settings').select('conversation_id,visibility,slow_mode_seconds,welcome_message,rules,anonymous_admins_enabled,group_tag,theme_key,updated_at,updated_by').eq('conversation_id', conversationId).maybeSingle(),
       ]);
       if (!mounted || widget.conversationId != conversationId) return;
       final g = Map<String, dynamic>.from(results[0] as Map);
@@ -1155,7 +1170,13 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         throw Exception('این شناسه مربوط به گروه نیست؛ مدیریت کانال مسیر جداگانه دارد.');
       }
       final access = results[1] as ConversationAccess;
-      final custom = Map<String, dynamic>.from((results[2] as Map?) ?? const <String, dynamic>{});
+      final customRow = results[2] as Map?;
+      final custom = customRow == null
+          ? <String, dynamic>{'conversation_id': conversationId}
+          : Map<String, dynamic>.from(customRow);
+      if (custom['conversation_id']?.toString() != conversationId) {
+        throw StateError('تنظیمات دریافت‌شده متعلق به این گروه نیست.');
+      }
       if (!mounted || widget.conversationId != conversationId) return;
       setState(() {
         group = g;
