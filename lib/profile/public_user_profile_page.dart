@@ -254,10 +254,10 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
         },
         child: ListView(
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 32),
         children: [
           Container(
-            padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
+            padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topRight,
@@ -268,7 +268,7 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                   s.surface.withValues(alpha: .82),
                 ],
               ),
-              borderRadius: BorderRadius.circular(26),
+              borderRadius: BorderRadius.circular(28),
               border: Border.all(color: s.primary.withValues(alpha: .14)),
               boxShadow: [BoxShadow(color: s.primary.withValues(alpha: .06), blurRadius: 22, offset: Offset(0, 8))],
             ),
@@ -455,12 +455,16 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
   Future<List<Map<String, dynamic>>> _loadMutualGroups(String targetId) async {
     final uid = supabase.auth.currentUser?.id;
     if (uid == null || targetId.isEmpty || uid == targetId) return [];
-    final mine = await supabase.from('conversation_members').select('conversation_id').eq('user_id', uid);
-    final theirs = await supabase.from('conversation_members').select('conversation_id').eq('user_id', targetId);
+    final memberships = await Future.wait<dynamic>([
+      supabase.from('conversation_members').select('conversation_id').eq('user_id', uid),
+      supabase.from('conversation_members').select('conversation_id').eq('user_id', targetId),
+    ]).timeout(const Duration(seconds: 8));
+    final mine = memberships[0] as List;
+    final theirs = memberships[1] as List;
     final mineIds = (mine as List).map((e) => '${e['conversation_id']}').toSet();
     final shared = (theirs as List).map((e) => '${e['conversation_id']}').where(mineIds.contains).toSet().toList();
     if (shared.isEmpty) return [];
-    final rows = await supabase.from('conversations').select('id,type,title').inFilter('id', shared).inFilter('type', ['group', 'channel']);
+    final rows = await supabase.from('conversations').select('id,type,title').inFilter('id', shared).inFilter('type', ['group', 'channel']).timeout(const Duration(seconds: 8));
     return List<Map<String, dynamic>>.from(rows);
   }
 
