@@ -1737,6 +1737,37 @@ class AppThemeController extends ChangeNotifier {
     if (preview != null) { studioPreview = preview; await p.setBool('studio_preview_$key', preview); }
     notifyListeners();
   }
+  /// Apply a complete Studio preset with one preference transaction and
+  /// one app-wide notification. Separate setters caused multiple full theme
+  /// rebuilds (and visible flicker) while a preset was being applied.
+  Future<void> applyStudioPreset({
+    required int accent,
+    required bool isDark,
+  }) async {
+    final key = _scope;
+    final p = await SharedPreferences.getInstance();
+    await Future.wait<bool>([
+      p.setInt('accent_seed_$key', accent),
+      p.setBool('dark_mode_$key', isDark),
+      p.setString('studio_bubble_$key', 'نرم'),
+      p.setString('studio_density_$key', 'متعادل'),
+      p.setDouble('studio_glass_$key', .78),
+      p.setBool('studio_motion_$key', true),
+      p.setBool('studio_compact_header_$key', false),
+      p.setBool('studio_preview_$key', true),
+    ]);
+    if (key != _scope) return;
+    seed = accent;
+    dark = isDark;
+    studioBubbleStyle = 'نرم';
+    studioDensity = 'متعادل';
+    studioGlass = .78;
+    studioMotion = true;
+    studioCompactHeader = false;
+    studioPreview = true;
+    notifyListeners();
+  }
+
   Future<void> setSeed(int value) async {
     seed = value;
     final p = await SharedPreferences.getInstance();
