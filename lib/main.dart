@@ -62,6 +62,7 @@ import 'profile_page.dart' show ProfilePage;
 import 'profile/profile_bio_line.dart';
 import 'profile/public_user_profile_page.dart';
 import 'profile/profile_realtime_sync.dart';
+import 'profile/profile_shared_media_tabs.dart';
 import 'profile_live_background.dart';
 import 'live_motion_backdrop.dart';
 import 'chat_background_page.dart';
@@ -11994,6 +11995,10 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             ],
           ])),
           SizedBox(height:22),
+          if (type == 'channel') ...[
+            ProfileSharedMediaTabs(client: supabase, userId: '', conversationId: widget.conversationId),
+            const SizedBox(height: 14),
+          ],
           if (type == 'group' || type == 'channel') ...[
             Card(
               clipBehavior: Clip.antiAlias,
