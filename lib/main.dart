@@ -15069,13 +15069,13 @@ class _ChatPageState extends State<ChatPage> {
     var durationMilliseconds = startedAt == null
         ? voiceSeconds * 1000
         : DateTime.now().difference(startedAt).inMilliseconds;
-    // If the finger was released while Android was still opening the encoder,
-    // keep the native capture alive for at least 500 ms after start completed.
-    // This prevents a queued LongPressEnd from producing a tiny MP4 header-only file.
-    if (!cancel && durationMilliseconds < 500) {
-      await Future.delayed(Duration(milliseconds: 500 - durationMilliseconds));
+    // If the finger is released early, keep the native capture alive until the
+    // recording reaches the product minimum of 2 seconds. This avoids tiny
+    // header-only files while allowing valid short voice notes.g a tiny MP4 header-only file.
+    if (!cancel && durationMilliseconds < 2000) {
+      await Future.delayed(Duration(milliseconds: 2000 - durationMilliseconds));
       durationMilliseconds = startedAt == null
-          ? 500
+          ? 2000
           : DateTime.now().difference(startedAt).inMilliseconds;
     }
     final durationSeconds = (durationMilliseconds / 1000).ceil();
@@ -15124,7 +15124,7 @@ class _ChatPageState extends State<ChatPage> {
         'metadata_duration_ms=${metadataDurationMs ?? 'unavailable'} '
         'accepted_duration_ms=$actualDurationMs',
       );
-      if (fileLength < 4096 || actualDurationMs < 500) {
+      if (fileLength < 4096 || actualDurationMs < 2000) {
         await deleteLocalFile(recordedFile.path);
         throw StateError(
           'فایل ضبط‌شده خالی یا ناقص است (حجم: $fileLength بایت، مدت: $actualDurationMs میلی‌ثانیه).',
@@ -15141,7 +15141,9 @@ class _ChatPageState extends State<ChatPage> {
       }
       final bytes = await recordedFile.readAsBytes();
       if (_chatDisposed || !mounted) return;
-      if (bytes.length < 1024) throw StateError('فایل ویس معتبر نیست.');
+      if (bytes.length < 1024 || actualDurationMs < 2000) {
+        throw StateError('ویس باید حداقل ۲ ثانیه باشد و فایل آن معتبر باشد.');
+      }
       // Keep the recording local until the user listens and explicitly sends it.
       setState(() {
         _pendingVoicePreviewBytes = bytes;
@@ -15162,6 +15164,10 @@ class _ChatPageState extends State<ChatPage> {
     final bytes = _pendingVoicePreviewBytes;
     if (bytes == null || bytes.isEmpty || sending || _voiceFinishing) return;
     final durationMs = _pendingVoicePreviewDurationMs;
+    if (durationMs < 2000) {
+      showMsg(context, 'مدت ویس باید حداقل ۲ ثانیه باشد.');
+      return;
+    }
     final voiceMime = kIsWeb ? 'audio/webm' : 'audio/mp4';
     final voiceExtension = kIsWeb ? 'webm' : 'm4a';
     setState(() => _voicePreviewSending = true);
