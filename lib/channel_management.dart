@@ -206,65 +206,102 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
   int get _moderatorCount => subscribers.where((m) => _roleFor(m) == 'moderator').length;
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
   Future<void> load() async {
+    if (mounted) setState(() { loading = true; loadError = null; });
+    final conversationId = widget.conversationId;
+    final uid = db.auth.currentUser?.id;
     try {
-      final uid = db.auth.currentUser?.id;
-      // Fetch independent channel data together so opening management does not
-      // wait for each Supabase round-trip in sequence.
-      final results = await Future.wait<dynamic>([
-        db.from('conversations')
-            .select('id,type,title,description,avatar_url,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds,channel_mode,channel_id,external_mapping_enabled,channel_signature_enabled,pinned_message_id,group_protect_content')
-            .eq('id', widget.conversationId).single(),
-        db.from('conversation_members').select('user_id,role,joined_at')
-            .eq('conversation_id', widget.conversationId).order('joined_at'),
-        db.from('conversation_admins').select('user_id,role')
-            .eq('conversation_id', widget.conversationId),
-        ConversationSecurityService(db).loadAccess(widget.conversationId),
-        db.rpc('get_channel_subscriber_count', params: {
-          'p_conversation_id': widget.conversationId,
-        }),
-        () async {
-          try {
-            return await db.rpc('list_conversation_member_restrictions', params: {
-              'p_conversation_id': widget.conversationId,
-            });
-          } catch (_) {
-            return <Map<String, dynamic>>[];
-          }
-        }(),
-      ]);
-      final r = Map<String, dynamic>.from(results[0] as Map);
+      // The conversation row is the minimum required to render the page.
+      // Optional lists/counts must never prevent the owner's controls from opening.
+      final row = await db.from('conversations')
+          .select('id,type,title,description,avatar_url,created_by,username,is_public,join_approval,only_admins_can_post,only_admins_can_add,allow_reactions,auto_delete_seconds,channel_mode,channel_id,external_mapping_enabled,channel_signature_enabled,pinned_message_id,group_protect_content')
+          .eq('id', conversationId).single()
+          .timeout(const Duration(seconds: 8));
+      final r = Map<String, dynamic>.from(row);
       if (r['type']?.toString() != 'channel') {
-        throw Exception('این شناسه مربوط به کانال نیست؛ برای گروه از مدیریت گروه استفاده کنید.');
+        throw StateError('این شناسه مربوط به کانال نیست؛ برای گروه از مدیریت گروه استفاده کنید.');
       }
-      final access = results[3] as ConversationAccess;
-      if (access.type != 'channel') throw StateError('این صفحه فقط برای کانال است.');
-      final isOwner = r['created_by']?.toString() == uid || access.role == 'owner';
-      final loadedMembers = List<Map<String, dynamic>>.from(results[1] as List);
-      final loadedAdmins = List<Map<String, dynamic>>.from(results[2] as List);
-      final loadedRestrictions = List<Map<String, dynamic>>.from(results[5] as List);
-      final loadedSubscriberCount = (results[4] as num?)?.toInt() ?? 0;
-      if (!mounted) return;
+      final isOwner = r['created_by']?.toString() == uid;
+
+      // Resolve server permissions, but do not make a verified owner wait for
+      // an unrelated/slow permission RPC merely to render the management page.
+      ConversationAccess? access;
+      try {
+        access = await ConversationSecurityService(db).loadAccess(conversationId)
+            .timeout(const Duration(seconds: 7));
+        if (access.type != 'channel') throw StateError('این صفحه فقط برای کانال است.');
+      } catch (error) {
+        if (!isOwner) rethrow;
+        debugPrint('Channel owner access snapshot deferred; server RPCs still enforce writes: $error');
+      }
+
+      Future<List<Map<String, dynamic>>> readRows(Future<dynamic> request, String label) async {
+        try {
+          final value = await request.timeout(const Duration(seconds: 7));
+          if (value is List) return List<Map<String, dynamic>>.from(value);
+        } catch (error) {
+          debugPrint('$label unavailable: $error');
+        }
+        return <Map<String, dynamic>>[];
+      }
+
+      final results = await Future.wait<dynamic>([
+        readRows(
+          db.from('conversation_members').select('user_id,role,joined_at')
+              .eq('conversation_id', conversationId).order('joined_at'),
+          'Channel members',
+        ),
+        readRows(
+          db.from('conversation_admins').select('user_id,role')
+              .eq('conversation_id', conversationId),
+          'Channel admins',
+        ),
+        (() async {
+          try {
+            final value = await db.rpc('get_channel_subscriber_count', params: {
+              'p_conversation_id': conversationId,
+            }).timeout(const Duration(seconds: 5));
+            return (value as num?)?.toInt() ?? 0;
+          } catch (error) {
+            debugPrint('Channel subscriber count unavailable: $error');
+            return null;
+          }
+        })(),
+        readRows(
+          db.rpc('list_conversation_member_restrictions', params: {
+            'p_conversation_id': conversationId,
+          }),
+          'Channel member restrictions',
+        ),
+      ]);
+
+      if (!mounted || widget.conversationId != conversationId) return;
+      final loadedMembers = results[0] as List<Map<String, dynamic>>;
+      final loadedAdmins = results[1] as List<Map<String, dynamic>>;
+      final loadedSubscriberCount = results[2] as int?;
+      final loadedRestrictions = results[3] as List<Map<String, dynamic>>;
+      final role = access?.role ?? (isOwner ? 'owner' : 'member');
       setState(() {
         c = r;
         subscribers = loadedMembers;
         channelAdmins = loadedAdmins;
-        subscriberCount = loadedSubscriberCount;
-        canManage = isOwner || access.role == 'admin';
-        canEditChannel = isOwner || access.role == 'admin' || access.can('edit_group_info');
-        canAddSubscribers = access.can('add_members');
-        canRemoveSubscribers = access.can('ban_members');
-        canMuteSubscribers = access.can('mute_members');
+        subscriberCount = loadedSubscriberCount ?? loadedMembers.length;
+        canManage = isOwner || role == 'admin';
+        canEditChannel = isOwner || role == 'admin' || (access?.can('edit_group_info') ?? false);
+        canAddSubscribers = isOwner || (access?.can('add_members') ?? false);
+        canRemoveSubscribers = isOwner || (access?.can('ban_members') ?? false);
+        canMuteSubscribers = isOwner || (access?.can('mute_members') ?? false);
         memberRestrictions = {for (final item in loadedRestrictions) item['user_id'].toString(): item};
         loadError = null;
         loading = false;
       });
-    } catch (e) {
-      if (!mounted) return;
+    } catch (error) {
+      if (!mounted || widget.conversationId != conversationId) return;
       setState(() {
         loading = false;
-        loadError = e.toString();
+        loadError = error.toString();
       });
-      toast('مدیریت کانال بارگذاری نشد.');
+      toast('مدیریت کانال بارگذاری نشد؛ دوباره تلاش کنید.');
+      debugPrint('Channel management load failed: $error');
     }
   }
   Future<void> save({String? title,String? description,String? username,bool? public,bool? approval,bool? adminsPost,bool? adminsAdd,bool? reactions,int? autoDeleteSeconds}) async {
