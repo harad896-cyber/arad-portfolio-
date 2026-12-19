@@ -23,6 +23,7 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
   bool isContact = false;
   bool isBlocked = false;
   String localName = '';
+  late Future<List<Map<String, dynamic>>> _mutualGroupsFuture;
   Map<String, dynamic> get profile => liveProfile.isEmpty ? widget.profile : liveProfile;
   String get displayName => localName.trim().isNotEmpty
       ? localName.trim()
@@ -34,6 +35,7 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
     super.initState();
     liveProfile = Map<String, dynamic>.from(widget.profile);
     final targetId = liveProfile['id']?.toString() ?? '';
+    _mutualGroupsFuture = _loadMutualGroups(targetId);
     _profileSync.bind(
       channelName: 'public-profile-$targetId',
       profileIds: [targetId],
@@ -393,7 +395,7 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
           ],
           SizedBox(height: 18),
           FutureBuilder<List<Map<String, dynamic>>>(
-            future: _loadMutualGroups(profile['id']?.toString() ?? ''),
+            future: _mutualGroupsFuture,
             builder: (context, snap) {
               if (snap.connectionState == ConnectionState.waiting) return Card(child: ListTile(leading: Icon(Icons.groups_rounded), title: Text(trUi('گروه‌های مشترک')), subtitle: Text(trUi('در حال بررسی…'))));
               final groups = snap.data ?? [];
