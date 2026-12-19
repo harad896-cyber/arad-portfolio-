@@ -19231,15 +19231,48 @@ class _ChatPageState extends State<ChatPage> {
     try {
       final uid = supabase.auth.currentUser?.id;
       if (uid == null) return;
-      final members = await supabase.from('conversation_members')
-          .select('user_id').eq('conversation_id', widget.id);
-      final peerId = (members as List)
-          .map((m) => m['user_id']?.toString() ?? '')
-          .firstWhere((id) => id.isNotEmpty && id != uid, orElse: () => '');
-      if (peerId.isEmpty) throw Exception('پروفایل مخاطب پیدا نشد.');
-      final row = await supabase.from('profiles').select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
-          .eq('id', peerId).maybeSingle();
-      if (row == null) throw Exception('پروفایل مخاطب در دسترس نیست.');
+
+      // Resolve the other participant with the same membership-checked RPC used
+      // by the home chat list. Direct membership rows can be hidden by RLS, so
+      // querying conversation_members first incorrectly reported missing peers.
+      Map<String, dynamic>? peer;
+      try {
+        final rows = await supabase.rpc(
+          'get_home_chat_peers',
+          params: {'p_conversation_ids': [widget.id]},
+        ).timeout(const Duration(seconds: 6));
+        for (final item in List<Map<String, dynamic>>.from(rows as List)) {
+          if (item['conversation_id']?.toString() == widget.id &&
+              item['user_id']?.toString() != uid) {
+            peer = item;
+            break;
+          }
+        }
+      } catch (peerError) {
+        debugPrint('Secure direct-chat peer lookup unavailable: $peerError');
+      }
+
+      // Compatibility fallback for deployments without the peer RPC.
+      if (peer == null) {
+        final members = await supabase.from('conversation_members')
+            .select('user_id').eq('conversation_id', widget.id)
+            .timeout(const Duration(seconds: 5));
+        final peerId = (members as List)
+            .map((m) => m['user_id']?.toString() ?? '')
+            .firstWhere((id) => id.isNotEmpty && id != uid, orElse: () => '');
+        if (peerId.isNotEmpty) {
+          final fallback = await supabase.from('profiles')
+              .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+              .eq('id', peerId).maybeSingle()
+              .timeout(const Duration(seconds: 5));
+          if (fallback != null) peer = Map<String, dynamic>.from(fallback);
+        }
+      }
+      if (peer == null || (peer['id']?.toString() ?? '').isEmpty) {
+        throw Exception('اطلاعات مخاطب از سرور دریافت نشد؛ اتصال یا دسترسی را بررسی کنید.');
+      }
+      final peerId = peer['id'].toString();
+      final row = peer;
       if (!mounted) return;
       await Navigator.push(context, MaterialPageRoute(
         builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(row)),
