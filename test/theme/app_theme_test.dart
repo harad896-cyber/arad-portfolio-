@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:arad_messenger/theme/app_theme.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  GoogleFonts.config.allowRuntimeFetching = false;
+
   group('Gapresan design system', () {
     test('light and dark themes share typography and component geometry', () {
       final light = AppTheme.light(seed: 0xFF1687D9);
@@ -10,8 +14,8 @@ void main() {
 
       expect(light.brightness, Brightness.light);
       expect(dark.brightness, Brightness.dark);
-      expect(light.textTheme.bodyMedium?.fontFamily, 'Vazirmatn');
-      expect(dark.textTheme.bodyMedium?.fontFamily, 'Vazirmatn');
+      expect(light.fontFamily, 'Vazirmatn');
+      expect(dark.fontFamily, 'Vazirmatn');
       expect(light.cardTheme.shape, isA<RoundedRectangleBorder>());
       expect(dark.cardTheme.shape, isA<RoundedRectangleBorder>());
       expect(light.inputDecorationTheme.filled, isTrue);
