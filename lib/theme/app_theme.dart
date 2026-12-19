@@ -4,18 +4,18 @@ import 'package:flutter/material.dart';
 /// Shared visual tokens and Material themes for Gapresan.
 abstract final class AppSpacing {
   static const double xs = 4;
-  static const double sm = 8;
-  static const double md = 12;
-  static const double lg = 16;
-  static const double xl = 24;
+  static const double sm = 10;
+  static const double md = 14;
+  static const double lg = 18;
+  static const double xl = 26;
 }
 
 abstract final class AppRadii {
   static const double message = 18;
-  static const double card = 14;
-  static const double button = 12;
+  static const double card = 18;
+  static const double button = 14;
   static const double composer = 24;
-  static const double sheet = 24;
+  static const double sheet = 28;
 }
 
 abstract final class AppType {
@@ -117,13 +117,13 @@ abstract final class AppTheme {
       listTileTheme: ListTileThemeData(
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.lg,
-          vertical: AppSpacing.xs,
+          vertical: AppSpacing.sm,
         ),
         shape: shape,
         tileColor: surface.withValues(alpha: dark ? 1 : .78),
         selectedTileColor: primary.withValues(alpha: dark ? .25 : .12),
         iconColor: muted,
-        minVerticalPadding: AppSpacing.sm,
+        minVerticalPadding: AppSpacing.md,
         titleTextStyle: TextStyle(fontFamily: 'Vazirmatn',
           color: foreground,
           fontSize: 14,
@@ -139,7 +139,7 @@ abstract final class AppTheme {
         fillColor: input,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.lg,
-          vertical: AppSpacing.md,
+          vertical: AppSpacing.md + 2,
         ),
         hintStyle: TextStyle(fontFamily: 'Vazirmatn',color: muted, fontSize: 14),
         labelStyle: TextStyle(fontFamily: 'Vazirmatn',color: foreground, fontSize: 14),
@@ -169,7 +169,7 @@ abstract final class AppTheme {
         style: FilledButton.styleFrom(
           elevation: 0,
           shadowColor: Colors.transparent,
-          minimumSize: const Size(44, 46),
+          minimumSize: const Size(46, 48),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadii.button),
@@ -182,7 +182,7 @@ abstract final class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(44, 44),
+          minimumSize: const Size(46, 46),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadii.button),
           ),
