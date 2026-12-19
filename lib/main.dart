@@ -13340,45 +13340,57 @@ class _ChatPageState extends State<ChatPage> {
         return;
       }
       final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
-      var recentChannelMessageIds = <String>[];
+      // Channel view analytics are not required to render the chat or enable
+      // its composer. Run them in the background so slow analytics RPCs cannot
+      // hold the channel screen in its loading/permission-pending state.
       if (resolvedType == 'channel') {
-        try {
-          final recentRows = await supabase.from('messages')
-              .select('id')
-              .eq('conversation_id', widget.id)
-              .isFilter('deleted_at', null)
-              .order('created_at', ascending: false)
-              .limit(30);
-          recentChannelMessageIds = (recentRows as List)
-              .map((row) => row['id']?.toString() ?? '')
-              .where((id) => id.isNotEmpty)
-              .toList(growable: false);
-          if (recentChannelMessageIds.isNotEmpty) {
-            await supabase.rpc('record_channel_recent_views', params: {
+        unawaited(() async {
+          try {
+            final recentRows = await supabase.from('messages')
+                .select('id')
+                .eq('conversation_id', widget.id)
+                .isFilter('deleted_at', null)
+                .order('created_at', ascending: false)
+                .limit(30)
+                .timeout(const Duration(seconds: 5));
+            final recentIds = (recentRows as List)
+                .map((row) => row['id']?.toString() ?? '')
+                .where((id) => id.isNotEmpty)
+                .toList(growable: false);
+            if (recentIds.isEmpty) return;
+            unawaited(supabase.rpc('record_channel_recent_views', params: {
               'p_conversation_id': widget.id,
-              'p_message_ids': recentChannelMessageIds,
-            });
-          }
-        } catch (viewError) {
-          debugPrint('Channel post view tracking unavailable: $viewError');
-        }
-      }
-      var loadedChannelViewCounts = <String, int>{};
-      if (resolvedType == 'channel' && access.isManager && recentChannelMessageIds.isNotEmpty) {
-        try {
-          final countRows = await supabase.rpc('get_channel_message_view_counts', params: {
-            'p_conversation_id': widget.id,
-            'p_message_ids': recentChannelMessageIds,
-          });
-          for (final row in List<Map<String, dynamic>>.from(countRows as List)) {
-            final id = row['message_id']?.toString();
-            if (id != null && id.isNotEmpty) {
-              loadedChannelViewCounts[id] = (row['view_count'] as num?)?.toInt() ?? 0;
+              'p_message_ids': recentIds,
+            }).then<void>((_) {}).catchError((error) {
+              debugPrint('Channel post view tracking unavailable: $error');
+            }));
+            if (!access.isManager) return;
+            final countRows = await supabase.rpc('get_channel_message_view_counts', params: {
+              'p_conversation_id': widget.id,
+              'p_message_ids': recentIds,
+            }).timeout(const Duration(seconds: 5));
+            final counts = <String, int>{};
+            for (final row in List<Map<String, dynamic>>.from(countRows as List)) {
+              final id = row['message_id']?.toString();
+              if (id != null && id.isNotEmpty) {
+                counts[id] = (row['view_count'] as num?)?.toInt() ?? 0;
+              }
             }
+            if (mounted && counts.isNotEmpty) {
+              setState(() {
+                final merged = Map<String, int>.from(_channelViewCounts);
+                for (final entry in counts.entries) {
+                  if (entry.value > (merged[entry.key] ?? 0)) {
+                    merged[entry.key] = entry.value;
+                  }
+                }
+                _channelViewCounts = merged;
+              });
+            }
+          } catch (error) {
+            debugPrint('Channel view analytics unavailable: $error');
           }
-        } catch (countError) {
-          debugPrint('Channel post view counts unavailable: $countError');
-        }
+        }());
       }
       final memberRoles = <String, String>{};
       if (resolvedType == 'group') {
@@ -13401,13 +13413,6 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) setState(() {
         _conversationAccess = access;
         _conversationMemberRoles = memberRoles;
-        final mergedViewCounts = Map<String, int>.from(_channelViewCounts);
-        for (final entry in loadedChannelViewCounts.entries) {
-          if (entry.value > (mergedViewCounts[entry.key] ?? 0)) {
-            mergedViewCounts[entry.key] = entry.value;
-          }
-        }
-        _channelViewCounts = mergedViewCounts;
         _chatType = access.type;
         _canManageConversation = access.isManager;
         _canModerateConversation = access.can('add_members') || access.can('remove_members') || access.can('ban_members') || access.can('mute_members');
