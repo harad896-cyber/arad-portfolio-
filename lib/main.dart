@@ -11919,7 +11919,10 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
     return Scaffold(
       body: loading
           ? const Center(child: CircularProgressIndicator())
-          : CustomScrollView(
+          : SafeArea(
+              top: false,
+              bottom: true,
+              child: CustomScrollView(
               physics: const BouncingScrollPhysics(),
               slivers: [
                 SliverAppBar(
@@ -12169,6 +12172,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
                 ),
               ],
             ),
+              ),
               ),
     );
   }
