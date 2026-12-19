@@ -19268,11 +19268,20 @@ class _ChatPageState extends State<ChatPage> {
           if (fallback != null) peer = Map<String, dynamic>.from(fallback);
         }
       }
-      if (peer == null || (peer['id']?.toString() ?? '').isEmpty) {
+      final peerId = (peer?['id'] ?? peer?['user_id'] ?? '').toString();
+      if (peerId.isEmpty) {
         throw Exception('اطلاعات مخاطب از سرور دریافت نشد؛ اتصال یا دسترسی را بررسی کنید.');
       }
-      final peerId = peer['id'].toString();
-      final row = peer;
+      // Some RPC deployments return user_id rather than profiles.id. Normalize
+      // the identity and hydrate missing public fields once before navigation.
+      Map<String, dynamic> row = <String, dynamic>{...?peer, 'id': peerId};
+      if ((row['display_name'] ?? row['username'] ?? row['avatar_url']) == null) {
+        final profileRow = await supabase.from('profiles')
+            .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+            .eq('id', peerId).maybeSingle()
+            .timeout(const Duration(seconds: 5));
+        if (profileRow != null) row = Map<String, dynamic>.from(profileRow);
+      }
       if (!mounted) return;
       await Navigator.push(context, MaterialPageRoute(
         builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(row)),
