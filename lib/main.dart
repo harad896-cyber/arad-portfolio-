@@ -7225,6 +7225,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
         if (supabase.auth.currentUser?.id != uid) return;
         await prefs.setString('arad_home_chats_cache_$uid', jsonEncode(nextChats)).timeout(const Duration(seconds: 2));
+        // Persist the minimal peer snapshot alongside each direct chat so its
+        // profile can still open when the device has no network connection.
+        for (final chat in nextChats) {
+          if ((chat['type'] ?? '').toString() != 'direct') continue;
+          final peer = chat['_peer'];
+          if (peer is! Map) continue;
+          final peerRow = Map<String, dynamic>.from(peer);
+          final peerId = (peerRow['id'] ?? peerRow['user_id'] ?? '').toString();
+          final conversationId = (chat['id'] ?? '').toString();
+          if (peerId.isEmpty || conversationId.isEmpty) continue;
+          peerRow['id'] = peerId;
+          await prefs.setString('arad_chat_peer_v1_${uid}_${conversationId}', jsonEncode(peerRow));
+        }
       } catch (cacheError) {
         debugPrint('Conversation cache save failed: $cacheError');
       }
