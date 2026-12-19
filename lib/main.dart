@@ -5181,6 +5181,13 @@ class _ProfileGateState extends State<ProfileGate> {
       return profileRow != null && displayName.isNotEmpty;
     } catch (error) {
       debugPrint('ProfileGate profile lookup failed: $error');
+      final detail = error.toString().toLowerCase();
+      if (_isNetworkFailure(error) || detail.contains('timeout') || detail.contains('timed out')) {
+        // The user already has a verified persisted auth session. Let the app
+        // open in offline mode; cached chats/profile remain read-only until
+        // connectivity returns and all server writes still require RLS.
+        return true;
+      }
       throw StateError('بررسی پروفایل انجام نشد. اتصال و دسترسی حساب را بررسی کنید.');
     }
   }
