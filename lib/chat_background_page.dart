@@ -365,7 +365,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
         Text('پس‌زمینه‌های زنده داخلی بدون دانلود و اینترنت اجرا می‌شوند. تصاویر واقعی نیز پس از انتخاب روی گوشی ذخیره می‌شوند.',
           style: TextStyle(color: scheme.onSurfaceVariant, height: 1.5)),
         const SizedBox(height: 12),
-        Wrap(spacing: 8, runSpacing: 8, children: categories.map((item) => ChoiceChip(
+        Wrap(spacing: 10, runSpacing: 10, children: categories.map((item) => ChoiceChip(
           label: Text(item), selected: category == item, onSelected: (_) => setState(() { category = item; _visiblePresetCount = 12; }),
         )).toList()),
         const SizedBox(height: 14),
@@ -373,14 +373,14 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
           shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
           itemCount: visiblePresets.length,
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.16,
+            crossAxisCount: 2, mainAxisSpacing: 16, crossAxisSpacing: 16, childAspectRatio: 1.08,
           ),
           itemBuilder: (context, index) {
             final p = visiblePresets[index];
             final busy = loadingId == p.id;
             final selected = p.localMotion ? appTheme.backgroundStyle == p.id : appTheme.backgroundStyle == 'photo_${p.id}';
             return Material(
-              color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(18), clipBehavior: Clip.antiAlias,
+              color: scheme.surfaceContainerLow, borderRadius: BorderRadius.circular(22), clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: loadingId == null ? () => _previewPreset(p) : null,
                 child: Stack(fit: StackFit.expand, children: [
@@ -406,7 +406,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                     begin: Alignment.topCenter, end: Alignment.bottomCenter,
                     colors: [Colors.transparent, Color(0xD9000000)], stops: [0.35, 1],
                   ))),
-                  Positioned(left: 10, right: 10, bottom: 10, child: Column(
+                  Positioned(left: 14, right: 14, bottom: 14, child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(p.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14)),
                       Text(p.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
