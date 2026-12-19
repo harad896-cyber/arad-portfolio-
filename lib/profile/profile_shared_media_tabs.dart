@@ -206,8 +206,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         // ever queried.
         var mediaQuery = widget.client.from('messages')
             .select('id,conversation_id,sender_id,body,message_type,created_at,deleted_at')
-            .isFilter('deleted_at', null)
-            .neq('message_type', 'system');
+            .isFilter('deleted_at', null);
         var deletedQuery = widget.client.from('messages')
             .select('id')
             .not('deleted_at', 'is', null)
