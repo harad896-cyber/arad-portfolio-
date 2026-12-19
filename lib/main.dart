@@ -10554,13 +10554,21 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
             .order('created_at', ascending: false)
             .limit(500),
       );
+      final serverDeletedRows = await supabase
+          .from('messages')
+          .select('id')
+          .eq('conversation_id', id)
+          .not('deleted_at', 'is', null)
+          .neq('message_type', 'system')
+          .limit(500);
+      final serverDeletedCount = (serverDeletedRows as List).length;
       final byId = <String, Map<String, dynamic>>{
         for (final row in recentMessages) row['id'].toString(): row,
         for (final row in mediaMessages) row['id'].toString(): row,
       };
       final messages = byId.values.toList()
         ..sort((a, b) => (b['created_at'] ?? '').toString().compareTo((a['created_at'] ?? '').toString()));
-      debugPrint('[SharedMediaPage] conversation=$id recent=${recentMessages.length} mediaCandidates=${mediaMessages.length} merged=${messages.length}');
+      debugPrint('[SharedMediaPage] conversation=$id recent=${recentMessages.length} mediaCandidates=${mediaMessages.length} serverDeleted=${serverDeletedCount} merged=${messages.length}');
 
       // Keep the shared-media view consistent with each user's "delete for me" state.
       final currentUid = supabase.auth.currentUser?.id;
