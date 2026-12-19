@@ -109,11 +109,9 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
     if (_applyingPreset || _saving) return;
     setState(() => _applyingPreset = true);
     try {
-      await appTheme.setSeed(preset.accent);
-      await appTheme.setDark(preset.dark);
-      await appTheme.setStudioOptions(
-        bubbleStyle: 'نرم', density: 'متعادل', glass: .78,
-        motion: true, compactHeader: false, preview: true,
+      await appTheme.applyStudioPreset(
+        accent: preset.accent,
+        isDark: preset.dark,
       );
       if (!mounted) return;
       setState(() {
@@ -209,7 +207,8 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
                 final item = visiblePresets[index];
                 final selected = appTheme.seed == item.accent && appTheme.dark == item.dark;
                 final accent = Color(item.accent);
-                return Material(
+                return RepaintBoundary(
+                  child: Material(
                   color: scheme.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(22),
                   child: InkWell(
@@ -264,6 +263,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
                         ],
                       ),
                     ),
+                  ),
                   ),
                 );
               },
