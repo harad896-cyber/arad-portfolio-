@@ -178,6 +178,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         final mine = (memberships[0] as List).map((r) => r['conversation_id'].toString()).toSet();
         sharedIds = (memberships[1] as List).map((r) => r['conversation_id'].toString()).where(mine.contains).toSet().toList();
         if (sharedIds.isEmpty) {
+          debugPrint('[ProfileSharedMedia] user=${widget.userId} sharedConversations=0 rawPage=0 mediaCandidates=0 serverDeleted=0 visibleMessages=0 attachments=0 reason=no_shared_conversation');
           if (mounted && epoch == _loadEpoch) {
             setState(() { loading = false; loadingMore = false; hasMore = false; });
           }
