@@ -80,6 +80,8 @@ import 'gapresan_push_service.dart';
 import 'gapresan_notification_service.dart';
 import 'polish_widgets.dart';
 import 'wallpaper_storage.dart';
+
+enum _VoiceCapturePhase { idle, starting, recording, stopping }
 import 'advanced_features.dart';
 import 'stories.dart';
 import 'fun_zone.dart';
@@ -11983,6 +11985,7 @@ class _ChatPageState extends State<ChatPage> {
   Timer? _replyHighlightTimer;
   final AudioRecorder _voiceRecorder = AudioRecorder();
   final AudioPlayer _voicePlayer = AudioPlayer();
+  _VoiceCapturePhase _voiceCapturePhase = _VoiceCapturePhase.idle;
   bool recordingVoice = false;
   bool _voiceStarting = false;
   bool _voiceFinishing = false;
@@ -14930,8 +14933,10 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _startVoiceRecording() async {
     if (_chatType == 'group' && _slowModeRemainingSeconds > 0) { showMsg(context, 'برای ارسال پیام بعدی $_slowModeRemainingSeconds ثانیه صبر کنید.'); return; }
     if (!_canSendMedia) { showMsg(context, 'مجوز ارسال پیام صوتی در این گفتگو فعال نیست.'); return; }
-    if (_chatDisposed || !mounted || sending || recordingVoice || _voiceStarting || _voiceFinishing) return;
+    if (_chatDisposed || !mounted || sending || _voiceCapturePhase != _VoiceCapturePhase.idle || _voiceStarting || _voiceFinishing) return;
+    _voiceCapturePhase = _VoiceCapturePhase.starting;
     _voiceStarting = true;
+    debugPrint('Gapresan voice start requested at ${DateTime.now().toIso8601String()}');
     try {
       final permission = await Permission.microphone.request();
       if (_chatDisposed || !mounted) return;
@@ -14976,6 +14981,8 @@ class _ChatPageState extends State<ChatPage> {
       unawaited(GapresanSounds.play(GapSound.recordStart));
       unawaited(HapticFeedback.selectionClick());
       _voiceStartedAt = DateTime.now();
+      _voiceCapturePhase = _VoiceCapturePhase.recording;
+      debugPrint('Gapresan voice native recording started at ${_voiceStartedAt!.toIso8601String()} path=$voicePath');
       if (mounted) {
         setState(() {
           recordingVoice = true;
@@ -15009,6 +15016,7 @@ class _ChatPageState extends State<ChatPage> {
         });
       }, onError: (_) {});
     } catch (e) {
+      _voiceCapturePhase = _VoiceCapturePhase.idle;
       _voiceTimer?.cancel();
       _voiceTimer = null;
       await _voiceAmplitudeSub?.cancel();
@@ -15016,6 +15024,7 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) showMsg(context, 'شروع ضبط ویس ناموفق بود: $e');
     } finally {
       _voiceStarting = false;
+      if (_voiceCapturePhase == _VoiceCapturePhase.starting) _voiceCapturePhase = _VoiceCapturePhase.idle;
       if (_voiceStopRequested && mounted && !_chatDisposed) {
         final shouldCancel = _voiceCancelRequested;
         _voiceStopRequested = false;
@@ -15041,14 +15050,16 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _finishVoiceRecording({bool cancel = false}) async {
-    if (_voiceStarting) {
+    if (_voiceCapturePhase == _VoiceCapturePhase.starting || _voiceStarting) {
       debugPrint('Gapresan voice: stop queued while recorder start is pending (cancel=$cancel).');
       _voiceStopRequested = true;
       _voiceCancelRequested = _voiceCancelRequested || cancel;
       return;
     }
-    if (!recordingVoice || _voiceFinishing) return;
+    if (_voiceCapturePhase != _VoiceCapturePhase.recording || !recordingVoice || _voiceFinishing) return;
+    _voiceCapturePhase = _VoiceCapturePhase.stopping;
     _voiceFinishing = true;
+    debugPrint('Gapresan voice stop requested at ${DateTime.now().toIso8601String()} cancel=$cancel');
     _voiceTimer?.cancel();
     _voiceTimer = null;
     await _voiceAmplitudeSub?.cancel();
@@ -15058,19 +15069,20 @@ class _ChatPageState extends State<ChatPage> {
     var durationMilliseconds = startedAt == null
         ? voiceSeconds * 1000
         : DateTime.now().difference(startedAt).inMilliseconds;
-    // Very short presses can stop the Android encoder before it has emitted a
-    // usable AAC/MP4 header. Keep the capture alive for a brief minimum window
-    // so the resulting file is playable instead of a 1–3 KB truncated clip.
-    if (!cancel && durationMilliseconds < 700) {
-      await Future.delayed(Duration(milliseconds: 700 - durationMilliseconds));
+    // If the finger was released while Android was still opening the encoder,
+    // keep the native capture alive for at least 500 ms after start completed.
+    // This prevents a queued LongPressEnd from producing a tiny MP4 header-only file.
+    if (!cancel && durationMilliseconds < 500) {
+      await Future.delayed(Duration(milliseconds: 500 - durationMilliseconds));
       durationMilliseconds = startedAt == null
-          ? 700
+          ? 500
           : DateTime.now().difference(startedAt).inMilliseconds;
     }
     final durationSeconds = (durationMilliseconds / 1000).ceil();
     String? path;
     try {
       path = await _voiceRecorder.stop();
+      debugPrint('Gapresan voice native recorder stopped at ${DateTime.now().toIso8601String()} path=${path ?? 'null'}');
       // A distinct confirmation tone marks the end of recording.
       unawaited(GapresanSounds.play(GapSound.recordStop));
     } catch (error) {
@@ -15078,6 +15090,8 @@ class _ChatPageState extends State<ChatPage> {
       debugPrint('Gapresan voice stop failed: $error');
       if (mounted) showMsg(context, 'ضبط ویس متوقف نشد: ' + _friendlyError(error.toString()));
     } finally {
+      _voiceCapturePhase = _VoiceCapturePhase.idle;
+      _voiceStartedAt = null;
       if (mounted) {
         setState(() {
           recordingVoice = false;
@@ -15110,11 +15124,20 @@ class _ChatPageState extends State<ChatPage> {
         'metadata_duration_ms=${metadataDurationMs ?? 'unavailable'} '
         'accepted_duration_ms=$actualDurationMs',
       );
-      if (fileLength < 4096 || actualDurationMs < 700) {
+      if (fileLength < 4096 || actualDurationMs < 500) {
         await deleteLocalFile(recordedFile.path);
         throw StateError(
           'فایل ضبط‌شده خالی یا ناقص است (حجم: $fileLength بایت، مدت: $actualDurationMs میلی‌ثانیه).',
         );
+      }
+      if (mounted) {
+        final seconds = (actualDurationMs / 1000).toStringAsFixed(1);
+        final sizeKb = (fileLength / 1024).toStringAsFixed(1);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('ضبط: ${seconds}s / ${sizeKb}KB'),
+          duration: const Duration(seconds: 3),
+          behavior: SnackBarBehavior.floating,
+        ));
       }
       final bytes = await recordedFile.readAsBytes();
       if (_chatDisposed || !mounted) return;
@@ -15130,6 +15153,7 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) showMsg(context, 'آماده‌سازی پیش‌نمایش ویس ناموفق بود: ${_friendlyError(error.toString())}');
     } finally {
       _voiceFinishing = false;
+      if (_voiceCapturePhase == _VoiceCapturePhase.stopping) _voiceCapturePhase = _VoiceCapturePhase.idle;
       if (mounted) setState(() => sending = false);
     }
   }
