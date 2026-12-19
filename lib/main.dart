@@ -13667,8 +13667,20 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     _chatLoadInProgress = true;
-    // Local history is restored first; outbox and connectivity are non-blocking.
+    // Paint cached history before probing connectivity or waiting for Supabase.
+    // The first frame should contain the conversation immediately; the network
+    // refresh below reconciles it without holding the route behind a spinner.
     await _restoreCachedChat();
+    if (mounted && messages.isNotEmpty && !_initialTimelineReady) {
+      setState(() {
+        loading = false;
+        _initialTimelineReady = true;
+        _isSyncing = true;
+      });
+      if (widget.targetMessageId == null) {
+        _positionInitialTimelineWithoutAnimation();
+      }
+    }
     unawaited(_restoreOfflineOutbox());
     var knownOffline = _offlineMode;
     try {
@@ -19418,14 +19430,13 @@ class _ChatPageState extends State<ChatPage> {
       final uid = supabase.auth.currentUser?.id;
       if (uid == null) return;
 
-      // A direct-chat peer snapshot is stored locally after a successful
-      // profile open. When offline, use it immediately instead of waiting for
-      // peer/profile RPCs that cannot succeed without a connection.
+      // Open the locally cached peer snapshot first. This avoids making the
+      // profile tap wait for connectivity detection and multiple profile RPCs.
+      // The snapshot is refreshed whenever a live lookup is completed.
       try {
-        final localPrefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
+        final localPrefs = await SharedPreferences.getInstance().timeout(const Duration(milliseconds: 900));
         final rawPeer = localPrefs.getString('arad_chat_peer_v1_${uid}_${widget.id}');
-        final connectivity = await Connectivity().checkConnectivity().timeout(const Duration(seconds: 1));
-        if (connectivity.contains(ConnectivityResult.none) && rawPeer != null && rawPeer.isNotEmpty) {
+        if (rawPeer != null && rawPeer.isNotEmpty) {
           final decodedPeer = jsonDecode(rawPeer);
           if (decodedPeer is Map && mounted) {
             await Navigator.push(context, MaterialPageRoute(
@@ -19435,7 +19446,7 @@ class _ChatPageState extends State<ChatPage> {
           }
         }
       } catch (cacheError) {
-        debugPrint('Offline peer profile cache unavailable: $cacheError');
+        debugPrint('Cached peer profile unavailable: $cacheError');
       }
 
       // Resolve the other participant with the same membership-checked RPC used
