@@ -194,6 +194,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
       // messages. Fetch a separate bounded set of non-text messages on reset,
       // then merge it with the regular page used by the links tab.
       var mediaRows = <Map<String, dynamic>>[];
+      var serverDeletedCount = 0;
       if (reset) {
         var mediaQuery = widget.client.from('messages')
             .select('id,conversation_id,sender_id,body,message_type,created_at,deleted_at')
@@ -201,10 +202,20 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
             .isFilter('deleted_at', null)
             .neq('message_type', 'text')
             .neq('message_type', 'system');
-        if (sharedIds != null) mediaQuery = mediaQuery.inFilter('conversation_id', sharedIds);
+        var deletedQuery = widget.client.from('messages')
+            .select('id')
+            .eq('sender_id', widget.userId)
+            .not('deleted_at', 'is', null)
+            .neq('message_type', 'system');
+        if (sharedIds != null) {
+          mediaQuery = mediaQuery.inFilter('conversation_id', sharedIds);
+          deletedQuery = deletedQuery.inFilter('conversation_id', sharedIds);
+        }
         mediaRows = List<Map<String, dynamic>>.from(await mediaQuery
             .order('created_at', ascending: false).order('id', ascending: false)
             .limit(500).timeout(const Duration(seconds: 12)));
+        final deletedRows = await deletedQuery.limit(500).timeout(const Duration(seconds: 8));
+        serverDeletedCount = (deletedRows as List).length;
       }
       // Advance by rows fetched from the regular server page, not rows left
       // after deletion filtering or the additional media query.
@@ -215,7 +226,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
       };
       final page = byId.values.toList()
         ..sort((a, b) => (b['created_at'] ?? '').toString().compareTo((a['created_at'] ?? '').toString()));
-      debugPrint('[ProfileSharedMedia] user=${widget.userId} sharedConversations=${sharedIds?.length ?? 0} pageOffset=$offset rawPage=${rawPage.length} mediaCandidates=${mediaRows.length} merged=${page.length}');
+      debugPrint('[ProfileSharedMedia] user=${widget.userId} sharedConversations=${sharedIds?.length ?? 0} pageOffset=$offset rawPage=${rawPage.length} mediaCandidates=${mediaRows.length} serverDeleted=${serverDeletedCount} merged=${page.length}');
       final candidateIds = page.map((r) => r['id'].toString()).toList();
       final hidden = <String>{};
       if (candidateIds.isNotEmpty) {
