@@ -15035,9 +15035,18 @@ class _ChatPageState extends State<ChatPage> {
     _voiceAmplitudeSub = null;
 
     final startedAt = _voiceStartedAt;
-    final durationMilliseconds = startedAt == null
+    var durationMilliseconds = startedAt == null
         ? voiceSeconds * 1000
         : DateTime.now().difference(startedAt).inMilliseconds;
+    // Very short presses can stop the Android encoder before it has emitted a
+    // usable AAC/MP4 header. Keep the capture alive for a brief minimum window
+    // so the resulting file is playable instead of a 1–3 KB truncated clip.
+    if (!cancel && durationMilliseconds < 700) {
+      await Future.delayed(Duration(milliseconds: 700 - durationMilliseconds));
+      durationMilliseconds = startedAt == null
+          ? 700
+          : DateTime.now().difference(startedAt).inMilliseconds;
+    }
     final durationSeconds = (durationMilliseconds / 1000).ceil();
     String? path;
     try {
@@ -19365,7 +19374,7 @@ class _ChatPageState extends State<ChatPage> {
           onReport: _reportConversation,
           onLeave: _conversationAccess?.role == 'owner' ? null : _leaveConversation,
           onSearch: _openConversationSearch,
-          onInfo: _openChatProfile,
+          onInfo: _chatType == 'channel' ? _openGroupManagement : _openChatProfile,
           onMembers: _conversationAccess?.can('view_members') == true
               ? _showConversationMembers
               : null,
