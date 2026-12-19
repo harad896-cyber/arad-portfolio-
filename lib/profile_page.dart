@@ -196,6 +196,22 @@ class _ProfilePageState extends State<ProfilePage> {
         }
       }
     } catch (_) {}
+    // Build a usable local profile from the persisted auth session immediately.
+    // The remote profile refresh below only enriches this snapshot.
+    if (profile.isEmpty) {
+      final metadata = user.userMetadata ?? <String, dynamic>{};
+      profile = <String, dynamic>{
+        'id': user.id,
+        'display_name': (metadata['full_name'] ?? metadata['name'] ?? user.email?.split('@').first ?? 'کاربر').toString(),
+        'username': (metadata['preferred_username'] ?? '').toString(),
+        'bio': '',
+        'avatar_url': (metadata['avatar_url'] ?? metadata['picture'] ?? '').toString(),
+      };
+      name.text = '${profile['display_name'] ?? ''}';
+      username.text = '${profile['username'] ?? ''}';
+      bio.text = '';
+      if (mounted) setState(() => loading = false);
+    }
     try {
       Map<String, dynamic>? row;
       // Keep the profile screen compatible with databases where newer optional
