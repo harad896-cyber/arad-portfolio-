@@ -137,12 +137,12 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 34),
         children: [
           Container(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(22),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(26),
               gradient: LinearGradient(
                 colors: [scheme.primary.withValues(alpha: .24), scheme.surfaceContainerHighest],
                 begin: Alignment.topLeft,
@@ -152,7 +152,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('استودیوی شخصی‌سازی گپ‌رسان',
-                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
               const SizedBox(height: 6),
               Text('قالب بساز، ظاهر گفتگو را تنظیم کن و تغییراتت را ذخیره کن.',
                 style: TextStyle(color: scheme.onSurfaceVariant, height: 1.5)),
@@ -160,7 +160,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
               if (_showPreview) _preview(scheme),
             ]),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 26),
           _section('قالب‌های آماده', 'با یک انتخاب، رنگ و حالت روشن یا تاریک برنامه تغییر می‌کند.'),
           SegmentedButton<String>(
             showSelectedIcon: false,
@@ -185,9 +185,9 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
               itemCount: visiblePresets.length,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: columns,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 10,
-                childAspectRatio: columns == 1 ? 2.7 : 1.55,
+                crossAxisSpacing: 14,
+                mainAxisSpacing: 14,
+                childAspectRatio: columns == 1 ? 2.9 : 1.38,
               ),
               itemBuilder: (context, index) {
                 final item = visiblePresets[index];
@@ -195,14 +195,14 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
                 final accent = Color(item.accent);
                 return Material(
                   color: scheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(22),
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(22),
                     onTap: () => _apply(item),
                     child: Container(
-                      padding: const EdgeInsets.all(13),
+                      padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(22),
                         border: Border.all(
                           color: selected ? accent : scheme.outlineVariant,
                           width: selected ? 2 : 1,
@@ -214,10 +214,10 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
                         children: [
                           Row(children: [
                             Container(
-                              width: 38, height: 38,
+                              width: 44, height: 44,
                               decoration: BoxDecoration(
                                 color: accent.withValues(alpha: .16),
-                                borderRadius: BorderRadius.circular(13),
+                                borderRadius: BorderRadius.circular(15),
                               ),
                               child: Icon(item.icon, color: accent, size: 21),
                             ),
@@ -282,7 +282,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
               onSelectionChanged: (v) => setState(() => _density = v.first),
             ),
           ])),
-          const SizedBox(height: 18),
+          const SizedBox(height: 24),
           _section('افکت‌ها و حرکت', 'برای حفظ سرعت، افکت‌ها قابل خاموش‌کردن هستند.'),
           _card(child: Column(children: [
             SwitchListTile(
@@ -310,7 +310,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
               title: const Text('نمایش پیش‌نمایش زنده'),
             ),
           ])),
-          const SizedBox(height: 18),
+          const SizedBox(height: 24),
           _section('خوانایی و دسترس‌پذیری', 'برای متن واضح‌تر و استفاده راحت‌تر در صفحه‌های کوچک.'),
           _card(child: Column(children: [
             SwitchListTile(
@@ -385,7 +385,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
   );
 
   Widget _section(String title, String subtitle) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.only(bottom: 13),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
       const SizedBox(height: 3),
@@ -399,10 +399,10 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
   ]);
 
   Widget _card({required Widget child}) => Container(
-    padding: const EdgeInsets.all(14),
+    padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
       color: Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(22),
       border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
     ),
     child: child,
