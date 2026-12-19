@@ -10572,6 +10572,7 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
 
       // Keep the shared-media view consistent with each user's "delete for me" state.
       final currentUid = supabase.auth.currentUser?.id;
+      var hiddenForMeCount = 0;
       if (currentUid != null && messages.isNotEmpty) {
         try {
           final hiddenRows = await supabase
@@ -10582,6 +10583,7 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
           final hiddenIds = (hiddenRows as List)
               .map((row) => '${row['message_id']}')
               .toSet();
+          hiddenForMeCount = hiddenIds.length;
           messages.removeWhere((message) => hiddenIds.contains('${message['id']}'));
         } catch (error) {
           // Never render potentially deleted media if the per-user deletion
@@ -10611,7 +10613,7 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
           attachments = nextAttachments;
           loading = false;
         });
-        debugPrint('[SharedMediaPage] conversation=$id afterDeleteFilter=${messages.length} attachmentRows=$attachmentRowCount imageVideo=${messages.where((m) => _matches(m, 0)).length} files=${messages.where((m) => _matches(m, 1)).length} audio=${messages.where((m) => _matches(m, 2)).length} links=${messages.where((m) => _matches(m, 3)).length}');
+        debugPrint('[SharedMediaPage] conversation=$id afterDeleteFilter=${messages.length} hiddenForMe=$hiddenForMeCount attachmentRows=$attachmentRowCount imageVideo=${messages.where((m) => _matches(m, 0)).length} files=${messages.where((m) => _matches(m, 1)).length} audio=${messages.where((m) => _matches(m, 2)).length} links=${messages.where((m) => _matches(m, 3)).length}');
       }
     } catch (error, stack) {
       debugPrint('[SharedMediaPage] load failed conversation=$id error=$error');
