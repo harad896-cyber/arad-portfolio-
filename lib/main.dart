@@ -13613,18 +13613,20 @@ class _ChatPageState extends State<ChatPage> {
     if (mounted && _offlineMode != knownOffline) {
       setState(() => _offlineMode = knownOffline);
     }
-    if (knownOffline && messages.isNotEmpty) {
-      if (mounted) setState(() {
-        loading = false;
-        _isSyncing = false;
-        _initialTimelineReady = true;
-      });
-      debugPrint('[ChatOpen] offline_cache_ready conversation=${widget.id} messages=${messages.length}');
-      _chatLoadInProgress = false;
-      if (_chatLoadQueued && mounted) {
-        _chatLoadQueued = false;
-        // A queued refresh is retried when connectivity returns.
+    if (knownOffline) {
+      if (mounted) {
+        setState(() {
+          loading = false;
+          _isSyncing = false;
+          _initialTimelineReady = true;
+        });
+        if (messages.isEmpty) {
+          showMsg(context, 'اینترنت در دسترس نیست؛ پس از اتصال، گفتگوها بارگذاری می‌شوند.');
+        }
       }
+      debugPrint('[ChatOpen] offline_ready conversation=${widget.id} cached_messages=${messages.length}');
+      _chatLoadInProgress = false;
+      _chatLoadQueued = false;
       return;
     }
     final shouldShowInitialLoader = messages.isEmpty;
