@@ -25,7 +25,9 @@ class ConversationAccessPolicy {
     required Map<String, bool> permissions,
   }) =>
       type == 'group' &&
-      (role == 'owner' || permissions['send_messages'] == true);
+      (role == 'owner' ||
+          (const {'admin', 'moderator', 'member'}.contains(role) &&
+              permissions['send_messages'] == true));
 
   /// Media is never granted merely because someone is an admin.
   /// Channel subscribers and guests remain read-only even if a stale or
