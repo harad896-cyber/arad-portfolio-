@@ -20225,7 +20225,7 @@ class _ChatPageState extends State<ChatPage> {
               ),
             // Keep the composer/gesture subtree mounted while recording. Removing
             // it on recordingVoice=true fires LongPressCancel and truncates audio.
-            if (_pendingVoicePreviewBytes == null && _canPostToConversation)
+            if (_pendingVoicePreviewBytes == null && _chatTypeReady)
               AnimatedPadding(
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
