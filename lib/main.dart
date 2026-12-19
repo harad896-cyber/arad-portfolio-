@@ -14188,7 +14188,7 @@ class _ChatPageState extends State<ChatPage> {
           .whereType<Map>()
           .map((row) => Map<String, dynamic>.from(row))
           .where((row) =>
-              !_locallyHiddenMessageIds.contains('\${row['id']}') &&
+              !_locallyHiddenMessageIds.contains('${row['id']}') &&
               row['deleted_at'] == null)
           .toList(growable: false);
       if (cached.isEmpty || !mounted || messages.isNotEmpty) return;
@@ -14203,9 +14203,9 @@ class _ChatPageState extends State<ChatPage> {
       if (widget.targetMessageId == null) {
         _positionInitialTimelineWithoutAnimation();
       }
-      debugPrint('[ChatOpen] cache_hit conversation=\${widget.id} messages=\${cached.length}');
+      debugPrint('[ChatOpen] cache_hit conversation=${widget.id} messages=${cached.length}');
     } catch (error) {
-      debugPrint('[ChatOpen] cache_restore_failed conversation=\${widget.id}: $error');
+      debugPrint('[ChatOpen] cache_restore_failed conversation=${widget.id}: $error');
     }
   }
 
