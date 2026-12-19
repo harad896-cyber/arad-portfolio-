@@ -162,7 +162,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
     });
     try {
       final uid = widget.client.auth.currentUser?.id;
-      if (uid == null || widget.userId.trim().isEmpty) throw Exception('برای مشاهده رسانه‌ها وارد حساب شوید.');
+      if (uid == null || ((widget.conversationId ?? '').trim().isEmpty && widget.userId.trim().isEmpty)) throw Exception('برای مشاهده رسانه‌ها وارد حساب شوید.');
       // Own profiles must query the signed-in user's messages too; RLS already
       // limits the result to conversations the current account can read.
       final conversationId = widget.conversationId?.trim();
