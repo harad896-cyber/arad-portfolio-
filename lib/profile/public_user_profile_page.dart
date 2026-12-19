@@ -332,11 +332,9 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
               Text(isSelf ? 'پروفایل شما' : (isContact ? 'در فهرست مخاطبین شما' : 'پروفایل کاربر'), style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
             ]),
           ),
-          if (!isSelf) ...[
-            const SizedBox(height: 14),
-            ProfileSharedMediaTabs(client: supabase, userId: profile['id']?.toString() ?? ''),
-            const SizedBox(height: 14),
-          ],
+          const SizedBox(height: 14),
+          ProfileSharedMediaTabs(client: supabase, userId: profile['id']?.toString() ?? ''),
+          const SizedBox(height: 14),
           if (!isSelf) Row(children: [
             if (isBlocked)
               Expanded(child: _profileAction(context, Icons.block_rounded, 'این کاربر مسدود است', null))
