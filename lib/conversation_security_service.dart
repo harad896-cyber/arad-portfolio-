@@ -27,7 +27,8 @@ class ConversationSecurityService {
   ConversationSecurityService(this.client);
 
   Future<ConversationAccess> loadAccess(String conversationId) async {
-    final raw = await client.rpc('get_conversation_access', params: {'p_conversation_id': conversationId});
+    final raw = await client.rpc('get_conversation_access', params: {'p_conversation_id': conversationId})
+        .timeout(const Duration(seconds: 8));
     if (raw is! Map) throw StateError('پاسخ مجوزهای گفتگو از سرور معتبر نیست؛ دسترسی بسته شد.');
     final map = Map<String, dynamic>.from(raw);
     final type = map['type']?.toString() ?? '';
