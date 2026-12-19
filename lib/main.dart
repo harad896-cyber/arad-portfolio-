@@ -13335,6 +13335,39 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _loadChatType() async {
     final conversationId = widget.id;
+    // Avoid a full server timeout on a known offline device. Restore only
+    // display metadata; permissions are deliberately not restored from cache.
+    try {
+      final connectivity = await Connectivity().checkConnectivity().timeout(const Duration(seconds: 1));
+      if (connectivity.contains(ConnectivityResult.none)) {
+        final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
+        final raw = prefs.getString('arad_chat_type_v1_${supabase.auth.currentUser?.id ?? 'guest'}_$conversationId');
+        var cachedType = 'direct';
+        var cachedOnlyAdmins = false;
+        var cachedChannelMode = 'one_way';
+        if (raw != null && raw.isNotEmpty) {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map) {
+            cachedType = (decoded['type'] ?? 'direct').toString();
+            cachedOnlyAdmins = decoded['only_admins_can_post'] == true;
+            cachedChannelMode = (decoded['channel_mode'] ?? 'one_way').toString();
+          }
+        }
+        if (mounted && widget.id == conversationId) setState(() {
+          _chatType = cachedType;
+          _groupOnlyAdminsCanPost = cachedOnlyAdmins;
+          _channelMode = cachedChannelMode;
+          _canManageConversation = false;
+          _canModerateConversation = false;
+          _conversationAccess = null;
+          _conversationMemberRoles = <String, String>{};
+          _chatTypeReady = true;
+        });
+        return;
+      }
+    } catch (offlineProbeError) {
+      debugPrint('Offline chat metadata probe deferred: $offlineProbeError');
+    }
     try {
       final r = await supabase.from('conversations')
           .select('type,only_admins_can_post,channel_mode,created_by,group_protect_content,channel_signature_enabled,pinned_message_id').eq('id', conversationId).maybeSingle()
