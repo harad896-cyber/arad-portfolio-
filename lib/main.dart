@@ -13503,7 +13503,7 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _restoreCachedChat() async {
     // Restore tombstones and the last page in one local read before any network work.
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
       _locallyHiddenMessageIds.addAll(
         prefs.getStringList(_hiddenMessageIdsKey) ?? const <String>[],
       );
@@ -13568,17 +13568,26 @@ class _ChatPageState extends State<ChatPage> {
     // Local history is restored first; outbox and connectivity are non-blocking.
     await _restoreCachedChat();
     unawaited(_restoreOfflineOutbox());
-    unawaited(() async {
-      try {
-        final state = await Connectivity().checkConnectivity();
-        final offline = state.contains(ConnectivityResult.none);
-        if (mounted && _offlineMode != offline) {
-          setState(() => _offlineMode = offline);
-        }
-      } catch (error) {
-        debugPrint('[ChatOpen] connectivity_check_failed: $error');
-      }
-    }());
+    var knownOffline = _offlineMode;
+    try {
+      final state = await Connectivity().checkConnectivity().timeout(const Duration(seconds: 2));
+      knownOffline = state.contains(ConnectivityResult.none);
+    } catch (error) {
+      // Do not block chat rendering on a connectivity probe failure.
+      debugPrint('[ChatOpen] connectivity_check_failed: $error');
+    }
+    if (mounted && _offlineMode != knownOffline) {
+      setState(() => _offlineMode = knownOffline);
+    }
+    if (knownOffline && messages.isNotEmpty) {
+      if (mounted) setState(() {
+        loading = false;
+        _isSyncing = false;
+        _initialTimelineReady = true;
+      });
+      debugPrint('[ChatOpen] offline_cache_ready conversation=${widget.id} messages=${messages.length}');
+      return;
+    }
     final shouldShowInitialLoader = messages.isEmpty;
     if (mounted && (_isSyncing != true || loading != shouldShowInitialLoader)) {
       setState(() {
