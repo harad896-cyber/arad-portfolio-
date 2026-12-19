@@ -94,13 +94,13 @@ class ConversationActionBar extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 5, 10, 8),
+        padding: const EdgeInsets.fromLTRB(8, 3, 8, 5),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(19),
+          borderRadius: BorderRadius.circular(16),
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
             child: Container(
-              height: 66,
+              height: 54,
               decoration: BoxDecoration(
                 color: scheme.surface.withValues(alpha: .70),
                 borderRadius: BorderRadius.circular(19),
@@ -118,14 +118,14 @@ class ConversationActionBar extends StatelessWidget {
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                 itemCount: items.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 4),
                 itemBuilder: (context, index) {
                   final item = items[index];
                   final enabled = item.action != null;
                   return SizedBox(
-                    width: 76,
+                    width: 66,
                     child: Tooltip(
                       message: item.hint ?? item.label,
                       child: Material(
@@ -143,7 +143,7 @@ class ConversationActionBar extends StatelessWidget {
                               children: [
                                 Icon(
                                   item.icon,
-                                  size: 21,
+                                  size: 18,
                                   color: item.selected
                                       ? scheme.primary
                                       : (enabled
@@ -156,7 +156,7 @@ class ConversationActionBar extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 10.5,
+                                    fontSize: 9.5,
                                     fontWeight: FontWeight.w700,
                                     color: scheme.onSurface,
                                   ),
