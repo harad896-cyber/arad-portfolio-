@@ -10532,7 +10532,7 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
       return;
     }
     try {
-      final messages = List<Map<String, dynamic>>.from(
+      final recentMessages = List<Map<String, dynamic>>.from(
         await supabase
             .from('messages')
             .select('id,body,message_type,created_at,sender_id')
@@ -10542,6 +10542,25 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
             .order('created_at', ascending: false)
             .limit(200),
       );
+      // Keep older attachments visible even when the latest 200 messages are text.
+      final mediaMessages = List<Map<String, dynamic>>.from(
+        await supabase
+            .from('messages')
+            .select('id,body,message_type,created_at,sender_id')
+            .eq('conversation_id', id)
+            .isFilter('deleted_at', null)
+            .neq('message_type', 'text')
+            .neq('message_type', 'system')
+            .order('created_at', ascending: false)
+            .limit(500),
+      );
+      final byId = <String, Map<String, dynamic>>{
+        for (final row in recentMessages) row['id'].toString(): row,
+        for (final row in mediaMessages) row['id'].toString(): row,
+      };
+      final messages = byId.values.toList()
+        ..sort((a, b) => (b['created_at'] ?? '').toString().compareTo((a['created_at'] ?? '').toString()));
+      debugPrint('[SharedMediaPage] conversation=$id recent=${recentMessages.length} mediaCandidates=${mediaMessages.length} merged=${messages.length}');
 
       // Keep the shared-media view consistent with each user's "delete for me" state.
       final currentUid = supabase.auth.currentUser?.id;
@@ -10566,12 +10585,15 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
 
       final ids = messages.map((message) => '${message['id']}').toList();
       final nextAttachments = <String, Map<String, dynamic>>{};
+      var attachmentRowCount = 0;
       if (ids.isNotEmpty) {
         final attachmentRows = await supabase
             .from('message_attachments')
             .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms')
             .inFilter('message_id', ids);
-        for (final row in List<Map<String, dynamic>>.from(attachmentRows)) {
+        final typedAttachments = List<Map<String, dynamic>>.from(attachmentRows);
+        attachmentRowCount = typedAttachments.length;
+        for (final row in typedAttachments) {
           nextAttachments['${row['message_id']}'] = row;
         }
       }
@@ -10581,8 +10603,11 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
           attachments = nextAttachments;
           loading = false;
         });
+        debugPrint('[SharedMediaPage] conversation=$id afterDeleteFilter=${messages.length} attachmentRows=$attachmentRowCount imageVideo=${messages.where((m) => _matches(m, 0)).length} files=${messages.where((m) => _matches(m, 1)).length} audio=${messages.where((m) => _matches(m, 2)).length} links=${messages.where((m) => _matches(m, 3)).length}');
       }
-    } catch (error) {
+    } catch (error, stack) {
+      debugPrint('[SharedMediaPage] load failed conversation=$id error=$error');
+      debugPrintStack(stackTrace: stack);
       if (mounted) {
         // Fail closed when per-user deletion markers cannot be verified.
         setState(() {
@@ -10596,15 +10621,25 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
   }
 
   bool _matches(Map<String, dynamic> message, int tabIndex) {
-    final type = '${message['message_type'] ?? 'text'}';
+    final type = '${message['message_type'] ?? 'text'}'.toLowerCase();
     final body = '${message['body'] ?? ''}';
+    final attachment = attachments['${message['id']}'];
+    final mime = (attachment?['mime_type'] ?? '').toString().toLowerCase();
+    final path = (attachment?['storage_path'] ?? '').toString().toLowerCase();
+    final isAudio = type.contains('audio') || type.contains('voice') ||
+        mime.startsWith('audio/') || RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(path);
+    final isImage = type == 'image' || type == 'gif' || mime.startsWith('image/') ||
+        RegExp(r'\.(jpe?g|png|webp|gif)(\?|$)').hasMatch(path);
+    final isVideo = type == 'video' || mime.startsWith('video/') ||
+        RegExp(r'\.(mp4|mov|webm|mkv)(\?|$)').hasMatch(path);
+    final hasAttachment = attachment != null && path.isNotEmpty;
     switch (tabIndex) {
       case 0:
-        return type == 'image' || type == 'video' || type == 'gif';
+        return isImage || isVideo;
       case 1:
-        return type == 'file';
+        return hasAttachment && !isImage && !isVideo && !isAudio;
       case 2:
-        return type == 'audio' || type == 'voice';
+        return isAudio;
       case 3:
         return RegExp(r'https?://|t\.me/|@[A-Za-z0-9_]{5,}').hasMatch(body);
       default:
