@@ -190,10 +190,32 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
       final rawPage = List<Map<String, dynamic>>.from(await query
           .order('created_at', ascending: false).order('id', ascending: false)
           .range(offset, offset + pageSize - 1).timeout(const Duration(seconds: 12)));
-      // Advance by rows fetched from the server, not rows left after filtering.
-      // Otherwise deleted rows make pagination stop early or repeat pages.
+      // Media/voice must not disappear behind a page full of newer text-only
+      // messages. Fetch a separate bounded set of non-text messages on reset,
+      // then merge it with the regular page used by the links tab.
+      var mediaRows = <Map<String, dynamic>>[];
+      if (reset) {
+        var mediaQuery = widget.client.from('messages')
+            .select('id,conversation_id,sender_id,body,message_type,created_at,deleted_at')
+            .eq('sender_id', widget.userId)
+            .isFilter('deleted_at', null)
+            .neq('message_type', 'text')
+            .neq('message_type', 'system');
+        if (sharedIds != null) mediaQuery = mediaQuery.inFilter('conversation_id', sharedIds);
+        mediaRows = List<Map<String, dynamic>>.from(await mediaQuery
+            .order('created_at', ascending: false).order('id', ascending: false)
+            .limit(500).timeout(const Duration(seconds: 12)));
+      }
+      // Advance by rows fetched from the regular server page, not rows left
+      // after deletion filtering or the additional media query.
       final nextOffset = offset + rawPage.length;
-      final page = List<Map<String, dynamic>>.from(rawPage);
+      final byId = <String, Map<String, dynamic>>{
+        for (final row in rawPage) row['id'].toString(): row,
+        for (final row in mediaRows) row['id'].toString(): row,
+      };
+      final page = byId.values.toList()
+        ..sort((a, b) => (b['created_at'] ?? '').toString().compareTo((a['created_at'] ?? '').toString()));
+      debugPrint('[ProfileSharedMedia] user=\${widget.userId} sharedConversations=\${sharedIds?.length ?? 0} pageOffset=$offset rawPage=\${rawPage.length} mediaCandidates=\${mediaRows.length} merged=\${page.length}');
       final candidateIds = page.map((r) => r['id'].toString()).toList();
       final hidden = <String>{};
       if (candidateIds.isNotEmpty) {
@@ -212,10 +234,13 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
           r['deleted_at'] != null || '${r['message_type'] ?? ''}'.toLowerCase() == 'system');
       final ids = page.map((r) => r['id'].toString()).toList();
       final next = <String, Map<String, dynamic>>{};
+      var attachmentRowCount = 0;
       if (ids.isNotEmpty) {
         final rows = await widget.client.from('message_attachments')
             .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms').inFilter('message_id', ids);
-        for (final row in List<Map<String, dynamic>>.from(rows)) {
+        final attachmentRows = List<Map<String, dynamic>>.from(rows);
+        attachmentRowCount = attachmentRows.length;
+        for (final row in attachmentRows) {
           next[row['message_id'].toString()] = row;
         }
       }
@@ -237,7 +262,10 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         else { messages.addAll(page); attachments.addAll(next); offset = nextOffset; }
         hasMore = rawPage.length == pageSize; loading = false; loadingMore = false;
       });
-    } catch (e) {
+      debugPrint('[ProfileSharedMedia] user=\${widget.userId} rawPage=\${rawPage.length} hiddenForMe=\${hidden.length} visibleMessages=\${page.length} attachmentRows=$attachmentRowCount mediaTab=\${items(0).length} fileTab=\${items(1).length} voiceTab=\${items(2).length} linkTab=\${items(3).length}');
+    } catch (e, stack) {
+      debugPrint('[ProfileSharedMedia] load failed user=\${widget.userId} offset=$offset error=$e');
+      debugPrintStack(stackTrace: stack);
       if (!mounted || epoch != _loadEpoch) return;
       setState(() { loading = false; loadingMore = false; error = e.toString(); });
     }
