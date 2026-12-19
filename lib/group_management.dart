@@ -1032,8 +1032,9 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       ..onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'group_custom_settings',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: id),
         callback: (payload) {
-          if (!mounted || widget.conversationId != id || payload.newRecord.isEmpty) return;
-          setState(() => customSettings = {...customSettings, ...payload.newRecord});
+          final rowId = payload.newRecord['conversation_id']?.toString();
+          if (!mounted || widget.conversationId != id || rowId != id) return;
+          setState(() => customSettings = Map<String, dynamic>.from(payload.newRecord));
         })
       ..subscribe();
   }
