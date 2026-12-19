@@ -379,13 +379,13 @@ class _ProfilePageState extends State<ProfilePage> {
             .select('id,display_name,username,bio,avatar_url,profile_status,status_emoji,name_emoji')
             .single();
       }
-      profile = <String, dynamic>{...profile, ...Map<String, dynamic>.from(saved)};
-      name.text = (profile['display_name'] ?? '').toString();
-      username.text = (profile['username'] ?? '').toString();
-      bio.text = (profile['bio'] ?? '').toString();
-      profileStatus.text = (profile['profile_status'] ?? '').toString();
-      statusEmoji.text = (profile['status_emoji'] ?? '').toString();
-      nameEmoji.text = (profile['name_emoji'] ?? '').toString();
+      final savedRow = Map<String, dynamic>.from(saved);
+      if (savedRow['id']?.toString() != user.id) {
+        throw StateError('پروفایل کاربر از سرور تأیید نشد.');
+      }
+      // Apply the server-confirmed row immediately to this screen. Other
+      // screens/devices receive the same row through profiles Realtime.
+      _applyRealtimeProfileUpdate(savedRow);
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('arad_profile_cache_${user.id}', jsonEncode(profile));
@@ -509,11 +509,15 @@ class _ProfilePageState extends State<ProfilePage> {
       final originalBytes = await x.readAsBytes();
       final bytes = _prepareAvatarBytes(originalBytes);
       final uid = supabase.auth.currentUser!.id;
-      final path = '$uid/avatar.jpg';
-      await supabase.storage.from('profile-avatars').uploadBinary(path, bytes, fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
-      final canonicalUrl = '${supabase.storage.from('profile-avatars').getPublicUrl(path)}?v=${DateTime.now().millisecondsSinceEpoch}';
-      // Store a stable Storage URL in profiles; resolve public/signed URL at read time
-      // so private bucket changes and cached signed URLs do not break the profile.
+      // A new object key prevents image-provider/CDN caches from returning the
+      // previous avatar after an overwrite.
+      final path = '$uid/avatar_${DateTime.now().microsecondsSinceEpoch}.jpg';
+      await supabase.storage.from('profile-avatars').uploadBinary(
+        path,
+        bytes,
+        fileOptions: const FileOptions(upsert: false, contentType: 'image/jpeg'),
+      );
+      final canonicalUrl = supabase.storage.from('profile-avatars').getPublicUrl(path);
       var savedAvatar = await supabase.from('profiles')
           .update({'avatar_url': canonicalUrl})
           .eq('id', uid)
@@ -525,16 +529,18 @@ class _ProfilePageState extends State<ProfilePage> {
             .select('id,avatar_url')
             .single();
       }
-      if ((savedAvatar['avatar_url'] ?? '').toString() != canonicalUrl) {
+      final savedRow = Map<String, dynamic>.from(savedAvatar);
+      if (savedRow['id']?.toString() != uid ||
+          (savedRow['avatar_url'] ?? '').toString() != canonicalUrl) {
         throw StateError('نشانی عکس در پروفایل ذخیره نشد.');
       }
-      profile['avatar_url'] = canonicalUrl;
-      final resolvedUrl = await _resolveProfileAvatarUrl(canonicalUrl, uid);
+      _applyRealtimeProfileUpdate(savedRow);
       try {
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('arad_profile_cache_${uid}', jsonEncode(profile));
-      } catch (_) {}
-      if (mounted) setState(() { avatarImage = resolvedUrl.isEmpty ? null : CachedNetworkImageProvider(resolvedUrl); });
+        await prefs.setString('arad_profile_cache_$uid', jsonEncode(profile));
+      } catch (cacheError) {
+        debugPrint('Profile avatar cache refresh failed: $cacheError');
+      }
     } catch (e) {
       if (mounted) showMsg(context, 'تغییر عکس ناموفق بود: $e');
     }
@@ -544,21 +550,35 @@ class _ProfilePageState extends State<ProfilePage> {
     final user = supabase.auth.currentUser;
     if (user == null) return;
     try {
-      await supabase.from('profiles').update({'avatar_url': null}).eq('id', user.id);
-      profile.remove('avatar_url');
+      final saved = await supabase.from('profiles')
+          .update({'avatar_url': null})
+          .eq('id', user.id)
+          .select('id,avatar_url')
+          .single();
+      final savedRow = Map<String, dynamic>.from(saved);
+      if (savedRow['id']?.toString() != user.id || savedRow['avatar_url'] != null) {
+        throw StateError('حذف عکس از پروفایل تأیید نشد.');
+      }
+      final oldAvatar = '${profile['avatar_url'] ?? ''}'.trim();
+      _applyRealtimeProfileUpdate(savedRow);
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('arad_profile_cache_${user.id}', jsonEncode(profile));
       } catch (_) {}
-      if (mounted) {
-        setState(() {
-          avatarImage = null;
-        });
-      }
-      // The profile is cleared even if storage cleanup is blocked by bucket policy.
+      // Remove only the previous object owned by this account.
       try {
-        await supabase.storage.from('profile-avatars').remove(['${user.id}/avatar.jpg']);
-      } catch (_) {}
+        final uri = Uri.tryParse(oldAvatar);
+        final segments = uri?.pathSegments ?? const <String>[];
+        final bucketIndex = segments.indexOf('profile-avatars');
+        if (bucketIndex >= 0 && bucketIndex + 1 < segments.length) {
+          final oldPath = segments.skip(bucketIndex + 1).join('/');
+          if (oldPath.startsWith('${user.id}/')) {
+            await supabase.storage.from('profile-avatars').remove([oldPath]);
+          }
+        }
+      } catch (cleanupError) {
+        debugPrint('Old profile avatar cleanup skipped: $cleanupError');
+      }
       if (mounted) showMsg(context, 'عکس پروفایل حذف شد.');
     } catch (e) {
       if (mounted) showMsg(context, 'حذف عکس ناموفق بود: $e');
