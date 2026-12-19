@@ -13207,7 +13207,7 @@ class _ChatPageState extends State<ChatPage> {
     var rawRows = <Map<String, dynamic>>[];
     try {
       final dynamic baseQuery = supabase.from('messages')
-          .select()
+          .select('id,conversation_id,sender_id,body,message_type,created_at,edited_at,deleted_at,delivered_at,read_at,reply_to,expires_at,client_message_id,seq,sender_is_anonymous')
           .eq('conversation_id', widget.id)
           .isFilter('deleted_at', null);
       final dynamic pageQuery = ChatCoreFeatureFlags.messageSequenceV1 && cursorSeq != null
@@ -14270,12 +14270,12 @@ class _ChatPageState extends State<ChatPage> {
         try {
           final query = ChatCoreFeatureFlags.messageSequenceV1
               ? supabase.from('messages')
-                  .select()
+                  .select('id,conversation_id,sender_id,body,message_type,created_at,edited_at,deleted_at,delivered_at,read_at,reply_to,expires_at,client_message_id,seq,sender_is_anonymous')
                   .eq('conversation_id', widget.id)
                   .isFilter('deleted_at', null)
                   .order('seq', ascending: false)
               : supabase.from('messages')
-                  .select()
+                  .select('id,conversation_id,sender_id,body,message_type,created_at,edited_at,deleted_at,delivered_at,read_at,reply_to,expires_at,client_message_id,seq,sender_is_anonymous')
                   .eq('conversation_id', widget.id)
                   .isFilter('deleted_at', null)
                   .order('created_at', ascending: false)
@@ -14290,7 +14290,7 @@ class _ChatPageState extends State<ChatPage> {
           debugPrint('Primary chat history query failed; retrying legacy read: $primaryHistoryError');
           final legacyRows = await supabase
               .from('messages')
-              .select()
+              .select('id,conversation_id,sender_id,body,message_type,created_at,edited_at,deleted_at,delivered_at,read_at,reply_to,expires_at,client_message_id,seq,sender_is_anonymous')
               .eq('conversation_id', widget.id)
               .order('created_at', ascending: false)
               .order('id', ascending: false)
