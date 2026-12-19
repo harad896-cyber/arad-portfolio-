@@ -12173,7 +12173,6 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
               ],
             ),
               ),
-              ),
     );
   }
 }
