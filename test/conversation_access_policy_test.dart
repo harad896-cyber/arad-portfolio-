@@ -34,6 +34,11 @@ void main() {
       expect(ConversationAccessPolicy.canSendGroupMessage(
         type: 'channel', role: 'member', permissions: const {'send_messages': true},
       ), isFalse);
+      for (final role in ['subscriber', 'publisher', 'guest']) {
+        expect(ConversationAccessPolicy.canSendGroupMessage(
+          type: 'group', role: role, permissions: const {'send_messages': true},
+        ), isFalse, reason: '$role must never gain group send access from a stale permission');
+      }
     });
 
     test('channel media is limited to enabled publishers and managers', () {
