@@ -225,13 +225,10 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
       // Resolve server permissions, but do not make a verified owner wait for
       // an unrelated/slow permission RPC merely to render the management page.
       ConversationAccess? access;
-      try {
+      if (!isOwner) {
         access = await ConversationSecurityService(db).loadAccess(conversationId)
             .timeout(const Duration(seconds: 7));
         if (access.type != 'channel') throw StateError('این صفحه فقط برای کانال است.');
-      } catch (error) {
-        if (!isOwner) rethrow;
-        debugPrint('Channel owner access snapshot deferred; server RPCs still enforce writes: $error');
       }
 
       Future<List<Map<String, dynamic>>> readRows(Future<dynamic> request, String label) async {
