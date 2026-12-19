@@ -15706,6 +15706,21 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<int?> _readRecordedVoiceDurationMs(String path) async {
+    if (kIsWeb) return null;
+    final probe = AudioPlayer();
+    try {
+      await probe.setSourceDeviceFile(path).timeout(const Duration(seconds: 5));
+      final duration = await probe.getDuration().timeout(const Duration(seconds: 5));
+      return duration?.inMilliseconds;
+    } catch (error) {
+      debugPrint('Gapresan voice metadata duration unavailable: $error');
+      return null;
+    } finally {
+      await probe.dispose();
+    }
+  }
+
   Future<void> _finishVoiceRecording({bool cancel = false}) async {
     if (_voiceStarting) {
       debugPrint('Gapresan voice: stop queued while recorder start is pending (cancel=$cancel).');
@@ -15759,10 +15774,19 @@ class _ChatPageState extends State<ChatPage> {
         return;
       }
       final fileLength = await recordedFile.length();
-      debugPrint('Gapresan voice capture: path=$path bytes=$fileLength elapsed_ms=$durationMilliseconds');
-      if (fileLength < 4096 || durationMilliseconds < 700) {
+      final metadataDurationMs = await _readRecordedVoiceDurationMs(recordedFile.path);
+      final actualDurationMs = metadataDurationMs ?? durationMilliseconds;
+      debugPrint(
+        'Gapresan voice capture: path=$path bytes=$fileLength '
+        'elapsed_ms=$durationMilliseconds '
+        'metadata_duration_ms=${metadataDurationMs ?? 'unavailable'} '
+        'accepted_duration_ms=$actualDurationMs',
+      );
+      if (fileLength < 4096 || actualDurationMs < 700) {
         await deleteLocalFile(recordedFile.path);
-        throw StateError('فایل ضبط‌شده خالی یا ناقص است (حجم: $fileLength بایت، مدت: ' + durationMilliseconds.toString() + ' میلی‌ثانیه).');
+        throw StateError(
+          'فایل ضبط‌شده خالی یا ناقص است (حجم: $fileLength بایت، مدت: $actualDurationMs میلی‌ثانیه).',
+        );
       }
       final bytes = await recordedFile.readAsBytes();
       if (_chatDisposed || !mounted) return;
@@ -15770,7 +15794,7 @@ class _ChatPageState extends State<ChatPage> {
       // Keep the recording local until the user listens and explicitly sends it.
       setState(() {
         _pendingVoicePreviewBytes = bytes;
-        _pendingVoicePreviewDurationMs = durationMilliseconds;
+        _pendingVoicePreviewDurationMs = actualDurationMs;
         _pendingVoicePreviewWaveform = List<double>.unmodifiable(voiceWaveform);
       });
     } catch (error) {
