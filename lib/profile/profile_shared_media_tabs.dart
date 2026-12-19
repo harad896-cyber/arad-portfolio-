@@ -199,10 +199,14 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
       var mediaRows = <Map<String, dynamic>>[];
       var serverDeletedCount = 0;
       if (reset) {
+        // Include attachment-backed messages even when message_type is
+        // "text" or NULL. Older clients stored the media kind in the
+        // attachment row, so filtering messages by message_type here silently
+        // dropped valid images, files and voice notes before attachments were
+        // ever queried.
         var mediaQuery = widget.client.from('messages')
             .select('id,conversation_id,sender_id,body,message_type,created_at,deleted_at')
             .isFilter('deleted_at', null)
-            .neq('message_type', 'text')
             .neq('message_type', 'system');
         var deletedQuery = widget.client.from('messages')
             .select('id')
