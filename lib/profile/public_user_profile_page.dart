@@ -60,10 +60,12 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final alias = prefs.getString('contact_alias_${uid}_${targetId}') ?? '';
-      final row = await supabase.from('contacts').select('id')
-          .eq('user_id', uid).eq('contact_id', targetId).maybeSingle();
-      final blockRows = await supabase.from('user_blocks').select('id,blocker_id')
-          .or('and(blocker_id.eq.$uid,blocked_id.eq.$targetId),and(blocker_id.eq.$targetId,blocked_id.eq.$uid)');
+      final results = await Future.wait<dynamic>([
+        supabase.from('contacts').select('id').eq('user_id', uid).eq('contact_id', targetId).maybeSingle().timeout(const Duration(seconds: 4)),
+        supabase.from('user_blocks').select('id,blocker_id').or('and(blocker_id.eq.$uid,blocked_id.eq.$targetId),and(blocker_id.eq.$targetId,blocked_id.eq.$uid)').timeout(const Duration(seconds: 4)),
+      ]).timeout(const Duration(seconds: 5));
+      final row = results[0];
+      final blockRows = results[1];
       if (mounted) setState(() {
         localName = alias;
         isContact = row != null;
@@ -455,17 +457,32 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
   Future<List<Map<String, dynamic>>> _loadMutualGroups(String targetId) async {
     final uid = supabase.auth.currentUser?.id;
     if (uid == null || targetId.isEmpty || uid == targetId) return [];
+    final cacheKey = 'arad_mutual_groups_v1_${uid}_$targetId';
+    final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
+    final cached = prefs.getString(cacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(cached);
+        if (decoded is List) {
+          final cachedRows = decoded.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList();
+          // Return cached groups instantly, then refresh on the next profile open.
+          return cachedRows;
+        }
+      } catch (_) {}
+    }
     final memberships = await Future.wait<dynamic>([
-      supabase.from('conversation_members').select('conversation_id').eq('user_id', uid),
-      supabase.from('conversation_members').select('conversation_id').eq('user_id', targetId),
-    ]).timeout(const Duration(seconds: 8));
+      supabase.from('conversation_members').select('conversation_id').eq('user_id', uid).timeout(const Duration(seconds: 5)),
+      supabase.from('conversation_members').select('conversation_id').eq('user_id', targetId).timeout(const Duration(seconds: 5)),
+    ]).timeout(const Duration(seconds: 6));
     final mine = memberships[0] as List;
     final theirs = memberships[1] as List;
     final mineIds = (mine as List).map((e) => '${e['conversation_id']}').toSet();
     final shared = (theirs as List).map((e) => '${e['conversation_id']}').where(mineIds.contains).toSet().toList();
     if (shared.isEmpty) return [];
-    final rows = await supabase.from('conversations').select('id,type,title').inFilter('id', shared).inFilter('type', ['group', 'channel']).timeout(const Duration(seconds: 8));
-    return List<Map<String, dynamic>>.from(rows);
+    final rows = await supabase.from('conversations').select('id,type,title').inFilter('id', shared).inFilter('type', ['group', 'channel']).timeout(const Duration(seconds: 6));
+    final result = List<Map<String, dynamic>>.from(rows);
+    unawaited(prefs.setString(cacheKey, jsonEncode(result)));
+    return result;
   }
 
   Future<void> _openChatMedia() async {
