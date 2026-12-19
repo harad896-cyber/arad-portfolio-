@@ -13586,6 +13586,11 @@ class _ChatPageState extends State<ChatPage> {
         _initialTimelineReady = true;
       });
       debugPrint('[ChatOpen] offline_cache_ready conversation=${widget.id} messages=${messages.length}');
+      _chatLoadInProgress = false;
+      if (_chatLoadQueued && mounted) {
+        _chatLoadQueued = false;
+        // A queued refresh is retried when connectivity returns.
+      }
       return;
     }
     final shouldShowInitialLoader = messages.isEmpty;
