@@ -13339,7 +13339,7 @@ class _ChatPageState extends State<ChatPage> {
         unawaited(_flushOfflineMediaOutbox());
         return;
       }
-      final access = await ConversationSecurityService(supabase).loadAccess(widget.id);
+      final access = await ConversationSecurityService(supabase).loadAccess(widget.id).timeout(const Duration(seconds: 8));
       // Channel view analytics are not required to render the chat or enable
       // its composer. Run them in the background so slow analytics RPCs cannot
       // hold the channel screen in its loading/permission-pending state.
@@ -13392,32 +13392,43 @@ class _ChatPageState extends State<ChatPage> {
           }
         }());
       }
-      final memberRoles = <String, String>{};
-      if (resolvedType == 'group') {
-        try {
-          final roleRows = await supabase.from('conversation_members')
-              .select('user_id,role').eq('conversation_id', widget.id);
-          for (final row in List<Map<String, dynamic>>.from(roleRows as List)) {
-            final userId = row['user_id']?.toString();
-            final role = row['role']?.toString();
-            if (userId != null && userId.isNotEmpty && role != null) {
-              memberRoles[userId] = role;
-            }
-          }
-          final ownerId = r['created_by']?.toString();
-          if (ownerId != null && ownerId.isNotEmpty) memberRoles[ownerId] = 'owner';
-        } catch (roleError) {
-          debugPrint('Group role labels unavailable: $roleError');
-        }
-      }
+      // Publish the authoritative access snapshot immediately. Role labels are
+      // presentation-only and must not hold the composer or chat readiness.
       if (mounted) setState(() {
         _conversationAccess = access;
-        _conversationMemberRoles = memberRoles;
+        _conversationMemberRoles = <String, String>{
+          if (r['created_by']?.toString().isNotEmpty == true)
+            r['created_by'].toString(): 'owner',
+        };
         _chatType = access.type;
         _canManageConversation = access.isManager;
         _canModerateConversation = access.can('add_members') || access.can('remove_members') || access.can('ban_members') || access.can('mute_members');
         _chatTypeReady = true;
       });
+      if (resolvedType == 'group') {
+        unawaited(() async {
+          try {
+            final roleRows = await supabase.from('conversation_members')
+                .select('user_id,role').eq('conversation_id', widget.id)
+                .timeout(const Duration(seconds: 5));
+            final memberRoles = <String, String>{};
+            for (final row in List<Map<String, dynamic>>.from(roleRows as List)) {
+              final userId = row['user_id']?.toString();
+              final role = row['role']?.toString();
+              if (userId != null && userId.isNotEmpty && role != null) {
+                memberRoles[userId] = role;
+              }
+            }
+            final ownerId = r['created_by']?.toString();
+            if (ownerId != null && ownerId.isNotEmpty) memberRoles[ownerId] = 'owner';
+            if (mounted && widget.id == widget.id) {
+              setState(() => _conversationMemberRoles = memberRoles);
+            }
+          } catch (roleError) {
+            debugPrint('Group role labels unavailable: $roleError');
+          }
+        }());
+      }
       unawaited(_refreshSlowModeCountdown());
       unawaited(_flushOfflineMediaOutbox());
     } catch (error) {
