@@ -13300,18 +13300,19 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _loadChatType() async {
+    final conversationId = widget.id;
     try {
       final r = await supabase.from('conversations')
-          .select('type,only_admins_can_post,channel_mode,created_by,group_protect_content,channel_signature_enabled,pinned_message_id').eq('id', widget.id).maybeSingle()
+          .select('type,only_admins_can_post,channel_mode,created_by,group_protect_content,channel_signature_enabled,pinned_message_id').eq('id', conversationId).maybeSingle()
           .timeout(const Duration(seconds: 6));
-      if (!mounted || r == null) return;
+      if (!mounted || widget.id != conversationId || r == null) return;
       final resolvedType = (r['type'] ?? 'direct').toString();
       final pinnedId = resolvedType == 'channel' ? r['pinned_message_id']?.toString() : null;
       var pinnedPreview = '';
       if (pinnedId != null && pinnedId.isNotEmpty) {
         try {
           final pinned = await supabase.from('messages').select('body,message_type')
-              .eq('conversation_id', widget.id).eq('id', pinnedId).maybeSingle()
+              .eq('conversation_id', conversationId).eq('id', pinnedId).maybeSingle()
               .timeout(const Duration(seconds: 4));
           final pinnedBody = (pinned?['body'] ?? '').toString().trim();
           pinnedPreview = pinnedBody.isNotEmpty ? pinnedBody : 'پیام رسانه‌ای سنجاق‌شده';
@@ -13335,11 +13336,12 @@ class _ChatPageState extends State<ChatPage> {
       });
       if (resolvedType == 'group') unawaited(_refreshGroupTheme());
       if (resolvedType != 'group' && resolvedType != 'channel') {
-        if (mounted) setState(() { _groupOnlyAdminsCanPost = false; _chatTypeReady = true; });
+        if (mounted && widget.id == conversationId) setState(() { _groupOnlyAdminsCanPost = false; _chatTypeReady = true; });
         unawaited(_flushOfflineMediaOutbox());
         return;
       }
-      final access = await ConversationSecurityService(supabase).loadAccess(widget.id).timeout(const Duration(seconds: 8));
+      final access = await ConversationSecurityService(supabase).loadAccess(conversationId).timeout(const Duration(seconds: 8));
+      if (!mounted || widget.id != conversationId) return;
       // Channel view analytics are not required to render the chat or enable
       // its composer. Run them in the background so slow analytics RPCs cannot
       // hold the channel screen in its loading/permission-pending state.
@@ -13348,7 +13350,7 @@ class _ChatPageState extends State<ChatPage> {
           try {
             final recentRows = await supabase.from('messages')
                 .select('id')
-                .eq('conversation_id', widget.id)
+                .eq('conversation_id', conversationId)
                 .isFilter('deleted_at', null)
                 .order('created_at', ascending: false)
                 .limit(30)
@@ -13359,14 +13361,14 @@ class _ChatPageState extends State<ChatPage> {
                 .toList(growable: false);
             if (recentIds.isEmpty) return;
             unawaited(supabase.rpc('record_channel_recent_views', params: {
-              'p_conversation_id': widget.id,
+              'p_conversation_id': conversationId,
               'p_message_ids': recentIds,
             }).then<void>((_) {}).catchError((error) {
               debugPrint('Channel post view tracking unavailable: $error');
             }));
             if (!access.isManager) return;
             final countRows = await supabase.rpc('get_channel_message_view_counts', params: {
-              'p_conversation_id': widget.id,
+              'p_conversation_id': conversationId,
               'p_message_ids': recentIds,
             }).timeout(const Duration(seconds: 5));
             final counts = <String, int>{};
@@ -13376,7 +13378,7 @@ class _ChatPageState extends State<ChatPage> {
                 counts[id] = (row['view_count'] as num?)?.toInt() ?? 0;
               }
             }
-            if (mounted && counts.isNotEmpty) {
+            if (mounted && widget.id == conversationId && counts.isNotEmpty) {
               setState(() {
                 final merged = Map<String, int>.from(_channelViewCounts);
                 for (final entry in counts.entries) {
@@ -13409,7 +13411,7 @@ class _ChatPageState extends State<ChatPage> {
         unawaited(() async {
           try {
             final roleRows = await supabase.from('conversation_members')
-                .select('user_id,role').eq('conversation_id', widget.id)
+                .select('user_id,role').eq('conversation_id', conversationId)
                 .timeout(const Duration(seconds: 5));
             final memberRoles = <String, String>{};
             for (final row in List<Map<String, dynamic>>.from(roleRows as List)) {
@@ -13421,7 +13423,7 @@ class _ChatPageState extends State<ChatPage> {
             }
             final ownerId = r['created_by']?.toString();
             if (ownerId != null && ownerId.isNotEmpty) memberRoles[ownerId] = 'owner';
-            if (mounted) {
+            if (mounted && widget.id == conversationId) {
               setState(() => _conversationMemberRoles = memberRoles);
             }
           } catch (roleError) {
@@ -13447,12 +13449,12 @@ class _ChatPageState extends State<ChatPage> {
 
   String get _chatCacheKey {
     final uid = supabase.auth.currentUser?.id ?? 'guest';
-    return 'arad_chat_cache_v1_${uid}_${widget.id}';
+    return 'arad_chat_cache_v1_${uid}_${conversationId}';
   }
 
   String get _hiddenMessageIdsKey {
     final uid = supabase.auth.currentUser?.id ?? 'guest';
-    return 'arad_hidden_messages_v1_${uid}_${widget.id}';
+    return 'arad_hidden_messages_v1_${uid}_${conversationId}';
   }
 
   Future<void> _ensureLocalHiddenIds() async {
