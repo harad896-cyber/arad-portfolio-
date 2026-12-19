@@ -162,13 +162,9 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
     try {
       final uid = widget.client.auth.currentUser?.id;
       if (uid == null || widget.userId.trim().isEmpty) throw Exception('برای مشاهده رسانه‌ها وارد حساب شوید.');
-      if (uid == widget.userId.trim()) {
-        if (mounted && epoch == _loadEpoch) setState(() {
-          messages.clear(); attachments.clear(); loading = false;
-          loadingMore = false; hasMore = false; offset = 0;
-        });
-        return;
-      }
+      // Own profiles must query the signed-in user's messages too; RLS already
+      // limits the result to conversations the current account can read.
+      debugPrint('[ProfileSharedMedia] start viewer=$uid profileUser=${widget.userId} selfProfile=${uid == widget.userId.trim()}');
       List<String>? sharedIds;
       if (uid != widget.userId) {
         final memberships = await Future.wait<dynamic>([
@@ -177,6 +173,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         ]).timeout(const Duration(seconds: 10));
         final mine = (memberships[0] as List).map((r) => r['conversation_id'].toString()).toSet();
         sharedIds = (memberships[1] as List).map((r) => r['conversation_id'].toString()).where(mine.contains).toSet().toList();
+        debugPrint('[ProfileSharedMedia] memberships viewer=${mine.length} profileUser=${(memberships[1] as List).length} sharedConversations=${sharedIds.length}');
         if (sharedIds.isEmpty) {
           debugPrint('[ProfileSharedMedia] user=${widget.userId} sharedConversations=0 rawPage=0 mediaCandidates=0 serverDeleted=0 visibleMessages=0 attachments=0 reason=no_shared_conversation');
           if (mounted && epoch == _loadEpoch) {
