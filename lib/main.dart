@@ -13354,6 +13354,20 @@ class _ChatPageState extends State<ChatPage> {
           pinnedPreview = 'پیام سنجاق‌شده';
         }
       }
+      unawaited(() async {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('arad_chat_type_v1_${supabase.auth.currentUser?.id ?? 'guest'}_$conversationId', jsonEncode(<String, dynamic>{
+            'type': resolvedType,
+            'title': r['title'] ?? widget.title,
+            'created_by': r['created_by'],
+            'only_admins_can_post': r['only_admins_can_post'] == true,
+            'channel_mode': r['channel_mode'] ?? 'one_way',
+          }));
+        } catch (cacheError) {
+          debugPrint('Chat type cache save deferred: $cacheError');
+        }
+      }());
       setState(() {
         _chatType = resolvedType;
         if (resolvedType != 'group') _groupThemeKey = 'default';
@@ -13469,14 +13483,35 @@ class _ChatPageState extends State<ChatPage> {
       unawaited(_flushOfflineMediaOutbox());
     } catch (error) {
       debugPrint('Chat type/management access could not be resolved: $error');
-      if (mounted) setState(() {
+      // Cached conversation type is presentation-only. Never restore cached
+      // permissions: offline mode must remain read-only until the server
+      // returns a fresh authoritative access snapshot.
+      var cachedType = 'direct';
+      var cachedOnlyAdmins = false;
+      var cachedChannelMode = 'one_way';
+      try {
+        final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
+        final raw = prefs.getString('arad_chat_type_v1_${supabase.auth.currentUser?.id ?? 'guest'}_$conversationId');
+        if (raw != null && raw.isNotEmpty) {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map) {
+            cachedType = (decoded['type'] ?? 'direct').toString();
+            cachedOnlyAdmins = decoded['only_admins_can_post'] == true;
+            cachedChannelMode = (decoded['channel_mode'] ?? 'one_way').toString();
+          }
+        }
+      } catch (cacheError) {
+        debugPrint('Cached chat type unavailable: $cacheError');
+      }
+      if (mounted && widget.id == conversationId) setState(() {
+        _chatType = cachedType;
         _canManageConversation = false;
         _canModerateConversation = false;
         _conversationAccess = null;
         _conversationMemberRoles = <String, String>{};
-        _groupOnlyAdminsCanPost = false;
-        _channelMode = 'one_way';
-        _chatTypeReady = false;
+        _groupOnlyAdminsCanPost = cachedOnlyAdmins;
+        _channelMode = cachedChannelMode;
+        _chatTypeReady = true;
       });
     }
   }
