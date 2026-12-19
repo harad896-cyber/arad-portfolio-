@@ -11559,7 +11559,9 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     return Scaffold(
       body: loading
           ? const Center(child: CircularProgressIndicator())
-          : CustomScrollView(
+          : SafeArea(
+              top: false,
+              child: CustomScrollView(
               physics: const BouncingScrollPhysics(),
               slivers: [
                 SliverAppBar(
@@ -11938,12 +11940,12 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             ProfileLiveBackground(profileId: '${peer['id']}', editable: false),
           Center(child: Column(children: [
             type == 'direct'
-                ? avatar(peer, size: 108)
+                ? avatar(peer, size: 104)
                 : avatar({
                     'id': conversation['id'],
                     'display_name': title,
                     'avatar_url': avatarUrl,
-                  }, size: 108),
+                  }, size: 96),
             SizedBox(height:12),
             Row(mainAxisAlignment:MainAxisAlignment.center, children: [
               Flexible(child: Text(title, textAlign: TextAlign.center,
@@ -11957,40 +11959,80 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             if(type=='direct') Text(peer['is_online']==true?'آنلاین':'آخرین بازدید: '+_homeTime(peer['last_seen']),style:TextStyle(color:scheme.onSurfaceVariant)),
             if(bio.trim().isNotEmpty) Padding(padding:const EdgeInsets.only(top:10),child:Text(bio,textAlign:TextAlign.center,style:TextStyle(height:1.45,color:scheme.onSurfaceVariant))),
             if(type=='direct') ...[
-              SizedBox(height:18),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.maybePop(context),
+                  icon: const Icon(Icons.chat_bubble_outline_rounded, size: 19),
+                  label: Text(trUi('بازگشت به گفتگو')),
+                ),
+              ),
+              const SizedBox(height: 8),
               Row(
-                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  FilledButton.icon(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => CallSessionPage(
-                          conversationId: widget.conversationId,
-                          title: title,
-                          video: false,
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: FilledButton.icon(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => CallSessionPage(
+                              conversationId: widget.conversationId,
+                              title: title,
+                              video: false,
+                            ),
+                          ),
                         ),
+                        icon: const Icon(Icons.call_rounded, size: 18),
+                        label: Text(trUi('تماس صوتی'), maxLines: 1, overflow: TextOverflow.ellipsis),
                       ),
                     ),
-                    icon: Icon(Icons.call_rounded),
-                    label: Text(trUi('تماس صوتی')),
                   ),
-                  SizedBox(width:10),
-                  OutlinedButton.icon(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => CallSessionPage(
-                          conversationId: widget.conversationId,
-                          title: title,
-                          video: true,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => CallSessionPage(
+                              conversationId: widget.conversationId,
+                              title: title,
+                              video: true,
+                            ),
+                          ),
                         ),
+                        icon: const Icon(Icons.videocam_rounded, size: 18),
+                        label: Text(trUi('تماس تصویری'), maxLines: 1, overflow: TextOverflow.ellipsis),
                       ),
                     ),
-                    icon: Icon(Icons.videocam_rounded),
-                    label: Text(trUi('تماس تصویری')),
                   ),
                 ],
+              ),
+            ],
+            if (type == 'channel') ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer.withValues(alpha: .55),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.campaign_rounded, size: 17, color: scheme.primary),
+                    const SizedBox(width: 7),
+                    Text(
+                      '$channelSubscriberCount مشترک',
+                      style: TextStyle(color: scheme.onSurface, fontSize: 12, fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ),
               ),
             ],
           ])),
@@ -12127,6 +12169,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
                 ),
               ],
             ),
+              ),
     );
   }
 }
