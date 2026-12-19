@@ -14173,9 +14173,13 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _restoreCachedChat() async {
-    await _ensureLocalHiddenIds();
+    // Restore tombstones and the last page in one local read before any network work.
     try {
       final prefs = await SharedPreferences.getInstance();
+      _locallyHiddenMessageIds.addAll(
+        prefs.getStringList(_hiddenMessageIdsKey) ?? const <String>[],
+      );
+      _localHiddenIdsLoaded = true;
       final raw = prefs.getString(_chatCacheKey);
       if (raw == null || raw.isEmpty || !mounted) return;
       final decoded = jsonDecode(raw);
@@ -14184,22 +14188,24 @@ class _ChatPageState extends State<ChatPage> {
           .whereType<Map>()
           .map((row) => Map<String, dynamic>.from(row))
           .where((row) =>
-              !_locallyHiddenMessageIds.contains('${row['id']}') &&
+              !_locallyHiddenMessageIds.contains('\${row['id']}') &&
               row['deleted_at'] == null)
-          .toList();
+          .toList(growable: false);
       if (cached.isEmpty || !mounted || messages.isNotEmpty) return;
       setState(() {
         messages = cached;
-        timelineItems = cached.map((m) => <String, dynamic>{...m, '__kind': 'message'}).toList();
+        timelineItems = cached
+            .map((m) => <String, dynamic>{...m, '__kind': 'message'})
+            .toList(growable: false);
         loading = false;
+        _isSyncing = true;
       });
-      // Do not expose cached rows at offset zero. Position the list first,
-      // then reveal it in the same frame so the initial jump is never visible.
       if (widget.targetMessageId == null) {
         _positionInitialTimelineWithoutAnimation();
       }
-    } catch (_) {
-      // A damaged cache must never prevent the live conversation from opening.
+      debugPrint('[ChatOpen] cache_hit conversation=\${widget.id} messages=\${cached.length}');
+    } catch (error) {
+      debugPrint('[ChatOpen] cache_restore_failed conversation=\${widget.id}: $error');
     }
   }
 
@@ -14231,32 +14237,20 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     _chatLoadInProgress = true;
-    await _ensureLocalHiddenIds();
+    // Local history is restored first; outbox and connectivity are non-blocking.
     await _restoreCachedChat();
-    await _restoreOfflineOutbox();
-    try {
-      final connectivityState = await Connectivity().checkConnectivity();
-      final offline = connectivityState.contains(ConnectivityResult.none);
-      if (mounted && _offlineMode != offline) setState(() => _offlineMode = offline);
-      if (offline) {
-        if (mounted) {
-          setState(() { loading = false; _isSyncing = false; });
-          if (messages.isEmpty) {
-            _initialTimelineReady = true;
-            showMsg(context, 'برای دریافت سابقهٔ این گفتگو، اتصال اینترنت لازم است؛ گفتگوهای ذخیره‌شده در حالت آفلاین باز می‌شوند.');
-          }
+    unawaited(_restoreOfflineOutbox());
+    unawaited(() async {
+      try {
+        final state = await Connectivity().checkConnectivity();
+        final offline = state.contains(ConnectivityResult.none);
+        if (mounted && _offlineMode != offline) {
+          setState(() => _offlineMode = offline);
         }
-        // This offline exit happens before the network-sync try/finally below.
-        // Release the serialized-load guard here so reconnecting can start a
-        // fresh sync instead of leaving every later load queued forever.
-        _chatLoadInProgress = false;
-        _chatLoadQueued = false;
-        return;
+      } catch (error) {
+        debugPrint('[ChatOpen] connectivity_check_failed: $error');
       }
-    } catch (connectivityError) {
-      // A connectivity plugin error must not block a normal server refresh.
-      debugPrint('Connectivity preflight unavailable; continuing chat sync: $connectivityError');
-    }
+    }());
     final shouldShowInitialLoader = messages.isEmpty;
     if (mounted && (_isSyncing != true || loading != shouldShowInitialLoader)) {
       setState(() {
