@@ -1192,9 +1192,9 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         members = [];
         profiles = {};
         loadError = null;
-        owner = access.role == 'owner';
-        // Only owner/admin roles see or enter group-wide settings.
-        admin = access.isManager;
+        owner = (g['created_by']?.toString() == db.auth.currentUser?.id) || access.role == 'owner';
+        // The conversation creator is the authoritative owner fallback when an older access RPC omits the owner role.
+        admin = owner || access.role == 'admin';
         canAddMembers = owner || access.can('add_members');
         canRemoveMembers = owner || access.can('remove_members');
         canDeleteMessages = owner || access.can('delete_messages');
