@@ -181,11 +181,18 @@ class _ProfilePageState extends State<ProfilePage> {
           final cachedUrl = '${profile['avatar_url'] ?? ''}'.trim();
           if (cachedUrl.startsWith('emoji:')) {
             avatarImage = null;
-          } else if (cachedUrl.isNotEmpty) {
-            final resolved = await _resolveProfileAvatarUrl(cachedUrl, user.id);
-            avatarImage = resolved.isEmpty ? null : CachedNetworkImageProvider(resolved);
+          } else if (cachedUrl.isNotEmpty && (cachedUrl.startsWith('https://') || cachedUrl.startsWith('http://'))) {
+            // Reuse the stable URL immediately; CachedNetworkImage can serve its disk cache offline.
+            avatarImage = CachedNetworkImageProvider(cachedUrl);
           }
           if (mounted) setState(() => loading = false);
+          if (cachedUrl.isNotEmpty && !cachedUrl.startsWith('emoji:') && !(cachedUrl.startsWith('https://') || cachedUrl.startsWith('http://'))) {
+            unawaited(() async {
+              final resolved = await _resolveProfileAvatarUrl(cachedUrl, user!.id);
+              if (!mounted || '${profile['avatar_url'] ?? ''}'.trim() != cachedUrl) return;
+              setState(() => avatarImage = resolved.isEmpty ? null : CachedNetworkImageProvider(resolved));
+            }());
+          }
         }
       }
     } catch (_) {}
@@ -247,11 +254,18 @@ class _ProfilePageState extends State<ProfilePage> {
       statusEmoji.text = '${profile['status_emoji'] ?? ''}';
       nameEmoji.text = '${profile['name_emoji'] ?? ''}';
       final url = '${profile['avatar_url'] ?? ''}'.trim();
-      if (url.startsWith('emoji:')) {
+      if (url.startsWith('emoji:') || url.isEmpty) {
         avatarImage = null;
+      } else if (url.startsWith('https://') || url.startsWith('http://')) {
+        avatarImage = CachedNetworkImageProvider(url);
       } else {
-        final resolved = await _resolveProfileAvatarUrl(url, user.id);
-        avatarImage = resolved.isEmpty ? null : CachedNetworkImageProvider(resolved);
+        // Profile text and controls are rendered before the network-only signed URL lookup.
+        if (mounted) setState(() => loading = false);
+        unawaited(() async {
+          final resolved = await _resolveProfileAvatarUrl(url, user!.id);
+          if (!mounted || '${profile['avatar_url'] ?? ''}'.trim() != url) return;
+          setState(() => avatarImage = resolved.isEmpty ? null : CachedNetworkImageProvider(resolved));
+        }());
       }
       try {
         final prefs = await SharedPreferences.getInstance();
