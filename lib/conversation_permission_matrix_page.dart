@@ -61,6 +61,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
   };
 
   String roleLabel(String role) => switch(role) {
+    'owner' => 'مالک',
     'admin' => 'مدیر',
     'publisher' => 'ناشر',
     'moderator' => 'ناظر قدیمی',
@@ -240,7 +241,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
 
   @override Widget build(BuildContext context) {
     final isChannel = access?.type == 'channel';
-    final roles = isChannel ? const ['admin','publisher','subscriber'] : const ['admin','member'];
+    final roles = isChannel ? const ['admin','publisher','subscriber'] : const ['admin','moderator','member'];
     final permissionEntries = isChannel ? channelPermissions.entries : groupPermissions.entries;
     final settingLabels = isChannel
       ? const <String,String>{
