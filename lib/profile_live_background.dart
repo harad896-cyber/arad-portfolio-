@@ -38,14 +38,29 @@ class _ProfileLiveBackgroundState extends State<ProfileLiveBackground>
     WidgetsBinding.instance.addObserver(this);
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 24),
+      duration: const Duration(seconds: 30),
     )..repeat();
     _load();
   }
 
+  bool _tickerEnabled = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.of(context);
+    if (_tickerEnabled == enabled) return;
+    _tickerEnabled = enabled;
+    if (enabled && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      _controller.repeat();
+    } else {
+      _controller.stop(canceled: false);
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.resumed && _tickerEnabled) {
       if (!_controller.isAnimating) _controller.repeat();
     } else {
       _controller.stop(canceled: false);
@@ -258,7 +273,7 @@ class _ProfileLivePainter extends CustomPainter {
     }
 
     final stars = Paint()..color = Colors.white.withValues(alpha: .58);
-    for (var i = 0; i < 26; i++) {
+    for (var i = 0; i < 16; i++) {
       final x = ((i * 73.17) % 997) / 997 * size.width;
       final y = ((i * 41.73) % 389) / 389 * size.height;
       final twinkle = .25 + .75 * ((math.sin(progress * math.pi * 2 + i * 1.7) + 1) / 2);
@@ -270,10 +285,10 @@ class _ProfileLivePainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2
       ..color = Colors.white.withValues(alpha: .19);
-    for (var layer = 0; layer < 3; layer++) {
+    for (var layer = 0; layer < 2; layer++) {
       final path = Path();
       final yBase = size.height * (.56 + layer * .13);
-      for (var x = 0.0; x <= size.width; x += 6) {
+      for (var x = 0.0; x <= size.width; x += 8) {
         final y = yBase + math.sin((x / size.width * math.pi * 2) + progress * math.pi * 2 + layer) * (8 + layer * 3);
         if (x == 0) {
           path.moveTo(x, y);
