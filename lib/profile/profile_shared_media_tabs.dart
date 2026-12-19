@@ -215,7 +215,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
       };
       final page = byId.values.toList()
         ..sort((a, b) => (b['created_at'] ?? '').toString().compareTo((a['created_at'] ?? '').toString()));
-      debugPrint('[ProfileSharedMedia] user=\${widget.userId} sharedConversations=\${sharedIds?.length ?? 0} pageOffset=$offset rawPage=\${rawPage.length} mediaCandidates=\${mediaRows.length} merged=\${page.length}');
+      debugPrint('[ProfileSharedMedia] user=${widget.userId} sharedConversations=${sharedIds?.length ?? 0} pageOffset=$offset rawPage=${rawPage.length} mediaCandidates=${mediaRows.length} merged=${page.length}');
       final candidateIds = page.map((r) => r['id'].toString()).toList();
       final hidden = <String>{};
       if (candidateIds.isNotEmpty) {
@@ -262,9 +262,9 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
         else { messages.addAll(page); attachments.addAll(next); offset = nextOffset; }
         hasMore = rawPage.length == pageSize; loading = false; loadingMore = false;
       });
-      debugPrint('[ProfileSharedMedia] user=\${widget.userId} rawPage=\${rawPage.length} hiddenForMe=\${hidden.length} visibleMessages=\${page.length} attachmentRows=$attachmentRowCount mediaTab=\${items(0).length} fileTab=\${items(1).length} voiceTab=\${items(2).length} linkTab=\${items(3).length}');
+      debugPrint('[ProfileSharedMedia] user=${widget.userId} rawPage=${rawPage.length} hiddenForMe=${hidden.length} visibleMessages=${page.length} attachmentRows=$attachmentRowCount mediaTab=${items(0).length} fileTab=${items(1).length} voiceTab=${items(2).length} linkTab=${items(3).length}');
     } catch (e, stack) {
-      debugPrint('[ProfileSharedMedia] load failed user=\${widget.userId} offset=$offset error=$e');
+      debugPrint('[ProfileSharedMedia] load failed user=${widget.userId} offset=$offset error=$e');
       debugPrintStack(stackTrace: stack);
       if (!mounted || epoch != _loadEpoch) return;
       setState(() { loading = false; loadingMore = false; error = e.toString(); });
