@@ -10970,71 +10970,121 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
 
   Future<void> _load() async {
     try {
-      final uid = supabase.auth.currentUser!.id;
-      final c = await supabase.from('conversations').select().eq('id', widget.conversationId).single();
+      final c = Map<String, dynamic>.from(await supabase
+          .from('conversations')
+          .select()
+          .eq('id', widget.conversationId)
+          .single()
+          .timeout(const Duration(seconds: 6)));
       final type = '${c['type'] ?? 'direct'}';
-      final memberRows = List<Map<String,dynamic>>.from(await supabase.from('conversation_members').select('user_id,role,joined_at').eq('conversation_id', widget.conversationId));
-      var subscriberCount = memberRows.length;
-      if (type == 'channel') {
+
+      // Fetch independent profile sections together. Previously each request
+      // waited for the previous one (members -> count -> permissions -> profiles
+      // -> messages), making channel profiles feel especially slow.
+      final memberFuture = supabase.from('conversation_members')
+          .select('user_id,role,joined_at')
+          .eq('conversation_id', widget.conversationId)
+          .order('joined_at')
+          .timeout(const Duration(seconds: 7));
+
+      final countFuture = type == 'channel'
+          ? () async {
+              try {
+                final value = await supabase.rpc('get_channel_subscriber_count', params: {
+                  'p_conversation_id': widget.conversationId,
+                }).timeout(const Duration(seconds: 6));
+                return (value as num).toInt();
+              } catch (error) {
+                debugPrint('Channel subscriber count unavailable: $error');
+                return 0;
+              }
+            }()
+          : Future<int>.value(0);
+
+      final accessFuture = (type == 'group' || type == 'channel')
+          ? () async {
+              try {
+                final access = await ConversationSecurityService(supabase)
+                    .loadAccess(widget.conversationId);
+                return access.isManager;
+              } catch (error) {
+                debugPrint('Conversation manager access unavailable: $error');
+                return false;
+              }
+            }()
+          : Future<bool>.value(false);
+
+      final sharedFuture = () async {
         try {
-          subscriberCount = (await supabase.rpc('get_channel_subscriber_count', params: {
-            'p_conversation_id': widget.conversationId,
-          }) as num).toInt();
-        } catch (countError) {
-          debugPrint('Channel subscriber count unavailable: $countError');
+          final rows = await supabase.from('messages')
+              .select('id,body,message_type,created_at')
+              .eq('conversation_id', widget.conversationId)
+              .isFilter('deleted_at', null)
+              .neq('message_type', 'system')
+              .order('created_at', ascending: false)
+              .limit(60)
+              .timeout(const Duration(seconds: 7));
+          final shared = List<Map<String, dynamic>>.from(rows);
+          final currentUid = supabase.auth.currentUser?.id;
+          if (currentUid != null && shared.isNotEmpty) {
+            try {
+              final hidden = await supabase.from('message_user_deletions')
+                  .select('message_id').eq('user_id', currentUid)
+                  .inFilter('message_id', shared.map((m) => '${m['id']}').toList());
+              final hiddenIds = (hidden as List).map((r) => '${r['message_id']}').toSet();
+              shared.removeWhere((m) => hiddenIds.contains('${m['id']}'));
+            } catch (_) {}
+          }
+          return shared;
+        } catch (error) {
+          debugPrint('Conversation profile media summary unavailable: $error');
+          return <Map<String, dynamic>>[];
         }
-      }
-      var canManage = false;
-      if (type == 'group' || type == 'channel') {
-        // Use the same server-resolved role as the management pages. Group
-        // moderators and regular members must not see owner/admin settings.
-        try {
-          final access = await ConversationSecurityService(supabase)
-              .loadAccess(widget.conversationId);
-          canManage = access.isManager;
-        } catch (accessError) {
-          debugPrint('Conversation manager access unavailable: $accessError');
-          canManage = false;
-        }
-      }
-      final ids = memberRows.map((m) => m['user_id']).toList();
-      Map<String,dynamic> p = {};
-      var ms = <Map<String,dynamic>>[];
+      }();
+
+      final results = await Future.wait<dynamic>([
+        memberFuture,
+        countFuture,
+        accessFuture,
+        sharedFuture,
+      ]);
+      final memberRows = List<Map<String, dynamic>>.from(results[0] as List);
+      final subscriberCount = type == 'channel'
+          ? (results[1] as int)
+          : memberRows.length;
+      final canManage = results[2] as bool;
+      final shared = List<Map<String, dynamic>>.from(results[3] as List);
+
+      final ids = memberRows
+          .map((member) => member['user_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList();
+      Map<String, dynamic> p = {};
+      var ms = <Map<String, dynamic>>[];
       if (ids.isNotEmpty) {
-        final people = List<Map<String,dynamic>>.from(await supabase.from('profiles').select('id,display_name,username,avatar_url,bio,is_online,last_seen,is_verified').inFilter('id', ids));
-        final map = {for(final x in people) x['id'].toString(): x};
-        ms = memberRows.map((m) => {...m, '_profile': map[m['user_id'].toString()] ?? {}}).toList();
+        final people = List<Map<String, dynamic>>.from(await supabase
+            .from('profiles')
+            .select('id,display_name,username,avatar_url,bio,is_online,last_seen,is_verified')
+            .inFilter('id', ids)
+            .timeout(const Duration(seconds: 7)));
+        final map = {for (final person in people) person['id'].toString(): person};
+        ms = memberRows.map((member) => {
+          ...member,
+          '_profile': map[member['user_id'].toString()] ?? <String, dynamic>{},
+        }).toList();
         if (type == 'direct') {
-          final other = ms.firstWhere((m) => '${m['user_id']}' != uid, orElse: () => {'_profile': {}});
-          p = Map<String,dynamic>.from(other['_profile'] as Map);
+          final uid = supabase.auth.currentUser?.id;
+          final other = ms.firstWhere(
+            (member) => '${member['user_id']}' != uid,
+            orElse: () => {'_profile': <String, dynamic>{}},
+          );
+          p = Map<String, dynamic>.from(other['_profile'] as Map);
         }
-      }
-      var shared = <Map<String, dynamic>>[];
-      try {
-        shared = List<Map<String, dynamic>>.from(await supabase
-            .from('messages')
-            .select('id,body,message_type,created_at')
-            .eq('conversation_id', widget.conversationId)
-            .isFilter('deleted_at', null)
-            .neq('message_type', 'system')
-            .order('created_at', ascending: false)
-            .limit(120));
-        final currentUid = supabase.auth.currentUser?.id;
-        if (currentUid != null && shared.isNotEmpty) {
-          try {
-            final hidden = await supabase.from('message_user_deletions')
-                .select('message_id').eq('user_id', currentUid)
-                .inFilter('message_id', shared.map((m) => '${m['id']}').toList());
-            final hiddenIds = (hidden as List).map((r) => '${r['message_id']}').toSet();
-            shared.removeWhere((m) => hiddenIds.contains('${m['id']}'));
-          } catch (_) {}
-        }
-      } catch (e) {
-        debugPrint('Conversation profile media summary unavailable: $e');
       }
       if (!mounted) return;
       setState(() {
-        conversation = Map<String,dynamic>.from(c);
+        conversation = c;
         peer = p;
         members = ms;
         sharedMessages = shared;
@@ -11042,10 +11092,10 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
         canManageConversation = canManage;
         loading = false;
       });
-    } catch (e) {
+    } catch (error) {
       if (!mounted) return;
       setState(() => loading = false);
-      showMsg(context, 'اطلاعات گفتگو بارگذاری نشد: ' + _friendlyError(e.toString()));
+      showMsg(context, 'اطلاعات گفتگو بارگذاری نشد: ' + _friendlyError(error.toString()));
     }
   }
 
