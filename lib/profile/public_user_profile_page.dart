@@ -63,6 +63,7 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final alias = prefs.getString('contact_alias_${uid}_${targetId}') ?? '';
+      if (mounted && alias.isNotEmpty) setState(() => localName = alias);
       final results = await Future.wait<dynamic>([
         supabase.from('contacts').select('id').eq('user_id', uid).eq('contact_id', targetId).maybeSingle().timeout(const Duration(seconds: 4)),
         supabase.from('user_blocks').select('id,blocker_id').or('and(blocker_id.eq.$uid,blocked_id.eq.$targetId),and(blocker_id.eq.$targetId,blocked_id.eq.$uid)').timeout(const Duration(seconds: 4)),
