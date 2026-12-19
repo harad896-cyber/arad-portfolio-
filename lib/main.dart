@@ -12427,6 +12427,7 @@ class _ChatPageState extends State<ChatPage> {
     String? replyTo,
     String? conversationId,
     String? clientMessageId,
+    bool playSentSound = true,
   }) async {
     final uid = supabase.auth.currentUser?.id;
     if (uid == null) throw StateError('برای ارسال پیام باید وارد حساب شوید.');
@@ -13930,7 +13931,9 @@ class _ChatPageState extends State<ChatPage> {
             ])
           : Future.wait<dynamic>([
               supabase.from('message_read_receipts')
-                  .select('message_id,reader_id,read_at').inFilter('message_id', ids)
+                  .select('message_id,reader_id,read_at')
+                  .eq('conversation_id', widget.id)
+                  .inFilter('message_id', ids)
                   .timeout(const Duration(seconds: 5))
                   .then<dynamic>((value) => value)
                   .catchError((_) => <Map<String, dynamic>>[]),
@@ -14303,8 +14306,24 @@ class _ChatPageState extends State<ChatPage> {
     try {
       final settings = await loadUserSettings();
       if (settings['read_receipts'] != false) {
-        await supabase.rpc('mark_messages_read', params: {'p_conversation_id': widget.id})
-            .timeout(Duration(seconds: 5));
+          final uid = supabase.auth.currentUser?.id;
+        final incomingIds = messages
+            .where((message) =>
+                message['sender_id']?.toString() != uid &&
+                message['id'] != null &&
+                !message['id'].toString().startsWith('pending-') &&
+                message['deleted_at'] == null)
+            .map((message) => message['id'].toString())
+            .toList(growable: false);
+        final pageIds = incomingIds.length > _chatPageSize
+            ? incomingIds.sublist(incomingIds.length - _chatPageSize)
+            : incomingIds;
+        if (pageIds.isNotEmpty) {
+          await supabase.rpc('mark_messages_read', params: {
+            'p_conversation_id': widget.id,
+            'p_message_ids': pageIds,
+          }).timeout(const Duration(seconds: 5));
+        }
       }
     } catch (error) {
       debugPrint('Public message read receipt update failed: $error');
@@ -18751,6 +18770,7 @@ class _ChatPageState extends State<ChatPage> {
       final messageId = row['message_id']?.toString() ?? '';
       final readerId = row['reader_id']?.toString() ?? '';
       if (messageId.isEmpty || readerId.isEmpty ||
+          row['conversation_id']?.toString() != widget.id ||
           !messages.any((message) => '${message['id']}' == messageId) ||
           !mounted) return;
       final receipt = Map<String, dynamic>.from(row);
@@ -18800,8 +18820,9 @@ class _ChatPageState extends State<ChatPage> {
             final rows = List<Map<String, dynamic>>.from(
               await supabase.from('message_read_receipts')
                 .select('message_id,reader_id,read_at')
+                .eq('conversation_id', widget.id)
                 .eq('message_id', messageId)
-                .timeout(Duration(seconds: 5)),
+                .timeout(const Duration(seconds: 5)),
             );
             if (mounted && messages.any((message) => '${message['id']}' == messageId)) {
               setState(() => readReceipts[messageId] = rows);
@@ -19063,6 +19084,7 @@ class _ChatPageState extends State<ChatPage> {
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'message_read_receipts',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.id),
         callback: _handleReadReceiptRealtime,
       )
       .onPostgresChanges(
