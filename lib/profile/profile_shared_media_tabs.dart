@@ -46,7 +46,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
 
   void _bindRealtime() {
     final uid = widget.client.auth.currentUser?.id;
-    if (uid == null || (widget.userId.isEmpty && (widget.conversationId ?? '').isEmpty) || (widget.conversationId == null && uid == widget.userId)) return;
+    if (uid == null || (widget.userId.isEmpty && (widget.conversationId ?? '').isEmpty)) return;
     _realtimeChannel = widget.client.channel('profile-shared-media-${widget.conversationId ?? widget.userId}-$uid')
       .onPostgresChanges(
         event: PostgresChangeEvent.all,
