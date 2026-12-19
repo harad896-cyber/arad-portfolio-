@@ -7234,11 +7234,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           if (peer is! Map) continue;
           final peerRow = Map<String, dynamic>.from(peer);
           final peerId = (peerRow['id'] ?? peerRow['user_id'] ?? '').toString();
-          final conversationId = (chat['id'] ?? '').toString();
-          if (peerId.isEmpty || conversationId.isEmpty) continue;
+          final peerConversationCacheId = (chat['id'] ?? '').toString();
+          if (peerId.isEmpty || peerConversationCacheId.isEmpty) continue;
           peerRow['id'] = peerId;
           peerCacheWrites.add(prefs.setString(
-            'arad_chat_peer_v1_${uid}_${conversationId}',
+            'arad_chat_peer_v1_${uid}_${peerConversationCacheId}',
             jsonEncode(peerRow),
           ));
         }
