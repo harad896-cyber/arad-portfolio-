@@ -13602,12 +13602,12 @@ class _ChatPageState extends State<ChatPage> {
 
   String get _chatCacheKey {
     final uid = supabase.auth.currentUser?.id ?? 'guest';
-    return 'arad_chat_cache_v1_${uid}_${conversationId}';
+    return 'arad_chat_cache_v1_${uid}_${widget.id}';
   }
 
   String get _hiddenMessageIdsKey {
     final uid = supabase.auth.currentUser?.id ?? 'guest';
-    return 'arad_hidden_messages_v1_${uid}_${conversationId}';
+    return 'arad_hidden_messages_v1_${uid}_${widget.id}';
   }
 
   Future<void> _ensureLocalHiddenIds() async {
