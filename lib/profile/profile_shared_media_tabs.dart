@@ -157,8 +157,17 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
     if ((!reset && loadingMore) || (!reset && !hasMore)) return;
     final epoch = reset ? ++_loadEpoch : _loadEpoch;
     if (mounted) setState(() {
-      if (reset) { loading = true; error = null; offset = 0; hasMore = true; messages.clear(); attachments.clear(); }
-      else { loadingMore = true; }
+      if (reset) {
+        // Keep the last successful page visible while refreshing. Clearing the
+        // grid here caused a blank/loading flash on every realtime event and
+        // made profile media feel slower than the underlying request.
+        loading = messages.isEmpty;
+        error = null;
+        offset = 0;
+        hasMore = true;
+      } else {
+        loadingMore = true;
+      }
     });
     try {
       final uid = widget.client.auth.currentUser?.id;
