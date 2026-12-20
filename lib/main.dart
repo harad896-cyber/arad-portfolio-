@@ -7208,34 +7208,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
 
       // Delivery and public read receipts are separate from the legacy shared
-      // messages.read_at column. Hydrate only the latest outgoing direct-chat
-      // previews in one bounded batch so the chat list never labels a message
-      // as read based on another participant's private unread state.
-      final outgoingLatestIds = <String>[];
+      // messages.read_at column. Hydrate only latest outgoing direct-chat
+      // previews, in small batches to keep query URLs bounded for large lists.
+      final outgoingLatestById = <String, Map<String, dynamic>>{};
       for (final entry in latestByConversation.entries) {
         final conversation = conversationsById[entry.key];
         final message = entry.value;
+        final messageId = message['id']?.toString() ?? '';
         if (conversation?['type'] == 'direct' &&
             message['sender_id']?.toString() == uid &&
-            (message['id']?.toString() ?? '').isNotEmpty) {
-          outgoingLatestIds.add(message['id'].toString());
+            messageId.isNotEmpty) {
+          outgoingLatestById[messageId] = message;
         }
       }
-      if (outgoingLatestIds.isNotEmpty) {
+      final outgoingLatestIds = outgoingLatestById.keys.toList(growable: false);
+      for (var offset = 0; offset < outgoingLatestIds.length; offset += 100) {
+        final batchIds = outgoingLatestIds.skip(offset).take(100).toList(growable: false);
         try {
           final deliveryRows = await supabase.from('messages')
               .select('id,delivered_at')
-              .inFilter('id', outgoingLatestIds)
+              .inFilter('id', batchIds)
               .timeout(const Duration(seconds: 6));
           for (final delivery in List<Map<String, dynamic>>.from(deliveryRows as List)) {
             final messageId = delivery['id']?.toString() ?? '';
-            if (messageId.isEmpty) continue;
-            for (final message in latestByConversation.values) {
-              if (message['id']?.toString() == messageId) {
-                message['delivered_at'] = delivery['delivered_at'];
-                break;
-              }
-            }
+            final message = outgoingLatestById[messageId];
+            if (message != null) message['delivered_at'] = delivery['delivered_at'];
           }
         } catch (deliveryError) {
           debugPrint('Latest outgoing delivery receipts unavailable: $deliveryError');
@@ -7243,17 +7240,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         try {
           final receiptRows = await supabase.from('message_read_receipts')
               .select('message_id,reader_id')
-              .inFilter('message_id', outgoingLatestIds)
+              .inFilter('message_id', batchIds)
               .neq('reader_id', uid)
               .timeout(const Duration(seconds: 6));
           final readMessageIds = (receiptRows as List)
               .map((receipt) => receipt['message_id']?.toString() ?? '')
               .where((id) => id.isNotEmpty)
               .toSet();
-          for (final message in latestByConversation.values) {
-            if (outgoingLatestIds.contains(message['id']?.toString())) {
-              message['__read_by_peer'] = readMessageIds.contains(message['id']?.toString());
-            }
+          for (final messageId in batchIds) {
+            outgoingLatestById[messageId]!['__read_by_peer'] =
+                readMessageIds.contains(messageId);
           }
         } catch (receiptError) {
           debugPrint('Latest outgoing read receipts unavailable: $receiptError');
