@@ -11938,9 +11938,19 @@ class _ChatPageState extends State<ChatPage> {
   // inside every FutureBuilder build caused repeated storage requests and
   // made photos appear to reload while scrolling the chat.
   final Map<String, ({Future<String?> future, DateTime expiresAt})> _attachmentUrlCache = {};
-  List<Map<String, dynamic>> get _displayTimelineItems {
+  // Cache the date-separated timeline by list identity. Typing, focus and
+  // composer state changes rebuild ChatPage frequently; they must not parse
+  // every message timestamp again when the underlying timeline is unchanged.
+  List<Map<String, dynamic>>? _timelineSourceSnapshot;
+  List<Map<String, dynamic>> _cachedDisplayTimelineItems = const [];
+  List<Key> _cachedTimelineKeys = const [];
+  Map<Key, int> _cachedTimelineIndexByKey = const {};
+
+  void _refreshTimelineProjectionIfNeeded() {
+    if (identical(_timelineSourceSnapshot, timelineItems)) return;
     final output = <Map<String, dynamic>>[];
     DateTime? previousDay;
+    final liveMessageIds = <String>{};
     for (final item in timelineItems) {
       final parsed = DateTime.tryParse('${item['created_at'] ?? ''}')?.toLocal();
       if (parsed != null) {
@@ -11951,10 +11961,30 @@ class _ChatPageState extends State<ChatPage> {
         }
       }
       output.add(item);
+      if (item['__kind'] == 'message' && item['id'] != null) liveMessageIds.add(item['id'].toString());
     }
-    return output;
+    _messageKeys.removeWhere((id, _) => !liveMessageIds.contains(id));
+    final keys = List<Key>.generate(output.length, (index) {
+      final item = output[index];
+      final messageId = item['id']?.toString();
+      if (item['__kind'] == 'message' && messageId != null) {
+        return _messageKeys.putIfAbsent(messageId, () => GlobalKey());
+      }
+      return ValueKey<String>('${item['__kind']}:${item['id'] ?? item['system_action'] ?? item['label'] ?? ''}:${item['created_at'] ?? index}:${item['actor_id'] ?? ''}:${item['target_user_id'] ?? ''}');
+    }, growable: false);
+    _cachedDisplayTimelineItems = output;
+    _cachedTimelineKeys = keys;
+    _cachedTimelineIndexByKey = <Key, int>{for (var i = 0; i < keys.length; i++) keys[i]: i};
+    _timelineIndexByMessageId
+      ..clear()
+      ..addEntries([
+        for (var i = 0; i < output.length; i++)
+          if (output[i]['__kind'] == 'message' && output[i]['id'] != null)
+            MapEntry(output[i]['id'].toString(), i),
+      ]);
+    _timelineItemCount = output.length;
+    _timelineSourceSnapshot = timelineItems;
   }
-
   Widget _systemTimelineTile(Map<String, dynamic> item) {
     final scheme = Theme.of(context).colorScheme;
     final actorId = item['actor_id']?.toString() ?? '';
@@ -19692,34 +19722,10 @@ class _ChatPageState extends State<ChatPage> {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final displayItems = _displayTimelineItems;
-    _timelineItemCount = displayItems.length;
-    _timelineIndexByMessageId
-      ..clear()
-      ..addEntries([
-        for (var index = 0; index < displayItems.length; index++)
-          if (displayItems[index]['__kind'] == 'message' &&
-              displayItems[index]['id'] != null)
-            MapEntry(displayItems[index]['id'].toString(), index),
-      ]);
-    // Build stable timeline keys once per frame. The previous callback scanned
-    // every row and recreated candidate keys for each lookup, which became
-    // expensive when Flutter reconciled a long conversation after new messages.
-    final timelineKeys = List<Key>.generate(displayItems.length, (index) {
-      final item = displayItems[index];
-      final messageId = item['id']?.toString();
-      if (item['__kind'] == 'message' && messageId != null) {
-        return _messageKeys.putIfAbsent(messageId, () => GlobalKey());
-      }
-      return ValueKey<String>(
-        '${item['__kind']}:${item['id'] ?? item['system_action'] ?? item['label'] ?? ''}:'
-        '${item['created_at'] ?? index}:${item['actor_id'] ?? ''}:${item['target_user_id'] ?? ''}',
-      );
-    }, growable: false);
-    final timelineIndexByKey = <Key, int>{
-      for (var index = 0; index < timelineKeys.length; index++)
-        timelineKeys[index]: index,
-    };
+    _refreshTimelineProjectionIfNeeded();
+    final displayItems = _cachedDisplayTimelineItems;
+    final timelineKeys = _cachedTimelineKeys;
+    final timelineIndexByKey = _cachedTimelineIndexByKey;
     final showConversationQuickBar =
         (_chatType == 'group' || _chatType == 'channel') &&
         _conversationAccess != null;
