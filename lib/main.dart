@@ -7969,6 +7969,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
+  void _applyHomeRealtimeReadReceipt(Map<String, dynamic> row) {
+    final uid = supabase.auth.currentUser?.id ?? '';
+    final conversationId = row['conversation_id']?.toString() ?? '';
+    final messageId = row['message_id']?.toString() ?? '';
+    final readerId = row['reader_id']?.toString() ?? '';
+    if (uid.isEmpty || conversationId.isEmpty || messageId.isEmpty ||
+        readerId.isEmpty || readerId == uid) return;
+    final index = chats.indexWhere((chat) =>
+        chat['id']?.toString() == conversationId && chat['type'] == 'direct');
+    if (index < 0) return;
+    final current = chats[index];
+    final last = current['_last'] is Map
+        ? Map<String, dynamic>.from(current['_last'] as Map)
+        : <String, dynamic>{};
+    if (last['id']?.toString() != messageId ||
+        last['sender_id']?.toString() != uid ||
+        last['__read_by_peer'] == true) return;
+    final next = List<Map<String, dynamic>>.from(chats);
+    next[index] = <String, dynamic>{
+      ...current,
+      '_last': <String, dynamic>{...last, '__read_by_peer': true},
+    };
+    if (mounted) setState(() => chats = next);
+  }
+
   void _applyHomeRealtimeMessageUpdate(Map<String, dynamic> row) {
     final conversationId = row['conversation_id']?.toString() ?? '';
     final messageId = row['id']?.toString() ?? '';
@@ -8176,6 +8201,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               final raw = payload.newRecord;
               if (raw is Map && raw.isNotEmpty) {
                 _applyHomeRealtimeMessageUpdate(
+                  Map<String, dynamic>.from(raw),
+                );
+              }
+            },
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.insert,
+            schema: 'public',
+            table: 'message_read_receipts',
+            filter: conversationFilter,
+            callback: (payload) {
+              final raw = payload.newRecord;
+              if (raw is Map && raw.isNotEmpty) {
+                _applyHomeRealtimeReadReceipt(
                   Map<String, dynamic>.from(raw),
                 );
               }
@@ -8926,13 +8965,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                     Icon(
                                       last['__pending'] == true
                                           ? Icons.schedule_rounded
-                                          : last['read_at'] != null
+                                          : last['__read_by_peer'] == true ||
+                                                  last['delivered_at'] != null
                                               ? Icons.done_all_rounded
-                                              : last['delivered_at'] != null
-                                                  ? Icons.done_all_rounded
-                                                  : Icons.done_rounded,
+                                              : Icons.done_rounded,
                                       size: 15,
-                                      color: last['read_at'] != null
+                                      color: last['__read_by_peer'] == true
                                           ? const Color(0xFF42A5F5)
                                           : scheme.onSurfaceVariant,
                                     ),
