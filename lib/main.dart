@@ -7187,7 +7187,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           final results = await Future.wait(batch.map((id) async {
             try {
               final rows = await supabase.from('messages')
-                  .select('id,conversation_id,sender_id,body,message_type,created_at,read_at,deleted_at')
+                  .select('id,conversation_id,sender_id,body,message_type,created_at,delivered_at,read_at,deleted_at')
                   .eq('conversation_id', id)
                   .isFilter('deleted_at', null)
                   .order('created_at', ascending: false)
@@ -7204,6 +7204,59 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           for (final row in results) {
             if (row != null) latestByConversation[row['conversation_id'].toString()] = row;
           }
+        }
+      }
+
+      // Delivery and public read receipts are separate from the legacy shared
+      // messages.read_at column. Hydrate only the latest outgoing direct-chat
+      // previews in one bounded batch so the chat list never labels a message
+      // as read based on another participant's private unread state.
+      final outgoingLatestIds = <String>[];
+      for (final entry in latestByConversation.entries) {
+        final conversation = conversationsById[entry.key];
+        final message = entry.value;
+        if (conversation?['type'] == 'direct' &&
+            message['sender_id']?.toString() == uid &&
+            (message['id']?.toString() ?? '').isNotEmpty) {
+          outgoingLatestIds.add(message['id'].toString());
+        }
+      }
+      if (outgoingLatestIds.isNotEmpty) {
+        try {
+          final deliveryRows = await supabase.from('messages')
+              .select('id,delivered_at')
+              .inFilter('id', outgoingLatestIds)
+              .timeout(const Duration(seconds: 6));
+          for (final delivery in List<Map<String, dynamic>>.from(deliveryRows as List)) {
+            final messageId = delivery['id']?.toString() ?? '';
+            if (messageId.isEmpty) continue;
+            for (final message in latestByConversation.values) {
+              if (message['id']?.toString() == messageId) {
+                message['delivered_at'] = delivery['delivered_at'];
+                break;
+              }
+            }
+          }
+        } catch (deliveryError) {
+          debugPrint('Latest outgoing delivery receipts unavailable: $deliveryError');
+        }
+        try {
+          final receiptRows = await supabase.from('message_read_receipts')
+              .select('message_id,reader_id')
+              .inFilter('message_id', outgoingLatestIds)
+              .neq('reader_id', uid)
+              .timeout(const Duration(seconds: 6));
+          final readMessageIds = (receiptRows as List)
+              .map((receipt) => receipt['message_id']?.toString() ?? '')
+              .where((id) => id.isNotEmpty)
+              .toSet();
+          for (final message in latestByConversation.values) {
+            if (outgoingLatestIds.contains(message['id']?.toString())) {
+              message['__read_by_peer'] = readMessageIds.contains(message['id']?.toString());
+            }
+          }
+        } catch (receiptError) {
+          debugPrint('Latest outgoing read receipts unavailable: $receiptError');
         }
       }
 
