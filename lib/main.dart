@@ -8867,6 +8867,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   if (isPinned) ...[Icon(Icons.push_pin_rounded, size: 14, color: scheme.primary), SizedBox(width: 4)],
                                   if (muted) ...[Icon(Icons.notifications_off_rounded, size: 13, color: scheme.onSurfaceVariant), SizedBox(width: 4)],
                                   if (archived) ...[Icon(Icons.archive_rounded, size: 13, color: scheme.onSurfaceVariant), SizedBox(width: 4)],
+                                  if (last != null &&
+                                      last['sender_id']?.toString() == supabase.auth.currentUser?.id &&
+                                      type == 'direct') ...[
+                                    Icon(
+                                      last['__pending'] == true
+                                          ? Icons.schedule_rounded
+                                          : last['read_at'] != null
+                                              ? Icons.done_all_rounded
+                                              : last['delivered_at'] != null
+                                                  ? Icons.done_all_rounded
+                                                  : Icons.done_rounded,
+                                      size: 15,
+                                      color: last['read_at'] != null
+                                          ? const Color(0xFF42A5F5)
+                                          : scheme.onSurfaceVariant,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
                                   Expanded(child: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: unread ? scheme.onSurface : scheme.onSurfaceVariant, fontWeight: unread ? FontWeight.w700 : FontWeight.w400, fontSize: 12))),
                                   if (unread) Container(constraints: BoxConstraints(minWidth: 21), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(10)), child: Text(unreadCount > 0 ? unreadCount.toString() : '•', textAlign: TextAlign.center, style: TextStyle(color: scheme.onPrimary, fontSize: 10, fontWeight: FontWeight.w900))),
                                 ]),
