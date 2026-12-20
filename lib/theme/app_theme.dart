@@ -4,18 +4,18 @@ import 'package:flutter/material.dart';
 /// Shared visual tokens and Material themes for Gapresan.
 abstract final class AppSpacing {
   static const double xs = 4;
-  static const double sm = 10;
-  static const double md = 14;
-  static const double lg = 18;
-  static const double xl = 26;
+  static const double sm = 8;
+  static const double md = 12;
+  static const double lg = 16;
+  static const double xl = 24;
 }
 
 abstract final class AppRadii {
   static const double message = 18;
-  static const double card = 18;
-  static const double button = 14;
+  static const double card = 14;
+  static const double button = 12;
   static const double composer = 24;
-  static const double sheet = 28;
+  static const double sheet = 24;
 }
 
 abstract final class AppType {
