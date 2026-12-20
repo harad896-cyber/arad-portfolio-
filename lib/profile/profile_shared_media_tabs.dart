@@ -24,6 +24,9 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
   static final RegExp links = RegExp(r'https?://[^\s]+|t\.me/[^\s]+|@[A-Za-z0-9_]{5,}');
   final List<Map<String, dynamic>> messages = [];
   final Map<String, Map<String, dynamic>> attachments = {};
+  // Reuse signed media URLs across widget rebuilds; the one-hour URL lifetime
+  // is longer than a profile tab's typical viewing session.
+  final Map<String, ({Future<String?> future, DateTime expiresAt})> _signedUrlCache = {};
   bool loading = true, loadingMore = false, hasMore = true;
   int offset = 0;
   String? error;
@@ -117,6 +120,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
           final row = payload.newRecord.isNotEmpty ? payload.newRecord : payload.oldRecord;
           final messageId = row['message_id']?.toString();
           if (messageId != null) {
+            _signedUrlCache.remove(messageId);
             if (payload.eventType == PostgresChangeEvent.delete) {
               _removeMessageImmediately(messageId);
             }
@@ -135,6 +139,7 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
     setState(() {
       messages.removeWhere((m) => m['id'].toString() == id);
       attachments.remove(id);
+    _signedUrlCache.remove(id);
     });
   }
 
@@ -331,7 +336,23 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
     }
   }).toList();
 
-  Future<String?> signedUrl(Map<String, dynamic> message) async {
+  Future<String?> signedUrl(Map<String, dynamic> message) {
+    final id = message['id']?.toString() ?? '';
+    final cached = _signedUrlCache[id];
+    if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
+      return cached.future;
+    }
+    final future = _resolveSignedUrl(message);
+    if (id.isNotEmpty) {
+      _signedUrlCache[id] = (
+        future: future,
+        expiresAt: DateTime.now().add(const Duration(minutes: 50)),
+      );
+    }
+    return future;
+  }
+
+  Future<String?> _resolveSignedUrl(Map<String, dynamic> message) async {
     final storedPath = attachments[message['id'].toString()]?['storage_path']?.toString() ?? '';
     final body = (message['body'] ?? '').toString().trim();
     final uri = Uri.tryParse(body);
