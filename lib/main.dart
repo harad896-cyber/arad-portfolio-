@@ -8844,7 +8844,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       final archived = archivedChatIds.contains(id);
                       final muted = mutedChatIds.contains(id);
 
-                      return Material(
+                      return RepaintBoundary(
+                        child: Material(
                         color: unread
                             ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .17 : .10), scheme.surface).withValues(alpha: dark ? .76 : .82)
                             : (isPinned
@@ -9017,6 +9018,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                               ),
                             ]),
                           ),
+                        ),
                         ),
                       );
                     },
