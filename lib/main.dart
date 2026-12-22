@@ -3441,6 +3441,41 @@ class AppAppearancePage extends StatefulWidget {
 class _AppAppearancePageState extends State<AppAppearancePage> {
   bool picking = false;
   bool showAllPresets = false;
+  double glassDraft = appTheme.studioGlass;
+
+  Future<void> _setDisplayMode(bool dark) async {
+    final previous = appTheme.dark;
+    await appTheme.setDark(dark);
+    if (mounted) setState(() {});
+    try {
+      await saveUserSettings({'theme_mode': dark ? 'dark' : 'light'});
+    } catch (error) {
+      if (mounted) showMsg(context, 'ظاهر روی این دستگاه ذخیره شد؛ همگام‌سازی حساب ناموفق بود.');
+      debugPrint('Theme preference sync failed: $error (previous=$previous)');
+    }
+  }
+
+  Future<void> _chooseVisualOption({required String title, required List<String> options, required String current, required ValueChanged<String> onSelected}) async {
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 12), child: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
+            ...options.map((option) => RadioListTile<String>(
+              value: option,
+              groupValue: current,
+              title: Text(option),
+              onChanged: (value) => Navigator.pop(sheetContext, value),
+            )),
+          ],
+        ),
+      ),
+    );
+    if (selected != null) onSelected(selected);
+  }
   static const presets = <({String name, int color, int accent})>[
     (name: 'شب آرام', color: 0xFF10131C, accent: 0xFF229ED9),
     (name: 'آبی اقیانوسی', color: 0xFF102B3A, accent: 0xFF2A9D8F),
@@ -3518,7 +3553,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
     final scheme = Theme.of(context).colorScheme;
     final hasImage = appTheme.backgroundImageBytes != null && appTheme.backgroundImageBytes!.isNotEmpty;
     return Scaffold(
-      appBar: AppBar(title: Text(trUi('قالب و پس‌زمینهٔ چت'))),
+      appBar: AppBar(title: Text(trUi('ظاهر و نمایش'))),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
         children: [
@@ -3679,15 +3714,78 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
           SizedBox(height: 8),
           Card(child: RadioListTile<bool>(
             value: false, groupValue: dark,
-            onChanged: (v) async { if (v == null) return; await appTheme.setDark(v); if (mounted) setState(() {}); },
+            onChanged: (v) { if (v != null) _setDisplayMode(v); },
             title: Text(trUi('روشن')), secondary: Icon(Icons.light_mode_rounded),
           )),
           Card(child: RadioListTile<bool>(
             value: true, groupValue: dark,
-            onChanged: (v) async { if (v == null) return; await appTheme.setDark(v); if (mounted) setState(() {}); },
+            onChanged: (v) { if (v != null) _setDisplayMode(v); },
             title: Text(trUi('تاریک')), secondary: Icon(Icons.dark_mode_rounded),
           )),
-          SizedBox(height: 18),
+          const SizedBox(height: 18),
+          Text(trUi('نمایش گفتگو'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          Card(child: SwitchListTile(
+            value: appTheme.backgroundEffects,
+            secondary: Icon(Icons.auto_awesome_rounded, color: scheme.primary),
+            title: Text(trUi('افکت‌های پس‌زمینه'), style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text(trUi('برای روان‌تر شدن برنامه می‌توانید افکت‌های متحرک را خاموش کنید.')),
+            onChanged: (value) async { await appTheme.setBackgroundEffects(value); if (mounted) setState(() {}); },
+          )),
+          Card(child: SwitchListTile(
+            value: appTheme.studioMotion,
+            secondary: Icon(Icons.motion_photos_on_rounded, color: scheme.primary),
+            title: Text(trUi('حرکت‌های نرم رابط'), style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text(trUi('خاموش‌کردن انیمیشن‌های گفتگو برای کاهش مصرف منابع.')),
+            onChanged: (value) async { await appTheme.setStudioOptions(motion: value); if (mounted) setState(() {}); },
+          )),
+          Card(child: SwitchListTile(
+            value: appTheme.studioCompactHeader,
+            secondary: Icon(Icons.vertical_align_top_rounded, color: scheme.primary),
+            title: Text(trUi('سربرگ جمع‌وجور چت'), style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text(trUi('ارتفاع نوار بالای گفتگو کمتر می‌شود.')),
+            onChanged: (value) async { await appTheme.setStudioOptions(compactHeader: value); if (mounted) setState(() {}); },
+          )),
+          Card(child: ListTile(
+            leading: Icon(Icons.chat_bubble_outline_rounded, color: scheme.primary),
+            title: Text(trUi('شکل حباب پیام')),
+            subtitle: Text(appTheme.studioBubbleStyle),
+            trailing: const Icon(Icons.chevron_left_rounded),
+            onTap: () => _chooseVisualOption(
+              title: 'شکل حباب پیام',
+              options: const ['نرم', 'تلگرامی', 'مدرن', 'مینیمال', 'گرد', 'مستطیل', 'کپسولی'],
+              current: appTheme.studioBubbleStyle,
+              onSelected: (value) async { await appTheme.setStudioOptions(bubbleStyle: value); if (mounted) setState(() {}); },
+            ),
+          )),
+          Card(child: ListTile(
+            leading: Icon(Icons.density_medium_rounded, color: scheme.primary),
+            title: Text(trUi('فاصله پیام‌ها')),
+            subtitle: Text(appTheme.studioDensity == 'فشرده' ? 'فشرده' : appTheme.studioDensity == 'راحت' ? 'راحت' : 'متعادل'),
+            trailing: const Icon(Icons.chevron_left_rounded),
+            onTap: () => _chooseVisualOption(
+              title: 'فاصله پیام‌ها',
+              options: const ['فشرده', 'متعادل', 'راحت'],
+              current: appTheme.studioDensity,
+              onSelected: (value) async { await appTheme.setStudioOptions(density: value); if (mounted) setState(() {}); },
+            ),
+          )),
+          Card(child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(Icons.blur_on_rounded, color: scheme.primary),
+                const SizedBox(width: 10),
+                Expanded(child: Text(trUi('شفافیت نوارهای چت'), style: const TextStyle(fontWeight: FontWeight.w800))),
+                Text('${(glassDraft * 100).round()}%', style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w900)),
+              ]),
+              Slider(value: glassDraft.clamp(.35, 1).toDouble(), min: .35, max: 1, divisions: 13,
+                onChanged: (value) => setState(() => glassDraft = value),
+                onChangeEnd: (value) async { await appTheme.setStudioOptions(glass: value); },
+              ),
+            ]),
+          )),
+          const SizedBox(height: 18),
           Card(child: ListTile(
             leading: Icon(Icons.image_search_rounded, color: scheme.primary),
             title: Text(trUi('تصاویر واقعی چت')),
@@ -10713,7 +10811,7 @@ class _AccessibilityPageState extends State<AccessibilityPage> {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Text(trUi('نمونه متن پیام • سلام، حالت چطوره؟'),
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                      style: TextStyle(fontSize: 14 * scale, fontWeight: FontWeight.w700)),
                   ),
                 ],
               ),
