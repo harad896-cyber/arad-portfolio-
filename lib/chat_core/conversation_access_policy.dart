@@ -15,11 +15,25 @@ class ConversationAccessPolicy {
     required String role,
     required bool metadataReady,
   }) {
-    if (!metadataReady || !types.contains(type)) return false;
-    if (type != 'channel') return true;
-    // A broadcast channel's normal subscribers/publishers never get a typing
-    // surface. Only the owner and channel administrators can publish posts.
-    return role == 'owner' || role == 'admin';
+    final normalizedType = type.trim().toLowerCase();
+    final normalizedRole = role.trim().toLowerCase();
+    if (!metadataReady || !types.contains(normalizedType)) return false;
+
+    // Channel composer is a publishing surface, not a discussion field.
+    // Subscribers, publishers and moderators must never receive it. A linked
+    // discussion (when enabled) belongs to its own discussion conversation.
+    if (normalizedType == 'channel') {
+      return normalizedRole == 'owner' || normalizedRole == 'admin';
+    }
+
+    // Groups expose the composer only to actual group roles. Guests or missing
+    // role snapshots fail closed; a closed group shows its lock notice instead.
+    if (normalizedType == 'group') {
+      return const {'owner', 'admin', 'moderator', 'member'}
+          .contains(normalizedRole);
+    }
+
+    return normalizedType == 'direct' || normalizedType == 'saved';
   }
 
   static bool shouldShowGroupPostingClosedNotice({
