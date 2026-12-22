@@ -73,6 +73,14 @@ class ConversationAccessPolicy {
   }) =>
       isReplying || wasNearLatestBeforeResize;
 
+  /// The pre-IME snapshot is authoritative when available. The current scroll
+  /// extent may already have changed because Android resized the viewport.
+  static bool resolveKeyboardScrollAnchor({
+    required bool? capturedBeforeResize,
+    required bool currentNearLatest,
+  }) =>
+      capturedBeforeResize ?? currentNearLatest;
+
   static bool canPublishChannel({
     required String type,
     required String role,
