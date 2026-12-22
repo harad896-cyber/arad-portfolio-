@@ -47,6 +47,8 @@ class GapResanChatTheme {
     );
   }
 
+  /// One small, low-blur shadow keeps bubbles distinct without stacking
+  /// multiple blurred layers across a long, scrolling message timeline.
   static List<BoxShadow> bubbleShadows({
     required bool mine,
     required bool dark,
@@ -54,15 +56,10 @@ class GapResanChatTheme {
   }) => [
         BoxShadow(
           color: (mine ? bubble : Colors.black)
-              .withValues(alpha: dark ? .17 : .055),
-          blurRadius: mine ? 10 : 7,
-          spreadRadius: -5,
-          offset: const Offset(0, 3),
-        ),
-        BoxShadow(
-          color: Colors.white.withValues(alpha: dark ? .035 : .62),
-          blurRadius: 2,
-          offset: const Offset(0, -1),
+              .withValues(alpha: dark ? .10 : .035),
+          blurRadius: 4,
+          spreadRadius: -3,
+          offset: const Offset(0, 2),
         ),
       ];
 }
