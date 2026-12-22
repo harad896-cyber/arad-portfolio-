@@ -1941,7 +1941,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
             child: ManagementSectionSelector(
               value: _managementTab,
-              labels: const ['اعضا', 'دسترسی', 'پیشرفته'],
+              labels: const ['اعضا', 'ارسال و عضویت', 'حریم و نمایش', 'بیشتر'],
               onChanged: (value) => setState(() => _managementTab = value),
             ),
           ),
@@ -2238,6 +2238,13 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             ),
           ),
 
+          ],
+          if (_managementTab == 2) ...[
+          const SizedBox(height: 8),
+          AppSectionHeading(
+            title: 'حریم خصوصی و نمایش',
+            subtitle: 'کنترل دیده‌شدن اعضا و رفتار محتوای گروه',
+          ),
           if (admin) ...[
             const SizedBox(height: 8),
             Card(
@@ -2304,7 +2311,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             ),
           ],
           ],
-          if (_managementTab == 2) ...[
+          if (_managementTab == 3) ...[
           const SizedBox(height: 8),
           AppSectionHeading(
             title: 'رفتار و ظاهر گروه',
