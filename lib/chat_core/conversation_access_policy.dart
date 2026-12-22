@@ -10,6 +10,42 @@ class ConversationAccessPolicy {
   };
   static const types = <String>{'direct', 'group', 'channel', 'saved'};
 
+  static bool canShowMessageComposer({
+    required String type,
+    required String role,
+    required bool metadataReady,
+  }) {
+    if (!metadataReady || !types.contains(type)) return false;
+    if (type != 'channel') return true;
+    // A broadcast channel's normal subscribers/publishers never get a typing
+    // surface. Only the owner and channel administrators can publish posts.
+    return role == 'owner' || role == 'admin';
+  }
+
+  static bool shouldShowGroupPostingClosedNotice({
+    required String type,
+    required String role,
+    required bool canSendText,
+    required bool canSendMedia,
+    required bool canSendStickers,
+  }) {
+    if (type != 'group' || role == 'owner' || role == 'admin') return false;
+    return !canSendText && !canSendMedia && !canSendStickers;
+  }
+
+  static bool isNearLatestMessage({
+    required double pixels,
+    required double maxScrollExtent,
+    double threshold = 240,
+  }) =>
+      (maxScrollExtent - pixels) <= threshold;
+
+  static bool shouldFollowLatestAfterKeyboard({
+    required bool wasNearLatestBeforeResize,
+    required bool isReplying,
+  }) =>
+      isReplying || wasNearLatestBeforeResize;
+
   static bool canPublishChannel({
     required String type,
     required String role,
