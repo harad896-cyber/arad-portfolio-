@@ -12649,10 +12649,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // Require a matching server snapshot AND an explicit publish grant;
       // stale role labels or broad media grants never reveal the text field.
       if (access == null || access.type != 'channel') return false;
-      return ConversationAccessPolicy.canShowChannelComposer(
-        role: access.role,
-        permissions: access.permissions,
-      );
+      // Use the same authoritative publish capability as the send pipeline.
+      // This prevents a stale role/permission presentation from rendering a
+      // writable channel field for subscribers, publishers or moderators.
+      return access.isManager &&
+          access.canPublishChannel &&
+          access.can('send_messages') &&
+          ConversationAccessPolicy.canShowChannelComposer(
+            role: access.role,
+            permissions: access.permissions,
+          );
     }
     if (type == 'group' && (access == null || access.type != 'group')) {
       return false;
@@ -14344,6 +14350,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             .toList(growable: false);
         loading = false;
         _isSyncing = true;
+        // A persisted cache is already a usable first frame. Reveal it while
+        // the server page refreshes in the background instead of leaving the
+        // whole timeline transparent until the network round-trip completes.
+        if (widget.targetMessageId == null) {
+          _initialTimelineReady = true;
+        }
       });
       if (widget.targetMessageId == null) {
         _positionInitialTimelineWithoutAnimation();
