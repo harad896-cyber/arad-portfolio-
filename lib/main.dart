@@ -1778,6 +1778,39 @@ class AppThemeController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reset appearance controls without deleting the user's selected wallpaper.
+  /// This keeps the reset predictable and avoids destructive media changes.
+  Future<void> resetDisplayOptions() async {
+    final key = _scope;
+    final p = await SharedPreferences.getInstance();
+    await Future.wait<bool>([
+      p.setBool('dark_mode_$key', true),
+      p.setInt('accent_seed_$key', 0xFF168C87),
+      p.setInt('chat_background_seed_$key', 0xFF0B2027),
+      p.setBool('chat_background_effects_$key', true),
+      p.setString('chat_background_style_$key', 'aurora'),
+      p.setString('studio_bubble_$key', 'نرم'),
+      p.setString('studio_density_$key', 'متعادل'),
+      p.setDouble('studio_glass_$key', .72),
+      p.setBool('studio_motion_$key', true),
+      p.setBool('studio_compact_header_$key', false),
+      p.setBool('studio_preview_$key', true),
+    ]);
+    if (key != _scope) return;
+    dark = true;
+    seed = 0xFF168C87;
+    backgroundSeed = 0xFF0B2027;
+    backgroundEffects = true;
+    backgroundStyle = 'aurora';
+    studioBubbleStyle = 'نرم';
+    studioDensity = 'متعادل';
+    studioGlass = .72;
+    studioMotion = true;
+    studioCompactHeader = false;
+    studioPreview = true;
+    notifyListeners();
+  }
+
   Future<void> setSeed(int value) async {
     seed = value;
     final p = await SharedPreferences.getInstance();
@@ -3712,16 +3745,28 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
           SizedBox(height: 18),
           Text(trUi('حالت نمایش'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
           SizedBox(height: 8),
-          Card(child: RadioListTile<bool>(
-            value: false, groupValue: dark,
-            onChanged: (v) { if (v != null) _setDisplayMode(v); },
-            title: Text(trUi('روشن')), secondary: Icon(Icons.light_mode_rounded),
-          )),
-          Card(child: RadioListTile<bool>(
-            value: true, groupValue: dark,
-            onChanged: (v) { if (v != null) _setDisplayMode(v); },
-            title: Text(trUi('تاریک')), secondary: Icon(Icons.dark_mode_rounded),
-          )),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(children: [
+              RadioListTile<bool>(
+                dense: true,
+                value: false, groupValue: dark,
+                onChanged: (v) { if (v != null) _setDisplayMode(v); },
+                title: Text(trUi('روشن')),
+                subtitle: Text(trUi('پس‌زمینه روشن با متن تیره')),
+                secondary: const Icon(Icons.light_mode_rounded),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              RadioListTile<bool>(
+                dense: true,
+                value: true, groupValue: dark,
+                onChanged: (v) { if (v != null) _setDisplayMode(v); },
+                title: Text(trUi('تاریک')),
+                subtitle: Text(trUi('پس‌زمینه تیره با نور کمتر')),
+                secondary: const Icon(Icons.dark_mode_rounded),
+              ),
+            ]),
+          ),
           const SizedBox(height: 18),
           Text(trUi('نمایش گفتگو'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
           const SizedBox(height: 8),
@@ -3866,11 +3911,61 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
           ),
           if (hasImage) OutlinedButton.icon(
             onPressed: () async { await appTheme.setBackgroundImage(null); if (mounted) setState(() {}); },
-            icon: Icon(Icons.image_not_supported_outlined),
+            icon: const Icon(Icons.image_not_supported_outlined),
             label: Text(trUi('حذف عکس پس‌زمینه')),
           ),
-          SizedBox(height: 8),
-          Text(trUi('قالب و عکس پس‌زمینه روی همین حساب ذخیره می‌شود و برای همهٔ گفتگوها اعمال خواهد شد.'), style: TextStyle(color: Colors.grey)),
+          const SizedBox(height: 18),
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.text_fields_rounded, color: scheme.primary),
+              title: Text(trUi('اندازه متن و خوانایی')),
+              subtitle: Text(trUi('بزرگ‌نمایی نوشته‌ها و کنتراست کل برنامه')),
+              trailing: const Icon(Icons.chevron_left_rounded),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => AccessibilityPage()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: Text(trUi('بازنشانی تنظیمات نمایش')),
+                  content: Text(trUi('رنگ‌ها، حالت نمایش، فاصله پیام‌ها و افکت‌ها به حالت پیش‌فرض برمی‌گردند. عکس پس‌زمینه حذف نمی‌شود.')),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, false),
+                      child: Text(trUi('انصراف')),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(dialogContext, true),
+                      child: Text(trUi('بازنشانی')),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed != true) return;
+              try {
+                await appTheme.resetDisplayOptions();
+                if (!mounted) return;
+                setState(() => glassDraft = .72);
+                await saveUserSettings({'theme_mode': 'dark'});
+                if (mounted) showMsg(context, 'تنظیمات نمایش به حالت پیش‌فرض برگشت.');
+              } catch (error) {
+                if (mounted) showMsg(context, 'بازنشانی کامل نشد: ${_friendlyError(error.toString())}');
+              }
+            },
+            icon: const Icon(Icons.restart_alt_rounded),
+            label: Text(trUi('بازنشانی تنظیمات نمایش')),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            trUi('قالب و عکس پس‌زمینه روی همین حساب ذخیره می‌شود و برای همهٔ گفتگوها اعمال خواهد شد.'),
+            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+          ),
         ],
       ),
     );
