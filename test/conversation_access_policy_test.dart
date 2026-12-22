@@ -90,6 +90,32 @@ void main() {
       ), isTrue, reason: 'Normalize verified member roles');
     });
 
+    test('pre-keyboard scroll snapshot beats the resized viewport position', () {
+      expect(
+        ConversationAccessPolicy.resolveKeyboardScrollAnchor(
+          capturedBeforeResize: false,
+          currentNearLatest: true,
+        ),
+        isFalse,
+        reason: 'Opening the keyboard must not pull a reader out of older history',
+      );
+      expect(
+        ConversationAccessPolicy.resolveKeyboardScrollAnchor(
+          capturedBeforeResize: true,
+          currentNearLatest: false,
+        ),
+        isTrue,
+        reason: 'A reader who was at latest stays anchored above the keyboard',
+      );
+      expect(
+        ConversationAccessPolicy.resolveKeyboardScrollAnchor(
+          capturedBeforeResize: null,
+          currentNearLatest: true,
+        ),
+        isTrue,
+      );
+    });
+
     test('keyboard follows the latest bubble only from a latest/reply anchor', () {
       expect(ConversationAccessPolicy.isNearLatestMessage(
         pixels: 760, maxScrollExtent: 900,
