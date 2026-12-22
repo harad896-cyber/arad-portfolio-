@@ -16862,49 +16862,111 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> editMessage(Map<String, dynamic> message) async {
-    if (message['sender_id'] != supabase.auth.currentUser?.id || message['message_type'] != 'text') return;
-    final controller = TextEditingController(text: message['body']?.toString() ?? '');
+    final uid = supabase.auth.currentUser?.id;
+    final messageId = message['id']?.toString() ?? '';
+    final original = (message['body'] ?? '').toString();
+    final isChannel = _chatType == 'channel';
+    final canEdit = uid != null &&
+        messageId.isNotEmpty &&
+        !messageId.startsWith('pending-') &&
+        message['sender_id']?.toString() == uid &&
+        message['message_type'] == 'text' &&
+        message['deleted_at'] == null &&
+        (!isChannel || _conversationAccess?.can('edit_own_message') == true);
+    if (!canEdit) {
+      if (mounted) showMsg(context, 'اجازه ویرایش این پیام را ندارید.');
+      return;
+    }
+
+    final controller = TextEditingController(text: original);
     final value = await showDialog<String>(
       context: context,
+      barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
-        title: Text(trUi('ویرایش پیام')),
-        content: TextField(controller: controller, autofocus: true, maxLines: 5),
+        title: Row(children: [
+          Icon(Icons.edit_note_rounded, color: Theme.of(dialogContext).colorScheme.primary),
+          const SizedBox(width: 8),
+          Expanded(child: Text(trUi('ویرایش پیام'))),
+        ]),
+        content: SizedBox(
+          width: 420,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('متن جدید برای همه اعضای گفتگو نمایش داده می‌شود.',
+              style: TextStyle(fontSize: 12, color: Theme.of(dialogContext).colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 10),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              minLines: 3,
+              maxLines: 9,
+              maxLength: 4000,
+              keyboardType: TextInputType.multiline,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                hintText: 'متن پیام را اصلاح کنید…',
+                alignLabelWithHint: true,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                contentPadding: const EdgeInsets.all(14),
+              ),
+            ),
+          ]),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(trUi('انصراف'))),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: Text(trUi('ذخیره'))),
+          FilledButton.icon(
+            onPressed: () {
+              final edited = controller.text.trim();
+              if (edited.isNotEmpty && edited.length <= 4000) {
+                Navigator.pop(dialogContext, edited);
+              }
+            },
+            icon: const Icon(Icons.check_rounded, size: 18),
+            label: Text(trUi('ذخیره تغییرات')),
+          ),
         ],
       ),
     );
     controller.dispose();
-    if (value == null || value.isEmpty || value == (message['body']?.toString() ?? '')) return;
+    if (value == null || value.isEmpty || value == original || !mounted) return;
+
     try {
       final editedAt = DateTime.now().toUtc().toIso8601String();
-      await supabase.from('messages').update({
+      // The UPDATE policy validates sender ownership, membership, deletion
+      // state and the channel's edit_own_message permission on the server.
+      // Selecting the changed row is essential: PostgREST can return zero rows
+      // when RLS rejects an UPDATE without throwing a client-side exception.
+      final saved = await supabase.from('messages').update({
         'body': value,
         'edited_at': editedAt,
-      }).eq('id', message['id']).eq('sender_id', supabase.auth.currentUser!.id);
-
-      // Update only the edited row locally. Reloading the whole conversation
-      // after a simple text edit caused avoidable network work and could disturb
-      // the reader's scroll position in long chats.
-      final editedId = message['id']?.toString();
-      if (editedId != null && mounted) {
-        setState(() {
-          messages = messages.map((item) =>
-            '${item['id']}' == editedId
-                ? <String, dynamic>{...item, 'body': value, 'edited_at': editedAt}
-                : item,
-          ).toList(growable: false);
-          timelineItems = timelineItems.map((item) =>
-            '${item['id']}' == editedId
-                ? <String, dynamic>{...item, 'body': value, 'edited_at': editedAt}
-                : item,
-          ).toList(growable: false);
-        });
-        unawaited(_saveCachedChat(messages));
+      }).eq('id', messageId)
+        .eq('conversation_id', widget.id)
+        .eq('sender_id', uid)
+        .isFilter('deleted_at', null)
+        .select('id,conversation_id,sender_id,body,message_type,created_at,edited_at,deleted_at')
+        .maybeSingle()
+        .timeout(const Duration(seconds: 12));
+      if (saved == null) {
+        throw StateError('سرور تغییر پیام را نپذیرفت؛ شاید پیام حذف شده یا دسترسی ویرایش ندارید.');
       }
+
+      // Reconcile from the server's canonical row. Realtime distributes the
+      // same UPDATE to every connected participant; no conversation reload is
+      // needed, so scroll position and message ordering remain stable.
+      final editedRow = Map<String, dynamic>.from(saved);
+      if (!mounted) return;
+      setState(() {
+        messages = messages.map((item) => '${item['id']}' == messageId
+          ? <String, dynamic>{...item, ...editedRow}
+          : item).toList(growable: false);
+        timelineItems = timelineItems.map((item) =>
+          item['__kind'] == 'message' && '${item['id']}' == messageId
+            ? <String, dynamic>{...item, ...editedRow, '__kind': 'message'}
+            : item).toList(growable: false);
+      });
+      unawaited(_saveCachedChat(messages));
+      if (mounted) showMsg(context, 'پیام برای همه اعضای گفتگو ویرایش شد.');
     } catch (e) {
-      if (mounted) showMsg(context, 'ویرایش پیام ناموفق بود: $e');
+      if (mounted) showMsg(context, 'ویرایش پیام ناموفق بود: ${_friendlyError(e.toString())}');
     }
   }
 
@@ -17753,7 +17815,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     const emojis = ['❤️', '👍', '😂', '🔥', '😍'];
     final scheme = Theme.of(context).colorScheme;
     final mine = message['sender_id'] == supabase.auth.currentUser?.id;
-    final canEdit = mine && message['message_type'] == 'text' && message['deleted_at'] == null;
+    final canEdit = mine &&
+        message['message_type'] == 'text' &&
+        message['deleted_at'] == null &&
+        (message['__pending'] != true) &&
+        (_chatType != 'channel' || _conversationAccess?.can('edit_own_message') == true);
     final body = (message['body'] ?? '').toString();
     void runAction(FutureOr<void> Function() action) {
       HapticFeedback.selectionClick();
