@@ -20800,44 +20800,105 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 icon: const Icon(Icons.delete_forever_rounded),
               ),
           ],
-          if (_chatType == 'direct')
-            IconButton(
-              tooltip: 'تماس تصویری',
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CallSessionPage(
-                conversationId: widget.id, title: widget.title, video: true,
-              ))),
-              visualDensity: VisualDensity.compact,
-              constraints: BoxConstraints(minWidth: 38, minHeight: 38),
-              padding: const EdgeInsets.all(7),
-              icon: Icon(Icons.videocam_rounded, color: scheme.primary, size: 21),
-            ),
-          if (_chatType == 'direct')
-            IconButton(
-              tooltip: 'تماس صوتی',
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CallSessionPage(
-                conversationId: widget.id, title: widget.title, video: false,
-              ))),
-              visualDensity: VisualDensity.compact,
-              constraints: BoxConstraints(minWidth: 38, minHeight: 38),
-              padding: const EdgeInsets.all(7),
-              icon: Icon(Icons.call_rounded, color: scheme.primary, size: 20),
-            ),
-          if (_chatType == 'group' && _canManageConversation)
-            IconButton(
-              tooltip: 'شروع تماس گروهی',
-              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CallSessionPage(
-                conversationId: widget.id, title: widget.title, video: false,
-              ))),
-              visualDensity: VisualDensity.compact,
-              constraints: BoxConstraints(minWidth: 38, minHeight: 38),
-              padding: const EdgeInsets.all(7),
-              icon: Icon(Icons.groups_rounded, color: scheme.primary, size: 21),
-            ),
-          IconButton(
-            tooltip: 'ابزارهای گفتگو',
-            visualDensity: VisualDensity.compact,
-            onPressed: _showChatToolsSheet,
-            icon: const Icon(Icons.more_horiz_rounded),
+          PopupMenuButton<String>(
+            tooltip: 'گزینه‌های گفتگو',
+            icon: const Icon(Icons.more_vert_rounded),
+            onSelected: (value) {
+              switch (value) {
+                case 'search':
+                  _openConversationSearch();
+                  break;
+                case 'media':
+                  Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => SharedMediaPage(conversationId: widget.id),
+                  ));
+                  break;
+                case 'info':
+                  _openChatProfile();
+                  break;
+                case 'voice_call':
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => CallSessionPage(
+                    conversationId: widget.id, title: widget.title, video: false,
+                  )));
+                  break;
+                case 'video_call':
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => CallSessionPage(
+                    conversationId: widget.id, title: widget.title, video: true,
+                  )));
+                  break;
+                case 'group_call':
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => CallSessionPage(
+                    conversationId: widget.id, title: widget.title, video: false,
+                  )));
+                  break;
+                case 'more':
+                  _showChatToolsSheet();
+                  break;
+              }
+            },
+            itemBuilder: (menuContext) => [
+              const PopupMenuItem(
+                value: 'search',
+                child: ListTile(
+                  dense: true, contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.search_rounded, size: 20),
+                  title: Text('جستجوی پیام‌ها'),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'media',
+                child: ListTile(
+                  dense: true, contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.photo_library_outlined, size: 20),
+                  title: Text('رسانه‌ها و فایل‌ها'),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'info',
+                child: ListTile(
+                  dense: true, contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.info_outline_rounded, size: 20),
+                  title: Text('اطلاعات گفتگو'),
+                ),
+              ),
+              if (_chatType == 'direct') ...[
+                const PopupMenuDivider(),
+                const PopupMenuItem(
+                  value: 'voice_call',
+                  child: ListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.call_rounded, size: 20),
+                    title: Text('تماس صوتی'),
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'video_call',
+                  child: ListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.videocam_rounded, size: 20),
+                    title: Text('تماس تصویری'),
+                  ),
+                ),
+              ],
+              if (_chatType == 'group' && _canManageConversation)
+                const PopupMenuItem(
+                  value: 'group_call',
+                  child: ListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.groups_rounded, size: 20),
+                    title: Text('شروع تماس گروهی'),
+                  ),
+                ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
+                value: 'more',
+                child: ListTile(
+                  dense: true, contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.tune_rounded, size: 20),
+                  title: Text('سایر ابزارها و تنظیمات'),
+                ),
+              ),
+            ],
           ),
         ],
         titleSpacing: 6,
