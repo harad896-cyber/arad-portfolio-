@@ -12,6 +12,7 @@ import 'dart:ui' show ImageFilter;
 import 'chat_core/chat_core_feature_flags.dart';
 import 'chat_core/signed_url_future_cache.dart';
 import 'chat_core/chat_message_ordering.dart';
+import 'chat_core/conversation_list_projection.dart';
 import 'chat_core/chat_message_navigator.dart';
 import 'chat_core/reply_quote.dart';
 import 'chat_core/voice_recording_preview.dart';
@@ -6881,6 +6882,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _homeChromeVisible = true;
   final Set<String> _selectedConversationIds = <String>{};
   final Set<String> _selectedContactIds = <String>{};
+  final ConversationListProjection _visibleChatProjection =
+      ConversationListProjection();
   bool get _isSelectingConversations => _selectedConversationIds.isNotEmpty;
   bool get _isSelectingContacts => _selectedContactIds.isNotEmpty;
 
@@ -6935,43 +6938,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (mounted) _clearConversationSelection();
   }
 
-  List<Map<String, dynamic>> get visibleChats {
-    final type = selectedFilter >= 1 && selectedFilter <= 3
-        ? ['direct', 'group', 'channel'][selectedFilter - 1]
-        : null;
-    final unreadOnly = selectedFilter == 4;
-    final archivedOnly = selectedFilter == 5;
-    final pinnedOnly = selectedFilter == 6;
-    final mutedOnly = selectedFilter == 7;
-    final folderId = selectedFolderId;
-    final folderSet = folderId == null ? null : (folderAssignments[folderId] ?? <String>{});
-    return chats.where((c) {
-      final id = c['id'].toString();
-      final matchesType = type == null || c['type'].toString() == type;
-      final matchesFolder = folderSet == null || folderSet.contains(id);
-      final unreadCount = int.tryParse('${c['unread_count'] ?? c['unread'] ?? 0}') ?? 0;
-      final isUnread = unreadCount > 0 ||
-          c['unread'] == true ||
-          manuallyUnreadChatIds.contains(id);
-      final isArchived = archivedChatIds.contains(id);
-      final isPinned = pinnedChatIds.contains(id);
-      final isMuted = mutedChatIds.contains(id);
-      return matchesType &&
-          matchesFolder &&
-          (archivedOnly ? isArchived : !isArchived) &&
-          (!unreadOnly || isUnread) &&
-          (!pinnedOnly || isPinned) &&
-          (!mutedOnly || isMuted);
-    }).toList()
-      ..sort((a, b) {
-        final ap = pinnedChatIds.contains(a['id'].toString());
-        final bp = pinnedChatIds.contains(b['id'].toString());
-        if (ap != bp) return ap ? -1 : 1;
-        final at = (a['_last']?['created_at'] ?? '').toString();
-        final bt = (b['_last']?['created_at'] ?? '').toString();
-        return bt.compareTo(at);
-      });
-  }
+  List<Map<String, dynamic>> get visibleChats =>
+      _visibleChatProjection.project(
+        chats: chats,
+        selectedFilter: selectedFilter,
+        selectedFolderId: selectedFolderId,
+        folderAssignments: folderAssignments,
+        archivedChatIds: archivedChatIds,
+        manuallyUnreadChatIds: manuallyUnreadChatIds,
+        pinnedChatIds: pinnedChatIds,
+        mutedChatIds: mutedChatIds,
+      );
 
   String get _homeCacheKey {
     final uid = supabase.auth.currentUser?.id ?? 'guest';
@@ -7499,7 +7476,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         await supabase.from('chat_unread_marks').insert({'user_id':uid,'conversation_id':id});
       }
       if(!mounted) return;
-      setState(() { if(marked) manuallyUnreadChatIds.remove(id); else manuallyUnreadChatIds.add(id); });
+      setState(() {
+        if (marked) {
+          manuallyUnreadChatIds.remove(id);
+        } else {
+          manuallyUnreadChatIds.add(id);
+        }
+        _visibleChatProjection.invalidate();
+      });
       showMsg(context, marked ? 'گفتگو به‌عنوان خوانده‌شده علامت خورد.' : 'گفتگو به‌عنوان خوانده‌نشده علامت خورد.');
     } catch(e) { if(mounted) showMsg(context, 'تغییر وضعیت ناموفق بود: '+_friendlyError(e.toString())); }
   }
@@ -7526,6 +7510,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         } else {
           pinnedChatIds.add(id);
         }
+        _visibleChatProjection.invalidate();
       });
       showMsg(context, pinned ? 'سنجاق گفتگو برداشته شد.' : 'گفتگو سنجاق شد.');
     } catch (e) {
@@ -7546,7 +7531,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       if(!mounted) return;
       setState(() {
-        if(archived) { archivedChatIds.remove(id); } else { archivedChatIds.add(id); }
+        if (archived) {
+          archivedChatIds.remove(id);
+        } else {
+          archivedChatIds.add(id);
+        }
+        _visibleChatProjection.invalidate();
       });
       showMsg(context, archived ? 'گفتگو از آرشیو خارج شد.' : 'گفتگو به آرشیو منتقل شد.');
     } catch(e) {
@@ -7577,7 +7567,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     try {
       await supabase.rpc('leave_conversation', params: {'p_conversation_id': id});
       if (!mounted) return;
-      setState(() => chats.removeWhere((item) => item['id']?.toString() == id));
+      setState(() {
+        chats.removeWhere((item) => item['id']?.toString() == id);
+        _visibleChatProjection.invalidate();
+      });
       showMsg(context, 'از گروه خارج شدید.');
       unawaited(load());
     } catch (error) {
@@ -7603,7 +7596,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       if (!mounted) return;
       setState(() {
-        if (muted) { mutedChatIds.remove(id); } else { mutedChatIds.add(id); }
+        if (muted) {
+          mutedChatIds.remove(id);
+        } else {
+          mutedChatIds.add(id);
+        }
+        _visibleChatProjection.invalidate();
       });
       showMsg(context, muted ? 'اعلان‌های گفتگو دوباره فعال شد.' : 'اعلان‌های گفتگو برای همیشه بی‌صدا شد.');
     } catch (e) {
