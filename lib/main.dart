@@ -14404,7 +14404,26 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // still load instead of the whole chat failing before its bubbles render.
       // Start history and metadata together. The first visible messages should
       // never wait for a slower optional conversation-header request.
+      var messagePageFiltersServerTombstones = false;
       final messageRowsFuture = (() async {
+        // Fetch the latest page and apply per-user delete-for-me markers in a
+        // single RLS-preserving SQL read. This removes one sequential REST
+        // round-trip from every cold chat open.
+        try {
+          final page = await supabase.rpc(
+            'get_conversation_message_page',
+            params: {
+              'p_conversation_id': widget.id,
+              'p_limit': _chatPageSize,
+              'p_use_sequence': ChatCoreFeatureFlags.messageSequenceV1,
+            },
+          ).timeout(const Duration(seconds: 8));
+          messagePageFiltersServerTombstones = true;
+          return page;
+        } catch (optimizedPageError) {
+          debugPrint('Optimized message page unavailable; falling back to RLS-filtered REST history: $optimizedPageError');
+        }
+
         try {
           final query = ChatCoreFeatureFlags.messageSequenceV1
               ? supabase.from('messages')
@@ -14555,9 +14574,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         loaded.removeWhere((m) =>
             _locallyHiddenMessageIds.contains('${m['id']}') ||
             m['deleted_at'] != null);
-        if (uid != null && loaded.isNotEmpty) {
-          // Fetch only markers for the current page to keep refreshes fast.
-          // A failed metadata lookup must not break the entire chat load.
+        if (uid != null && loaded.isNotEmpty &&
+            !messagePageFiltersServerTombstones) {
+          // Backward-compatible fallback for projects where the optimized
+          // page RPC is not yet exposed by PostgREST.
           final pageIds = loaded.map((m) => '${m['id']}').toList();
           try {
             final deletedRows = await supabase
@@ -14565,23 +14585,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 .select('message_id')
                 .eq('user_id', uid)
                 .inFilter('message_id', pageIds)
-                .timeout(Duration(seconds: 5));
+                .timeout(const Duration(seconds: 5));
             final hidden = {
-              for (final r in List<Map<String, dynamic>>.from(deletedRows))
-                '${r['message_id']}'
+              for (final row in List<Map<String, dynamic>>.from(deletedRows))
+                '${row['message_id']}'
             };
             loaded.removeWhere((m) => hidden.contains('${m['id']}'));
-            // Persist server-confirmed tombstones locally too, so brief outages
-            // cannot make the same messages flash back into the timeline.
             if (hidden.isNotEmpty) {
               _locallyHiddenMessageIds.addAll(hidden);
               try {
                 final prefs = await SharedPreferences.getInstance();
-                await prefs.setStringList(_hiddenMessageIdsKey, _locallyHiddenMessageIds.toList());
+                await prefs.setStringList(
+                  _hiddenMessageIdsKey,
+                  _locallyHiddenMessageIds.toList(),
+                );
               } catch (_) {}
             }
-          } catch (_) {
-            // Continue with local tombstones and the remaining server messages.
+          } catch (error) {
+            debugPrint('Per-user deletion fallback lookup unavailable: $error');
           }
         }
       }
