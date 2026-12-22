@@ -13323,6 +13323,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // Tapping the input is an explicit return to the live edge. Persist this
     // through all intermediate Samsung/Android IME resize frames.
     _composerTapRequestedLatest = true;
+    // Tapping the composer is an explicit request to continue at the live edge.
+    // Do not let a stale pre-focus scroll snapshot veto this on Android/Samsung
+    // IME, where focus and inset notifications can arrive in either order.
+    _composerWasNearLatestAtFocus = true;
     _keepLatestVisibleOnKeyboard = true;
     if (_lastKeyboardInset > 0) {
       _scrollLatestAfterKeyboardLayout();
@@ -13397,13 +13401,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   threshold: 320,
                 ));
       }
-      final wasNearLatest = _composerTapRequestedLatest ||
+      final explicitComposerTap = _composerTapRequestedLatest;
+      final wasNearLatest = explicitComposerTap ||
           (_composerWasNearLatestAtFocus ?? currentNearLatest);
-      _keepLatestVisibleOnKeyboard =
+      // An explicit tap in the message field or starting a reply must always
+      // reveal the newest bubble above the resized composer. The policy below
+      // remains in place for keyboard openings that did not come from the
+      // composer, preserving a reader's position in older history.
+      _keepLatestVisibleOnKeyboard = explicitComposerTap ||
+          replyToMessage != null ||
           ConversationAccessPolicy.shouldFollowLatestAfterKeyboard(
-        wasNearLatestBeforeResize: wasNearLatest,
-        isReplying: replyToMessage != null,
-      );
+            wasNearLatestBeforeResize: wasNearLatest,
+            isReplying: replyToMessage != null,
+          );
       _composerTapRequestedLatest = false;
       _replyScrollOffsetBeforeKeyboard = null;
     }
