@@ -7237,35 +7237,50 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final outgoingLatestIds = outgoingLatestById.keys.toList(growable: false);
       for (var offset = 0; offset < outgoingLatestIds.length; offset += 100) {
         final batchIds = outgoingLatestIds.skip(offset).take(100).toList(growable: false);
-        try {
-          final deliveryRows = await supabase.from('messages')
-              .select('id,delivered_at')
-              .inFilter('id', batchIds)
-              .timeout(const Duration(seconds: 6));
-          for (final delivery in List<Map<String, dynamic>>.from(deliveryRows as List)) {
-            final messageId = delivery['id']?.toString() ?? '';
-            final message = outgoingLatestById[messageId];
-            if (message != null) message['delivered_at'] = delivery['delivered_at'];
-          }
-        } catch (deliveryError) {
-          debugPrint('Latest outgoing delivery receipts unavailable: $deliveryError');
+
+        // Delivery and read receipts are independent. Fetch them together so
+        // every 100-message batch costs one network round-trip, not two.
+        final receiptResults = await Future.wait<List<Map<String, dynamic>>>([
+          () async {
+            try {
+              final rows = await supabase.from('messages')
+                  .select('id,delivered_at')
+                  .inFilter('id', batchIds)
+                  .timeout(const Duration(seconds: 6));
+              return List<Map<String, dynamic>>.from(rows as List);
+            } catch (error) {
+              debugPrint('Latest outgoing delivery receipts unavailable: $error');
+              return <Map<String, dynamic>>[];
+            }
+          }(),
+          () async {
+            try {
+              final rows = await supabase.from('message_read_receipts')
+                  .select('message_id,reader_id')
+                  .inFilter('message_id', batchIds)
+                  .neq('reader_id', uid)
+                  .timeout(const Duration(seconds: 6));
+              return List<Map<String, dynamic>>.from(rows as List);
+            } catch (error) {
+              debugPrint('Latest outgoing read receipts unavailable: $error');
+              return <Map<String, dynamic>>[];
+            }
+          }(),
+        ]);
+
+        for (final delivery in receiptResults[0]) {
+          final messageId = delivery['id']?.toString() ?? '';
+          final message = outgoingLatestById[messageId];
+          if (message != null) message['delivered_at'] = delivery['delivered_at'];
         }
-        try {
-          final receiptRows = await supabase.from('message_read_receipts')
-              .select('message_id,reader_id')
-              .inFilter('message_id', batchIds)
-              .neq('reader_id', uid)
-              .timeout(const Duration(seconds: 6));
-          final readMessageIds = (receiptRows as List)
-              .map((receipt) => receipt['message_id']?.toString() ?? '')
-              .where((id) => id.isNotEmpty)
-              .toSet();
-          for (final messageId in batchIds) {
-            outgoingLatestById[messageId]!['__read_by_peer'] =
-                readMessageIds.contains(messageId);
-          }
-        } catch (receiptError) {
-          debugPrint('Latest outgoing read receipts unavailable: $receiptError');
+
+        final readMessageIds = receiptResults[1]
+            .map((receipt) => receipt['message_id']?.toString() ?? '')
+            .where((id) => id.isNotEmpty)
+            .toSet();
+        for (final messageId in batchIds) {
+          outgoingLatestById[messageId]!['__read_by_peer'] =
+              readMessageIds.contains(messageId);
         }
       }
 
@@ -7402,16 +7417,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (urls.isEmpty) return;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      for (final url in urls) {
+      final pendingUrls = urls.toList(growable: false);
+      // Warm at most four images together. This overlaps slow network fetches
+      // without creating an unbounded burst of image decodes on low-memory phones.
+      for (var offset = 0; offset < pendingUrls.length; offset += 4) {
         if (!mounted) break;
-        try {
-          await precacheImage(
-            ResizeImage(NetworkImage(url), width: 128, height: 128),
-            context,
-          );
-        } catch (_) {
-          // Avatar failure must never delay or interrupt the chat list.
-        }
+        final batch = pendingUrls.skip(offset).take(4);
+        await Future.wait(batch.map((url) async {
+          if (!mounted) return;
+          try {
+            await precacheImage(
+              ResizeImage(NetworkImage(url), width: 128, height: 128),
+              context,
+            );
+          } catch (_) {
+            // Avatar failure must never delay or interrupt the chat list.
+          }
+        }));
       }
     });
   }
