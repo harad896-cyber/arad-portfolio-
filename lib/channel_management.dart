@@ -1029,7 +1029,20 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
     final channelUsername = (x['username'] ?? '').toString().trim();
     final staffCount = _adminCount + _publisherCount + _moderatorCount;
     return Scaffold(
-      appBar: AppBar(title: const Text('مدیریت کانال')),
+      appBar: AppBar(
+        title: const Text('مدیریت کانال'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(48),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+            child: ManagementSectionSelector(
+              value: _managementTab,
+              labels: const ['اعضا', 'انتشار', 'بیشتر'],
+              onChanged: (value) => setState(() => _managementTab = value),
+            ),
+          ),
+        ),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
@@ -1131,12 +1144,6 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 8),
-          ManagementSectionSelector(
-            value: _managementTab,
-            labels: const ['اعضا و مدیران', 'انتشار و دسترسی', 'لینک و مدیریت'],
-            onChanged: (value) => setState(() => _managementTab = value),
           ),
           const SizedBox(height: 8),
           if (_managementTab == 0) ...[

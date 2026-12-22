@@ -446,6 +446,9 @@ class ManagementSectionSelector extends StatelessWidget {
             onSelected: (_) => onChanged(index),
             showCheckmark: false,
             visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            labelPadding: EdgeInsets.zero,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             labelStyle: TextStyle(
               fontSize: 12,
               fontWeight: value == index ? FontWeight.w800 : FontWeight.w600,

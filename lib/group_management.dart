@@ -1935,6 +1935,17 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               icon: const Icon(Icons.camera_alt_outlined),
             ),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(48),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+            child: ManagementSectionSelector(
+              value: _managementTab,
+              labels: const ['اعضا', 'دسترسی', 'پیشرفته'],
+              onChanged: (value) => setState(() => _managementTab = value),
+            ),
+          ),
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.all(14),
@@ -2034,12 +2045,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 8),
-          ManagementSectionSelector(
-            value: _managementTab,
-            labels: const ['اعضا و مدیران', 'دسترسی‌ها', 'رفتار و ظاهر'],
-            onChanged: (value) => setState(() => _managementTab = value),
           ),
           const SizedBox(height: 8),
           if (_managementTab == 0) ...[
