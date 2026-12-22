@@ -9799,7 +9799,9 @@ class UserSearchDelegate extends SearchDelegate<Map<String, dynamic>?> {
                 leading: avatar(profile, size: 46),
                 title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
                 subtitle: Text(
-                  '@${profile['username'] ?? ''}',
+                  (profile['username'] ?? '').toString().trim().isNotEmpty
+                      ? '@${profile['username']}'
+                      : 'شناسه: ${(profile['id'] ?? '').toString().split('-').first}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -9981,7 +9983,11 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
                 return ListTile(
                   leading: avatar(p),
                   title: Text('${p['display_name'] ?? ''}'),
-                  subtitle: Text('@${p['username'] ?? ''}'),
+                  subtitle: Text(
+                    (p['username'] ?? '').toString().trim().isNotEmpty
+                        ? '@${p['username']}'
+                        : 'شناسه: ${(p['id'] ?? '').toString().split('-').first}',
+                  ),
                   trailing: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 160),
                     child: Icon(
