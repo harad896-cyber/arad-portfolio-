@@ -11648,7 +11648,48 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             ]),
             if(type=='direct'&&'${peer['username'] ?? ''}'.isNotEmpty) Text('@'+'${peer['username']}',style:TextStyle(color:scheme.primary,fontWeight:FontWeight.w700)),
             if(type=='direct') Text(peer['is_online']==true?'آنلاین':'آخرین بازدید: '+_homeTime(peer['last_seen']),style:TextStyle(color:scheme.onSurfaceVariant)),
-            if(bio.trim().isNotEmpty) Padding(padding:const EdgeInsets.only(top:10),child:Text(bio,textAlign:TextAlign.center,style:TextStyle(height:1.45,color:scheme.onSurfaceVariant))),
+            if (bio.trim().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: buildGapresanRichLinks(
+                  context,
+                  bio,
+                  textColor: scheme.onSurfaceVariant,
+                  linkColor: scheme.primary,
+                  style: TextStyle(height: 1.5, color: scheme.onSurfaceVariant),
+                  onUsername: (username) async {
+                    final handle = username.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
+                    if (handle.isEmpty) return;
+                    try {
+                      final user = await supabase.from('profiles')
+                          .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+                          .eq('username', handle).maybeSingle();
+                      if (user != null && context.mounted) {
+                        await Navigator.push(context, MaterialPageRoute(
+                          builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(user)),
+                        ));
+                        return;
+                      }
+                      final target = await supabase.from('conversations')
+                          .select('id,type,title,username')
+                          .eq('username', handle).maybeSingle();
+                      if (target != null && context.mounted && target['type'] != 'direct') {
+                        await openAradLink(context, Uri(
+                          scheme: 'arad',
+                          host: target['type'] == 'channel' ? 'channel' : 'group',
+                          pathSegments: [handle],
+                        ));
+                        return;
+                      }
+                      if (context.mounted) showMsg(context, 'این آیدی پیدا نشد.');
+                    } catch (error) {
+                      if (context.mounted) {
+                        showMsg(context, 'بازکردن پیوند ناموفق بود: ${_friendlyError(error.toString())}');
+                      }
+                    }
+                  },
+                ),
+              ),
             if(type=='direct') ...[
               const SizedBox(height: 16),
               SizedBox(
