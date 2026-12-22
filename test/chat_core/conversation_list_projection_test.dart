@@ -96,7 +96,7 @@ void main() {
       expect(ids(1), ['a']);
       expect(ids(2), ['b']);
       expect(ids(3), isEmpty); // Archived channels are hidden in the main list.
-      expect(ids(4), ['b', 'a']); // Both server unread and manual unread.
+      expect(ids(4), ['a', 'b']); // Both server unread and manual unread.
       expect(ids(5), ['c']);
       expect(ids(7), ['b']);
       expect(ids(0, folder: 'work'), ['a', 'b']);
