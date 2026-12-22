@@ -20186,6 +20186,104 @@ class _ChatPageState extends State<ChatPage> {
   }
 
 
+  Future<void> _showChatToolsSheet() async {
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheet) {
+        final scheme = Theme.of(sheet).colorScheme;
+        final entries = <Widget>[];
+        void heading(String title) {
+          entries.add(Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 5),
+            child: Text(title, style: TextStyle(
+              color: scheme.primary, fontSize: 12, fontWeight: FontWeight.w900,
+            )),
+          ));
+        }
+        void item(IconData icon, String title, VoidCallback onTap, {
+          String? subtitle, bool danger = false,
+        }) {
+          entries.add(ListTile(
+            dense: true,
+            minLeadingWidth: 28,
+            leading: Icon(icon, color: danger ? scheme.error : scheme.onSurfaceVariant, size: 21),
+            title: Text(title, style: TextStyle(
+              fontSize: 14, fontWeight: FontWeight.w600,
+              color: danger ? scheme.error : scheme.onSurface,
+            )),
+            subtitle: subtitle == null ? null : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+            onTap: () { Navigator.pop(sheet); onTap(); },
+          ));
+        }
+
+        heading('گفتگو');
+        item(Icons.search_rounded, 'جستجوی پیام‌ها',
+          () => showSearch(context: context, delegate: MessageSearchDelegate(widget.id)));
+        item(Icons.photo_library_outlined, 'رسانه‌ها و فایل‌ها',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => SharedMediaPage(conversationId: widget.id))));
+        item(Icons.info_outline_rounded, 'اطلاعات گفتگو',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoPage(conversationId: widget.id, fallbackTitle: widget.title))));
+        item(_focusMode ? Icons.center_focus_strong_rounded : Icons.center_focus_weak_rounded,
+          _focusMode ? 'خروج از حالت تمرکز' : 'حالت تمرکز', () {
+            setState(() => _focusMode = !_focusMode);
+            HapticFeedback.selectionClick();
+          });
+
+        if (_chatType == 'group' || _chatType == 'channel') {
+          heading(_chatType == 'channel' ? 'مدیریت کانال' : 'مدیریت گروه');
+          if (_chatType == 'group'
+              ? _conversationAccess?.isManager == true
+              : (_canManageConversation || _canModerateConversation)) {
+            item(Icons.admin_panel_settings_rounded,
+              _chatType == 'channel' ? 'مدیریت کانال' : 'مدیریت گروه',
+              _openGroupManagement);
+          }
+          if (_conversationAccess?.isManager == true) {
+            item(Icons.tune_rounded, 'دسترسی‌ها و اختیارات',
+              () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPermissionMatrixPage(conversationId: widget.id, title: widget.title))));
+          }
+          if (_conversationAccess?.can('create_invite_link') == true ||
+              _conversationAccess?.can('revoke_invite_link') == true) {
+            item(Icons.link_rounded, 'لینک دعوت', _showSecureInviteDialog);
+          }
+          if (_conversationAccess?.can('view_members') == true) {
+            item(Icons.groups_outlined, 'فهرست اعضا', _showConversationMembers);
+          }
+        }
+
+        heading('ظاهر و اعلان‌ها');
+        item(Icons.palette_outlined, 'ظاهر و پس‌زمینه کلی',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatBackgroundPage())));
+        item(Icons.image_outlined, 'پس‌زمینه این گفتگو', _chooseConversationWallpaper);
+        if (_conversationWallpaperBytes != null) {
+          item(Icons.hide_image_outlined, 'حذف پس‌زمینه گفتگو', _clearConversationWallpaper);
+        }
+        item(Icons.format_color_fill_rounded, 'رنگ حباب پیام‌های من', _chooseOutgoingBubbleColor);
+        item(_chatNotificationsMuted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+          _chatNotificationsMuted ? 'فعال‌کردن اعلان‌ها' : 'بی‌صداکردن گفتگو', _toggleChatNotifications);
+
+        heading('ابزارهای پیام');
+        item(Icons.bookmark_border_rounded, 'پیام‌های ذخیره‌شده',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage())));
+        item(Icons.schedule_send_rounded, 'پیام‌های زمان‌بندی‌شده', _openScheduledMessages);
+        item(Icons.flag_outlined, 'گزارش گفتگو', _reportConversation, danger: true);
+
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .82),
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 12),
+            shrinkWrap: true,
+            children: entries,
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -20331,88 +20429,11 @@ class _ChatPageState extends State<ChatPage> {
               padding: const EdgeInsets.all(7),
               icon: Icon(Icons.groups_rounded, color: scheme.primary, size: 21),
             ),
-          PopupMenuButton<String>(
-            tooltip: 'ابزارها و تنظیمات چت',
-            icon: Icon(Icons.more_vert_rounded),
-            onSelected: (value) {
-              switch (value) {
-                case 'focus':
-                  setState(() => _focusMode = !_focusMode);
-                  HapticFeedback.selectionClick();
-                  showMsg(context, _focusMode ? 'حالت تمرکز فعال شد.' : 'حالت تمرکز غیرفعال شد.');
-                  break;
-                case 'search':
-                  showSearch(context: context, delegate: MessageSearchDelegate(widget.id));
-                  break;
-                case 'media':
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => SharedMediaPage(conversationId: widget.id)));
-                  break;
-                case 'info':
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoPage(conversationId: widget.id, fallbackTitle: widget.title)));
-                  break;
-                case 'manage':
-                  _openGroupManagement();
-                  break;
-                case 'permissions':
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPermissionMatrixPage(conversationId: widget.id, title: widget.title)));
-                  break;
-                case 'invite':
-                  _showSecureInviteDialog();
-                  break;
-                case 'appearance':
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => ChatBackgroundPage()));
-                  break;
-                case 'chat_wallpaper':
-                  _chooseConversationWallpaper();
-                  break;
-                case 'clear_chat_wallpaper':
-                  _clearConversationWallpaper();
-                  break;
-                case 'bubble_color':
-                  _chooseOutgoingBubbleColor();
-                  break;
-                case 'notifications':
-                  _toggleChatNotifications();
-                  break;
-                case 'saved':
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage()));
-                  break;
-                case 'scheduled':
-                  _openScheduledMessages();
-                  break;
-                case 'link':
-                  _copyGroupLink();
-                  break;
-                case 'report':
-                  _reportConversation();
-                  break;
-              }
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(value: 'focus', child: ListTile(dense: true, leading: Icon(_focusMode ? Icons.center_focus_strong_rounded : Icons.center_focus_weak_rounded), title: Text(_focusMode ? 'خروج از حالت تمرکز' : 'حالت تمرکز'))),
-              PopupMenuItem(value: 'search', child: ListTile(dense: true, leading: Icon(Icons.search_rounded), title: Text(trUi('جستجوی پیام‌ها')))),
-              PopupMenuItem(value: 'media', child: ListTile(dense: true, leading: Icon(Icons.photo_library_outlined), title: Text(trUi('رسانه‌ها و فایل‌ها')))),
-              PopupMenuItem(value: 'info', child: ListTile(dense: true, leading: Icon(Icons.info_outline_rounded), title: Text(trUi('اطلاعات گفتگو')))),
-              PopupMenuItem(value: 'report', child: ListTile(dense: true, leading: Icon(Icons.flag_outlined, color: scheme.error), title: Text('گزارش گفتگو', style: TextStyle(color: scheme.error)))),
-              if (_chatType == 'group' || _chatType == 'channel') ...[
-                if (_chatType == 'group'
-                    ? _conversationAccess?.isManager == true
-                    : (_canManageConversation || _canModerateConversation))
-                  PopupMenuItem(value: 'manage', child: ListTile(dense: true, leading: Icon(Icons.admin_panel_settings_rounded), title: Text(_chatType == 'channel' ? 'مدیریت کانال' : 'مدیریت گروه'))),
-                if (_conversationAccess?.isManager == true)
-                  PopupMenuItem(value: 'permissions', child: ListTile(dense: true, leading: Icon(Icons.tune_rounded), title: Text('ماتریس مجوزها'))),
-                if (_conversationAccess?.can('create_invite_link') == true || _conversationAccess?.can('revoke_invite_link') == true)
-                  PopupMenuItem(value: 'invite', child: ListTile(dense: true, leading: Icon(Icons.link_rounded), title: Text(_chatType == 'channel' ? 'لینک دعوت کانال' : 'لینک دعوت گروه'))),
-              ],
-              PopupMenuItem(value: 'appearance', child: ListTile(dense: true, leading: Icon(Icons.palette_outlined), title: Text('ظاهر و پس‌زمینه کلی'))),
-              PopupMenuItem(value: 'bubble_color', child: ListTile(dense: true, leading: Icon(Icons.format_color_fill_rounded), title: Text('رنگ حباب پیام‌های من'))),
-              PopupMenuItem(value: 'chat_wallpaper', child: ListTile(dense: true, leading: Icon(Icons.image_outlined), title: Text('انتخاب تصویر پس‌زمینه این گفتگو'))),
-              if (_conversationWallpaperBytes != null)
-                PopupMenuItem(value: 'clear_chat_wallpaper', child: ListTile(dense: true, leading: Icon(Icons.hide_image_outlined), title: Text('حذف تصویر پس‌زمینه گفتگو'))),
-              PopupMenuItem(value: 'notifications', child: ListTile(dense: true, leading: Icon(_chatNotificationsMuted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined), title: Text(_chatNotificationsMuted ? 'فعال‌کردن اعلان‌ها' : 'بی‌صداکردن این گفتگو'))),
-              PopupMenuItem(value: 'saved', child: ListTile(dense: true, leading: Icon(Icons.bookmark_border_rounded), title: Text(trUi('پیام‌های ذخیره‌شده')))),
-              PopupMenuItem(value: 'scheduled', child: ListTile(dense: true, leading: Icon(Icons.schedule_send_rounded), title: Text('پیام‌های زمان‌بندی‌شده'))),
-            ],
+          IconButton(
+            tooltip: 'ابزارهای گفتگو',
+            visualDensity: VisualDensity.compact,
+            onPressed: _showChatToolsSheet,
+            icon: const Icon(Icons.more_horiz_rounded),
           ),
         ],
         titleSpacing: 6,
