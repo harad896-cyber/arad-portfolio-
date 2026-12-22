@@ -72,6 +72,7 @@ import 'chat_wallpaper_pattern.dart';
 import 'chat_ui/chat_theme.dart';
 import 'chat_ui/focus_aware_visibility.dart';
 import 'chat_ui/chat_message_patterns.dart';
+import 'chat_ui/chat_message_timestamp_cache.dart';
 import 'theme/app_theme.dart';
 import 'chat_ui/chat_appearance.dart';
 import 'chat_ui/chat_empty_state.dart';
@@ -12106,6 +12107,23 @@ class _ChatPageState extends State<ChatPage> {
   List<Map<String, dynamic>> _cachedDisplayTimelineItems = const [];
   List<Key> _cachedTimelineKeys = const [];
   Map<Key, int> _cachedTimelineIndexByKey = const {};
+  final ChatMessageTimestampCache _messageTimestampCache =
+      ChatMessageTimestampCache(maxEntries: 512);
+
+  ChatMessageTimestampLabels _messageTimestampLabels(
+    Map<String, dynamic> message,
+  ) {
+    final now = DateTime.now();
+    final cacheContext =
+        '${now.year}-${now.month}-${now.day}:${now.timeZoneOffset.inMinutes}';
+    return _messageTimestampCache.resolve(
+      messageId: message['id']?.toString() ?? '',
+      sourceTimestamp: message['created_at']?.toString() ?? '',
+      cacheContext: cacheContext,
+      formatDate: _dateLabel,
+      formatTime: _time,
+    );
+  }
 
   void _refreshTimelineProjectionIfNeeded() {
     if (identical(_timelineSourceSnapshot, timelineItems)) return;
@@ -12117,7 +12135,7 @@ class _ChatPageState extends State<ChatPage> {
       if (parsed != null) {
         final day = DateTime(parsed.year, parsed.month, parsed.day);
         if (previousDay == null || day != previousDay) {
-          output.add({'__kind': 'date_separator', 'created_at': item['created_at'], 'label': _dateLabel(item['created_at'])});
+          output.add({'__kind': 'date_separator', 'created_at': item['created_at'], 'label': _messageTimestampLabels(item).date});
           previousDay = day;
         }
       }
@@ -18148,6 +18166,7 @@ class _ChatPageState extends State<ChatPage> {
     Map<String, dynamic>? previousTimelineItem,
   }) {
     final mine = m['sender_id'] == supabase.auth.currentUser?.id;
+    final timestampLabels = _messageTimestampLabels(m);
     final isReplyHighlighted = _highlightedMessageId == '${m['id']}';
     final receiptList = readReceipts['${m['id']}'];
     final isRead = (receiptList?.isNotEmpty ?? false) || m['read_at'] != null;
@@ -18571,7 +18590,7 @@ class _ChatPageState extends State<ChatPage> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('${_dateLabel(m['created_at'])}  ${_time(m['created_at'])}', style: TextStyle(fontSize: 10,  color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant)),
+                          Text('${timestampLabels.date}  ${timestampLabels.time}', style: TextStyle(fontSize: 10,  color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant)),
                         if (_chatType == 'channel' && _isConversationManager && _channelViewCounts['${m['id']}'] != null) ...[
                           const SizedBox(width: 6),
                           Icon(Icons.visibility_outlined, size: 12, color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant),
