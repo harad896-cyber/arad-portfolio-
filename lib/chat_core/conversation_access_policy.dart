@@ -90,6 +90,18 @@ class ConversationAccessPolicy {
       const {'owner', 'admin'}.contains(role) &&
       (role == 'owner' || permissions['send_messages'] == true);
 
+  /// The channel timeline is read-only for subscribers, publishers and
+  /// moderators. Only the owner or an admin with the server's publish grant
+  /// receives the composer surface.
+  static bool canShowChannelComposer({
+    required String role,
+    required Map<String, bool> permissions,
+  }) {
+    final normalizedRole = role.trim().toLowerCase();
+    return normalizedRole == 'owner' ||
+        (normalizedRole == 'admin' && permissions['send_messages'] == true);
+  }
+
   static bool canSendGroupMessage({
     required String type,
     required String role,
