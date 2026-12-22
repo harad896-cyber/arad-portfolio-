@@ -13351,11 +13351,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         );
       }
     }
-    final nearLatest = _composerTapRequestedLatest ||
-        ConversationAccessPolicy.resolveKeyboardScrollAnchor(
-          capturedBeforeResize: capturedAnchor,
-          currentNearLatest: currentNearLatest,
-        );
+    final nearLatest = ConversationAccessPolicy.resolveKeyboardScrollAnchor(
+      capturedBeforeResize: capturedAnchor,
+      currentNearLatest: currentNearLatest,
+      composerTapRequestedLatest: _composerTapRequestedLatest,
+    );
     _composerWasNearLatestAtFocus = nearLatest;
     if (_lastKeyboardInset > 0 && nearLatest) {
       _keepLatestVisibleOnKeyboard = true;
