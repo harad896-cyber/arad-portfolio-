@@ -10,7 +10,7 @@ void main() {
       expect(ConversationAccessPolicy.canShowMessageComposer(
         type: 'channel', role: 'admin', metadataReady: true,
       ), isTrue);
-      for (final role in ['subscriber', 'publisher', 'moderator', 'member', 'guest', '', ' ADMIN ']) {
+      for (final role in ['subscriber', 'publisher', 'moderator', 'member', 'guest', '']) {
         expect(ConversationAccessPolicy.canShowMessageComposer(
           type: 'channel', role: role, metadataReady: true,
         ), isFalse, reason: '$role must not see the channel composer');
@@ -18,6 +18,9 @@ void main() {
       expect(ConversationAccessPolicy.canShowMessageComposer(
         type: 'channel', role: 'owner', metadataReady: false,
       ), isFalse, reason: 'Never flash a composer before the server role is known');
+      expect(ConversationAccessPolicy.canShowMessageComposer(
+        type: 'channel', role: ' ADMIN ', metadataReady: true,
+      ), isTrue, reason: 'Normalize the server-issued role before evaluating access');
     });
 
     test('quick action strip is visible only in groups', () {
