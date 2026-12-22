@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'main.dart' show appAccessibility, appTheme;
 import 'chat_ui/chat_theme.dart';
+import 'chat_ui/chat_appearance.dart' show gapResanOutgoingBubbleColor, gapResanOutgoingBubbleLabels, showOutgoingBubbleColorPicker;
 
 class GapresanStudioPage extends StatefulWidget {
   const GapresanStudioPage({super.key});
@@ -24,6 +25,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
   double _fontScale = 1;
   double _glass = .72;
   String _bubble = 'نرم';
+  String _outgoingBubbleColor = 'teal';
   String _density = 'متعادل';
   bool _motion = true;
   bool _compactHeader = false;
@@ -40,9 +42,11 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
   }
 
   Future<void> _load() async {
+    await appTheme.loadOutgoingBubbleColor();
     if (!mounted) return;
     setState(() {
       _fontScale = appAccessibility.textScale;
+      _outgoingBubbleColor = appTheme.outgoingBubbleColor;
       _glass = appTheme.studioGlass;
       _bubble = appTheme.studioBubbleStyle;
       _density = appTheme.studioDensity;
@@ -67,6 +71,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
         compactHeader: _compactHeader,
         preview: _showPreview,
       );
+      await appTheme.setOutgoingBubbleColor(_outgoingBubbleColor);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تنظیمات استودیو روی همین دستگاه ذخیره شد.')),
@@ -85,6 +90,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
       _fontScale = 1;
       _glass = .72;
       _bubble = 'نرم';
+      _outgoingBubbleColor = 'teal';
       _density = 'متعادل';
       _motion = true;
       _compactHeader = false;
@@ -93,6 +99,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
     });
     await appTheme.setSeed(0xFF168C87);
     await appTheme.setDark(true);
+    await appTheme.setOutgoingBubbleColor('teal');
     await appTheme.setStudioOptions(
       bubbleStyle: 'نرم', density: 'متعادل', glass: .72,
       motion: true, compactHeader: false, preview: true,
@@ -103,6 +110,16 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تنظیمات ظاهری به حالت پیش‌فرض برگشت.')),
       );
+    }
+  }
+
+  Future<void> _pickOutgoingBubbleColor() async {
+    final selected = await showOutgoingBubbleColorPicker(
+      context,
+      selected: _outgoingBubbleColor,
+    );
+    if (selected != null && mounted) {
+      setState(() => _outgoingBubbleColor = selected);
     }
   }
 
@@ -294,6 +311,25 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
                   ),
               ],
             ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: _label(
+                    'رنگ پیام‌های من',
+                    gapResanOutgoingBubbleLabels[_outgoingBubbleColor] ?? 'سبز',
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _pickOutgoingBubbleColor,
+                  icon: Icon(
+                    Icons.palette_outlined,
+                    color: gapResanOutgoingBubbleColor(_outgoingBubbleColor),
+                  ),
+                  label: const Text('انتخاب رنگ'),
+                ),
+              ],
+            ),
             const SizedBox(height: 16),
             _label('فشردگی فهرست گفتگو'),
             SegmentedButton<String>(
@@ -400,12 +436,19 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
     margin: const EdgeInsets.only(bottom: 7),
     padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
     decoration: BoxDecoration(
-      color: mine ? scheme.primaryContainer : scheme.surfaceContainerHighest,
+      color: mine
+          ? gapResanOutgoingBubbleColor(_outgoingBubbleColor)
+          : scheme.surfaceContainerHighest,
       borderRadius: GapResanChatTheme.bubbleRadius(mine, style: _bubble),
       border: Border.all(color: scheme.outlineVariant),
     ),
-    child: Text(text, style: TextStyle(fontSize: 13 * _fontScale,
-      color: mine ? scheme.onPrimaryContainer : scheme.onSurface)),
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: 13 * _fontScale,
+        color: mine ? Colors.white : scheme.onSurface,
+      ),
+    ),
   );
 
   Widget _section(String title, String subtitle) => Padding(
