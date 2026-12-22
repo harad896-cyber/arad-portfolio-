@@ -1025,6 +1025,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   bool get canManageInvite => owner && (canCreateInvite || canRevokeInvite);
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   String memberQuery = '';
+  int _managementTab = 0;
   String? loadError;
   Map<String, dynamic> customSettings = <String, dynamic>{};
   RealtimeChannel? _groupSettingsChannel;
@@ -2035,6 +2036,13 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             ),
           ),
           const SizedBox(height: 8),
+          ManagementSectionSelector(
+            value: _managementTab,
+            labels: const ['اعضا و مدیران', 'دسترسی‌ها', 'رفتار و ظاهر'],
+            onChanged: (value) => setState(() => _managementTab = value),
+          ),
+          const SizedBox(height: 8),
+          if (_managementTab == 0) ...[
           if (owner) ...[
             const AppSectionHeading(
               title: 'مدیریت و اعضا',
@@ -2050,11 +2058,14 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
           ],
           Card(
             clipBehavior: Clip.antiAlias,
-            child: ExpansionTile(
-              leading: const Icon(Icons.people_alt_rounded),
-              title: const Text('اعضای گروه'),
-              subtitle: Text('${members.length} از ۵۰۰ عضو'),
+            child: Column(
               children: [
+                ListTile(
+                  leading: const Icon(Icons.people_alt_rounded),
+                  title: const Text('اعضای گروه'),
+                  subtitle: Text('${members.length} عضو'),
+                  trailing: const Icon(Icons.people_alt_outlined),
+                ),
                 if (canAddMembers)
                   ListTile(
                     leading: const Icon(Icons.person_add_alt_1_rounded),
@@ -2158,16 +2169,19 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                       ),
             ),
           ],
+          ],
+          if (_managementTab == 1) ...[
           const SizedBox(height: 8),
           AppSectionHeading(
-            title: 'تنظیمات و اختیارات',
+            title: 'دسترسی‌ها و قوانین',
+            subtitle: 'کنترل مستقیم ارسال، عضویت و محدودیت‌های گروه',
+          ),
             subtitle: 'هر بخش را باز کنید و گزینه‌های همان بخش را تغییر دهید',
           ),
-          AppOptionSection(
-            icon: Icons.tune_rounded,
-            title: 'اختیارات گروه',
-            subtitle: 'دسترسی‌های همین گروه را روشن یا خاموش کنید',
-            children: [
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
                 SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                   title: const Text('ارسال پیام (send_messages)'),
@@ -2219,6 +2233,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 ),
               ],
             ),
+          ),
 
           if (admin) ...[
             const SizedBox(height: 8),
@@ -2285,13 +2300,19 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               ),
             ),
           ],
+          ],
+          if (_managementTab == 2) ...[
+          const SizedBox(height: 8),
+          AppSectionHeading(
+            title: 'رفتار و ظاهر گروه',
+            subtitle: 'تنظیمات تکمیلی، قوانین و دعوت',
+          ),
           if (admin) ...[
             const SizedBox(height: 8),
-            AppOptionSection(
-              icon: Icons.settings_suggest_rounded,
-              title: 'شخصی‌سازی پیشرفته گروه',
-              subtitle: 'تنظیمات اختصاصی ذخیره‌شده برای همین گروه',
-              children: [
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
                 ListTile(leading: const Icon(Icons.speed_rounded), title: const Text('Slow Mode'),
                   subtitle: Text('فاصله ارسال: ${(customSettings['slow_mode_seconds'] as num?)?.toInt() ?? 0} ثانیه'),
                   trailing: DropdownButton<int>(value: [0,5,10,15,30,60,120,300].contains((customSettings['slow_mode_seconds'] as num?)?.toInt()) ? (customSettings['slow_mode_seconds'] as num?)?.toInt() ?? 0 : 0,
@@ -2315,7 +2336,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 ListTile(leading: const Icon(Icons.label_outline_rounded), title: const Text('برچسب گروه'),
                   subtitle: Text((customSettings['group_tag'] ?? 'بدون برچسب').toString()),
                   onTap: !canChangeGroupRules || busy ? null : () async { final c=TextEditingController(text:(customSettings['group_tag']??'').toString()); final v=await showDialog<String>(context:context,builder:(d)=>AlertDialog(title:const Text('برچسب گروه'),content:TextField(controller:c,maxLength:32),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('لغو')),FilledButton(onPressed:()=>Navigator.pop(d,c.text),child:const Text('ذخیره'))])); c.dispose(); if(v!=null) updateCustomSettings(tag:v); }),
-              ],
+                ],
+              ),
             ),
           ],
           if (admin) ...[
@@ -2335,6 +2357,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 )),
               ),
             ),
+          ],
           ],
           if (busy)
             const Padding(

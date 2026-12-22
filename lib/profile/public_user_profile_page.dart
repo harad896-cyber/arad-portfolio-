@@ -19,7 +19,6 @@ class PublicUserProfilePage extends StatefulWidget {
 }
 
 class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
-  double _profilePullOffset = 0;
   Map<String, dynamic> liveProfile = <String, dynamic>{};
   final ProfileRealtimeSync _profileSync = ProfileRealtimeSync(supabase);
   bool busy = false;
@@ -273,19 +272,8 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
       ),
       body: SafeArea(
         top: false,
-        child: NotificationListener<ScrollNotification>(
-        onNotification: (notification) {
-          final next = notification.metrics.pixels;
-          // A downward pull at the top expands the portrait; scrolling up
-          // smoothly returns it to its compact size.
-          final clamped = next < 0 ? next.clamp(-110.0, 0.0).toDouble() : 0.0;
-          if ((clamped - _profilePullOffset).abs() > 1.5 && mounted) {
-            setState(() => _profilePullOffset = clamped);
-          }
-          return false;
-        },
         child: ListView(
-        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        physics: const ClampingScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(18, 16, 18, 32),
         children: [
           Container(
@@ -317,14 +305,12 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                   child: Container(
                     padding: const EdgeInsets.all(3),
                     decoration: BoxDecoration(shape: BoxShape.circle, color: s.surface),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeOutCubic,
-                      width: (104 + (-_profilePullOffset * 0.42)).clamp(104.0, 150.0),
-                      height: (104 + (-_profilePullOffset * 0.42)).clamp(104.0, 150.0),
+                    child: SizedBox(
+                      width: 104,
+                      height: 104,
                       child: Hero(
                         tag: 'profile-avatar-${profile['id'] ?? 'unknown'}',
-                        child: avatar(profile, size: (104 + (-_profilePullOffset * 0.42)).clamp(104.0, 150.0)),
+                        child: avatar(profile, size: 104),
                       ),
                     ),
                   ),
@@ -446,8 +432,6 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
           ),
           SizedBox(height: 12),
         ],
-      ),
-        ),
       ),
     );
   }

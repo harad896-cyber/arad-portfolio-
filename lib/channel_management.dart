@@ -184,7 +184,7 @@ class ChannelManagementPage extends StatefulWidget{
   @override State<ChannelManagementPage> createState()=>_ChannelManagementPageState();
 }
 class _ChannelManagementPageState extends State<ChannelManagementPage>{
-  final db=Supabase.instance.client; Map<String,dynamic>? c; List<Map<String,dynamic>> subscribers=[]; List<Map<String,dynamic>> channelAdmins=[]; int subscriberCount=0; bool loading=true,busy=false,canManage=false,canEditChannel=false,canAddSubscribers=false,canRemoveSubscribers=false,canMuteSubscribers=false; String? loadError;
+  final db=Supabase.instance.client; Map<String,dynamic>? c; List<Map<String,dynamic>> subscribers=[]; List<Map<String,dynamic>> channelAdmins=[]; int subscriberCount=0; bool loading=true,busy=false,canManage=false,canEditChannel=false,canAddSubscribers=false,canRemoveSubscribers=false,canMuteSubscribers=false; String? loadError; int _managementTab=0;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   bool get owner=>c!=null&&c!['created_by']?.toString().isEmpty==false&&c!['created_by'].toString()==db.auth.currentUser?.id;
   String _roleFor(Map<String, dynamic> member) {
@@ -1133,17 +1133,26 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
             ),
           ),
           const SizedBox(height: 8),
+          ManagementSectionSelector(
+            value: _managementTab,
+            labels: const ['اعضا و مدیران', 'انتشار و دسترسی', 'لینک و مدیریت'],
+            onChanged: (value) => setState(() => _managementTab = value),
+          ),
+          const SizedBox(height: 8),
+          if (_managementTab == 0) ...[
           AppSectionHeading(
             title: 'مدیریت اعضا',
             subtitle: 'فهرست مشترکان و سطح دسترسی تیم کانال',
           ),
           Card(
             clipBehavior: Clip.antiAlias,
-            child: ExpansionTile(
-              leading: const Icon(Icons.people_alt_rounded),
-              title: const Text('مشترکان و مدیران'),
-              subtitle: Text('$subscriberCount مشترک • $_adminCount مدیر'),
+            child: Column(
               children: [
+                ListTile(
+                  leading: const Icon(Icons.people_alt_rounded),
+                  title: const Text('مشترکان و مدیران'),
+                  subtitle: Text('$subscriberCount مشترک • $_adminCount مدیر'),
+                ),
                 ListTile(
                   leading: const Icon(Icons.people_outline_rounded),
                   title: const Text('مشاهده و مدیریت اعضا'),
@@ -1165,16 +1174,19 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
               ],
             ),
           ),
+          ],
+          if (_managementTab == 1) ...[
           const SizedBox(height: 8),
           AppSectionHeading(
-            title: 'شخصی‌سازی و انتشار',
+            title: 'انتشار و دسترسی',
+            subtitle: 'همهٔ تنظیمات اصلی کانال همین‌جا قابل تغییر است',
+          ),
             subtitle: 'تنظیمات نمایش و رفتار انتشار کانال',
           ),
-          AppOptionSection(
-            icon: Icons.tune_rounded,
-            title: 'تنظیمات کانال',
-            subtitle: 'شیوه انتشار پیام در کانال',
-            children: [
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
                 ListTile(
                   leading: const Icon(Icons.lock_rounded),
                   title: const Text('انتشار یک‌طرفه کانال'),
@@ -1213,7 +1225,12 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
                   onChanged: canEditChannel && !busy ? (v) => save(reactions: v) : null,
                 ),
               ],
+            ),
           ),
+          ],
+          if (_managementTab == 2) ...[
+          const SizedBox(height: 8),
+          AppSectionHeading(title: 'لینک‌ها و مدیریت نهایی'),
           if (canManage) ...[
             const SizedBox(height: 8),
             AppPressableTile(
@@ -1239,6 +1256,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
               destructive: true,
               onTap: busy ? null : delete,
             ),
+          ],
           ],
           if (busy)
             const Padding(

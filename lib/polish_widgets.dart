@@ -416,3 +416,47 @@ class AppStatePill extends StatelessWidget {
     );
   }
 }
+
+
+/// Compact, always-visible navigation for management pages.
+/// It replaces nested accordions with direct access to the main sections.
+class ManagementSectionSelector extends StatelessWidget {
+  final int value;
+  final List<String> labels;
+  final ValueChanged<int> onChanged;
+
+  const ManagementSectionSelector({
+    super.key,
+    required this.value,
+    required this.labels,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (var index = 0; index < labels.length; index++)
+          ChoiceChip(
+            label: Text(labels[index]),
+            selected: value == index,
+            onSelected: (_) => onChanged(index),
+            showCheckmark: false,
+            visualDensity: VisualDensity.compact,
+            labelStyle: TextStyle(
+              fontSize: 12,
+              fontWeight: value == index ? FontWeight.w800 : FontWeight.w600,
+              color: value == index ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+            ),
+            selectedColor: scheme.primaryContainer,
+            side: BorderSide(
+              color: value == index ? scheme.primary.withValues(alpha: .28) : scheme.outlineVariant,
+            ),
+          ),
+      ],
+    );
+  }
+}
