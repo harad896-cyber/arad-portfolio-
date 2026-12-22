@@ -1181,8 +1181,6 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
             title: 'انتشار و دسترسی',
             subtitle: 'همهٔ تنظیمات اصلی کانال همین‌جا قابل تغییر است',
           ),
-            subtitle: 'تنظیمات نمایش و رفتار انتشار کانال',
-          ),
           Card(
             clipBehavior: Clip.antiAlias,
             child: Column(

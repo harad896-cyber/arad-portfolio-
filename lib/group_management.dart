@@ -2176,8 +2176,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             title: 'دسترسی‌ها و قوانین',
             subtitle: 'کنترل مستقیم ارسال، عضویت و محدودیت‌های گروه',
           ),
-            subtitle: 'هر بخش را باز کنید و گزینه‌های همان بخش را تغییر دهید',
-          ),
           Card(
             clipBehavior: Clip.antiAlias,
             child: Column(
