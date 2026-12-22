@@ -23,6 +23,27 @@ void main() {
       ), isTrue, reason: 'Normalize the server-issued role before evaluating access');
     });
 
+    test('channel composer requires the explicit publish permission', () {
+      expect(ConversationAccessPolicy.canShowChannelComposer(
+        role: 'owner',
+        permissions: const {},
+      ), isTrue);
+      expect(ConversationAccessPolicy.canShowChannelComposer(
+        role: 'admin',
+        permissions: const {'send_messages': true},
+      ), isTrue);
+      expect(ConversationAccessPolicy.canShowChannelComposer(
+        role: 'admin',
+        permissions: const {'send_messages': false},
+      ), isFalse);
+      for (final role in ['subscriber', 'publisher', 'moderator', 'member', 'guest']) {
+        expect(ConversationAccessPolicy.canShowChannelComposer(
+          role: role,
+          permissions: const {'send_messages': true},
+        ), isFalse, reason: '$role must never receive the channel composer');
+      }
+    });
+
     test('quick action strip is visible only in groups', () {
       expect(
         ConversationAccessPolicy.shouldShowConversationQuickBar(
