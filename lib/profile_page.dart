@@ -913,7 +913,12 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     if (loading) return const AppSkeletonList(count: 5);
     final s = Theme.of(context).colorScheme;
-    final display = '${profile['display_name'] ?? profile['full_name'] ?? 'کاربر'}';
+    final display = [
+      profile['display_name'],
+      profile['full_name'],
+      profile['username'],
+    ].map((value) => (value ?? '').toString().trim())
+      .firstWhere((value) => value.isNotEmpty, orElse: () => 'کاربر');
     final displayInitial = display.trim().runes.isEmpty ? 'ک' : String.fromCharCode(display.trim().runes.first).toUpperCase();
     final avatarIdentity = (profile['id'] ?? profile['username'] ?? display).toString();
     var avatarHash = 0;
