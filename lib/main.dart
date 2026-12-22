@@ -14788,8 +14788,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               supabase.from('group_audit_logs')
                   .select('id,actor_id,action,target_user_id,details,created_at')
                   .eq('conversation_id', widget.id)
-                  .order('created_at', ascending: true).limit(100)
-                  .timeout(const Duration(seconds: 5))
+                  // Recent group events are more useful in the live timeline;
+                  // sort the merged timeline locally after this bounded read.
+                  .order('created_at', ascending: false).limit(30)
+                  .timeout(const Duration(seconds: 2))
                   .then<dynamic>((value) => value)
                   .catchError((_) => <Map<String, dynamic>>[]),
             ])
