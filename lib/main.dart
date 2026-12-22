@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import 'dart:ui' show ImageFilter;
 
 import 'chat_core/chat_core_feature_flags.dart';
+import 'chat_core/bounded_batch_executor.dart';
 import 'chat_core/signed_url_future_cache.dart';
 import 'chat_core/chat_message_ordering.dart';
 import 'chat_core/conversation_list_projection.dart';
@@ -17235,25 +17236,38 @@ class _ChatPageState extends State<ChatPage> {
       ),
     );
     if (confirm != true) return;
-    final succeeded = <String>{};
-    for (final message in selected) {
-      final id = message['id']?.toString() ?? '';
-      if (id.isEmpty) continue;
-      try {
-        final result = await supabase.functions.invoke(
-          'delete-message-for-everyone',
-          body: {'message_id': id},
-        ).timeout(const Duration(seconds: 25));
-        final data = result.data;
-        if (result.status >= 200 && result.status < 300 && data is Map && data['deleted'] == true) {
-          succeeded.add(id);
-          attachments.remove(id);
-          reactions.remove(id);
-          readReceipts.remove(id);
+    // Delete in small concurrent batches. This reduces round-trip waiting
+    // for large selections without flooding the backend with unbounded calls.
+    final results = await BoundedBatchExecutor.mapInBatches<
+        Map<String, dynamic>, String?>(
+      items: selected,
+      batchSize: 4,
+      action: (message) async {
+        final id = message['id']?.toString() ?? '';
+        if (id.isEmpty) return null;
+        try {
+          final result = await supabase.functions.invoke(
+            'delete-message-for-everyone',
+            body: {'message_id': id},
+          ).timeout(const Duration(seconds: 25));
+          final data = result.data;
+          if (result.status >= 200 &&
+              result.status < 300 &&
+              data is Map &&
+              data['deleted'] == true) {
+            return id;
+          }
+        } catch (error) {
+          debugPrint('Bulk delete failed for $id: $error');
         }
-      } catch (error) {
-        debugPrint('Bulk delete failed for $id: $error');
-      }
+        return null;
+      },
+    );
+    final succeeded = results.whereType<String>().toSet();
+    for (final id in succeeded) {
+      attachments.remove(id);
+      reactions.remove(id);
+      readReceipts.remove(id);
     }
     if (!mounted) return;
     setState(() {
