@@ -12578,83 +12578,86 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Map<String, String> _conversationMemberRoles = <String, String>{};
   String? _lastSecureInviteUrl;
   String? _lastSecureInviteId;
-  bool get _canReactInConversation => _chatType == 'direct' || _conversationAccess?.can('react') == true;
+  String get _effectiveConversationType =>
+      (_conversationAccess?.type ?? _chatType).trim().toLowerCase();
+
+  bool get _canReactInConversation =>
+      _effectiveConversationType == 'direct' ||
+      _conversationAccess?.can('react') == true;
+
   bool get _isConversationManager =>
-      _conversationAccess?.role == 'owner' || _conversationAccess?.role == 'admin';
+      _conversationAccess?.isManager == true;
 
   bool get _canPostToConversation {
     if (!_chatTypeReady) return false;
-    if (_chatType != 'group' && _chatType != 'channel') return true;
+    final type = _effectiveConversationType;
+    if (type != 'group' && type != 'channel') return type == 'direct' || type == 'saved';
     final access = _conversationAccess;
-    if (access == null) return false;
-    if (_isConversationManager) return true;
-
-    // Channels are broadcast-only for subscribers and publishers.
-    // Only the channel owner and admins may publish any content.
-    if (_chatType == 'channel') return false;
-
+    if (access == null || access.type != type) return false;
+    if (type == 'channel') return access.canPublishChannel;
+    if (access.isManager) return true;
     return !_groupOnlyAdminsCanPost &&
-        (access.can('send_messages') || access.can('send_media') ||
+        (access.can('send_messages') ||
+         access.can('send_media') ||
          access.can('send_stickers_gifs'));
   }
 
   bool get _canSendText {
     if (!_chatTypeReady) return false;
-    if (_chatType != 'group' && _chatType != 'channel') return true;
+    final type = _effectiveConversationType;
+    if (type != 'group' && type != 'channel') return type == 'direct' || type == 'saved';
     final access = _conversationAccess;
-    if (access == null) return false;
-    if (_isConversationManager) return true;
-
-    // No publisher/subscriber can send channel posts; owner/admin are
-    // handled by _isConversationManager above.
-    if (_chatType == 'channel') return false;
+    if (access == null || access.type != type) return false;
+    if (type == 'channel') return access.canPublishChannel;
+    if (access.isManager) return true;
     if (_groupOnlyAdminsCanPost) return false;
     return access.can('send_messages');
   }
 
   bool get _canSendMedia {
     if (!_chatTypeReady) return false;
-    if (_chatType != 'group' && _chatType != 'channel') return true;
+    final type = _effectiveConversationType;
+    if (type != 'group' && type != 'channel') return type == 'direct' || type == 'saved';
     final access = _conversationAccess;
-    if (access == null) return false;
-    if (_isConversationManager) return true;
-
-    if (_chatType == 'channel') return false;
+    if (access == null || access.type != type) return false;
+    if (type == 'channel') return access.canSendMedia;
+    if (access.isManager) return true;
     if (_groupOnlyAdminsCanPost) return false;
     return access.can('send_media');
   }
 
   bool get _canSendStickersGifs {
     if (!_chatTypeReady) return false;
-    if (_chatType != 'group' && _chatType != 'channel') return true;
+    final type = _effectiveConversationType;
+    if (type != 'group' && type != 'channel') return type == 'direct' || type == 'saved';
     final access = _conversationAccess;
-    if (access == null) return false;
-    if (_isConversationManager) return true;
-
-    if (_chatType == 'channel') return false;
+    if (access == null || access.type != type) return false;
+    if (type == 'channel') return access.canPublishChannel && access.can('send_stickers_gifs');
+    if (access.isManager) return true;
     if (_groupOnlyAdminsCanPost) return false;
     return access.can('send_stickers_gifs');
   }
 
-  /// Channel subscribers/publishers are readers, not composers. The input
-  /// surface is removed entirely rather than shown as a read-only text field.
+  /// Channel subscribers/publishers never get a typing surface. The channel
+  /// itself must match the server permission snapshot and publishing grant.
   bool get _shouldShowMessageComposer {
+    if (!_chatTypeReady) return false;
+    final type = _effectiveConversationType;
     final access = _conversationAccess;
-    final accessMatchesConversation =
-        access != null && access.type == _chatType;
-    final isDirectOrSaved =
-        _chatType == 'direct' || _chatType == 'saved';
+    if (type == 'channel') return access?.canPublishChannel == true;
+    if (type == 'group' && (access == null || access.type != 'group')) {
+      return false;
+    }
     return ConversationAccessPolicy.canShowMessageComposer(
-      type: _chatType,
+      type: type,
       role: access?.role ?? '',
-      metadataReady: _chatTypeReady &&
-          (isDirectOrSaved || accessMatchesConversation),
+      metadataReady: true,
     );
   }
 
   bool get _shouldShowGroupPostingClosedNotice =>
       ConversationAccessPolicy.shouldShowGroupPostingClosedNotice(
-        type: _chatType,
+        type: _effectiveConversationType,
         role: _conversationAccess?.role ?? '',
         canSendText: _canSendText,
         canSendMedia: _canSendMedia,
@@ -14149,7 +14152,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // Cached conversation type is presentation-only. Never restore cached
       // permissions: offline mode must remain read-only until the server
       // returns a fresh authoritative access snapshot.
-      var cachedType = 'direct';
+      String? cachedType;
       var cachedOnlyAdmins = false;
       var cachedChannelMode = 'one_way';
       try {
@@ -14158,23 +14161,29 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (raw != null && raw.isNotEmpty) {
           final decoded = jsonDecode(raw);
           if (decoded is Map) {
-            cachedType = (decoded['type'] ?? 'direct').toString();
-            cachedOnlyAdmins = decoded['only_admins_can_post'] == true;
-            cachedChannelMode = (decoded['channel_mode'] ?? 'one_way').toString();
+            final candidate = (decoded['type'] ?? '').toString().trim().toLowerCase();
+            if (ConversationAccessPolicy.types.contains(candidate)) {
+              cachedType = candidate;
+              cachedOnlyAdmins = decoded['only_admins_can_post'] == true;
+              cachedChannelMode = (decoded['channel_mode'] ?? 'one_way').toString();
+            }
           }
         }
       } catch (cacheError) {
         debugPrint('Cached chat type unavailable: $cacheError');
       }
       if (mounted && widget.id == conversationId) setState(() {
-        _chatType = cachedType;
+        // Never guess "direct" when the metadata request failed. That fallback
+        // used to expose a writable composer in a channel before its type and
+        // subscriber role had been confirmed by the server.
+        if (cachedType != null) _chatType = cachedType!;
         _canManageConversation = false;
         _canModerateConversation = false;
         _conversationAccess = null;
         _conversationMemberRoles = <String, String>{};
         _groupOnlyAdminsCanPost = cachedOnlyAdmins;
         _channelMode = cachedChannelMode;
-        _chatTypeReady = true;
+        _chatTypeReady = cachedType != null;
       });
     }
   }
@@ -14483,8 +14492,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           .select('id,conversation_id,caller_id,callee_id,call_type,status,started_at,accepted_at,ended_at,created_at,deleted_at')
           .eq('conversation_id', widget.id)
           .order('created_at', ascending: true)
-          .limit(80)
-          .timeout(Duration(seconds: 4))
+          .limit(30)
+          .timeout(const Duration(milliseconds: 1800))
           .then<List<Map<String, dynamic>>>((value) => List<Map<String, dynamic>>.from(value as List))
           .catchError((_) => <Map<String, dynamic>>[]);
       if (widget.targetMessageId != null &&
@@ -19612,7 +19621,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final wasOffline = _offlineMode;
       if (mounted && _offlineMode != offline) setState(() => _offlineMode = offline);
       if (!offline) {
-        if (wasOffline) unawaited(load());
+        if (wasOffline) {
+          unawaited(load());
+          // Re-resolve the conversation type and role after a metadata outage;
+          // cached display state alone must never re-enable a channel composer.
+          unawaited(_loadChatType());
+        }
         // Resume both text and media queues as soon as connectivity returns.
         unawaited(_flushOfflineOutbox());
         unawaited(_flushOfflineMediaOutbox());
@@ -19801,6 +19815,25 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final view = View.of(context);
       final inset = view.viewInsets.bottom / view.devicePixelRatio;
       _onKeyboardInsetChanged(inset);
+      if (inset <= 0 || !_composerFocus.hasFocus) return;
+
+      // The IME animation can report several intermediate heights. Correct
+      // after the resized list has laid out, not during the metrics callback.
+      final shouldFollow = _keepLatestVisibleOnKeyboard ||
+          _composerWasNearLatestAtFocus == true ||
+          replyToMessage != null;
+      if (!shouldFollow) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_composerFocus.hasFocus ||
+            !_keepLatestVisibleOnKeyboard || !_messagesScroll.hasClients) return;
+        final position = _messagesScroll.position;
+        if (!position.hasContentDimensions) return;
+        final target = position.maxScrollExtent;
+        if ((position.pixels - target).abs() > 1) {
+          _messagesScroll.jumpTo(target);
+        }
+      });
+      _scheduleKeyboardScroll();
     } catch (error) {
       debugPrint('Chat keyboard metrics unavailable: $error');
     }
