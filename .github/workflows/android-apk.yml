@@ -3,6 +3,7 @@
 # Rebuild after refreshing the stable Android signing secret (2026-12-09).
 # Ensure core-library desugaring is configured for notification plugins.
 name: Build Gapresan Android APK
+# Keep the release Android manifest microphone permission in sync with voice capture.
 
 on:
   push:
