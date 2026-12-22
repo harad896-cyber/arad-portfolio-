@@ -44,6 +44,40 @@ void main() {
       }
     });
 
+    test('channel composer requires the explicit manager publish permission', () {
+      expect(
+        ConversationAccessPolicy.canShowChannelComposer(
+          role: 'owner',
+          permissions: const {},
+        ),
+        isTrue,
+      );
+      expect(
+        ConversationAccessPolicy.canShowChannelComposer(
+          role: 'admin',
+          permissions: const {'send_messages': true},
+        ),
+        isTrue,
+      );
+      expect(
+        ConversationAccessPolicy.canShowChannelComposer(
+          role: 'admin',
+          permissions: const {'send_messages': false},
+        ),
+        isFalse,
+      );
+      for (final role in ['subscriber', 'publisher', 'moderator', 'member', 'guest', '']) {
+        expect(
+          ConversationAccessPolicy.canShowChannelComposer(
+            role: role,
+            permissions: const {'send_messages': true, 'send_media': true},
+          ),
+          isFalse,
+          reason: '$role must never receive the broadcast composer',
+        );
+      }
+    });
+
     test('quick action strip is visible only in groups', () {
       expect(
         ConversationAccessPolicy.shouldShowConversationQuickBar(
