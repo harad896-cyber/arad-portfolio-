@@ -1,5 +1,6 @@
 name: GapResan Verified Android Installer
 # Keep the release Android manifest microphone permission in sync with voice capture.
+# Rebuild after the media rollback and collapsible group profile fixes.
 
 on:
   workflow_dispatch:
