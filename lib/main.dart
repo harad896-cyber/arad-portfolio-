@@ -17834,6 +17834,13 @@ class _ChatPageState extends State<ChatPage> {
     final attachment = attachments['${message['id']}'];
     final localBytes = attachment?['local_bytes'];
     final storedPath = attachment?['storage_path']?.toString() ?? '';
+    // Decode at the actual device pixel ratio, capped at 3x. This avoids
+    // allocating full-resolution gallery images for a small bubble while
+    // keeping previews crisp on high-density Android screens.
+    final pixelRatio =
+        MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0).toDouble();
+    final previewCacheWidth = (270 * pixelRatio).round().clamp(270, 810);
+    final previewCacheHeight = (210 * pixelRatio).round().clamp(210, 630);
     final bodyValue = (message['body'] ?? '').toString().trim();
     final bodyUri = Uri.tryParse(bodyValue);
     final path = storedPath.isNotEmpty ? storedPath :
@@ -17844,9 +17851,9 @@ class _ChatPageState extends State<ChatPage> {
         localBytes,
         width: 270,
         height: 210,
-        cacheWidth: 540,
+        cacheWidth: previewCacheWidth,
         fit: BoxFit.cover,
-        filterQuality: FilterQuality.low,
+        filterQuality: FilterQuality.medium,
         gaplessPlayback: true,
       );
     } else if (path.isNotEmpty) {
@@ -17872,10 +17879,10 @@ class _ChatPageState extends State<ChatPage> {
             imageUrl: url,
             width: 270,
             height: 210,
-            memCacheWidth: 540,
-            memCacheHeight: 420,
-            maxWidthDiskCache: 810,
-            maxHeightDiskCache: 630,
+            memCacheWidth: previewCacheWidth,
+            memCacheHeight: previewCacheHeight,
+            maxWidthDiskCache: previewCacheWidth,
+            maxHeightDiskCache: previewCacheHeight,
             fadeInDuration: Duration.zero,
             fit: BoxFit.cover,
             placeholder: (_, __) => const SizedBox(
