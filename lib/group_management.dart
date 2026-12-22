@@ -820,8 +820,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   Widget _linksTab() {
     final entries = <({String value, Map<String, dynamic> message})>[];
     final pattern = RegExp(r'https?://[^\s]+|t\.me/[^\s]+|@[A-Za-z0-9_]{5,}');
-    for (final message in _linkMessages) {
-      for (final match in pattern.allMatches('${message['body'] ?? ''}')) {
+      r'(?<![@A-Za-z0-9_])(?:https?://|www\.)[^\s<>]+'
+      r'|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?:/[^\s<>]*)?'
         final value = (match.group(0) ?? '').replaceAll(RegExp(r'[),.!؟]+$'), '');
         if (value.isNotEmpty) entries.add((value: value, message: message));
       }
