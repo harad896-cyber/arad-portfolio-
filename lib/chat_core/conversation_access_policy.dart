@@ -51,7 +51,12 @@ class ConversationAccessPolicy {
     required bool canSendMedia,
     required bool canSendStickers,
   }) {
-    if (type != 'group' || role == 'owner' || role == 'admin') return false;
+    final normalizedType = type.trim().toLowerCase();
+    final normalizedRole = role.trim().toLowerCase();
+    if (normalizedType != 'group' ||
+        !const {'member', 'moderator'}.contains(normalizedRole)) {
+      return false;
+    }
     return !canSendText && !canSendMedia && !canSendStickers;
   }
 
