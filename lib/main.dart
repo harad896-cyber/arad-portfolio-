@@ -12292,11 +12292,13 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends State<ChatPage> {
+class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   // Preserve the reader's viewport when a chat route is temporarily disposed
   // (for example after opening a profile) and later recreated.
   static final Map<String, double> _savedChatScrollOffsets = <String, double>{};
   static final Set<String> _savedChatWasAtLatest = <String>{};
+  static final Map<String, List<Map<String, dynamic>>> _inMemoryChatPages =
+      <String, List<Map<String, dynamic>>>{};
   String get _chatScrollStateKey => '${supabase.auth.currentUser?.id ?? 'guest'}:${widget.id}';
 
   // Keep signed media URLs stable across rebuilds. Creating a new signed URL
@@ -12636,12 +12638,19 @@ class _ChatPageState extends State<ChatPage> {
 
   /// Channel subscribers/publishers are readers, not composers. The input
   /// surface is removed entirely rather than shown as a read-only text field.
-  bool get _shouldShowMessageComposer =>
-      ConversationAccessPolicy.canShowMessageComposer(
-        type: _chatType,
-        role: _conversationAccess?.role ?? '',
-        metadataReady: _chatTypeReady,
-      );
+  bool get _shouldShowMessageComposer {
+    final access = _conversationAccess;
+    final accessMatchesConversation =
+        access != null && access.type == _chatType;
+    final isDirectOrSaved =
+        _chatType == 'direct' || _chatType == 'saved';
+    return ConversationAccessPolicy.canShowMessageComposer(
+      type: _chatType,
+      role: access?.role ?? '',
+      metadataReady: _chatTypeReady &&
+          (isDirectOrSaved || accessMatchesConversation),
+    );
+  }
 
   bool get _shouldShowGroupPostingClosedNotice =>
       ConversationAccessPolicy.shouldShowGroupPostingClosedNotice(
@@ -12678,8 +12687,11 @@ class _ChatPageState extends State<ChatPage> {
   double _lastKeyboardInset = 0;
   bool _showJumpToLatest = false;
   bool _keepLatestVisibleOnKeyboard = false;
-  // Captured on focus, before Scaffold applies the keyboard inset and changes
-  // maxScrollExtent. This avoids measuring "near latest" after the resize.
+  // Last stable position while the IME is closed. Scroll metrics can change
+  // before FocusNode reports focus on Android keyboards, so keep this snapshot
+  // separate from the resized viewport.
+  bool _lastStableNearLatest = false;
+  double _lastStableDistanceToLatest = double.infinity;
   bool? _composerWasNearLatestAtFocus;
   double? _replyScrollOffsetBeforeKeyboard;
   final Set<String> _locallyHiddenMessageIds = <String>{};
@@ -13051,12 +13063,20 @@ class _ChatPageState extends State<ChatPage> {
     final position = _messagesScroll.position;
     final distance = position.maxScrollExtent - position.pixels;
     _savedChatScrollOffsets[_chatScrollStateKey] = position.pixels;
+    if (_lastKeyboardInset <= 0 && !_composerFocus.hasFocus) {
+      _lastStableDistanceToLatest = distance;
+      _lastStableNearLatest = ConversationAccessPolicy.isNearLatestMessage(
+        pixels: position.pixels,
+        maxScrollExtent: position.maxScrollExtent,
+        threshold: 320,
+      );
+    }
     if (_lastKeyboardInset > 0 && _keepLatestVisibleOnKeyboard) {
       _savedChatWasAtLatest.add(_chatScrollStateKey);
     } else if (ConversationAccessPolicy.isNearLatestMessage(
       pixels: position.pixels,
       maxScrollExtent: position.maxScrollExtent,
-      threshold: 240,
+      threshold: 320,
     )) {
       _savedChatWasAtLatest.add(_chatScrollStateKey);
     } else {
@@ -13274,14 +13294,16 @@ class _ChatPageState extends State<ChatPage> {
       _composerWasNearLatestAtFocus = null;
       return;
     }
-    var nearLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey);
+    var nearLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey) ||
+        _lastStableNearLatest ||
+        _lastStableDistanceToLatest <= 320;
     if (_messagesScroll.hasClients) {
       final position = _messagesScroll.position;
       if (position.hasContentDimensions) {
         nearLatest = nearLatest || ConversationAccessPolicy.isNearLatestMessage(
           pixels: position.pixels,
           maxScrollExtent: position.maxScrollExtent,
-          threshold: 240,
+          threshold: 320,
         );
       }
     }
@@ -13300,7 +13322,9 @@ class _ChatPageState extends State<ChatPage> {
       // Focus is delivered before the IME resize on Android. Prefer that
       // pre-resize snapshot; measuring maxScrollExtent here can already include
       // the keyboard height and incorrectly decide that the reader left latest.
-      var currentNearLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey);
+      var currentNearLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey) ||
+          _lastStableNearLatest ||
+          _lastStableDistanceToLatest <= 320;
       if (_messagesScroll.hasClients) {
         final position = _messagesScroll.position;
         currentNearLatest = currentNearLatest ||
@@ -13308,7 +13332,7 @@ class _ChatPageState extends State<ChatPage> {
                 ConversationAccessPolicy.isNearLatestMessage(
                   pixels: position.pixels,
                   maxScrollExtent: position.maxScrollExtent,
-                  threshold: 240,
+                  threshold: 320,
                 ));
       }
       final wasNearLatest = _composerWasNearLatestAtFocus ?? currentNearLatest;
@@ -13368,6 +13392,12 @@ class _ChatPageState extends State<ChatPage> {
             !_keepLatestVisibleOnKeyboard ||
             _lastKeyboardInset <= 0) return;
         _scrollLatestAfterKeyboardLayout();
+        _keyboardScrollTimer = Timer(const Duration(milliseconds: 260), () {
+          if (!mounted ||
+              !_keepLatestVisibleOnKeyboard ||
+              _lastKeyboardInset <= 0) return;
+          _scrollLatestAfterKeyboardLayout();
+        });
       });
     });
   }
@@ -14000,6 +14030,9 @@ class _ChatPageState extends State<ChatPage> {
       }
       final access = await ConversationSecurityService(supabase).loadAccess(conversationId).timeout(const Duration(seconds: 8));
       if (!mounted || widget.id != conversationId) return;
+      if (access.type != resolvedType) {
+        throw StateError('نوع گفتگو با تصویر دسترسی سرور یکسان نیست؛ نوار ارسال بسته شد.');
+      }
       // Channel view analytics are not required to render the chat or enable
       // its composer. Run them in the background so slow analytics RPCs cannot
       // hold the channel screen in its loading/permission-pending state.
@@ -14060,7 +14093,7 @@ class _ChatPageState extends State<ChatPage> {
           if (r['created_by']?.toString().isNotEmpty == true)
             r['created_by'].toString(): 'owner',
         };
-        _chatType = access.type;
+        _chatType = resolvedType;
         _canManageConversation = access.isManager;
         _canModerateConversation = access.can('add_members') || access.can('remove_members') || access.can('ban_members') || access.can('mute_members');
         _chatTypeReady = true;
@@ -14166,10 +14199,19 @@ class _ChatPageState extends State<ChatPage> {
       if (_messagesScroll.hasClients) {
         final position = _messagesScroll.position;
         if (position.hasContentDimensions) {
-          // Start a normal chat at its latest message. Deep links bypass
-          // this path and are positioned directly by _jumpToTargetMessage.
-          final target = position.maxScrollExtent;
-          if ((position.pixels - target).abs() > 1) _messagesScroll.jumpTo(target);
+          final wasAtLatest =
+              _savedChatWasAtLatest.contains(_chatScrollStateKey);
+          final savedOffset = _savedChatScrollOffsets[_chatScrollStateKey];
+          final target = !wasAtLatest && savedOffset != null
+              ? savedOffset
+                  .clamp(position.minScrollExtent, position.maxScrollExtent)
+                  .toDouble()
+              : position.maxScrollExtent;
+          if ((position.pixels - target).abs() > 1) {
+            _messagesScroll.jumpTo(target);
+          }
+          _lastStableDistanceToLatest = position.maxScrollExtent - target;
+          _lastStableNearLatest = _lastStableDistanceToLatest <= 320;
         }
       }
       _hasEstablishedInitialScroll = true;
@@ -14180,7 +14222,33 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _restoreCachedChat() async {
-    // Restore tombstones and the last page in one local read before any network work.
+    final memoryRows = _inMemoryChatPages[_chatCacheKey];
+    if (memoryRows != null && memoryRows.isNotEmpty &&
+        messages.isEmpty && mounted) {
+      final cached = memoryRows
+          .where((row) =>
+              !_locallyHiddenMessageIds.contains('${row['id']}') &&
+              row['deleted_at'] == null)
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList(growable: false);
+      if (cached.isNotEmpty) {
+        setState(() {
+          messages = cached;
+          timelineItems = cached
+              .map((m) => <String, dynamic>{...m, '__kind': 'message'})
+              .toList(growable: false);
+          loading = false;
+          _isSyncing = true;
+          _initialTimelineReady = true;
+        });
+        if (widget.targetMessageId == null) {
+          _positionInitialTimelineWithoutAnimation();
+        }
+        debugPrint('[ChatOpen] memory_cache_hit conversation=${widget.id} messages=${cached.length}');
+        return;
+      }
+    }
+    // Restore tombstones and the last page in one local read before network reconciliation.
     try {
       final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
       _locallyHiddenMessageIds.addAll(
@@ -14229,6 +14297,13 @@ class _ChatPageState extends State<ChatPage> {
       final recentCache = cacheable.length > _chatPageSize
           ? cacheable.sublist(cacheable.length - _chatPageSize)
           : cacheable;
+      _inMemoryChatPages.remove(_chatCacheKey);
+      _inMemoryChatPages[_chatCacheKey] = recentCache
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList(growable: false);
+      while (_inMemoryChatPages.length > 12) {
+        _inMemoryChatPages.remove(_inMemoryChatPages.keys.first);
+      }
       await prefs.setString(_chatCacheKey, jsonEncode(recentCache));
     } catch (_) {
       // Cache is an optimization; the server remains the source of truth.
@@ -19501,6 +19576,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     appTheme.addListener(_onAppThemeChanged);
     _openChatConversationCounts.update(widget.id, (count) => count + 1, ifAbsent: () => 1);
     text.addListener(_scheduleComposerDraftSave);
@@ -19699,8 +19775,21 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    try {
+      final view = View.of(context);
+      final inset = view.viewInsets.bottom / view.devicePixelRatio;
+      _onKeyboardInsetChanged(inset);
+    } catch (error) {
+      debugPrint('Chat keyboard metrics unavailable: $error');
+    }
+  }
+
+  @override
   void dispose() {
     _chatDisposed = true;
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_flushPendingChatReceiptsOnDispose());
     appTheme.removeListener(_onAppThemeChanged);
     final openCount = _openChatConversationCounts[widget.id] ?? 0;
@@ -20460,7 +20549,7 @@ class _ChatPageState extends State<ChatPage> {
                   (_conversationAccess?.can('revoke_invite_link') ?? false))
               ? _shareConversation
               : null,
-          onSendPost: _focusPostComposer,
+          onSendPost: _shouldShowMessageComposer ? _focusPostComposer : null,
         );
     return Scaffold(
       // Let Scaffold resize the viewport with the platform IME. The inset
