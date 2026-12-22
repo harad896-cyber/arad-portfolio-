@@ -15328,7 +15328,7 @@ class _ChatPageState extends State<ChatPage> {
           setState(() {
             attachments.remove(pendingId);
             messages.removeWhere((row) => '${row['id']}' == pendingId);
-            timelineItems.removeWhere((row) => '${row['id']}' == pendingId);
+            timelineItems = timelineItems.where((row) => '${row['id']}' != pendingId).toList(growable: false);
           });
           showMsg(context, 'ارسال پیوست ناموفق بود: ${_friendlyError(error.toString())}');
         }
@@ -16547,7 +16547,7 @@ class _ChatPageState extends State<ChatPage> {
     reactions.remove(messageId);
     readReceipts.remove(messageId);
     if (mounted) setState(() {
-      timelineItems.removeWhere((item) => item['__kind'] == 'message' && '${item['id']}' == messageId);
+      timelineItems = timelineItems.where((item) => !(item['__kind'] == 'message' && '${item['id']}' == messageId)).toList(growable: false);
       messages.removeWhere((item) => '${item['id']}' == messageId);
     });
     try {
@@ -17211,7 +17211,7 @@ class _ChatPageState extends State<ChatPage> {
       if (!mounted) return;
       setState(() {
         messages.removeWhere((m) => ids.contains(m['id']));
-        timelineItems.removeWhere((m) => m['__kind'] == 'message' && ids.contains(m['id']));
+        timelineItems = timelineItems.where((m) => !(m['__kind'] == 'message' && ids.contains(m['id']))).toList(growable: false);
         _selectedMessageIds.clear();
       });
       await _saveCachedChat(messages);
@@ -17271,16 +17271,27 @@ class _ChatPageState extends State<ChatPage> {
     }
     if (!mounted) return;
     setState(() {
+      final nextTimeline = List<Map<String, dynamic>>.from(timelineItems);
       for (final id in succeeded) {
         final index = messages.indexWhere((m) => '${m['id']}' == id);
         if (index >= 0) {
-          messages[index] = {...messages[index], 'body': 'این پیام حذف شد', 'message_type': 'system'};
+          messages[index] = {
+            ...messages[index],
+            'body': 'این پیام حذف شد',
+            'message_type': 'system',
+          };
         }
-        final timelineIndex = timelineItems.indexWhere((m) => m['__kind'] == 'message' && '${m['id']}' == id);
+        final timelineIndex = nextTimeline.indexWhere((m) =>
+            m['__kind'] == 'message' && '${m['id']}' == id);
         if (timelineIndex >= 0) {
-          timelineItems[timelineIndex] = {...timelineItems[timelineIndex], 'body': 'این پیام حذف شد', 'message_type': 'system'};
+          nextTimeline[timelineIndex] = {
+            ...nextTimeline[timelineIndex],
+            'body': 'این پیام حذف شد',
+            'message_type': 'system',
+          };
         }
       }
+      timelineItems = nextTimeline;
       _selectedMessageIds.clear();
     });
     await _saveCachedChat(messages);
@@ -18961,8 +18972,7 @@ class _ChatPageState extends State<ChatPage> {
       setState(() {
         if (updated['deleted_at'] != null) {
           messages.removeWhere((message) => '${message['id']}' == id);
-          timelineItems.removeWhere((item) =>
-              item['__kind'] == 'message' && '${item['id']}' == id);
+          timelineItems = timelineItems.where((item) => !(item['__kind'] == 'message' && '${item['id']}' == id)).toList(growable: false);
         } else {
           messages = messages.map((message) => '${message['id']}' == id
               ? <String, dynamic>{...message, ...updated}
@@ -18998,8 +19008,7 @@ class _ChatPageState extends State<ChatPage> {
       if (!mounted) return;
       setState(() {
         messages.removeWhere((message) => '${message['id']}' == id);
-        timelineItems.removeWhere((item) =>
-            item['__kind'] == 'message' && '${item['id']}' == id);
+        timelineItems = timelineItems.where((item) => !(item['__kind'] == 'message' && '${item['id']}' == id)).toList(growable: false);
       });
       unawaited(_saveCachedChat(messages));
     } catch (error) {
@@ -19431,8 +19440,7 @@ class _ChatPageState extends State<ChatPage> {
           if (!mounted) return;
           setState(() {
             messages.removeWhere((message) => '${message['id']}' == messageId);
-            timelineItems.removeWhere((item) =>
-                item['__kind'] == 'message' && '${item['id']}' == messageId);
+            timelineItems = timelineItems.where((item) => !(item['__kind'] == 'message' && '${item['id']}' == messageId)).toList(growable: false);
             reactions.remove(messageId);
             readReceipts.remove(messageId);
             attachments.remove(messageId);
