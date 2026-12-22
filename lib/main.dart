@@ -19832,7 +19832,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ConversationAccessPolicy.isNearLatestMessage(
               pixels: _messagesScroll.position.pixels,
               maxScrollExtent: _messagesScroll.position.maxScrollExtent,
-              threshold: 240,
+              threshold: 320,
             ))) {
       _savedChatWasAtLatest.add(_chatScrollStateKey);
     } else {
