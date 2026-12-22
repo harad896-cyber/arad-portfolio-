@@ -12371,6 +12371,8 @@ class _ChatPageState extends State<ChatPage> {
   bool _groupOnlyAdminsCanPost = false;
   int _slowModeSeconds = 0;
   int _slowModeRemainingSeconds = 0;
+  // Countdown changes update only the composer, not the full chat timeline.
+  final ValueNotifier<int> _slowModeRemainingNotifier = ValueNotifier<int>(0);
   String _groupThemeKey = 'default';
   Timer? _slowModeTimer;
   String _channelMode = 'one_way';
@@ -13574,7 +13576,10 @@ class _ChatPageState extends State<ChatPage> {
     final uid = supabase.auth.currentUser?.id;
     if (uid == null || _isConversationManager) {
       _slowModeTimer?.cancel();
-      if (mounted && _slowModeRemainingSeconds != 0) setState(() => _slowModeRemainingSeconds = 0);
+      if (_slowModeRemainingSeconds != 0) {
+        _slowModeRemainingSeconds = 0;
+        _slowModeRemainingNotifier.value = 0;
+      }
       return;
     }
     try {
@@ -13594,20 +13599,21 @@ class _ChatPageState extends State<ChatPage> {
       }
       if (!mounted) return;
       _slowModeTimer?.cancel();
-      setState(() {
-        _slowModeSeconds = seconds;
-        _slowModeRemainingSeconds = remaining;
-      });
+      _slowModeSeconds = seconds;
+      _slowModeRemainingSeconds = remaining;
+      _slowModeRemainingNotifier.value = remaining;
       if (remaining > 0) {
         _slowModeTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
           if (!mounted) { timer.cancel(); return; }
           if (_slowModeRemainingSeconds <= 1) {
             timer.cancel();
-            setState(() => _slowModeRemainingSeconds = 0);
+            _slowModeRemainingSeconds = 0;
+            _slowModeRemainingNotifier.value = 0;
             unawaited(_flushOfflineOutbox());
             unawaited(_flushOfflineMediaOutbox());
           } else {
-            setState(() => _slowModeRemainingSeconds--);
+            _slowModeRemainingSeconds--;
+            _slowModeRemainingNotifier.value = _slowModeRemainingSeconds;
           }
         });
       }
@@ -19607,6 +19613,7 @@ class _ChatPageState extends State<ChatPage> {
     _mentionSuggestions.dispose();
     _voiceSecondsNotifier.dispose();
     _voiceWaveformNotifier.dispose();
+    _slowModeRemainingNotifier.dispose();
     super.dispose();
   }
 
@@ -20971,7 +20978,9 @@ class _ChatPageState extends State<ChatPage> {
                       child: Stack(
                         clipBehavior: Clip.none,
                         children: [
-                          Row(
+                          ValueListenableBuilder<int>(
+                            valueListenable: _slowModeRemainingNotifier,
+                            builder: (context, slowModeRemaining, _) => Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           IconButton(
@@ -21081,7 +21090,7 @@ class _ChatPageState extends State<ChatPage> {
                                 );
                               },
                               onSubmitted: (_) {
-                                if (_enterToSend && !sending && _canSendText && _slowModeRemainingSeconds == 0) {
+                                if (_enterToSend && !sending && _canSendText && slowModeRemaining == 0) {
                                   unawaited(sendText());
                                 }
                               },
@@ -21097,7 +21106,7 @@ class _ChatPageState extends State<ChatPage> {
                                   ? TextInputAction.send
                                   : TextInputAction.newline,
                               decoration: InputDecoration(
-                                hintText: _slowModeRemainingSeconds > 0 ? 'ارسال مجدد تا $_slowModeRemainingSeconds ثانیه دیگر' : ((_chatType == 'group' && _groupOnlyAdminsCanPost && !_isConversationManager) ? 'گروه بسته است؛ فقط مالک و مدیران می‌توانند پیام بدهند' : (_canSendText ? trUi('پیام خود را بنویسید…') : (_canPostToConversation ? 'ارسال پیام متنی برای اعضا غیرفعال است' : 'ارسال در این گفتگو مجاز نیست'))),
+                                hintText: slowModeRemaining > 0 ? 'ارسال مجدد تا $slowModeRemaining ثانیه دیگر' : ((_chatType == 'group' && _groupOnlyAdminsCanPost && !_isConversationManager) ? 'گروه بسته است؛ فقط مالک و مدیران می‌توانند پیام بدهند' : (_canSendText ? trUi('پیام خود را بنویسید…') : (_canPostToConversation ? 'ارسال پیام متنی برای اعضا غیرفعال است' : 'ارسال در این گفتگو مجاز نیست'))),
                                 filled: true,
                                 fillColor: Colors.transparent,
                                 hintStyle: TextStyle(
@@ -21121,7 +21130,7 @@ class _ChatPageState extends State<ChatPage> {
                               shape: CircleBorder(),
                               padding: const EdgeInsets.all(10),
                             ),
-                            onPressed: _canSendMedia && _slowModeRemainingSeconds == 0 ? _showAttachmentPanel : null,
+                            onPressed: _canSendMedia && slowModeRemaining == 0 ? _showAttachmentPanel : null,
                             tooltip: trUi('پیوست‌ها'),
                             icon: Icon(Icons.attach_file_rounded, color: scheme.primary, size: 27),
                           ),
@@ -21136,7 +21145,7 @@ class _ChatPageState extends State<ChatPage> {
                                   shape: const CircleBorder(),
                                   child: InkWell(
                                     customBorder: const CircleBorder(),
-                                    onTap: sending || !_canSendText || _slowModeRemainingSeconds > 0 ? null : sendText,
+                                    onTap: sending || !_canSendText || slowModeRemaining > 0 ? null : sendText,
                                     child: SizedBox(
                                       width: 48,
                                       height: 48,
@@ -21150,7 +21159,7 @@ class _ChatPageState extends State<ChatPage> {
                                 );
                               }
                               return GestureDetector(
-                                onLongPressStart: !_canSendMedia || _voiceStarting || _pendingVoicePreviewBytes != null || _slowModeRemainingSeconds > 0
+                                onLongPressStart: !_canSendMedia || _voiceStarting || _pendingVoicePreviewBytes != null || slowModeRemaining > 0
                                     ? null
                                     : (_) {
                                         _voiceHoldGestureActive = true;
@@ -21218,6 +21227,7 @@ class _ChatPageState extends State<ChatPage> {
                           ),
                         ],
                       ),
+                          ),
                           if (_mediaUploadInProgress)
                             Positioned(
                               left: 10,
