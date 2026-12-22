@@ -50,7 +50,7 @@ class ConversationAccessPolicy {
   static bool isNearLatestMessage({
     required double pixels,
     required double maxScrollExtent,
-    double threshold = 240,
+    double threshold = 320,
   }) =>
       (maxScrollExtent - pixels) <= threshold;
 
