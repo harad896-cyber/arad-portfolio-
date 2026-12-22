@@ -10,6 +10,14 @@ class ConversationAccessPolicy {
   };
   static const types = <String>{'direct', 'group', 'channel', 'saved'};
 
+  /// The compact action strip belongs to groups only. Channels are
+  /// broadcast/read-only surfaces for subscribers and use their own header.
+  static bool shouldShowConversationQuickBar({
+    required String type,
+    required bool accessReady,
+  }) =>
+      accessReady && type.trim().toLowerCase() == 'group';
+
   static bool canShowMessageComposer({
     required String type,
     required String role,
