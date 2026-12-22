@@ -21208,7 +21208,7 @@ class _ChatPageState extends State<ChatPage> {
                                     visualDensity: VisualDensity.compact,
                                     padding: const EdgeInsets.all(11),
                                   ),
-                                  onPressed: !_canSendMedia || _voiceStarting || _voiceHoldGestureActive
+                                  onPressed: !_canSendMedia || _voiceStarting || _voiceHoldGestureActive || slowModeRemaining > 0
                                       ? null
                                       : (recordingVoice
                                           ? (sending || _voiceFinishing || voiceLocked ? null : () => _finishVoiceRecording())
