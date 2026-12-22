@@ -17605,9 +17605,12 @@ class _ChatPageState extends State<ChatPage> {
               _pinnedChannelMessageId == message['id']?.toString() ? 'برداشتن سنجاق' : 'سنجاق',
               () => _pinChannelMessage(message)),
           if (canEdit) action(Icons.edit_outlined, 'ویرایش', () => editMessage(message)),
-          if (mine) action(Icons.delete_outline_rounded, 'حذف', () => deleteForEveryone(message)),
-          if (_chatType == 'group' && !mine)
-            action(Icons.shield_outlined, 'مدیریت عضو', () => _showGroupMemberActions(message)),
+          if (mine || (_chatType != 'direct' && _conversationAccess?.can('delete_messages') == true))
+            action(Icons.delete_outline_rounded, 'حذف پیام', () => _chooseDeleteScope(message)),
+          if (_chatType == 'group' && !mine &&
+              (_conversationAccess?.can('ban_members') == true ||
+               _conversationAccess?.can('remove_members') == true))
+            action(Icons.person_remove_alt_1_rounded, 'اخراج / محروم', () => _showGroupMemberActions(message)),
         ]),
       ]),
     );
