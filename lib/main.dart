@@ -7449,9 +7449,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // A user can sign out or switch accounts while the network requests above
       // are still running. Never publish or cache one account's chats for another.
       if (supabase.auth.currentUser?.id != uid) return;
+      final chatListChanged =
+          !ConversationListSnapshot.hasSameContent(chats, nextChats);
       if (mounted) {
-        final chatListChanged =
-            !ConversationListSnapshot.hasSameContent(chats, nextChats);
         if (chatListChanged || loading || homeLoadError != null) {
           setState(() {
             if (chatListChanged) chats = nextChats;
@@ -7466,32 +7466,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           unawaited(_precacheChatAvatars(nextChats));
         }
       }
-      try {
-        final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
-        if (supabase.auth.currentUser?.id != uid) return;
-        await prefs.setString('arad_home_chats_cache_$uid', jsonEncode(nextChats)).timeout(const Duration(seconds: 2));
-        // Persist peer snapshots in parallel so a large chat list does not
-        // turn local caching into a sequential startup delay.
-        final peerCacheWrites = <Future<bool>>[];
-        for (final chat in nextChats) {
-          if ((chat['type'] ?? '').toString() != 'direct') continue;
-          final peer = chat['_peer'];
-          if (peer is! Map) continue;
-          final peerRow = Map<String, dynamic>.from(peer);
-          final peerId = (peerRow['id'] ?? peerRow['user_id'] ?? '').toString();
-          final peerConversationCacheId = (chat['id'] ?? '').toString();
-          if (peerId.isEmpty || peerConversationCacheId.isEmpty) continue;
-          peerRow['id'] = peerId;
-          peerCacheWrites.add(prefs.setString(
-            'arad_chat_peer_v1_${uid}_${peerConversationCacheId}',
-            jsonEncode(peerRow),
-          ));
+
+      // Avoid JSON encoding and SharedPreferences writes when the server
+      // returned the same timeline/profile snapshot as the previous refresh.
+      if (chatListChanged) {
+        try {
+          final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
+          if (supabase.auth.currentUser?.id != uid) return;
+          await prefs.setString('arad_home_chats_cache_$uid', jsonEncode(nextChats)).timeout(const Duration(seconds: 2));
+          // Persist peer snapshots in parallel; never serialize independent
+          // local preference writes one after another.
+          final peerCacheWrites = <Future<bool>>[];
+          for (final chat in nextChats) {
+            if ((chat['type'] ?? '').toString() != 'direct') continue;
+            final peer = chat['_peer'];
+            if (peer is! Map) continue;
+            final peerRow = Map<String, dynamic>.from(peer);
+            final peerId = (peerRow['id'] ?? peerRow['user_id'] ?? '').toString();
+            final peerConversationCacheId = (chat['id'] ?? '').toString();
+            if (peerId.isEmpty || peerConversationCacheId.isEmpty) continue;
+            peerRow['id'] = peerId;
+            peerCacheWrites.add(prefs.setString(
+              'arad_chat_peer_v1_${uid}_${peerConversationCacheId}',
+              jsonEncode(peerRow),
+            ));
+          }
+          if (peerCacheWrites.isNotEmpty) {
+            await Future.wait(peerCacheWrites).timeout(const Duration(seconds: 2));
+          }
+        } catch (cacheError) {
+          debugPrint('Conversation cache save failed: $cacheError');
         }
-        if (peerCacheWrites.isNotEmpty) {
-          await Future.wait(peerCacheWrites).timeout(const Duration(seconds: 2));
-        }
-      } catch (cacheError) {
-        debugPrint('Conversation cache save failed: $cacheError');
       }
       unawaited(_loadChatListPreferences(uid));
     } catch (error) {
