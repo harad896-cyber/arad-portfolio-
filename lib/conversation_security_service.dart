@@ -31,11 +31,11 @@ class ConversationSecurityService {
         .timeout(const Duration(seconds: 8));
     if (raw is! Map) throw StateError('پاسخ مجوزهای گفتگو از سرور معتبر نیست؛ دسترسی بسته شد.');
     final map = Map<String, dynamic>.from(raw);
-    final type = map['type']?.toString() ?? '';
+    final type = (map['type']?.toString() ?? '').trim().toLowerCase();
     if (!ConversationAccessPolicy.types.contains(type)) {
       throw StateError('نوع گفتگو از سرور معتبر دریافت نشد؛ دسترسی ارسال بسته شد.');
     }
-    final role = map['role']?.toString() ?? 'member';
+    final role = (map['role']?.toString() ?? '').trim().toLowerCase();
     if (!ConversationAccessPolicy.roles.contains(role)) {
       throw StateError('نقش کاربر معتبر نیست؛ دسترسی بسته شد.');
     }
