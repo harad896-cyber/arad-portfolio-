@@ -1037,7 +1037,7 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
             padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
             child: ManagementSectionSelector(
               value: _managementTab,
-              labels: const ['اعضا', 'انتشار', 'بیشتر'],
+              labels: const ['اعضا', 'انتشار', 'دعوت و حذف'],
               onChanged: (value) => setState(() => _managementTab = value),
             ),
           ),

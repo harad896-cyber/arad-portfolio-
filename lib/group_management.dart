@@ -1941,7 +1941,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
             child: ManagementSectionSelector(
               value: _managementTab,
-              labels: const ['اعضا', 'ارسال و عضویت', 'حریم و نمایش', 'بیشتر'],
+              labels: const ['اعضا', 'ارسال', 'حریم', 'پیشرفته'],
               onChanged: (value) => setState(() => _managementTab = value),
             ),
           ),
