@@ -18437,8 +18437,17 @@ class _ChatPageState extends State<ChatPage> {
               Icon(Icons.link_rounded, size: 28),
               SizedBox(height: 4),
               Text(parsedUrl?.host.isNotEmpty == true ? ChatMessagePatterns.stripWww(parsedUrl!.host).toLowerCase() : trUi('پیش‌نمایش لینک'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: textColor)),
-              Text(isConversationInvite ? trUi('باز کردن دعوت و پیوستن به گروه') : (parsedUrl == null ? null : ChatMessagePatterns.stripWww(parsedUrl.host) ?? trUi('لینک')),
-                  style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : scheme.primary)),
+              Text(
+                isConversationInvite
+                    ? trUi('باز کردن دعوت و پیوستن به گروه')
+                    : (parsedUrl == null || parsedUrl.host.isEmpty
+                        ? trUi('لینک')
+                        : ChatMessagePatterns.stripWww(parsedUrl.host)),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: mine ? Colors.white70 : scheme.primary,
+                ),
+              ),
             ],
           ),
         ),
