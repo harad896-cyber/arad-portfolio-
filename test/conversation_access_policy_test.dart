@@ -10,7 +10,7 @@ void main() {
       expect(ConversationAccessPolicy.canShowMessageComposer(
         type: 'channel', role: 'admin', metadataReady: true,
       ), isTrue);
-      for (final role in ['subscriber', 'publisher', 'moderator', 'member', 'guest', '']) {
+      for (final role in ['subscriber', 'publisher', 'moderator', 'member', 'guest', '', ' ADMIN ']) {
         expect(ConversationAccessPolicy.canShowMessageComposer(
           type: 'channel', role: role, metadataReady: true,
         ), isFalse, reason: '$role must not see the channel composer');
@@ -27,6 +27,14 @@ void main() {
       expect(ConversationAccessPolicy.canShowMessageComposer(
         type: 'group', role: 'member', metadataReady: true,
       ), isTrue);
+      for (final role in ['guest', 'subscriber', 'publisher', '']) {
+        expect(ConversationAccessPolicy.canShowMessageComposer(
+          type: 'group', role: role, metadataReady: true,
+        ), isFalse, reason: '$role is not an active group member');
+      }
+      expect(ConversationAccessPolicy.canShowMessageComposer(
+        type: 'group', role: ' MEMBER ', metadataReady: true,
+      ), isTrue, reason: 'Role comparison tolerates harmless API whitespace/case');
     });
 
     test('closed groups show a lock notice instead of an editable composer', () {
