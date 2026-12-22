@@ -12931,6 +12931,50 @@ class _ChatPageState extends State<ChatPage> {
   }
 
 
+  Widget _groupPostingClosedNotice() {
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 12, 8),
+        child: Material(
+          color: scheme.surfaceContainerHigh.withValues(alpha: .94),
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            padding: const EdgeInsetsDirectional.fromSTEB(14, 11, 12, 11),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: scheme.outlineVariant.withValues(alpha: .52),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.lock_outline_rounded,
+                  color: scheme.onSurfaceVariant,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'ارسال پیام در این گروه فقط برای مالک و مدیران فعال است.',
+                    textAlign: TextAlign.start,
+                    style: TextStyle(
+                      color: scheme.onSurfaceVariant,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _offlineModeBanner() {
     final scheme = Theme.of(context).colorScheme;
     final hasCachedHistory = messages.isNotEmpty;
@@ -13007,7 +13051,9 @@ class _ChatPageState extends State<ChatPage> {
     final position = _messagesScroll.position;
     final distance = position.maxScrollExtent - position.pixels;
     _savedChatScrollOffsets[_chatScrollStateKey] = position.pixels;
-    if (ConversationAccessPolicy.isNearLatestMessage(
+    if (_lastKeyboardInset > 0 && _keepLatestVisibleOnKeyboard) {
+      _savedChatWasAtLatest.add(_chatScrollStateKey);
+    } else if (ConversationAccessPolicy.isNearLatestMessage(
       pixels: position.pixels,
       maxScrollExtent: position.maxScrollExtent,
       threshold: 240,
@@ -19692,7 +19738,13 @@ class _ChatPageState extends State<ChatPage> {
     _voiceTimer = null;
     _voiceStartedAt = null;
     _savedChatScrollOffsets[_chatScrollStateKey] = _messagesScroll.hasClients ? _messagesScroll.position.pixels : (_savedChatScrollOffsets[_chatScrollStateKey] ?? 0);
-    if (_messagesScroll.hasClients && _messagesScroll.position.maxScrollExtent - _messagesScroll.position.pixels < 80) {
+    if (_keepLatestVisibleOnKeyboard ||
+        (_messagesScroll.hasClients &&
+            ConversationAccessPolicy.isNearLatestMessage(
+              pixels: _messagesScroll.position.pixels,
+              maxScrollExtent: _messagesScroll.position.maxScrollExtent,
+              threshold: 240,
+            ))) {
       _savedChatWasAtLatest.add(_chatScrollStateKey);
     } else {
       _savedChatWasAtLatest.remove(_chatScrollStateKey);
