@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import 'dart:ui' show ImageFilter;
 
 import 'chat_core/chat_core_feature_flags.dart';
+import 'chat_core/signed_url_future_cache.dart';
 import 'chat_core/chat_message_ordering.dart';
 import 'chat_core/chat_message_navigator.dart';
 import 'chat_core/reply_quote.dart';
@@ -4786,6 +4787,11 @@ Future<void> _openAvatarPreview(BuildContext context, Map<String, dynamic> profi
   );
 }
 
+final SignedUrlFutureCache _signedAvatarUrlCache = SignedUrlFutureCache(
+  maxEntries: 256,
+  ttl: const Duration(minutes: 50),
+);
+
 Widget avatar(Map<String, dynamic> profile, {double size = 44}) {
   final url = _avatarImageUrl(profile);
   final fallbackUrl = _avatarFallbackUrl(profile, url);
@@ -4872,7 +4878,13 @@ Widget _signedAvatarFallback(
   final raw = (profile['avatar_url'] ?? '').toString();
   final bucket = raw.contains('profile-avatars/') ? 'profile-avatars' : 'avatars';
   return FutureBuilder<String>(
-    future: supabase.storage.from(bucket).createSignedUrl('$id/avatar.jpg', 3600),
+    future: _signedAvatarUrlCache.resolve(
+      '${supabase.auth.currentUser?.id ?? 'guest'}:$bucket:$id/avatar.jpg',
+      () => supabase.storage
+          .from(bucket)
+          .createSignedUrl('$id/avatar.jpg', 3600)
+          .timeout(const Duration(seconds: 12)),
+    ),
     builder: (context, snapshot) {
       final signedUrl = snapshot.data;
       if (signedUrl == null || signedUrl.isEmpty) return fallback;

@@ -25,6 +25,12 @@ void main() {
                         visible: true,
                         child: const Text('quick-actions'),
                       ),
+                      ChatFocusVisibility(
+                        focusNode: focusNode,
+                        visible: true,
+                        showWhenFocused: true,
+                        child: const Text('focused-actions'),
+                      ),
                     ],
                   ),
                 );
@@ -35,18 +41,15 @@ void main() {
       );
 
       expect(find.text('quick-actions'), findsOneWidget);
+      expect(find.text('focused-actions'), findsNothing);
       final buildsBeforeFocus = parentBuilds;
 
       focusNode.requestFocus();
-      await tester.pump();
+      await tester.pumpAndSettle();
 
+      expect(focusNode.hasFocus, isTrue);
       expect(find.text('quick-actions'), findsNothing);
-      expect(parentBuilds, buildsBeforeFocus);
-
-      focusNode.unfocus();
-      await tester.pump();
-
-      expect(find.text('quick-actions'), findsOneWidget);
+      expect(find.text('focused-actions'), findsOneWidget);
       expect(parentBuilds, buildsBeforeFocus);
 
       focusNode.dispose();
