@@ -14,6 +14,7 @@ import 'chat_core/bounded_batch_executor.dart';
 import 'chat_core/signed_url_future_cache.dart';
 import 'chat_core/chat_message_ordering.dart';
 import 'chat_core/conversation_list_projection.dart';
+import 'chat_core/read_receipt_change_batch.dart';
 import 'chat_core/chat_message_navigator.dart';
 import 'chat_core/reply_quote.dart';
 import 'chat_core/voice_recording_preview.dart';
@@ -18725,6 +18726,9 @@ class _ChatPageState extends State<ChatPage> {
   Timer? _deliveryReceiptDebounce;
   Timer? _callHistoryRefreshDebounce;
   Timer? _groupAuditRefreshDebounce;
+  Timer? _readReceiptRealtimeDebounce;
+  final ReadReceiptChangeBatch _readReceiptRealtimeBatch =
+      ReadReceiptChangeBatch();
   final Set<String> _pendingDeliveryMessageIds = <String>{};
   final Map<String, Timer> _reactionRefreshTimers = <String, Timer>{};
 
@@ -19142,27 +19146,61 @@ class _ChatPageState extends State<ChatPage> {
       if (row is! Map) return;
       final messageId = row['message_id']?.toString() ?? '';
       final readerId = row['reader_id']?.toString() ?? '';
-      if (messageId.isEmpty || readerId.isEmpty ||
+      if (messageId.isEmpty ||
+          readerId.isEmpty ||
           row['conversation_id']?.toString() != widget.id ||
           !messages.any((message) => '${message['id']}' == messageId) ||
-          !mounted) return;
-      final receipt = Map<String, dynamic>.from(row);
-      setState(() {
+          !mounted) {
+        return;
+      }
+
+      // Realtime can deliver a burst of receipts while a recipient opens a
+      // conversation. Keep only the last operation per message + reader and
+      // publish the batch once instead of rebuilding the whole timeline for
+      // every individual receipt event.
+      _readReceiptRealtimeBatch.stage(
+        messageId: messageId,
+        readerId: readerId,
+        receipt: hasNewRow ? Map<String, dynamic>.from(row) : null,
+      );
+      _readReceiptRealtimeDebounce ??= Timer(
+        const Duration(milliseconds: 70),
+        _flushReadReceiptRealtimeBatch,
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Gapresan read receipt realtime error: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+  }
+
+  void _flushReadReceiptRealtimeBatch() {
+    _readReceiptRealtimeDebounce = null;
+    final pending = _readReceiptRealtimeBatch.take();
+    if (!mounted || pending.isEmpty) return;
+
+    setState(() {
+      for (final messageChange in pending.entries) {
+        final messageId = messageChange.key;
+        if (!messages.any((message) => '${message['id']}' == messageId)) {
+          continue;
+        }
         final current = List<Map<String, dynamic>>.from(
           readReceipts[messageId] ?? const <Map<String, dynamic>>[],
         );
-        current.removeWhere((item) => item['reader_id']?.toString() == readerId);
-        if (hasNewRow) current.add(receipt);
+        for (final readerChange in messageChange.value.entries) {
+          current.removeWhere(
+            (item) => item['reader_id']?.toString() == readerChange.key,
+          );
+          final receipt = readerChange.value;
+          if (receipt != null) current.add(receipt);
+        }
         if (current.isEmpty) {
           readReceipts.remove(messageId);
         } else {
           readReceipts[messageId] = current;
         }
-      });
-    } catch (error, stackTrace) {
-      debugPrint('Gapresan read receipt realtime error: $error');
-      debugPrintStack(stackTrace: stackTrace);
-    }
+      }
+    });
   }
 
   void _scheduleMessageMetadataRefresh(dynamic payload, {required bool receipts}) {
@@ -19492,6 +19530,9 @@ class _ChatPageState extends State<ChatPage> {
     _deliveryReceiptDebounce?.cancel();
     _callHistoryRefreshDebounce?.cancel();
     _groupAuditRefreshDebounce?.cancel();
+    _readReceiptRealtimeDebounce?.cancel();
+    _readReceiptRealtimeDebounce = null;
+    _readReceiptRealtimeBatch.clear();
     _pendingDeliveryMessageIds.clear();
     for (final timer in _reactionRefreshTimers.values) {
       timer.cancel();
