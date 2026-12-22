@@ -3477,14 +3477,42 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
   double glassDraft = appTheme.studioGlass;
 
   Future<void> _setDisplayMode(bool dark) async {
-    final previous = appTheme.dark;
+    if (appTheme.dark == dark) return;
     await appTheme.setDark(dark);
     if (mounted) setState(() {});
     try {
       await saveUserSettings({'theme_mode': dark ? 'dark' : 'light'});
     } catch (error) {
       if (mounted) showMsg(context, 'ظاهر روی این دستگاه ذخیره شد؛ همگام‌سازی حساب ناموفق بود.');
-      debugPrint('Theme preference sync failed: $error (previous=$previous)');
+      debugPrint('Theme preference sync failed: $error');
+    }
+  }
+
+  Future<void> _resetDisplay() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('بازنشانی تنظیمات نمایش؟'),
+        content: const Text('رنگ‌ها، حالت روشن/تاریک و چیدمان گفتگو به حالت پیش‌فرض برمی‌گردند. عکس پس‌زمینه انتخابی شما پاک نمی‌شود.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('بازنشانی')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await appTheme.resetDisplayOptions();
+      glassDraft = appTheme.studioGlass;
+      try { await saveUserSettings({'theme_mode': 'dark'}); } catch (error) {
+        debugPrint('Display reset cloud sync failed: $error');
+      }
+      if (mounted) {
+        setState(() {});
+        showMsg(context, 'تنظیمات نمایش بازنشانی شد.');
+      }
+    } catch (error) {
+      if (mounted) showMsg(context, 'بازنشانی انجام نشد: ${_friendlyError(error.toString())}');
     }
   }
 
@@ -3568,7 +3596,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
       );
       if (file == null || !mounted) return;
       final bytes = await file.readAsBytes();
-      await appTheme.setBackgroundImage(base64Encode(bytes));
+      await appTheme.setBackgroundImageBytes(bytes);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(trUi('پس‌زمینهٔ چت ذخیره شد.'))),
       );
@@ -3586,11 +3614,32 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
     final scheme = Theme.of(context).colorScheme;
     final hasImage = appTheme.backgroundImageBytes != null && appTheme.backgroundImageBytes!.isNotEmpty;
     return Scaffold(
-      appBar: AppBar(title: Text(trUi('ظاهر و نمایش'))),
+      appBar: AppBar(
+        title: Text(trUi('ظاهر و نمایش')),
+        actions: [
+          IconButton(
+            tooltip: 'بازنشانی تنظیمات نمایش',
+            onPressed: _resetDisplay,
+            icon: const Icon(Icons.restart_alt_rounded),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
         children: [
-          ClipRRect(
+          Card(
+            child: SwitchListTile(
+              value: appTheme.studioPreview,
+              secondary: Icon(Icons.preview_rounded, color: scheme.primary),
+              title: Text(trUi('پیش‌نمایش زنده')),
+              subtitle: Text(trUi('نمای نمونه گفتگو را در این صفحه نشان بده.')),
+              onChanged: (value) async {
+                await appTheme.setStudioOptions(preview: value);
+                if (mounted) setState(() {});
+              },
+            ),
+          ),
+          if (appTheme.studioPreview) ClipRRect(
             borderRadius: BorderRadius.circular(24),
             child: Container(
               height: 286,
@@ -3743,29 +3792,31 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
             ),
           ),
           SizedBox(height: 18),
-          Text(trUi('حالت نمایش'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
-          SizedBox(height: 8),
+          Text(trUi('حالت نمایش'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
           Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(children: [
-              RadioListTile<bool>(
-                dense: true,
-                value: false, groupValue: dark,
-                onChanged: (v) { if (v != null) _setDisplayMode(v); },
-                title: Text(trUi('روشن')),
-                subtitle: Text(trUi('پس‌زمینه روشن با متن تیره')),
-                secondary: const Icon(Icons.light_mode_rounded),
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: SegmentedButton<bool>(
+                showSelectedIcon: true,
+                segments: [
+                  ButtonSegment<bool>(
+                    value: false,
+                    icon: const Icon(Icons.light_mode_rounded),
+                    label: Text(trUi('روشن')),
+                  ),
+                  ButtonSegment<bool>(
+                    value: true,
+                    icon: const Icon(Icons.dark_mode_rounded),
+                    label: Text(trUi('تاریک')),
+                  ),
+                ],
+                selected: <bool>{dark},
+                onSelectionChanged: (values) {
+                  if (values.isNotEmpty) _setDisplayMode(values.first);
+                },
               ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              RadioListTile<bool>(
-                dense: true,
-                value: true, groupValue: dark,
-                onChanged: (v) { if (v != null) _setDisplayMode(v); },
-                title: Text(trUi('تاریک')),
-                subtitle: Text(trUi('پس‌زمینه تیره با نور کمتر')),
-                secondary: const Icon(Icons.dark_mode_rounded),
-              ),
-            ]),
+            ),
           ),
           const SizedBox(height: 18),
           Text(trUi('نمایش گفتگو'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
@@ -4116,7 +4167,7 @@ class _QuickControlsPageState extends State<QuickControlsPage> {
           _shortcut(Icons.data_saver_on_rounded, 'مصرف داده', 'کنترل مصرف اینترنت و دانلودها', DataSettingsPage()),
           _shortcut(Icons.text_fields_rounded, 'خوانایی و اندازه متن', 'اندازه متن و کنتراست کل برنامه', AccessibilityPage()),
           _shortcut(Icons.chat_bubble_outline_rounded, 'تنظیمات گفتگو', 'رسید خواندن، پیش‌نمایش و رفتار پیام‌ها', ChatSettingsPage()),
-          _shortcut(Icons.palette_outlined, 'ظاهر و رنگ برنامه', 'حالت روشن/تاریک و شخصی‌سازی', ProfessionalSettingsPage()),
+          _shortcut(Icons.palette_outlined, 'ظاهر و رنگ برنامه', 'حالت روشن/تاریک و شخصی‌سازی', AppAppearancePage()),
         ],
       ),
     );
