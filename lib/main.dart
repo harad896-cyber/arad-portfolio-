@@ -15,6 +15,7 @@ import 'chat_core/signed_url_future_cache.dart';
 import 'chat_core/chat_message_ordering.dart';
 import 'chat_core/conversation_list_projection.dart';
 import 'chat_core/conversation_list_snapshot.dart';
+import 'chat_core/coalesced_async_task.dart';
 import 'chat_core/read_receipt_change_batch.dart';
 import 'chat_core/chat_message_navigator.dart';
 import 'chat_core/reply_quote.dart';
@@ -6888,6 +6889,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final Set<String> _selectedContactIds = <String>{};
   final ConversationListProjection _visibleChatProjection =
       ConversationListProjection();
+  final CoalescedAsyncTask _chatPreferencesLoadGate = CoalescedAsyncTask();
   bool get _isSelectingConversations => _selectedConversationIds.isNotEmpty;
   bool get _isSelectingContacts => _selectedContactIds.isNotEmpty;
 
@@ -7554,7 +7556,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _loadChatListPreferences(String uid) async {
+  Future<void> _loadChatListPreferences(String uid) =>
+      _chatPreferencesLoadGate.run(() => _loadChatListPreferencesOnce(uid));
+
+  Future<void> _loadChatListPreferencesOnce(String uid) async {
     try {
       final auxiliaryRows = await Future.wait<dynamic>([
         supabase.from('chat_unread_marks').select('conversation_id').eq('user_id', uid),
