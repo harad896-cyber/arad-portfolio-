@@ -8843,7 +8843,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       final isPinned = pinnedChatIds.contains(id);
                       final archived = archivedChatIds.contains(id);
                       final muted = mutedChatIds.contains(id);
-                      freturn Material(
+                      final selected = _selectedConversationIds.contains(id);
+
+                      return Material(
                         color: selected
                             ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .24 : .14), scheme.surface)
                             : unread
@@ -8971,7 +8973,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                           ? const Color(0xFF42A5F5)
                                           : scheme.onSurfaceVariant,
                                     ),
-                                    const const SizedBox(width: 4),
+                                    const SizedBox(width: 4),
                                   ],
                                   Expanded(child: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: unread ? scheme.onSurface : scheme.onSurfaceVariant, fontWeight: unread ? FontWeight.w700 : FontWeight.w400, fontSize: 12))),
                                   if (unread) Container(constraints: BoxConstraints(minWidth: 21), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(10)), child: Text(unreadCount > 0 ? unreadCount.toString() : '•', textAlign: TextAlign.center, style: TextStyle(color: scheme.onPrimary, fontSize: 10, fontWeight: FontWeight.w900))),
@@ -9018,8 +9020,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                               ),
                             ]),
                           ),
-                        ),
-                      );                        ),
                         ),
                       );
                     },
