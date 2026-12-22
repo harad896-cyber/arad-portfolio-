@@ -14137,10 +14137,17 @@ class _ChatPageState extends State<ChatPage> {
           messages = List<Map<String, dynamic>>.from(loaded);
           timelineItems = loaded
               .map((m) => <String, dynamic>{...m, '__kind': 'message'})
-              .toList();
+              .toList(growable: false);
           loading = false;
         });
         unawaited(_saveCachedChat(loaded));
+
+        // Reveal the first server page before optional sender/receipt hydration.
+        // The route remains hidden only until its first layout is measured, then
+        // jumpTo establishes the latest-message anchor without a visible scroll.
+        if (widget.targetMessageId == null && !_hasEstablishedInitialScroll) {
+          _positionInitialTimelineWithoutAnimation();
+        }
       }
       // Realtime refreshes fetch the newest page again. Keep older pages already
       // loaded in this screen so incoming messages do not collapse the history.
