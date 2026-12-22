@@ -37,31 +37,34 @@ void main() {
       expect(latestCalls, 1);
     });
 
-    test('runs the latest pending refresh even when the active pass fails', () async {
-      final gate = CoalescedAsyncTask();
-      final firstStarted = Completer<void>();
-      final releaseFirst = Completer<void>();
-      var latestCalls = 0;
+    test(
+      'runs the latest pending refresh even when the active pass fails',
+      () async {
+        final gate = CoalescedAsyncTask();
+        final firstStarted = Completer<void>();
+        final releaseFirst = Completer<void>();
+        var latestCalls = 0;
 
-      final first = gate.run(() async {
-        firstStarted.complete();
-        await releaseFirst.future;
-        throw StateError('temporary refresh failure');
-      });
-      await firstStarted.future;
+        final first = gate.run(() async {
+          firstStarted.complete();
+          await releaseFirst.future;
+          throw StateError('temporary refresh failure');
+        });
+        await firstStarted.future;
 
-      gate.run(() async {
-        latestCalls++;
-      });
-      releaseFirst.complete();
+        unawaited(gate.run(() async {
+          latestCalls++;
+        }));
+        releaseFirst.complete();
 
-      await expectLater(first, throwsStateError);
-      expect(latestCalls, 1);
+        await expectLater(first, throwsStateError);
+        expect(latestCalls, 1);
 
-      var recovered = false;
-      await gate.run(() async => recovered = true);
-      expect(recovered, isTrue);
-    });
+        var recovered = false;
+        await gate.run(() async => recovered = true);
+        expect(recovered, isTrue);
+      },
+    );
 
     test('runs a later request after the active task completes', () async {
       final gate = CoalescedAsyncTask();
