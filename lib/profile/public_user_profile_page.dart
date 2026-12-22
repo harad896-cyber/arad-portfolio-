@@ -27,9 +27,14 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
   String localName = '';
   late Future<List<Map<String, dynamic>>> _mutualGroupsFuture;
   Map<String, dynamic> get profile => liveProfile.isEmpty ? widget.profile : liveProfile;
-  String get displayName => localName.trim().isNotEmpty
-      ? localName.trim()
-      : '${profile['display_name'] ?? profile['full_name'] ?? profile['username'] ?? 'کاربر'}'.trim();
+  String get displayName {
+    if (localName.trim().isNotEmpty) return localName.trim();
+    for (final key in const ['display_name', 'full_name', 'username']) {
+      final value = (profile[key] ?? '').toString().trim();
+      if (value.isNotEmpty) return value;
+    }
+    return 'کاربر';
+  }
   String get username => '${profile['username'] ?? ''}'.trim();
 
   @override
@@ -39,19 +44,81 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
     final targetId = liveProfile['id']?.toString() ?? '';
     _mutualGroupsFuture = _loadMutualGroups(targetId);
     unawaited(_restoreCachedPublicProfile(targetId));
+    unawaited(_loadLatestPublicProfile(targetId));
     _profileSync.bind(
       channelName: 'public-profile-$targetId',
       profileIds: [targetId],
       onUpdate: (row) {
-        if (!mounted) return;
-        setState(() => liveProfile = <String, dynamic>{...liveProfile, ...row});
+        if (!mounted || row['id']?.toString() != targetId) return;
+        final merged = <String, dynamic>{...liveProfile, ...row};
+        setState(() => liveProfile = merged);
+        unawaited(_cachePublicProfile(targetId, merged));
+      },
+    );
+    _loadLocalContactSettings();
+  }
+
+  @override
+  void didUpdateWidget(covariant PublicUserProfilePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldId = oldWidget.profile['id']?.toString() ?? '';
+    final newId = widget.profile['id']?.toString() ?? '';
+    if (oldId == newId) return;
+    liveProfile = Map<String, dynamic>.from(widget.profile);
+    _mutualGroupsFuture = _loadMutualGroups(newId);
+    unawaited(_restoreCachedPublicProfile(newId));
+    unawaited(_loadLatestPublicProfile(newId));
+    _profileSync.bind(
+      channelName: 'public-profile-$newId',
+      profileIds: [newId],
+      onUpdate: (row) {
+        if (!mounted || row['id']?.toString() != newId) return;
+        final merged = <String, dynamic>{...liveProfile, ...row};
+        setState(() => liveProfile = merged);
+        unawaited(_cachePublicProfile(newId, merged));
       },
     );
     _loadLocalContactSettings();
   }
 
   String _publicProfileCacheKey(String targetId) =>
-      'arad_public_profile_v1_${targetId}';
+      'arad_public_profile_v1_$targetId';
+
+  Future<void> _cachePublicProfile(String targetId, Map<String, dynamic> row) async {
+    if (targetId.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
+      await prefs.setString(_publicProfileCacheKey(targetId), jsonEncode(row));
+    } catch (error) {
+      debugPrint('Public profile cache write failed: $error');
+    }
+  }
+
+  Future<void> _loadLatestPublicProfile(String targetId) async {
+    if (targetId.isEmpty) return;
+    try {
+      Map<String, dynamic>? row;
+      try {
+        row = await supabase.from('profiles')
+            .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at,profile_status,status_emoji,name_emoji')
+            .eq('id', targetId).maybeSingle()
+            .timeout(const Duration(seconds: 7));
+      } catch (schemaError) {
+        debugPrint('Public profile optional fields unavailable; using base fields: $schemaError');
+        row = await supabase.from('profiles')
+            .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified')
+            .eq('id', targetId).maybeSingle()
+            .timeout(const Duration(seconds: 7));
+      }
+      if (!mounted || profile['id']?.toString() != targetId || row == null) return;
+      final fresh = Map<String, dynamic>.from(row);
+      final merged = <String, dynamic>{...liveProfile, ...fresh};
+      setState(() => liveProfile = merged);
+      await _cachePublicProfile(targetId, merged);
+    } catch (error) {
+      debugPrint('Public profile refresh failed; showing cached profile: $error');
+    }
+  }
 
   Future<void> _restoreCachedPublicProfile(String targetId) async {
     if (targetId.isEmpty) return;
@@ -317,9 +384,38 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                 ),
               ),
               SizedBox(height: 14),
-              SelectableText(displayName, textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
-              if (verified) ...[SizedBox(height: 5), AnimatedVerifiedBadge(size: 19)],
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: SelectableText(displayName, textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, height: 1.2)),
+                  ),
+                  if ('${profile['name_emoji'] ?? ''}'.trim().isNotEmpty) ...[
+                    const SizedBox(width: 5),
+                    Text('${profile['name_emoji']}', style: const TextStyle(fontSize: 19)),
+                  ],
+                ],
+              ),
+              if (verified) ...[const SizedBox(height: 5), AnimatedVerifiedBadge(size: 19)],
+              if ('${profile['profile_status'] ?? ''}'.trim().isNotEmpty) ...[
+                const SizedBox(height: 7),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: s.surfaceContainerHighest.withValues(alpha: .62),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if ('${profile['status_emoji'] ?? ''}'.trim().isNotEmpty)
+                      Text('${profile['status_emoji']}', style: const TextStyle(fontSize: 15)),
+                    const SizedBox(width: 5),
+                    Flexible(child: Text('${profile['profile_status']}', maxLines: 2,
+                      overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+                      style: TextStyle(color: s.onSurfaceVariant, fontSize: 12, height: 1.3))),
+                  ]),
+                ),
+              ],
               if (username.isNotEmpty) Padding(
                 padding: const EdgeInsets.only(top: 5),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
