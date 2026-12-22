@@ -3,6 +3,66 @@ import 'package:arad_messenger/chat_core/conversation_access_policy.dart';
 
 void main() {
   group('ConversationAccessPolicy', () {
+    test('channel typing composer is hidden from every non-manager role', () {
+      expect(ConversationAccessPolicy.canShowMessageComposer(
+        type: 'channel', role: 'owner', metadataReady: true,
+      ), isTrue);
+      expect(ConversationAccessPolicy.canShowMessageComposer(
+        type: 'channel', role: 'admin', metadataReady: true,
+      ), isTrue);
+      for (final role in ['subscriber', 'publisher', 'moderator', 'member', 'guest', '']) {
+        expect(ConversationAccessPolicy.canShowMessageComposer(
+          type: 'channel', role: role, metadataReady: true,
+        ), isFalse, reason: '$role must not see the channel composer');
+      }
+      expect(ConversationAccessPolicy.canShowMessageComposer(
+        type: 'channel', role: 'owner', metadataReady: false,
+      ), isFalse, reason: 'Never flash a composer before the server role is known');
+    });
+
+    test('direct and group chats keep their normal composer surface', () {
+      expect(ConversationAccessPolicy.canShowMessageComposer(
+        type: 'direct', role: '', metadataReady: true,
+      ), isTrue);
+      expect(ConversationAccessPolicy.canShowMessageComposer(
+        type: 'group', role: 'member', metadataReady: true,
+      ), isTrue);
+    });
+
+    test('closed groups show a lock notice instead of an editable composer', () {
+      expect(ConversationAccessPolicy.shouldShowGroupPostingClosedNotice(
+        type: 'group', role: 'member',
+        canSendText: false, canSendMedia: false, canSendStickers: false,
+      ), isTrue);
+      expect(ConversationAccessPolicy.shouldShowGroupPostingClosedNotice(
+        type: 'group', role: 'member',
+        canSendText: true, canSendMedia: false, canSendStickers: false,
+      ), isFalse);
+      expect(ConversationAccessPolicy.shouldShowGroupPostingClosedNotice(
+        type: 'group', role: 'admin',
+        canSendText: false, canSendMedia: false, canSendStickers: false,
+      ), isFalse);
+    });
+
+    test('keyboard follows the latest bubble only from a latest/reply anchor', () {
+      expect(ConversationAccessPolicy.isNearLatestMessage(
+        pixels: 760, maxScrollExtent: 900,
+      ), isTrue);
+      expect(ConversationAccessPolicy.isNearLatestMessage(
+        pixels: 400, maxScrollExtent: 900,
+      ), isFalse);
+      expect(ConversationAccessPolicy.shouldFollowLatestAfterKeyboard(
+        wasNearLatestBeforeResize: true, isReplying: false,
+      ), isTrue);
+      expect(ConversationAccessPolicy.shouldFollowLatestAfterKeyboard(
+        wasNearLatestBeforeResize: false, isReplying: true,
+      ), isTrue);
+      expect(ConversationAccessPolicy.shouldFollowLatestAfterKeyboard(
+        wasNearLatestBeforeResize: false, isReplying: false,
+      ), isFalse);
+    });
+
+
     test('channel publishing is restricted to owner and admin', () {
       for (final role in ['owner', 'admin']) {
         expect(ConversationAccessPolicy.canPublishChannel(
