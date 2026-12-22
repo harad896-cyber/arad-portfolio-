@@ -485,8 +485,12 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
               ],
             ),
           ],
-          const SizedBox(height: 14),
-          ProfileSharedMediaTabs(client: supabase, userId: profile['id']?.toString() ?? ''),
+          if (!isSelf) ...[
+            const SizedBox(height: 14),
+            // Shared media belongs only on another user's public profile.
+            // The signed-in account page stays focused on identity and settings.
+            ProfileSharedMediaTabs(client: supabase, userId: profile['id']?.toString() ?? ''),
+          ],
           if (!isSelf) ...[
             SizedBox(height: 10),
             SizedBox(width: double.infinity, child: OutlinedButton.icon(
@@ -507,7 +511,8 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
               label: Text('دعوت به بازی منچ'),
             )),
           ],
-          SizedBox(height: 18),
+          if (!isSelf) ...[
+          const SizedBox(height: 18),
           FutureBuilder<List<Map<String, dynamic>>>(
             future: _mutualGroupsFuture,
             builder: (context, snap) {
@@ -527,6 +532,7 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
             },
           ),
           const SizedBox(height: 12),
+          ],
         ],
         ),
       ),
