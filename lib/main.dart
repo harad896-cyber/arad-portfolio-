@@ -12437,8 +12437,11 @@ class _ChatPageState extends State<ChatPage> {
   DateTime? _voiceStartedAt;
   Timer? _voiceTimer;
   int voiceSeconds = 0;
-  double voiceAmplitude = 0;
   List<double> voiceWaveform = [];
+  // Live recording telemetry must not rebuild the whole message timeline.
+  final ValueNotifier<int> _voiceSecondsNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<List<double>> _voiceWaveformNotifier =
+      ValueNotifier<List<double>>(const <double>[]);
   Uint8List? _pendingVoicePreviewBytes;
   int _pendingVoicePreviewDurationMs = 0;
   bool _voicePreviewSending = false;
@@ -15459,14 +15462,18 @@ class _ChatPageState extends State<ChatPage> {
           voiceCancelArmed = false;
           voiceSeconds = 0;
           voiceWaveform = [];
-          voiceAmplitude = .08;
+          _voiceSecondsNotifier.value = 0;
+          _voiceWaveformNotifier.value = const <double>[];
         });
       }
       _voiceTimer?.cancel();
       _voiceTimer = Timer.periodic(Duration(milliseconds: 200), (_) {
         if (!mounted || _voiceStartedAt == null || !recordingVoice) return;
         final elapsed = DateTime.now().difference(_voiceStartedAt!).inSeconds;
-        if (elapsed != voiceSeconds) setState(() => voiceSeconds = elapsed);
+        if (elapsed != voiceSeconds) {
+          voiceSeconds = elapsed;
+          _voiceSecondsNotifier.value = elapsed;
+        }
       });
       await _voiceAmplitudeSub?.cancel();
       if (_chatDisposed || !mounted) {
@@ -15478,11 +15485,10 @@ class _ChatPageState extends State<ChatPage> {
       _voiceAmplitudeSub = _voiceRecorder.onAmplitudeChanged(const Duration(milliseconds: 120)).listen((a) {
         if (_chatDisposed || !mounted) return;
         final normalized = ((a.current + 60) / 60).clamp(0.06, 1.0).toDouble();
-        setState(() {
-          voiceAmplitude = normalized;
-          voiceWaveform.add(normalized);
-          if (voiceWaveform.length > 34) voiceWaveform.removeAt(0);
-        });
+        voiceWaveform.add(normalized);
+        if (voiceWaveform.length > 34) voiceWaveform.removeAt(0);
+        _voiceWaveformNotifier.value =
+            List<double>.unmodifiable(voiceWaveform);
       }, onError: (_) {});
     } catch (e) {
       _voiceCapturePhase = _VoiceCapturePhase.idle;
@@ -15566,8 +15572,8 @@ class _ChatPageState extends State<ChatPage> {
           recordingVoice = false;
           voiceLocked = false;
           voiceCancelArmed = false;
-          voiceAmplitude = .08;
           voiceSeconds = durationSeconds;
+          _voiceSecondsNotifier.value = durationSeconds;
         });
       }
     }
@@ -19497,6 +19503,8 @@ class _ChatPageState extends State<ChatPage> {
     text.removeListener(_scheduleComposerDraftSave);
     text.dispose();
     _mentionSuggestions.dispose();
+    _voiceSecondsNotifier.dispose();
+    _voiceWaveformNotifier.dispose();
     super.dispose();
   }
 
@@ -20670,41 +20678,71 @@ class _ChatPageState extends State<ChatPage> {
                               color: scheme.onErrorContainer.withValues(alpha: .78),
                             ),
                           ),
-                          Text(
-                            '${voiceSeconds ~/ 60}:${(voiceSeconds % 60).toString().padLeft(2, '0')}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              color: scheme.onErrorContainer,
-                              fontFeatures: const [FontFeature.tabularFigures()],
+                          ValueListenableBuilder<int>(
+                            valueListenable: _voiceSecondsNotifier,
+                            builder: (context, seconds, _) => Text(
+                              '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                color: scheme.onErrorContainer,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: SizedBox(
-                          height: 26,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              for (final level in (voiceWaveform.isEmpty ? <double>[.08, .12, .08, .18, .1, .14, .08] : voiceWaveform.skip(voiceWaveform.length > 12 ? voiceWaveform.length - 12 : 0)))
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 1.2),
-                                  child: AnimatedContainer(
-                                    duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context))
-                                        ? Duration.zero
-                                        : const Duration(milliseconds: 100),
-                                    width: 3,
-                                    height: 5 + level.clamp(.06, 1.0).toDouble() * 20,
-                                    decoration: BoxDecoration(
-                                      color: scheme.error.withValues(alpha: .55 + level.clamp(.06, 1.0).toDouble() * .45),
-                                      borderRadius: BorderRadius.circular(4),
+                        child: ValueListenableBuilder<List<double>>(
+                          valueListenable: _voiceWaveformNotifier,
+                          builder: (context, waveform, _) {
+                            const fallback = <double>[
+                              .08, .12, .08, .18, .1, .14, .08,
+                            ];
+                            final levels =
+                                waveform.isEmpty ? fallback : waveform;
+                            final start =
+                                levels.length > 12 ? levels.length - 12 : 0;
+                            return SizedBox(
+                              height: 26,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  for (var i = start; i < levels.length; i++)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 1.2,
+                                      ),
+                                      child: AnimatedContainer(
+                                        duration: (!appTheme.studioMotion ||
+                                                MediaQuery.disableAnimationsOf(
+                                                  context,
+                                                ))
+                                            ? Duration.zero
+                                            : const Duration(milliseconds: 100),
+                                        width: 3,
+                                        height: 5 +
+                                            levels[i]
+                                                    .clamp(.06, 1.0)
+                                                    .toDouble() *
+                                                20,
+                                        decoration: BoxDecoration(
+                                          color: scheme.error.withValues(
+                                            alpha: .55 +
+                                                levels[i]
+                                                        .clamp(.06, 1.0)
+                                                        .toDouble() *
+                                                    .45,
+                                          ),
+                                          borderRadius: BorderRadius.circular(4),
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
-                            ],
-                          ),
+                                ],
+                              ),
+                            );
+                          },
                         ),
                       ),
                       IconButton(
@@ -20785,8 +20823,8 @@ class _ChatPageState extends State<ChatPage> {
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
                   child: BackdropFilter(
                     filter: ImageFilter.blur(
-                      sigmaX: 18,
-                      sigmaY: 18,
+                      sigmaX: 12,
+                      sigmaY: 12,
                     ),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
