@@ -12644,7 +12644,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!_chatTypeReady) return false;
     final type = _effectiveConversationType;
     final access = _conversationAccess;
-    if (type == 'channel') return access?.canPublishChannel == true;
+    if (type == 'channel') {
+      // Channel timeline is a publishing surface only for the owner/admin.
+      // Require a matching server snapshot AND an explicit publish grant;
+      // stale role labels or broad media grants never reveal the text field.
+      if (access == null || access.type != 'channel') return false;
+      return ConversationAccessPolicy.canShowChannelComposer(
+        role: access.role,
+        permissions: access.permissions,
+      );
+    }
     if (type == 'group' && (access == null || access.type != 'group')) {
       return false;
     }
@@ -12690,6 +12699,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   double _lastKeyboardInset = 0;
   bool _showJumpToLatest = false;
   bool _keepLatestVisibleOnKeyboard = false;
+  bool _composerTapRequestedLatest = false;
   // Last stable position while the IME is closed. Scroll metrics can change
   // before FocusNode reports focus on Android keyboards, so keep this snapshot
   // separate from the resized viewport.
@@ -13295,6 +13305,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// Capture the reader's scroll anchor before Android resizes the
   /// chat viewport for the IME. This is called by the TextField tap itself,
   /// before some keyboards deliver their first viewInsets notification.
+  void _onComposerTapped() {
+    _captureComposerScrollAnchor();
+    // Tapping the input is an explicit return to the live edge. Persist this
+    // through all intermediate Samsung/Android IME resize frames.
+    _composerTapRequestedLatest = true;
+    _keepLatestVisibleOnKeyboard = true;
+    if (_lastKeyboardInset > 0) {
+      _scrollLatestAfterKeyboardLayout();
+      _scheduleKeyboardScroll();
+    }
+  }
+
   void _captureComposerScrollAnchor() {
     if (_lastKeyboardInset > 0 || _composerWasNearLatestAtFocus != null) return;
     _composerWasNearLatestAtFocus =
@@ -13329,10 +13351,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         );
       }
     }
-    final nearLatest = ConversationAccessPolicy.resolveKeyboardScrollAnchor(
-      capturedBeforeResize: capturedAnchor,
-      currentNearLatest: currentNearLatest,
-    );
+    final nearLatest = _composerTapRequestedLatest ||
+        ConversationAccessPolicy.resolveKeyboardScrollAnchor(
+          capturedBeforeResize: capturedAnchor,
+          currentNearLatest: currentNearLatest,
+        );
     _composerWasNearLatestAtFocus = nearLatest;
     if (_lastKeyboardInset > 0 && nearLatest) {
       _keepLatestVisibleOnKeyboard = true;
@@ -13361,12 +13384,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   threshold: 320,
                 ));
       }
-      final wasNearLatest = _composerWasNearLatestAtFocus ?? currentNearLatest;
+      final wasNearLatest = _composerTapRequestedLatest ||
+          (_composerWasNearLatestAtFocus ?? currentNearLatest);
       _keepLatestVisibleOnKeyboard =
           ConversationAccessPolicy.shouldFollowLatestAfterKeyboard(
         wasNearLatestBeforeResize: wasNearLatest,
         isReplying: replyToMessage != null,
       );
+      _composerTapRequestedLatest = false;
       _replyScrollOffsetBeforeKeyboard = null;
     }
     _lastKeyboardInset = keyboardInset;
@@ -13374,6 +13399,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _keyboardScrollTimer?.cancel();
       _keepLatestVisibleOnKeyboard = false;
       _composerWasNearLatestAtFocus = null;
+      _composerTapRequestedLatest = false;
       _replyScrollOffsetBeforeKeyboard = null;
     } else if (_keepLatestVisibleOnKeyboard) {
       // Android IME metrics can arrive just before FocusNode reports focus.
@@ -20621,8 +20647,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final showGroupPostingClosedNotice = _shouldShowGroupPostingClosedNotice;
     final showConversationQuickBar =
         ConversationAccessPolicy.shouldShowConversationQuickBar(
-          type: _chatType,
-          accessReady: _conversationAccess?.type == _chatType,
+          type: _effectiveConversationType,
+          accessReady: _conversationAccess?.type == _effectiveConversationType,
         );
     Widget buildConversationQuickBar() => ConversationActionBar(
           type: _chatType,
@@ -21520,7 +21546,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             child: TextField(
                               controller: text,
                               focusNode: _composerFocus,
-                              onTap: _captureComposerScrollAnchor,
+                              onTap: _onComposerTapped,
                               readOnly: !_canSendText,
                               contextMenuBuilder: (context, editableTextState) {
                                 final selection = text.selection;
