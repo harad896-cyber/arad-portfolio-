@@ -14,6 +14,7 @@ import 'chat_core/bounded_batch_executor.dart';
 import 'chat_core/signed_url_future_cache.dart';
 import 'chat_core/chat_message_ordering.dart';
 import 'chat_core/conversation_list_projection.dart';
+import 'chat_core/conversation_list_snapshot.dart';
 import 'chat_core/read_receipt_change_batch.dart';
 import 'chat_core/chat_message_navigator.dart';
 import 'chat_core/reply_quote.dart';
@@ -6965,7 +6966,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     _homeLoadInProgress = true;
     final uid = supabase.auth.currentUser?.id;
-    if (mounted) {
+    if (mounted && (homeLoadError != null || (chats.isEmpty && !loading))) {
+      // A background refresh is not a visual state change once cached chats
+      // are already on screen. Avoid rebuilding the whole home page for it.
       setState(() {
         if (chats.isEmpty) loading = true;
         homeLoadError = null;
@@ -7331,13 +7334,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // are still running. Never publish or cache one account's chats for another.
       if (supabase.auth.currentUser?.id != uid) return;
       if (mounted) {
-        setState(() {
-          chats = nextChats;
-          loading = false;
-          homeLoadError = null;
-        });
+        final chatListChanged =
+            !ConversationListSnapshot.hasSameContent(chats, nextChats);
+        if (chatListChanged || loading || homeLoadError != null) {
+          setState(() {
+            if (chatListChanged) chats = nextChats;
+            loading = false;
+            homeLoadError = null;
+          });
+        }
         _bindHomeRealtimeChannel();
-        unawaited(_precacheChatAvatars(nextChats));
+        if (chatListChanged) {
+          // Only warm images after actual list/profile changes. Realtime
+          // refreshes that return the same snapshot should be almost free.
+          unawaited(_precacheChatAvatars(nextChats));
+        }
       }
       try {
         final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));

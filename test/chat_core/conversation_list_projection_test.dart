@@ -136,5 +136,24 @@ void main() {
 
       expect(updated.map((chat) => chat['id']), ['c']);
     });
+    test('orders equal-activity conversations deterministically by id', () {
+      final projection = ConversationListProjection();
+      final sameTime = [
+        <String, dynamic>{'id': 'chat-b', '_last': {'created_at': '2026-12-22T10:00:00Z'}},
+        <String, dynamic>{'id': 'chat-a', '_last': {'created_at': '2026-12-22T10:00:00Z'}},
+      ];
+      final result = projection.project(
+        chats: sameTime,
+        selectedFilter: 0,
+        selectedFolderId: null,
+        folderAssignments: <String, Set<String>>{},
+        archivedChatIds: <String>{},
+        manuallyUnreadChatIds: <String>{},
+        pinnedChatIds: <String>{},
+        mutedChatIds: <String>{},
+      );
+      expect(result.map((chat) => chat['id']), ['chat-a', 'chat-b']);
+    });
+
   });
 }

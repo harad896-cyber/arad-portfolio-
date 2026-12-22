@@ -79,7 +79,10 @@ class ConversationListProjection {
         if (aPinned != bPinned) return aPinned ? -1 : 1;
         final aTime = (a['_last']?['created_at'] ?? '').toString();
         final bTime = (b['_last']?['created_at'] ?? '').toString();
-        return bTime.compareTo(aTime);
+        final byRecentActivity = bTime.compareTo(aTime);
+        if (byRecentActivity != 0) return byRecentActivity;
+        // Equal timestamps must keep a deterministic order across refreshes.
+        return (a['id'] ?? '').toString().compareTo((b['id'] ?? '').toString());
       });
 
     _cached = result;
