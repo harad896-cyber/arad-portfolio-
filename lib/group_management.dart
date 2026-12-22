@@ -52,7 +52,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   int onlineCount = 0;
   bool loading = true, admin = false, owner = false, busy = false, canAddMembers = false, canRemoveMembers = false, canEditGroup = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
-  bool get canManageInvite => owner && (canCreateInvite || canRevokeInvite);
+  bool get canManageInvite => canCreateInvite || canRevokeInvite;
   String? loadError;
   Map<String, dynamic> customSettings = <String, dynamic>{};
   RealtimeChannel? _groupSettingsChannel;
@@ -1135,7 +1135,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
   List<Map<String, dynamic>> members = [];
   Map<String, Map<String, dynamic>> profiles = {};
   bool loading = true, busy = false, admin = false, owner = false, canEditGroup = false, canChangeGroupRules = false, canRemoveMembers = false, canAddMembers = false, canDeleteMessages = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
-  bool get canManageInvite => owner && (canCreateInvite || canRevokeInvite);
+  bool get canManageInvite => canCreateInvite || canRevokeInvite;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   String memberQuery = '';
   int _managementTab = 0;
@@ -1319,8 +1319,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         canChangeGroupRules = admin;
         canMuteMembers = access.can('mute_members');
         canApproveJoin = access.can('approve_join');
-        canCreateInvite = access.can('create_invite_link');
-        canRevokeInvite = access.can('revoke_invite_link');
+        canCreateInvite = owner || access.can('create_invite_link');
+        canRevokeInvite = owner || access.can('revoke_invite_link');
         memberRestrictions = {};
         loading = false;
       });
