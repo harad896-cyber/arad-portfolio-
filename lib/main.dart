@@ -68,6 +68,7 @@ import 'live_motion_backdrop.dart';
 import 'chat_background_page.dart';
 import 'chat_wallpaper_pattern.dart';
 import 'chat_ui/chat_theme.dart';
+import 'chat_ui/focus_aware_visibility.dart';
 import 'theme/app_theme.dart';
 import 'chat_ui/chat_appearance.dart';
 import 'chat_ui/chat_empty_state.dart';
@@ -12924,12 +12925,6 @@ class _ChatPageState extends State<ChatPage> {
         preferSequence: ChatCoreFeatureFlags.messageSequenceV1,
       );
 
-  void _onComposerFocus() {
-    // Focus changes are discrete; let only these events rebuild the chat shell.
-    // Keyboard animation frames are handled by _KeyboardInsetPadding below.
-    if (mounted) setState(() {});
-  }
-
   void _onKeyboardInsetChanged(double keyboardInset) {
     if ((keyboardInset - _lastKeyboardInset).abs() <= 1) return;
     final keyboardJustOpened = _lastKeyboardInset <= 0 && keyboardInset > 0;
@@ -19178,7 +19173,6 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     appTheme.addListener(_onAppThemeChanged);
     _openChatConversationCounts.update(widget.id, (count) => count + 1, ifAbsent: () => 1);
-    _composerFocus.addListener(_onComposerFocus);
     text.addListener(_scheduleComposerDraftSave);
     unawaited(_restoreComposerDraft());
     _messagesScroll.addListener(_onMessagesScroll);
@@ -20174,9 +20168,15 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ),
       floatingActionButton: _showJumpToLatest
-          ? Padding(
-              // Place the floating jump control above the quick-reply chips.
-              padding: EdgeInsets.only(bottom: _composerFocus.hasFocus ? 84 : 104),
+          ? AnimatedBuilder(
+              animation: _composerFocus,
+              builder: (context, child) => Padding(
+                // Only the floating control responds to composer focus.
+                padding: EdgeInsets.only(
+                  bottom: _composerFocus.hasFocus ? 84 : 104,
+                ),
+                child: child,
+              ),
               child: FloatingActionButton.small(
                 heroTag: 'jump-to-latest-${widget.id}',
                 onPressed: _jumpToLatest,
@@ -20184,7 +20184,7 @@ class _ChatPageState extends State<ChatPage> {
                 backgroundColor: scheme.surface.withValues(alpha: .72),
                 foregroundColor: scheme.primary,
                 elevation: 2,
-                child: Icon(Icons.keyboard_double_arrow_down_rounded),
+                child: const Icon(Icons.keyboard_double_arrow_down_rounded),
               ),
             )
           : null,
@@ -20253,16 +20253,17 @@ class _ChatPageState extends State<ChatPage> {
           children: [
             if (_offlineMode) _offlineModeBanner(),
             if (_offlineOutbox.isNotEmpty) _offlineQueueBanner(),
-            // Keep group/channel quick actions fixed directly below the chat
-            // header; they must not scroll away with the message timeline.
-            if (showConversationQuickBar &&
-                _showConversationQuickBar &&
-                !_focusMode &&
-                !_composerFocus.hasFocus)
-              Padding(
+            // Composer focus updates this region without rebuilding ChatPage.
+            ChatFocusVisibility(
+              focusNode: _composerFocus,
+              visible: showConversationQuickBar &&
+                  _showConversationQuickBar &&
+                  !_focusMode,
+              child: Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
                 child: buildConversationQuickBar(),
               ),
+            ),
             if (_chatType == 'channel' && _pinnedChannelMessageId != null)
               Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
@@ -20338,6 +20339,9 @@ class _ChatPageState extends State<ChatPage> {
                           // Warm a modest viewport ahead so normal flings feel
                           // continuous without eagerly building the full history.
                           cacheExtent: 360,
+                           // Rows below provide their own paint boundary.
+                           // Avoid a second automatic RepaintBoundary per message.
+                           addRepaintBoundaries: false,
                           // Keep a real breathing zone below the last bubble.
                           // It scales with the IME instead of using a fixed value,
                           // so tall keyboards cannot cover the final message.
@@ -20483,42 +20487,52 @@ class _ChatPageState extends State<ChatPage> {
                   : const SizedBox.shrink(key: ValueKey('no-reply-preview')),
               ),
             ),
-            if (!recordingVoice && _canSendText && !_composerFocus.hasFocus)
-              SizedBox(
+            ChatFocusVisibility(
+              focusNode: _composerFocus,
+              visible: !recordingVoice && _canSendText,
+              child: SizedBox(
                 height: 44,
                 child: ListView(
-                scrollDirection: Axis.horizontal,
-                physics: BouncingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                children: [
-                  for (final suggestion in _quickMessageSuggestions)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 8),
-                      child: Material(
-                        color: scheme.surfaceContainerHighest.withValues(alpha: .96),
-                        shape: StadiumBorder(),
-                        child: InkWell(
-                          customBorder: StadiumBorder(),
-                          onTap: () {
-                            if (sending) return;
-                            _composerFocus.unfocus();
-                            FocusManager.instance.primaryFocus?.unfocus();
-                            text.value = TextEditingValue(
-                              text: suggestion.message,
-                              selection: TextSelection.collapsed(offset: suggestion.message.length),
-                            );
-                            sendText(keepKeyboardOpen: false);
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                            child: Text(suggestion.label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: scheme.onSurface)),
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  children: [
+                    for (final suggestion in _quickMessageSuggestions)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: Material(
+                          color: scheme.surfaceContainerHighest.withValues(alpha: .96),
+                          shape: const StadiumBorder(),
+                          child: InkWell(
+                            customBorder: const StadiumBorder(),
+                            onTap: () {
+                              if (sending) return;
+                              _composerFocus.unfocus();
+                              FocusManager.instance.primaryFocus?.unfocus();
+                              text.value = TextEditingValue(
+                                text: suggestion.message,
+                                selection: TextSelection.collapsed(offset: suggestion.message.length),
+                              );
+                              sendText(keepKeyboardOpen: false);
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                              child: Text(
+                                suggestion.label,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-              ),
+            ),
             if (recordingVoice)
               SafeArea(
                 top: false,

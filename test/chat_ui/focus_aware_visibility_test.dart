@@ -1,0 +1,55 @@
+import 'package:arad_messenger/chat_ui/focus_aware_visibility.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets(
+    'composer focus updates only the focus-aware region',
+    (tester) async {
+      final focusNode = FocusNode();
+      var parentBuilds = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Focus(
+            focusNode: focusNode,
+            child: Builder(
+              builder: (context) {
+                parentBuilds++;
+                return Scaffold(
+                  body: Column(
+                    children: [
+                      Text('parent-build-$parentBuilds'),
+                      ChatFocusVisibility(
+                        focusNode: focusNode,
+                        visible: true,
+                        child: const Text('quick-actions'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('quick-actions'), findsOneWidget);
+      final buildsBeforeFocus = parentBuilds;
+
+      focusNode.requestFocus();
+      await tester.pump();
+
+      expect(find.text('quick-actions'), findsNothing);
+      expect(parentBuilds, buildsBeforeFocus);
+
+      focusNode.unfocus();
+      await tester.pump();
+
+      expect(find.text('quick-actions'), findsOneWidget);
+      expect(parentBuilds, buildsBeforeFocus);
+
+      focusNode.dispose();
+    },
+  );
+}
