@@ -15,9 +15,12 @@ void main() {
       );
 
       expect(modernMine.topLeft, const Radius.circular(18));
-      expect(modernMine.bottomRight, const Radius.circular(18));
+      expect(modernMine.topRight, const Radius.circular(18));
+      expect(modernMine.bottomLeft, const Radius.circular(18));
+      expect(modernMine.bottomRight, const Radius.circular(4));
       expect(minimalMine.topLeft, const Radius.circular(15));
-      expect(minimalMine.bottomRight, const Radius.circular(15));
+      expect(minimalMine.topRight, const Radius.circular(15));
+      expect(minimalMine.bottomRight, const Radius.circular(4));
     });
 
     test('grouped messages connect only on the sender edge', () {
