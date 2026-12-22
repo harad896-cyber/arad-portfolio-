@@ -12143,11 +12143,16 @@ class _ChatPageState extends State<ChatPage> {
     DateTime? previousDay;
     final liveMessageIds = <String>{};
     for (final item in timelineItems) {
-      final parsed = DateTime.tryParse('${item['created_at'] ?? ''}')?.toLocal();
+      final timestampLabels = _messageTimestampLabels(item);
+      final parsed = timestampLabels.localDateTime;
       if (parsed != null) {
         final day = DateTime(parsed.year, parsed.month, parsed.day);
         if (previousDay == null || day != previousDay) {
-          output.add({'__kind': 'date_separator', 'created_at': item['created_at'], 'label': _messageTimestampLabels(item).date});
+          output.add({
+            '__kind': 'date_separator',
+            'created_at': item['created_at'],
+            'label': timestampLabels.date,
+          });
           previousDay = day;
         }
       }
@@ -18301,12 +18306,14 @@ class _ChatPageState extends State<ChatPage> {
         (previousTimelineItem == null ||
          previousTimelineItem['__kind'] != 'message' ||
          '${previousTimelineItem['sender_id']}' != '${m['sender_id']}');
-    final previousMessageTime = DateTime.tryParse('${previousTimelineItem?['created_at'] ?? ''}');
-    final currentMessageTime = DateTime.tryParse('${m['created_at'] ?? ''}');
-    final groupedWithPrevious = previousTimelineItem != null &&
-        previousTimelineItem['__kind'] == 'message' &&
-        '${previousTimelineItem['sender_id']}' == '${m['sender_id']}' &&
-        previousMessageTime != null && currentMessageTime != null &&
+    final previousMessageTime =
+        previousTimelineItem?['__kind'] == 'message'
+            ? _messageTimestampLabels(previousTimelineItem!).localDateTime
+            : null;
+    final currentMessageTime = timestampLabels.localDateTime;
+    final groupedWithPrevious = previousMessageTime != null &&
+        currentMessageTime != null &&
+        '${previousTimelineItem?['sender_id']}' == '${m['sender_id']}' &&
         currentMessageTime.difference(previousMessageTime).inMinutes.abs() <= 2;
 
     Widget content;

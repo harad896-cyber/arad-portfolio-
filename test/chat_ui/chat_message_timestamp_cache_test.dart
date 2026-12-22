@@ -27,6 +27,10 @@ void main() {
       expect(identical(first, second), isTrue);
       expect(dateCalls, 1);
       expect(timeCalls, 1);
+      expect(
+        first.localDateTime,
+        DateTime.parse('2026-12-22T08:10:00Z').toLocal(),
+      );
     });
 
     test('invalidates when source timestamp or local date changes', () {

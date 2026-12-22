@@ -37,9 +37,11 @@ class ChatMessageTimestampCache {
       return cached.labels;
     }
 
+    final localDateTime = DateTime.tryParse(sourceTimestamp)?.toLocal();
     final labels = ChatMessageTimestampLabels(
       date: formatDate(sourceTimestamp),
       time: formatTime(sourceTimestamp),
+      localDateTime: localDateTime,
     );
     _entries[messageId] = _TimestampEntry(
       sourceTimestamp: sourceTimestamp,
@@ -57,10 +59,15 @@ class ChatMessageTimestampCache {
 }
 
 class ChatMessageTimestampLabels {
-  const ChatMessageTimestampLabels({required this.date, required this.time});
+  const ChatMessageTimestampLabels({
+    required this.date,
+    required this.time,
+    this.localDateTime,
+  });
 
   final String date;
   final String time;
+  final DateTime? localDateTime;
 }
 
 class _TimestampEntry {
