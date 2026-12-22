@@ -8843,24 +8843,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       final isPinned = pinnedChatIds.contains(id);
                       final archived = archivedChatIds.contains(id);
                       final muted = mutedChatIds.contains(id);
-
-                      return RepaintBoundary(
-                        child: Material(
-                        color: unread
+                      freturn Material(
+                        color: selected
+                            ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .24 : .14), scheme.surface)
+                            : unread
                             ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .17 : .10), scheme.surface).withValues(alpha: dark ? .76 : .82)
                             : (isPinned
                                 ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .12 : .07), scheme.surface).withValues(alpha: dark ? .74 : .80)
                                 : scheme.surface.withValues(alpha: dark ? .68 : .76)),
-                        elevation: unread ? 2.5 : 1,
-                        shadowColor: scheme.primary.withValues(alpha: dark ? .18 : .10),
-                        surfaceTintColor: scheme.primary.withValues(alpha: .025),
+                        elevation: 0,
+                        shadowColor: Colors.transparent,
+                        surfaceTintColor: Colors.transparent,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(18),
                           side: BorderSide(
-                            color: unread || isPinned
-                                ? scheme.primary.withValues(alpha: dark ? .72 : .52)
+                            color: selected || unread || isPinned
+                                ? scheme.primary.withValues(alpha: selected ? .95 : (dark ? .72 : .52))
                                 : scheme.outlineVariant.withValues(alpha: dark ? .50 : .64),
-                            width: unread ? 1.45 : (isPinned ? 1.2 : .9),
+                            width: selected ? 1.6 : (unread ? 1.35 : (isPinned ? 1.2 : .9)),
                           ),
                         ),
                         clipBehavior: Clip.antiAlias,
@@ -8882,8 +8882,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                 Padding(
                                   padding: const EdgeInsetsDirectional.only(end: 8),
                                   child: Icon(
-                                    _selectedConversationIds.contains(id) ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                                    color: _selectedConversationIds.contains(id) ? scheme.primary : scheme.onSurfaceVariant,
+                                    selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                                    color: selected ? scheme.primary : scheme.onSurfaceVariant,
                                     size: 23,
                                   ),
                                 ),
@@ -8935,7 +8935,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                 if (c['is_online'] == true)
                                   Positioned(right: -1, bottom: -1, child: Container(width: 13, height: 13, decoration: BoxDecoration(color: Color(0xFF22C55E), shape: BoxShape.circle, border: Border.all(color: scheme.surface, width: 2.3)))),
                               ]),
-                              SizedBox(width: 10),
+                              const SizedBox(width: 10),
                               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                 Row(children: [
                                   Expanded(child: Row(children: [
@@ -8947,11 +8947,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                           : null,
                                       child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: unread ? FontWeight.w900 : FontWeight.w800, fontSize: 15, color: unread ? scheme.primary : scheme.onSurface)),
                                     )),
-                                    if (type == 'direct' && peer?['is_verified'] == true) Padding(padding: EdgeInsets.only(right: 4), child: AnimatedVerifiedBadge(size: 16)),
+                                    if (type == 'direct' && peer?['is_verified'] == true) Padding(padding: const EdgeInsets.only(right: 4), child: AnimatedVerifiedBadge(size: 16)),
                                   ])),
                                   if (lastAt != null) Text(_homeTime(lastAt), style: TextStyle(fontSize: 10.5, color: unread ? scheme.primary : scheme.onSurfaceVariant, fontWeight: unread ? FontWeight.w800 : FontWeight.w500)),
                                 ]),
-                                SizedBox(height: 4),
+                                const SizedBox(height: 4),
                                 Row(children: [
                                   if (isPinned) ...[Icon(Icons.push_pin_rounded, size: 14, color: scheme.primary), SizedBox(width: 4)],
                                   if (muted) ...[Icon(Icons.notifications_off_rounded, size: 13, color: scheme.onSurfaceVariant), SizedBox(width: 4)],
@@ -8971,7 +8971,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                           ? const Color(0xFF42A5F5)
                                           : scheme.onSurfaceVariant,
                                     ),
-                                    const SizedBox(width: 4),
+                                    const const SizedBox(width: 4),
                                   ],
                                   Expanded(child: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: unread ? scheme.onSurface : scheme.onSurfaceVariant, fontWeight: unread ? FontWeight.w700 : FontWeight.w400, fontSize: 12))),
                                   if (unread) Container(constraints: BoxConstraints(minWidth: 21), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(10)), child: Text(unreadCount > 0 ? unreadCount.toString() : '•', textAlign: TextAlign.center, style: TextStyle(color: scheme.onPrimary, fontSize: 10, fontWeight: FontWeight.w900))),
@@ -9019,6 +9019,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                             ]),
                           ),
                         ),
+                      );                        ),
                         ),
                       );
                     },
