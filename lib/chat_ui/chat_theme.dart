@@ -36,9 +36,24 @@ class GapResanChatTheme {
           : (dark ? const Color(0xFF9AB8B2) : const Color(0xFFB8D0CA))
               .withValues(alpha: dark ? .20 : .55);
 
-  static BorderRadius bubbleRadius(bool mine, {bool grouped = false, String style = 'نرم'}) {
-    final base = style == 'مستطیل' ? 10.0 : style == 'گرد' ? 30.0 : 23.0;
-    final joined = style == 'مستطیل' ? 6.0 : 8.0;
+  static BorderRadius bubbleRadius(
+    bool mine, {
+    bool grouped = false,
+    String style = 'نرم',
+  }) {
+    final base = switch (style) {
+      'مستطیل' => 10.0,
+      'گرد' => 30.0,
+      'تلگرامی' => 20.0,
+      'کپسولی' => 28.0,
+      _ => 23.0,
+    };
+    final joined = switch (style) {
+      'مستطیل' => 6.0,
+      'تلگرامی' => 5.0,
+      'کپسولی' => 14.0,
+      _ => 8.0,
+    };
     return BorderRadius.only(
       topLeft: Radius.circular(!mine && grouped ? joined : base),
       topRight: Radius.circular(mine && grouped ? joined : base),

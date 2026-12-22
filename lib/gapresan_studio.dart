@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'main.dart' show appAccessibility, appTheme;
+import 'chat_ui/chat_theme.dart';
 
 class GapresanStudioPage extends StatefulWidget {
   const GapresanStudioPage({super.key});
@@ -277,14 +278,21 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
               onChanged: (v) => setState(() => _fontScale = v)),
             const SizedBox(height: 8),
             _label('شکل حباب پیام'),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'گرد', label: Text('گرد')),
-                ButtonSegment(value: 'نرم', label: Text('نرم')),
-                ButtonSegment(value: 'مستطیل', label: Text('مستطیل')),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final style in const ['تلگرامی', 'نرم', 'گرد', 'کپسولی', 'مستطیل'])
+                  ChoiceChip(
+                    label: Text(style),
+                    selected: _bubble == style,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onSelected: (selected) {
+                      if (selected) setState(() => _bubble = style);
+                    },
+                  ),
               ],
-              selected: {_bubble},
-              onSelectionChanged: (v) => setState(() => _bubble = v.first),
             ),
             const SizedBox(height: 16),
             _label('فشردگی فهرست گفتگو'),
@@ -393,7 +401,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
     padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
     decoration: BoxDecoration(
       color: mine ? scheme.primaryContainer : scheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(_bubble == 'مستطیل' ? 8 : _bubble == 'گرد' ? 28 : 18),
+      borderRadius: GapResanChatTheme.bubbleRadius(mine, style: _bubble),
       border: Border.all(color: scheme.outlineVariant),
     ),
     child: Text(text, style: TextStyle(fontSize: 13 * _fontScale,
