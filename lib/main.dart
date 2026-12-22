@@ -12625,7 +12625,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _voiceHoldGestureActive = false;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   bool _flushingOutbox = false;
-  bool _peerTyping = false;
+  final ValueNotifier<bool> _peerTypingNotifier = ValueNotifier<bool>(false);
   bool _localTypingActive = false;
   Timer? _typingStopTimer;
   Timer? _typingExpiryTimer;
@@ -15025,10 +15025,17 @@ class _ChatPageState extends State<ChatPage> {
     if (senderId.isEmpty || senderId == uid || _chatType != 'direct') return;
     final typing = payload['typing'] == true;
     _typingExpiryTimer?.cancel();
-    if (mounted && _peerTyping != typing) setState(() => _peerTyping = typing);
+    if (!mounted) return;
+    if (_peerTypingNotifier.value != typing) {
+      // Typing is high-frequency ephemeral state. Notify only its tiny header
+      // subtree instead of rebuilding the entire message timeline.
+      _peerTypingNotifier.value = typing;
+    }
     if (typing) {
       _typingExpiryTimer = Timer(const Duration(seconds: 4), () {
-        if (mounted && _peerTyping) setState(() => _peerTyping = false);
+        if (mounted && _peerTypingNotifier.value) {
+          _peerTypingNotifier.value = false;
+        }
       });
     }
   }
@@ -19758,6 +19765,7 @@ class _ChatPageState extends State<ChatPage> {
     _voiceSecondsNotifier.dispose();
     _voiceWaveformNotifier.dispose();
     _slowModeRemainingNotifier.dispose();
+    _peerTypingNotifier.dispose();
     super.dispose();
   }
 
@@ -20475,26 +20483,34 @@ class _ChatPageState extends State<ChatPage> {
                       ],
                     ],
                   ),
-                  if (_peerTyping && !_isSyncing && _chatType == 'direct')
-                    const AnimatedTypingIndicator()
-                  else if (!(_chatType == 'direct' && _directPeerIsOnline))
-                    Text(
-                      _focusMode
-                          ? 'حالت تمرکز فعال'
-                          : (_isSyncing
-                              ? 'در حال اتصال…'
-                              : (_chatType == 'direct'
-                                  ? _directPeerPresenceLabel
-                                  : (_chatType == 'group'
-                                      ? '$_groupMemberCount عضو • $_groupOnlineCount فعال'
-                                      : 'کانال'))),
-                      style: TextStyle(
-                        fontSize: 11,
-                        height: 1.15,
-                        color: (_isSyncing || _focusMode) ? scheme.primary : scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: _peerTypingNotifier,
+                    builder: (context, peerTyping, _) {
+                      if (peerTyping && !_isSyncing && _chatType == 'direct') {
+                        return const AnimatedTypingIndicator();
+                      }
+                      if (_chatType == 'direct' && _directPeerIsOnline) {
+                        return const SizedBox.shrink();
+                      }
+                      return Text(
+                        _focusMode
+                            ? 'حالت تمرکز فعال'
+                            : (_isSyncing
+                                ? 'در حال اتصال…'
+                                : (_chatType == 'direct'
+                                    ? _directPeerPresenceLabel
+                                    : (_chatType == 'group'
+                                        ? '$_groupMemberCount عضو • $_groupOnlineCount فعال'
+                                        : 'کانال'))),
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.15,
+                          color: (_isSyncing || _focusMode) ? scheme.primary : scheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      );
+                    },
+                  ),
                 ],
               ),
             ),
