@@ -430,8 +430,9 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
               ]));
             },
           ),
-          SizedBox(height: 12),
+          const SizedBox(height: 12),
         ],
+        ),
       ),
     );
   }
