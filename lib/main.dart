@@ -19940,18 +19940,35 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _openGroupMemberProfile(String userId) async {
+  Future<void> _openGroupMemberProfile(
+    String userId, {
+    Map<String, dynamic>? initialProfile,
+  }) async {
     final id = userId.trim();
     if (id.isEmpty) return;
+    Map<String, dynamic>? profile = initialProfile == null
+        ? null
+        : Map<String, dynamic>.from(initialProfile);
     try {
-      final row = await supabase.from('profiles').select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at').eq('id', id).maybeSingle();
-      if (row == null || !mounted) return;
-      await Navigator.push(context, MaterialPageRoute(
-        builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(row)),
-      ));
+      final row = await supabase
+          .from('profiles')
+          .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+          .eq('id', id)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 5));
+      if (row != null) profile = Map<String, dynamic>.from(row);
     } catch (e) {
-      if (mounted) showMsg(context, trUi('باز کردن پروفایل ناموفق بود: ') + _friendlyError(e.toString()));
+      debugPrint('Member profile refresh unavailable; using member snapshot: $e');
     }
+    if (!mounted) return;
+    if (profile == null) {
+      showMsg(context, 'اطلاعات این عضو در دسترس نیست. دوباره تلاش کنید.');
+      return;
+    }
+    profile['id'] ??= id;
+    await Navigator.push(context, MaterialPageRoute(
+      builder: (_) => PublicUserProfilePage(profile: profile!),
+    ));
   }
 
   Future<void> _openChatProfile() async {
@@ -20132,43 +20149,167 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     try {
-      final rows = await supabase.from('conversation_members')
-          .select('user_id,role,joined_at').eq('conversation_id', widget.id).order('joined_at');
-      final members = List<Map<String,dynamic>>.from(rows as List);
-      final ids = members.map((m) => m['user_id'].toString()).toList();
-      final profiles = ids.isEmpty ? <Map<String,dynamic>>[] :
-        List<Map<String,dynamic>>.from(await supabase.from('profiles')
-          .select('id,display_name,username,avatar_url,is_verified').inFilter('id', ids));
-      final byId = {for (final p in profiles) p['id'].toString(): p};
+      final rows = await supabase
+          .from('conversation_members')
+          .select('user_id,role,joined_at')
+          .eq('conversation_id', widget.id)
+          .order('joined_at')
+          .timeout(const Duration(seconds: 8));
+      final members = List<Map<String, dynamic>>.from(rows as List);
+      final ids = members
+          .map((m) => m['user_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toList();
+      var byId = <String, Map<String, dynamic>>{};
+      if (ids.isNotEmpty) {
+        try {
+          final profiles = List<Map<String, dynamic>>.from(
+            await supabase
+                .from('profiles')
+                .select('id,display_name,username,avatar_url,is_verified')
+                .inFilter('id', ids)
+                .timeout(const Duration(seconds: 6)),
+          );
+          byId = {for (final p in profiles) p['id'].toString(): p};
+        } catch (profileError) {
+          // Profile RLS or a slow profile query must not hide the member list.
+          debugPrint('Member list profile enrichment unavailable: $profileError');
+        }
+      }
       if (!mounted) return;
+      var searchText = '';
       await showModalBottomSheet<void>(
-        context: context, isScrollControlled: true, showDragHandle: true,
-        builder: (sheet) => SafeArea(child: SizedBox(
-          height: MediaQuery.sizeOf(sheet).height * .76,
-          child: Column(children: [
-            Padding(padding: const EdgeInsets.all(16), child: Row(children: [
-              Expanded(child: Text(_chatType == 'channel' ? 'مشترکین کانال • ${members.length}' : 'اعضای گروه • ${members.length}',
-                style: const TextStyle(fontSize: 18,fontWeight: FontWeight.w900))),
-              if (_chatType == 'group' && _conversationAccess?.can('add_members') == true)
-                FilledButton.tonalIcon(onPressed: () { Navigator.pop(sheet); _openAddMembers(); },
-                  icon: const Icon(Icons.person_add_alt_1_rounded), label: const Text('افزودن')),
-            ])),
-            Expanded(child: ListView.builder(itemCount: members.length,itemBuilder: (_,index) {
-              final member=members[index]; final id=member['user_id'].toString();
-              final profile=byId[id] ?? <String,dynamic>{};
-              final role=member['role']=='admin'?'مدیر':member['role']=='moderator'?'ناظر':(_chatType=='channel'?'مشترک':'عضو');
-              return ListTile(
-                leading: avatar({...profile, 'id': id}, size: 42),
-                title: Text((profile['display_name'] ?? profile['username'] ?? 'کاربر').toString()),
-                subtitle: Text(role),
-                trailing: profile['is_verified'] == true ? const AnimatedVerifiedBadge(size: 19) : null,
-              );
-            })),
-          ]),
-        )),
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (sheet) => StatefulBuilder(
+          builder: (sheet, setSheetState) {
+            final normalizedQuery = searchText.trim().toLowerCase();
+            final visibleMembers = members.where((member) {
+              final id = member['user_id']?.toString() ?? '';
+              final profile = byId[id] ?? <String, dynamic>{};
+              final name = (profile['display_name'] ?? '').toString().toLowerCase();
+              final username = (profile['username'] ?? '').toString().toLowerCase();
+              return normalizedQuery.isEmpty ||
+                  name.contains(normalizedQuery) ||
+                  username.contains(normalizedQuery) ||
+                  id.toLowerCase().contains(normalizedQuery);
+            }).toList(growable: false);
+            String roleLabel(String? role) {
+              switch (role) {
+                case 'owner': return 'مالک';
+                case 'admin': return 'مدیر';
+                case 'moderator': return 'ناظر';
+                default: return _chatType == 'channel' ? 'مشترک' : 'عضو';
+              }
+            }
+            return SizedBox(
+              height: MediaQuery.sizeOf(sheet).height * .92,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 12),
+                    child: Row(children: [
+                      Expanded(child: Text(
+                        _chatType == 'channel'
+                            ? 'مشترکین کانال • ${members.length}'
+                            : 'اعضای گروه • ${members.length}',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                      )),
+                      if (_chatType == 'group' &&
+                          _conversationAccess?.can('add_members') == true)
+                        FilledButton.tonalIcon(
+                          onPressed: () {
+                            Navigator.pop(sheet);
+                            _openAddMembers();
+                          },
+                          icon: const Icon(Icons.person_add_alt_1_rounded),
+                          label: const Text('افزودن'),
+                        ),
+                    ]),
+                  ),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 10),
+                    child: TextField(
+                      onChanged: (value) => setSheetState(() => searchText = value),
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                        hintText: 'جستجوی نام، شناسه یا نام کاربری',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: searchText.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'پاک‌کردن جستجو',
+                                onPressed: () => setSheetState(() => searchText = ''),
+                                icon: const Icon(Icons.close_rounded),
+                              ),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: visibleMembers.isEmpty
+                        ? Center(
+                            child: Text(
+                              members.isEmpty
+                                  ? 'هنوز عضوی در این گفتگو نیست.'
+                                  : 'عضوی با این مشخصات پیدا نشد.',
+                            ),
+                          )
+                        : ListView.separated(
+                            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                            physics: const ClampingScrollPhysics(),
+                            padding: const EdgeInsets.only(bottom: 20),
+                            itemCount: visibleMembers.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1, indent: 76),
+                            itemBuilder: (_, index) {
+                              final member = visibleMembers[index];
+                              final id = member['user_id']?.toString() ?? '';
+                              final profile = byId[id] ?? <String, dynamic>{'id': id};
+                              final displayName = (profile['display_name'] ??
+                                      profile['username'] ??
+                                      'کاربر')
+                                  .toString();
+                              return ListTile(
+                                minVerticalPadding: 9,
+                                contentPadding: const EdgeInsetsDirectional.fromSTEB(18, 2, 18, 2),
+                                leading: avatar({...profile, 'id': id}, size: 46),
+                                title: Text(
+                                  displayName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                                subtitle: Text(
+                                  '@${profile['username'] ?? 'بدون نام کاربری'} • ${roleLabel(member['role']?.toString())}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: profile['is_verified'] == true
+                                    ? const AnimatedVerifiedBadge(size: 19)
+                                    : const Icon(Icons.chevron_left_rounded),
+                                onTap: () {
+                                  Navigator.pop(sheet);
+                                  _openGroupMemberProfile(id, initialProfile: profile);
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       );
-    } catch(e) {
-      if(mounted) showMsg(context,'فهرست اعضا بارگذاری نشد: ${_friendlyError(e.toString())}');
+    } catch (e) {
+      if (mounted) {
+        showMsg(context, 'فهرست اعضا بارگذاری نشد: ${_friendlyError(e.toString())}');
+      }
     }
   }
 
