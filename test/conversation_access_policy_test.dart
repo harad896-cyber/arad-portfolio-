@@ -20,6 +20,33 @@ void main() {
       ), isFalse, reason: 'Never flash a composer before the server role is known');
     });
 
+    test('quick action strip is visible only in groups', () {
+      expect(
+        ConversationAccessPolicy.shouldShowConversationQuickBar(
+          type: 'group',
+          accessReady: true,
+        ),
+        isTrue,
+      );
+      for (final type in ['channel', 'direct', 'saved']) {
+        expect(
+          ConversationAccessPolicy.shouldShowConversationQuickBar(
+            type: type,
+            accessReady: true,
+          ),
+          isFalse,
+          reason: '$type must not show the group action strip',
+        );
+      }
+      expect(
+        ConversationAccessPolicy.shouldShowConversationQuickBar(
+          type: 'group',
+          accessReady: false,
+        ),
+        isFalse,
+      );
+    });
+
     test('direct and group chats keep their normal composer surface', () {
       expect(ConversationAccessPolicy.canShowMessageComposer(
         type: 'direct', role: '', metadataReady: true,
