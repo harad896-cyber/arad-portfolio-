@@ -14,6 +14,9 @@ const Map<String, Color> gapResanOutgoingBubblePalette = <String, Color>{
   'blue': Color(0xFF245DA8),
   'purple': Color(0xFF6843A5),
   'orange': Color(0xFFAD571B),
+  'rose': Color(0xFF9B3F66),
+  'indigo': Color(0xFF414F9D),
+  'graphite': Color(0xFF485663),
 };
 
 const Map<String, String> gapResanOutgoingBubbleLabels = <String, String>{
@@ -21,6 +24,9 @@ const Map<String, String> gapResanOutgoingBubbleLabels = <String, String>{
   'blue': 'آبی',
   'purple': 'بنفش',
   'orange': 'نارنجی',
+  'rose': 'یاقوتی',
+  'indigo': 'نیلی',
+  'graphite': 'گرافیتی',
 };
 
 Color gapResanOutgoingBubbleColor(String key) =>

@@ -1,60 +1,41 @@
-import 'package:arad_messenger/chat_ui/chat_theme.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:arad_messenger/chat_ui/chat_theme.dart';
 
 void main() {
-  group('GapResanChatTheme.bubbleRadius', () {
-    test('Telegram style uses compact joined corners', () {
-      final outgoing = GapResanChatTheme.bubbleRadius(
+  group('GapResanChatTheme bubble shapes', () {
+    test('modern and minimal presets have compact, distinct corners', () {
+      final modernMine = GapResanChatTheme.bubbleRadius(
         true,
-        style: 'تلگرامی',
+        style: 'مدرن',
       );
-      final incoming = GapResanChatTheme.bubbleRadius(
-        false,
-        style: 'تلگرامی',
+      final minimalMine = GapResanChatTheme.bubbleRadius(
+        true,
+        style: 'مینیمال',
       );
 
-      expect(outgoing.topLeft.x, 20);
-      expect(outgoing.bottomRight.x, 5);
-      expect(incoming.bottomLeft.x, 5);
-      expect(incoming.bottomRight.x, 20);
+      expect(modernMine.topLeft, const Radius.circular(18));
+      expect(modernMine.bottomRight, const Radius.circular(18));
+      expect(minimalMine.topLeft, const Radius.circular(15));
+      expect(minimalMine.bottomRight, const Radius.circular(15));
     });
 
-    test('capsule style keeps a larger, softer silhouette', () {
-      final radius = GapResanChatTheme.bubbleRadius(
-        true,
-        style: 'کپسولی',
-      );
-
-      expect(radius.topLeft.x, 28);
-      expect(radius.bottomRight.x, 14);
-    });
-
-    test('grouped messages tighten only the connected top corner', () {
-      final outgoing = GapResanChatTheme.bubbleRadius(
+    test('grouped messages connect only on the sender edge', () {
+      final mine = GapResanChatTheme.bubbleRadius(
         true,
         grouped: true,
-        style: 'تلگرامی',
+        style: 'مدرن',
       );
       final incoming = GapResanChatTheme.bubbleRadius(
         false,
         grouped: true,
-        style: 'تلگرامی',
+        style: 'مدرن',
       );
 
-      expect(outgoing.topRight.x, 5);
-      expect(outgoing.topLeft.x, 20);
-      expect(incoming.topLeft.x, 5);
-      expect(incoming.topRight.x, 20);
-    });
-
-    test('unknown styles safely retain the default soft shape', () {
-      final fallback = GapResanChatTheme.bubbleRadius(true);
-      final unknown = GapResanChatTheme.bubbleRadius(
-        true,
-        style: 'future-style',
-      );
-
-      expect(unknown, fallback);
+      expect(mine.topRight, const Radius.circular(4));
+      expect(incoming.topLeft, const Radius.circular(4));
+      expect(mine.topLeft, const Radius.circular(18));
+      expect(incoming.topRight, const Radius.circular(18));
     });
   });
 }

@@ -282,7 +282,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final style in const ['تلگرامی', 'نرم', 'گرد', 'کپسولی', 'مستطیل'])
+                for (final style in const ['مدرن', 'مینیمال', 'تلگرامی', 'نرم', 'گرد', 'کپسولی', 'مستطیل'])
                   ChoiceChip(
                     label: Text(style),
                     selected: _bubble == style,
