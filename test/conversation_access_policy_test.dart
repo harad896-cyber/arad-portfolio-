@@ -169,6 +169,15 @@ void main() {
         ),
         isTrue,
       );
+      expect(
+        ConversationAccessPolicy.resolveKeyboardScrollAnchor(
+          capturedBeforeResize: false,
+          currentNearLatest: false,
+          composerTapRequestedLatest: true,
+        ),
+        isTrue,
+        reason: 'An explicit tap on the composer must lift the latest message above the keyboard',
+      );
     });
 
     test('keyboard follows the latest bubble only from a latest/reply anchor', () {
