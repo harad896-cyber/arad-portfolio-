@@ -768,12 +768,15 @@ class _ProfilePageState extends State<ProfilePage> {
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
             child: Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(sheet).height * .92,
+              ),
               color: Theme.of(sheet).colorScheme.surface.withValues(alpha: .92),
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
               child: SafeArea(
                 top: false,
                 child: ListView(
-                  shrinkWrap: true,
+                  shrinkWrap: false,
                   children: [
                     Center(child: Container(width: 42, height: 4, decoration: BoxDecoration(color: Theme.of(sheet).colorScheme.onSurface.withValues(alpha: .22), borderRadius: BorderRadius.circular(4)))),
                     const SizedBox(height: 18),
