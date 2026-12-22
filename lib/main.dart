@@ -7398,9 +7398,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  // Warm only the first visible avatars after the chat rows are published.
-  // Flutter's global ImageCache then serves the same NetworkImage in the list
-  // and the destination chat header without introducing another package.
+  // Warm the first visible avatars after publishing chat rows. Use the
+  // same CachedNetworkImageProvider as the row widgets so disk and memory
+  // cache entries are reused instead of downloading each avatar twice.
   Future<void> _precacheChatAvatars(List<Map<String, dynamic>> rows) async {
     final urls = <String>{};
     for (final row in rows.take(12)) {
@@ -7428,7 +7428,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           if (!mounted) return;
           try {
             await precacheImage(
-              ResizeImage(NetworkImage(url), width: 128, height: 128),
+              ResizeImage(CachedNetworkImageProvider(url), width: 128, height: 128),
               context,
             );
           } catch (_) {
