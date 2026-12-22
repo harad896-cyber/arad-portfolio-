@@ -817,6 +817,89 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     ]);
   }
 
+  Widget _buildGroupDescriptionLinks(String value, Color color) {
+    final pattern = RegExp(
+      r'(?<![@A-Za-z0-9_])(?:https?://|www\.)[^\s<>]+'
+      r'|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?:/[^\s<>]*)?'
+      r'|@[A-Za-z0-9_]{2,32}',
+      caseSensitive: false,
+    );
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (final match in pattern.allMatches(value)) {
+      if (match.start > cursor) {
+        spans.add(TextSpan(text: value.substring(cursor, match.start)));
+      }
+      final raw = match.group(0) ?? '';
+      var target = raw;
+      while (target.isNotEmpty && '.,!?،؛)]}>»"\''.contains(target[target.length - 1])) {
+        target = target.substring(0, target.length - 1);
+      }
+      if (target.isEmpty) {
+        spans.add(TextSpan(text: raw));
+      } else {
+        final isHandle = target.startsWith('@');
+        spans.add(WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(4),
+            onTap: () async {
+              if (isHandle) {
+                final handle = target.substring(1).toLowerCase();
+                try {
+                  final profile = await db.from('profiles')
+                      .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+                      .eq('username', handle).maybeSingle();
+                  if (profile != null && mounted) {
+                    await Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => PublicUserProfilePage(
+                        profile: Map<String, dynamic>.from(profile),
+                      ),
+                    ));
+                  } else if (mounted) {
+                    toast('این نام کاربری پیدا نشد.');
+                  }
+                } catch (error) {
+                  if (mounted) toast('بازکردن نمایه ناموفق بود: $error');
+                }
+                return;
+              }
+              final normalized = target.startsWith('www.')
+                  ? 'https://$target'
+                  : (target.startsWith('http') ? target : 'https://$target');
+              final uri = Uri.tryParse(normalized);
+              if (uri == null || !uri.hasAuthority) return;
+              try {
+                final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                if (!opened && mounted) toast('بازکردن پیوند ناموفق بود.');
+              } catch (error) {
+                if (mounted) toast('بازکردن پیوند ناموفق بود: $error');
+              }
+            },
+            child: Text(
+              target,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.primary,
+                decoration: TextDecoration.underline,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ));
+        if (raw.length > target.length) {
+          spans.add(TextSpan(text: raw.substring(target.length)));
+        }
+      }
+      cursor = match.end;
+    }
+    if (cursor < value.length) spans.add(TextSpan(text: value.substring(cursor)));
+    return Text.rich(
+      TextSpan(children: spans),
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: 14, height: 1.5, color: color),
+    );
+  }
+
   Widget _linksTab() {
     final entries = <({String value, Map<String, dynamic> message})>[];
     final pattern = RegExp(r'https?://[^\s]+|t\.me/[^\s]+|@[A-Za-z0-9_]{5,}');
@@ -1714,89 +1797,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
-  }
-
-  Widget _buildGroupDescriptionLinks(String value, Color color) {
-    final pattern = RegExp(
-      r'(?<![@A-Za-z0-9_])(?:https?://|www\.)[^\s<>]+'
-      r'|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?:/[^\s<>]*)?'
-      r'|@[A-Za-z0-9_]{2,32}',
-      caseSensitive: false,
-    );
-    final spans = <InlineSpan>[];
-    var cursor = 0;
-    for (final match in pattern.allMatches(value)) {
-      if (match.start > cursor) {
-        spans.add(TextSpan(text: value.substring(cursor, match.start)));
-      }
-      final raw = match.group(0) ?? '';
-      var target = raw;
-      while (target.isNotEmpty && '.,!?،؛)]}>»"\''.contains(target[target.length - 1])) {
-        target = target.substring(0, target.length - 1);
-      }
-      if (target.isEmpty) {
-        spans.add(TextSpan(text: raw));
-      } else {
-        final isHandle = target.startsWith('@');
-        spans.add(WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(4),
-            onTap: () async {
-              if (isHandle) {
-                final handle = target.substring(1).toLowerCase();
-                try {
-                  final profile = await db.from('profiles')
-                      .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
-                      .eq('username', handle).maybeSingle();
-                  if (profile != null && mounted) {
-                    await Navigator.push(context, MaterialPageRoute(
-                      builder: (_) => PublicUserProfilePage(
-                        profile: Map<String, dynamic>.from(profile),
-                      ),
-                    ));
-                  } else if (mounted) {
-                    toast('این نام کاربری پیدا نشد.');
-                  }
-                } catch (error) {
-                  if (mounted) toast('بازکردن نمایه ناموفق بود: $error');
-                }
-                return;
-              }
-              final normalized = target.startsWith('www.')
-                  ? 'https://$target'
-                  : (target.startsWith('http') ? target : 'https://$target');
-              final uri = Uri.tryParse(normalized);
-              if (uri == null || !uri.hasAuthority) return;
-              try {
-                final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-                if (!opened && mounted) toast('بازکردن پیوند ناموفق بود.');
-              } catch (error) {
-                if (mounted) toast('بازکردن پیوند ناموفق بود: $error');
-              }
-            },
-            child: Text(
-              target,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.primary,
-                decoration: TextDecoration.underline,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ));
-        if (raw.length > target.length) {
-          spans.add(TextSpan(text: raw.substring(target.length)));
-        }
-      }
-      cursor = match.end;
-    }
-    if (cursor < value.length) spans.add(TextSpan(text: value.substring(cursor)));
-    return Text.rich(
-      TextSpan(children: spans),
-      textAlign: TextAlign.center,
-      style: TextStyle(fontSize: 14, height: 1.5, color: color),
-    );
   }
 
   Future<void> editInfo() async {
