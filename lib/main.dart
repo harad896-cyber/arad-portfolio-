@@ -17844,7 +17844,9 @@ class _ChatPageState extends State<ChatPage> {
         localBytes,
         width: 270,
         height: 210,
+        cacheWidth: 540,
         fit: BoxFit.cover,
+        filterQuality: FilterQuality.low,
         gaplessPlayback: true,
       );
     } else if (path.isNotEmpty) {
@@ -17900,9 +17902,9 @@ class _ChatPageState extends State<ChatPage> {
           borderRadius: BorderRadius.circular(14),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: .16),
-              blurRadius: 13,
-              offset: const Offset(0, 5),
+              color: Colors.black.withValues(alpha: .12),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
             ),
           ],
         ),
