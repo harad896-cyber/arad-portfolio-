@@ -17839,8 +17839,10 @@ class _ChatPageState extends State<ChatPage> {
     // keeping previews crisp on high-density Android screens.
     final pixelRatio =
         MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0).toDouble();
-    final previewCacheWidth = (270 * pixelRatio).round().clamp(270, 810);
-    final previewCacheHeight = (210 * pixelRatio).round().clamp(210, 630);
+    final previewCacheWidth =
+        (270 * pixelRatio).round().clamp(270, 810).toInt();
+    final previewCacheHeight =
+        (210 * pixelRatio).round().clamp(210, 630).toInt();
     final bodyValue = (message['body'] ?? '').toString().trim();
     final bodyUri = Uri.tryParse(bodyValue);
     final path = storedPath.isNotEmpty ? storedPath :
