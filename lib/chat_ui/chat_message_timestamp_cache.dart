@@ -21,11 +21,16 @@ class ChatMessageTimestampCache {
     required String Function(String) formatDate,
     required String Function(String) formatTime,
   }) {
+    // Parse once even for system/call rows without stable message IDs.
+    // They still need a local DateTime to build correct date separators.
+    final localDateTime = DateTime.tryParse(sourceTimestamp)?.toLocal();
+
     // Optimistic messages without server IDs are too volatile to cache.
     if (messageId.isEmpty) {
       return ChatMessageTimestampLabels(
         date: formatDate(sourceTimestamp),
         time: formatTime(sourceTimestamp),
+        localDateTime: localDateTime,
       );
     }
 
@@ -37,7 +42,6 @@ class ChatMessageTimestampCache {
       return cached.labels;
     }
 
-    final localDateTime = DateTime.tryParse(sourceTimestamp)?.toLocal();
     final labels = ChatMessageTimestampLabels(
       date: formatDate(sourceTimestamp),
       time: formatTime(sourceTimestamp),

@@ -76,20 +76,21 @@ void main() {
       final cache = ChatMessageTimestampCache();
       var calls = 0;
 
-      cache.resolve(
+      final first = cache.resolve(
         messageId: '',
-        sourceTimestamp: 'timestamp',
+        sourceTimestamp: '2026-12-22T08:10:00Z',
         cacheContext: 'today',
         formatDate: (_) { calls++; return 'date'; },
         formatTime: (_) { calls++; return 'time'; },
       );
       cache.resolve(
         messageId: '',
-        sourceTimestamp: 'timestamp',
+        sourceTimestamp: '2026-12-22T08:10:00Z',
         cacheContext: 'today',
         formatDate: (_) { calls++; return 'date'; },
         formatTime: (_) { calls++; return 'time'; },
       );
+      expect(first.localDateTime, isNotNull);
       expect(calls, 4);
       expect(cache.length, 0);
     });
