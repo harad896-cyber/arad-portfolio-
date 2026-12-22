@@ -5618,7 +5618,7 @@ class _LoginPageState extends State<LoginPage>{
                           const SizedBox(height: 7),
                           const Text('ارتباطی ساده، سریع و امن.',
                             textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white70)),
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white70)),
                         ]),
                       ),
                       const SizedBox(height: 18),
@@ -20588,7 +20588,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
+      isScrollControlled: false,
       useSafeArea: true,
       showDragHandle: true,
       builder: (sheet) {
@@ -20596,7 +20596,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final entries = <Widget>[];
         void heading(String title) {
           entries.add(Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 5),
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 2),
             child: Text(title, style: TextStyle(
               color: scheme.primary, fontSize: 12, fontWeight: FontWeight.w900,
             )),
@@ -20607,7 +20607,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         }) {
           entries.add(ListTile(
             dense: true,
-            minLeadingWidth: 28,
+            visualDensity: const VisualDensity(vertical: -3, horizontal: -1),
+            minTileHeight: 42,
+            minLeadingWidth: 26,
             leading: Icon(icon, color: danger ? scheme.error : scheme.onSurfaceVariant, size: 21),
             title: Text(title, style: TextStyle(
               fontSize: 14, fontWeight: FontWeight.w600,
@@ -20671,9 +20673,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         item(Icons.flag_outlined, 'گزارش گفتگو', _reportConversation, danger: true);
 
         return ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .82),
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .58),
           child: ListView(
-            padding: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.only(bottom: 6),
             shrinkWrap: true,
             children: entries,
           ),
