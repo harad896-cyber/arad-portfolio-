@@ -13453,28 +13453,40 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _scheduleKeyboardScroll() {
     if (_lastKeyboardInset <= 0 || !_keepLatestVisibleOnKeyboard) return;
     _keyboardScrollTimer?.cancel();
-    // Debounce the IME's intermediate animation metrics, then perform a
-    // second post-layout correction after the composer has reached its final
-    // height. This is intentionally gated by _keepLatestVisibleOnKeyboard:
-    // opening the keyboard while reading older history never yanks the list.
-    _keyboardScrollTimer = Timer(const Duration(milliseconds: 140), () {
+
+    // Android keyboards do not share one animation duration. Samsung Keyboard
+    // can continue changing the viewport after the first inset notification,
+    // and a growing multiline composer can trigger another layout afterwards.
+    // Debounce until the latest metrics event, then reconcile at progressively
+    // longer intervals. Every correction reads the *current* maxScrollExtent,
+    // so the final bubble stays above the composer without animating/jumping
+    // the reader through intermediate positions.
+    const retryDelays = <Duration>[
+      Duration(milliseconds: 90),
+      Duration(milliseconds: 170),
+      Duration(milliseconds: 300),
+      Duration(milliseconds: 480),
+      Duration(milliseconds: 720),
+    ];
+    var retryIndex = 0;
+
+    void scheduleNext() {
       if (!mounted ||
           !_keepLatestVisibleOnKeyboard ||
-          _lastKeyboardInset <= 0) return;
-      _scrollLatestAfterKeyboardLayout();
-      _keyboardScrollTimer = Timer(const Duration(milliseconds: 180), () {
+          _lastKeyboardInset <= 0 ||
+          retryIndex >= retryDelays.length) {
+        return;
+      }
+      _keyboardScrollTimer = Timer(retryDelays[retryIndex++], () {
         if (!mounted ||
             !_keepLatestVisibleOnKeyboard ||
             _lastKeyboardInset <= 0) return;
         _scrollLatestAfterKeyboardLayout();
-        _keyboardScrollTimer = Timer(const Duration(milliseconds: 260), () {
-          if (!mounted ||
-              !_keepLatestVisibleOnKeyboard ||
-              _lastKeyboardInset <= 0) return;
-          _scrollLatestAfterKeyboardLayout();
-        });
+        scheduleNext();
       });
-    });
+    }
+
+    scheduleNext();
   }
 
   void _jumpToLatest() {
@@ -21767,6 +21779,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                               onChanged: (value) {
                                 _broadcastTyping(value);
                                 _updateMentionSuggestions(value);
+                                // The composer can grow to multiple lines and
+                                // mention suggestions can change its available
+                                // viewport while the IME is already open.
+                                // Reconcile after those widgets complete layout.
+                                if (_lastKeyboardInset > 0 &&
+                                    _keepLatestVisibleOnKeyboard) {
+                                  _scrollLatestAfterKeyboardLayout();
+                                  _scheduleKeyboardScroll();
+                                }
                               },
                               // Send-button taps must not unfocus the composer or dismiss the keyboard.
                               onTapOutside: (_) {},
