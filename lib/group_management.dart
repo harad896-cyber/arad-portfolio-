@@ -1005,8 +1005,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       ),
       body: NestedScrollView(
         headerSliverBuilder: (context, innerBoxIsScrolled) => [
-          SliverToBoxAdapter(child: Padding(
-        Padding(
+          SliverToBoxAdapter(
+            child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
           child: Container(
             width: double.infinity,
@@ -1079,6 +1079,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             ],
             ),
           ),
+        ),
         ],
         body: TabBarView(children: [_mediaTab(), _membersTab(), _linksTab(), _audioTab()]),
       ),
