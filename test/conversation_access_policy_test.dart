@@ -135,6 +135,27 @@ void main() {
     });
 
 
+    test('channel composer requires an explicit owner/admin publish capability', () {
+      expect(ConversationAccessPolicy.canShowChannelComposer(
+        role: 'owner', permissions: const {},
+      ), isTrue);
+      expect(ConversationAccessPolicy.canShowChannelComposer(
+        role: 'admin', permissions: const {'send_messages': true},
+      ), isTrue);
+      for (final role in ['subscriber', 'publisher', 'moderator', 'member', 'guest', '']) {
+        expect(ConversationAccessPolicy.canShowChannelComposer(
+          role: role,
+          permissions: const {'send_messages': true, 'send_media': true},
+        ), isFalse, reason: '$role must never see a channel typing field');
+      }
+      expect(ConversationAccessPolicy.canShowChannelComposer(
+        role: 'admin', permissions: const {'send_messages': false, 'send_media': true},
+      ), isFalse, reason: 'Media permission alone is not a publish grant');
+      expect(ConversationAccessPolicy.canShowChannelComposer(
+        role: ' ADMIN ', permissions: const {'send_messages': true},
+      ), isTrue);
+    });
+
     test('channel publishing is restricted to owner and admin', () {
       for (final role in ['owner', 'admin']) {
         expect(ConversationAccessPolicy.canPublishChannel(
