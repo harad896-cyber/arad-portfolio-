@@ -70,6 +70,7 @@ import 'chat_background_page.dart';
 import 'chat_wallpaper_pattern.dart';
 import 'chat_ui/chat_theme.dart';
 import 'chat_ui/focus_aware_visibility.dart';
+import 'chat_ui/chat_message_patterns.dart';
 import 'theme/app_theme.dart';
 import 'chat_ui/chat_appearance.dart';
 import 'chat_ui/chat_empty_state.dart';
@@ -18148,9 +18149,14 @@ class _ChatPageState extends State<ChatPage> {
     final isDelivered = _chatType == 'direct' && !isRead && m['delivered_at'] != null;
     final sender = _senderName(m);
     final avatarUrl = profiles['${m['sender_id']}']?['avatar_url']?.toString() ?? '';
-    final senderProfile = profiles['${m['sender_id']}'] is Map
-        ? Map<String, dynamic>.from(profiles['${m['sender_id']}'] as Map)
-        : <String, dynamic>{'id': m['sender_id'], 'display_name': sender, 'avatar_url': avatarUrl};
+    // Profile rows are already strongly typed and immutable for this render;
+    // reuse them instead of allocating a new Map for every visible bubble.
+    final senderProfile = profiles['${m['sender_id']}'] ??
+        <String, dynamic>{
+          'id': m['sender_id'],
+          'display_name': sender,
+          'avatar_url': avatarUrl,
+        };
     final baseScheme = Theme.of(context).colorScheme;
     final groupThemePrimary = switch (_groupThemeKey) {
       'blue' => const Color(0xFF2878D0),
@@ -18187,14 +18193,14 @@ class _ChatPageState extends State<ChatPage> {
     final bodyPath = (bodyUri?.path ?? rawBody).toLowerCase();
     final attachmentAudio = messageType.contains('voice') || messageType.contains('audio') ||
         attachmentMime.startsWith('audio/') ||
-        RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(attachmentPath) ||
-        RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(bodyPath);
+        ChatMessagePatterns.isAudioPath(attachmentPath) ||
+        ChatMessagePatterns.isAudioPath(bodyPath);
     final attachmentImage = messageType == 'image' || attachmentMime.startsWith('image/') ||
-        RegExp(r'\.(jpe?g|png|webp|gif)(\?|$)').hasMatch(attachmentPath) ||
-        RegExp(r'\.(jpe?g|png|webp|gif)(\?|$)').hasMatch(bodyPath);
+        ChatMessagePatterns.isImagePath(attachmentPath) ||
+        ChatMessagePatterns.isImagePath(bodyPath);
     final attachmentVideo = messageType == 'video' || attachmentMime.startsWith('video/') ||
-        RegExp(r'\.(mp4|mov|webm|mkv)(\?|$)').hasMatch(attachmentPath) ||
-        RegExp(r'\.(mp4|mov|webm|mkv)(\?|$)').hasMatch(bodyPath);
+        ChatMessagePatterns.isVideoPath(attachmentPath) ||
+        ChatMessagePatterns.isVideoPath(bodyPath);
     final isRawStorageUrl = bodyUri != null && (bodyUri.host.endsWith('supabase.co') ||
         bodyUri.path.contains('/storage/v1/object/'));
     String? forwardedSender;
@@ -18215,8 +18221,8 @@ class _ChatPageState extends State<ChatPage> {
         (effectiveBodyUri != null &&
             (effectiveBodyUri.host.endsWith('supabase.co') ||
              effectiveBodyUri.path.contains('/storage/v1/object/')));
-    final internalLinkMatch = RegExp(r'arad://(?:invite\?code=[^\s]+|group/[^\s]+|chat/[^\s]+)').firstMatch(body);
-    final urlMatch = RegExp(r'https?://\S+').firstMatch(body);
+    final internalLinkMatch = ChatMessagePatterns.firstInternalLink(body);
+    final urlMatch = ChatMessagePatterns.firstHttpLink(body);
     final isGroup = _chatType == 'group';
     // Show group sender details only at the beginning of a consecutive message run.
     // The previous row is supplied by the ListView builder. Avoid scanning the
@@ -18235,8 +18241,8 @@ class _ChatPageState extends State<ChatPage> {
         currentMessageTime.difference(previousMessageTime).inMinutes.abs() <= 2;
 
     Widget content;
-    final ludoInviteMatch = RegExp(r'^\[\[GAPRESAN_LUDO_INVITE\]\]([0-9a-fA-F-]+)\|(\d{6})$').firstMatch(body);
-    final stickerMatch = RegExp(r'^\[\[ARAD_STICKER\]\](.*?)\|(.*)$').firstMatch(body);
+    final ludoInviteMatch = ChatMessagePatterns.ludoInvite(body);
+    final stickerMatch = ChatMessagePatterns.sticker(body);
     final isDeletionNotice = m['message_type'] == 'system' &&
         (body == 'این پیام حذف شد' || body == 'سابقه تماس حذف شد');
     if (isDeletionNotice) {
@@ -18361,8 +18367,8 @@ class _ChatPageState extends State<ChatPage> {
             children: [
               Icon(Icons.link_rounded, size: 28),
               SizedBox(height: 4),
-              Text(parsedUrl?.host.isNotEmpty == true ? parsedUrl!.host.replaceFirst(RegExp(r'^www\.'), '').toLowerCase() : trUi('پیش‌نمایش لینک'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: textColor)),
-              Text(isConversationInvite ? trUi('باز کردن دعوت و پیوستن به گروه') : (parsedUrl?.host.replaceFirst(RegExp(r'^www\.'), '') ?? trUi('لینک')),
+              Text(parsedUrl?.host.isNotEmpty == true ? ChatMessagePatterns.stripWww(parsedUrl!.host).toLowerCase() : trUi('پیش‌نمایش لینک'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: textColor)),
+              Text(isConversationInvite ? trUi('باز کردن دعوت و پیوستن به گروه') : (parsedUrl == null ? null : ChatMessagePatterns.stripWww(parsedUrl.host) ?? trUi('لینک')),
                   style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : scheme.primary)),
             ],
           ),

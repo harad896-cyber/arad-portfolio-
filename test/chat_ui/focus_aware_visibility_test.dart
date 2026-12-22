@@ -11,31 +11,37 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Focus(
-            focusNode: focusNode,
-            child: Builder(
-              builder: (context) {
-                parentBuilds++;
-                return Scaffold(
-                  body: Column(
-                    children: [
-                      Text('parent-build-$parentBuilds'),
-                      ChatFocusVisibility(
+          home: Builder(
+            builder: (context) {
+              parentBuilds++;
+              return Scaffold(
+                body: Column(
+                  children: [
+                    SizedBox(
+                      height: 48,
+                      child: TextField(
                         focusNode: focusNode,
-                        visible: true,
-                        child: const Text('quick-actions'),
+                        decoration: const InputDecoration(
+                          hintText: 'composer',
+                          border: InputBorder.none,
+                        ),
                       ),
-                      ChatFocusVisibility(
-                        focusNode: focusNode,
-                        visible: true,
-                        showWhenFocused: true,
-                        child: const Text('focused-actions'),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
+                    ),
+                    ChatFocusVisibility(
+                      focusNode: focusNode,
+                      visible: true,
+                      child: const Text('quick-actions'),
+                    ),
+                    ChatFocusVisibility(
+                      focusNode: focusNode,
+                      visible: true,
+                      showWhenFocused: true,
+                      child: const Text('focused-actions'),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
         ),
       );
@@ -50,6 +56,13 @@ void main() {
       expect(focusNode.hasFocus, isTrue);
       expect(find.text('quick-actions'), findsNothing);
       expect(find.text('focused-actions'), findsOneWidget);
+      expect(parentBuilds, buildsBeforeFocus);
+
+      focusNode.unfocus();
+      await tester.pumpAndSettle();
+
+      expect(find.text('quick-actions'), findsOneWidget);
+      expect(find.text('focused-actions'), findsNothing);
       expect(parentBuilds, buildsBeforeFocus);
 
       focusNode.dispose();
