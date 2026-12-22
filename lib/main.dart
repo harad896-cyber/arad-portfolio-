@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import 'dart:ui' show ImageFilter;
 
 import 'chat_core/chat_core_feature_flags.dart';
+import 'chat_core/conversation_access_policy.dart';
 import 'chat_core/bounded_batch_executor.dart';
 import 'chat_core/signed_url_future_cache.dart';
 import 'chat_core/chat_message_ordering.dart';
@@ -12632,6 +12633,24 @@ class _ChatPageState extends State<ChatPage> {
     if (_groupOnlyAdminsCanPost) return false;
     return access.can('send_stickers_gifs');
   }
+
+  /// Channel subscribers/publishers are readers, not composers. The input
+  /// surface is removed entirely rather than shown as a read-only text field.
+  bool get _shouldShowMessageComposer =>
+      ConversationAccessPolicy.canShowMessageComposer(
+        type: _chatType,
+        role: _conversationAccess?.role ?? '',
+        metadataReady: _chatTypeReady,
+      );
+
+  bool get _shouldShowGroupPostingClosedNotice =>
+      ConversationAccessPolicy.shouldShowGroupPostingClosedNotice(
+        type: _chatType,
+        role: _conversationAccess?.role ?? '',
+        canSendText: _canSendText,
+        canSendMedia: _canSendMedia,
+        canSendStickers: _canSendStickersGifs,
+      );
   String? _localChatTitle;
   bool _hasLocalChatAlias = false;
   String _groupAvatarUrl = '';
@@ -12659,6 +12678,9 @@ class _ChatPageState extends State<ChatPage> {
   double _lastKeyboardInset = 0;
   bool _showJumpToLatest = false;
   bool _keepLatestVisibleOnKeyboard = false;
+  // Captured on focus, before Scaffold applies the keyboard inset and changes
+  // maxScrollExtent. This avoids measuring "near latest" after the resize.
+  bool? _composerWasNearLatestAtFocus;
   double? _replyScrollOffsetBeforeKeyboard;
   final Set<String> _locallyHiddenMessageIds = <String>{};
   bool _localHiddenIdsLoaded = false;
@@ -12985,7 +13007,11 @@ class _ChatPageState extends State<ChatPage> {
     final position = _messagesScroll.position;
     final distance = position.maxScrollExtent - position.pixels;
     _savedChatScrollOffsets[_chatScrollStateKey] = position.pixels;
-    if (distance < 80) {
+    if (ConversationAccessPolicy.isNearLatestMessage(
+      pixels: position.pixels,
+      maxScrollExtent: position.maxScrollExtent,
+      threshold: 240,
+    )) {
       _savedChatWasAtLatest.add(_chatScrollStateKey);
     } else {
       _savedChatWasAtLatest.remove(_chatScrollStateKey);
@@ -13197,25 +13223,61 @@ class _ChatPageState extends State<ChatPage> {
         preferSequence: ChatCoreFeatureFlags.messageSequenceV1,
       );
 
+  void _onComposerFocusChanged() {
+    if (!_composerFocus.hasFocus) {
+      _composerWasNearLatestAtFocus = null;
+      return;
+    }
+    var nearLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey);
+    if (_messagesScroll.hasClients) {
+      final position = _messagesScroll.position;
+      if (position.hasContentDimensions) {
+        nearLatest = nearLatest || ConversationAccessPolicy.isNearLatestMessage(
+          pixels: position.pixels,
+          maxScrollExtent: position.maxScrollExtent,
+          threshold: 240,
+        );
+      }
+    }
+    _composerWasNearLatestAtFocus = nearLatest;
+    if (_lastKeyboardInset > 0 && nearLatest) {
+      _keepLatestVisibleOnKeyboard = true;
+      _scrollLatestAfterKeyboardLayout();
+      _scheduleKeyboardScroll();
+    }
+  }
+
   void _onKeyboardInsetChanged(double keyboardInset) {
     if ((keyboardInset - _lastKeyboardInset).abs() <= 1) return;
     final keyboardJustOpened = _lastKeyboardInset <= 0 && keyboardInset > 0;
     if (keyboardJustOpened) {
-      // Preserve an older reading position. Only auto-follow when the reader
-      // was already close to the latest message, or explicitly chose Reply.
-      var wasNearLatest = false;
+      // Focus is delivered before the IME resize on Android. Prefer that
+      // pre-resize snapshot; measuring maxScrollExtent here can already include
+      // the keyboard height and incorrectly decide that the reader left latest.
+      var currentNearLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey);
       if (_messagesScroll.hasClients) {
         final position = _messagesScroll.position;
-        wasNearLatest = position.hasContentDimensions &&
-            position.maxScrollExtent - position.pixels <= 180;
+        currentNearLatest = currentNearLatest ||
+            (position.hasContentDimensions &&
+                ConversationAccessPolicy.isNearLatestMessage(
+                  pixels: position.pixels,
+                  maxScrollExtent: position.maxScrollExtent,
+                  threshold: 240,
+                ));
       }
-      _keepLatestVisibleOnKeyboard = replyToMessage != null || wasNearLatest;
+      final wasNearLatest = _composerWasNearLatestAtFocus ?? currentNearLatest;
+      _keepLatestVisibleOnKeyboard =
+          ConversationAccessPolicy.shouldFollowLatestAfterKeyboard(
+        wasNearLatestBeforeResize: wasNearLatest,
+        isReplying: replyToMessage != null,
+      );
       _replyScrollOffsetBeforeKeyboard = null;
     }
     _lastKeyboardInset = keyboardInset;
     if (keyboardInset <= 0) {
       _keyboardScrollTimer?.cancel();
       _keepLatestVisibleOnKeyboard = false;
+      _composerWasNearLatestAtFocus = null;
       _replyScrollOffsetBeforeKeyboard = null;
     } else if (_keepLatestVisibleOnKeyboard) {
       // Android IME metrics can arrive just before FocusNode reports focus.
@@ -13812,41 +13874,35 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _loadPinnedChannelPreview(
+    String conversationId,
+    String messageId,
+  ) async {
+    try {
+      final pinned = await supabase
+          .from('messages')
+          .select('body,message_type')
+          .eq('conversation_id', conversationId)
+          .eq('id', messageId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 4));
+      if (!mounted || widget.id != conversationId ||
+          _pinnedChannelMessageId != messageId) return;
+      final body = (pinned?['body'] ?? '').toString().trim();
+      setState(() {
+        _pinnedChannelMessagePreview = body.isNotEmpty
+            ? body
+            : 'پیام رسانه‌ای سنجاق‌شده';
+      });
+    } catch (error) {
+      debugPrint('Pinned channel preview unavailable: $error');
+    }
+  }
+
   Future<void> _loadChatType() async {
     final conversationId = widget.id;
-    // Avoid a full server timeout on a known offline device. Restore only
-    // display metadata; permissions are deliberately not restored from cache.
-    try {
-      final connectivity = await Connectivity().checkConnectivity().timeout(const Duration(seconds: 1));
-      if (connectivity.contains(ConnectivityResult.none)) {
-        final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
-        final raw = prefs.getString('arad_chat_type_v1_${supabase.auth.currentUser?.id ?? 'guest'}_$conversationId');
-        var cachedType = 'direct';
-        var cachedOnlyAdmins = false;
-        var cachedChannelMode = 'one_way';
-        if (raw != null && raw.isNotEmpty) {
-          final decoded = jsonDecode(raw);
-          if (decoded is Map) {
-            cachedType = (decoded['type'] ?? 'direct').toString();
-            cachedOnlyAdmins = decoded['only_admins_can_post'] == true;
-            cachedChannelMode = (decoded['channel_mode'] ?? 'one_way').toString();
-          }
-        }
-        if (mounted && widget.id == conversationId) setState(() {
-          _chatType = cachedType;
-          _groupOnlyAdminsCanPost = cachedOnlyAdmins;
-          _channelMode = cachedChannelMode;
-          _canManageConversation = false;
-          _canModerateConversation = false;
-          _conversationAccess = null;
-          _conversationMemberRoles = <String, String>{};
-          _chatTypeReady = true;
-        });
-        return;
-      }
-    } catch (offlineProbeError) {
-      debugPrint('Offline chat metadata probe deferred: $offlineProbeError');
-    }
+    // Start the metadata request immediately; a connectivity probe here used
+    // to add another serial network wait before the first useful chat state.
     try {
       final r = await supabase.from('conversations')
           .select('type,only_admins_can_post,channel_mode,created_by,group_protect_content,channel_signature_enabled,pinned_message_id').eq('id', conversationId).maybeSingle()
@@ -13854,18 +13910,11 @@ class _ChatPageState extends State<ChatPage> {
       if (!mounted || widget.id != conversationId || r == null) return;
       final resolvedType = (r['type'] ?? 'direct').toString();
       final pinnedId = resolvedType == 'channel' ? r['pinned_message_id']?.toString() : null;
-      var pinnedPreview = '';
-      if (pinnedId != null && pinnedId.isNotEmpty) {
-        try {
-          final pinned = await supabase.from('messages').select('body,message_type')
-              .eq('conversation_id', conversationId).eq('id', pinnedId).maybeSingle()
-              .timeout(const Duration(seconds: 4));
-          final pinnedBody = (pinned?['body'] ?? '').toString().trim();
-          pinnedPreview = pinnedBody.isNotEmpty ? pinnedBody : 'پیام رسانه‌ای سنجاق‌شده';
-        } catch (_) {
-          pinnedPreview = 'پیام سنجاق‌شده';
-        }
-      }
+      // Do not delay permission resolution or the first usable chat frame for
+      // the optional pinned-message preview.
+      final pinnedPreview = pinnedId == null || pinnedId.isEmpty
+          ? ''
+          : 'پیام سنجاق‌شده';
       unawaited(() async {
         try {
           final prefs = await SharedPreferences.getInstance();
@@ -13894,6 +13943,9 @@ class _ChatPageState extends State<ChatPage> {
         _conversationAccess = null;
         _chatTypeReady = false;
       });
+      if (pinnedId != null && pinnedId.isNotEmpty) {
+        unawaited(_loadPinnedChannelPreview(conversationId, pinnedId));
+      }
       if (resolvedType == 'group') unawaited(_refreshGroupTheme());
       if (resolvedType != 'group' && resolvedType != 'channel') {
         if (mounted && widget.id == conversationId) setState(() { _groupOnlyAdminsCanPost = false; _chatTypeReady = true; });
@@ -14161,14 +14213,10 @@ class _ChatPageState extends State<ChatPage> {
       }
     }
     unawaited(_restoreOfflineOutbox());
-    var knownOffline = _offlineMode;
-    try {
-      final state = await Connectivity().checkConnectivity().timeout(const Duration(seconds: 2));
-      knownOffline = state.contains(ConnectivityResult.none);
-    } catch (error) {
-      // Do not block chat rendering on a connectivity probe failure.
-      debugPrint('[ChatOpen] connectivity_check_failed: $error');
-    }
+    // Do not spend up to two seconds probing connectivity before the first
+    // history query. The realtime connectivity listener maintains _offlineMode;
+    // a bounded Supabase request is the authoritative availability check.
+    final knownOffline = _offlineMode;
     if (mounted && _offlineMode != knownOffline) {
       setState(() => _offlineMode = knownOffline);
     }
@@ -19412,6 +19460,7 @@ class _ChatPageState extends State<ChatPage> {
     text.addListener(_scheduleComposerDraftSave);
     unawaited(_restoreComposerDraft());
     _messagesScroll.addListener(_onMessagesScroll);
+    _composerFocus.addListener(_onComposerFocusChanged);
     _loadChatNotificationPreference();
     unawaited(_loadChatComposerPreference());
     unawaited(_loadConversationWallpaper());
@@ -19656,6 +19705,7 @@ class _ChatPageState extends State<ChatPage> {
     _voicePlayer.dispose();
     _messagesScroll.removeListener(_onMessagesScroll);
     _messagesScroll.dispose();
+    _composerFocus.removeListener(_onComposerFocusChanged);
     _composerFocus.dispose();
     _draftSaveTimer?.cancel();
     text.removeListener(_scheduleComposerDraftSave);
@@ -20328,6 +20378,8 @@ class _ChatPageState extends State<ChatPage> {
     final displayItems = _cachedDisplayTimelineItems;
     final timelineKeys = _cachedTimelineKeys;
     final timelineIndexByKey = _cachedTimelineIndexByKey;
+    final shouldShowMessageComposer = _shouldShowMessageComposer;
+    final showGroupPostingClosedNotice = _shouldShowGroupPostingClosedNotice;
     final showConversationQuickBar =
         (_chatType == 'group' || _chatType == 'channel') &&
         _conversationAccess != null;
@@ -20812,7 +20864,9 @@ class _ChatPageState extends State<ChatPage> {
             ValueListenableBuilder<List<Map<String, dynamic>>>(
               valueListenable: _mentionSuggestions,
               builder: (context, suggestions, _) {
-                if (suggestions.isEmpty) return const SizedBox.shrink();
+                if (!shouldShowMessageComposer || suggestions.isEmpty) {
+                  return const SizedBox.shrink();
+                }
                 return Container(
                   constraints: const BoxConstraints(maxHeight: 220),
                   margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
@@ -20853,7 +20907,9 @@ class _ChatPageState extends State<ChatPage> {
                   position: Tween<Offset>(begin: const Offset(0, .35), end: Offset.zero).animate(animation),
                   child: FadeTransition(opacity: animation, child: child),
                 ),
-                child: (!recordingVoice && replyToMessage != null)
+                child: (shouldShowMessageComposer &&
+                        !recordingVoice &&
+                        replyToMessage != null)
                   ? ClipRRect(key: const ValueKey('reply-preview'),
                 borderRadius: BorderRadius.circular(16),
                 child: BackdropFilter(
@@ -20904,7 +20960,7 @@ class _ChatPageState extends State<ChatPage> {
             ),
             ChatFocusVisibility(
               focusNode: _composerFocus,
-              visible: !recordingVoice && _canSendText,
+              visible: shouldShowMessageComposer && !recordingVoice && _canSendText,
               child: SizedBox(
                 height: 44,
                 child: ListView(
@@ -21142,8 +21198,12 @@ class _ChatPageState extends State<ChatPage> {
               ),
             // Keep the composer/gesture subtree mounted while recording. Removing
             // it on recordingVoice=true fires LongPressCancel and truncates audio.
-            if (_pendingVoicePreviewBytes == null && _chatTypeReady)
-              AnimatedPadding(
+            if (shouldShowMessageComposer &&
+                _pendingVoicePreviewBytes == null &&
+                _chatTypeReady)
+              showGroupPostingClosedNotice
+                  ? _groupPostingClosedNotice()
+                  : AnimatedPadding(
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
                 // Scaffold already resizes this chat for the IME. Animate only
