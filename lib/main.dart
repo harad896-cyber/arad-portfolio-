@@ -15364,6 +15364,8 @@ class _ChatPageState extends State<ChatPage> {
     final mime = (item['mime_type'] ?? 'application/octet-stream').toString();
     var storageUploaded = false;
     String? insertedMessageId;
+    late Map<String, dynamic> saved;
+    late Map<String, dynamic> attachmentRow;
     try {
       await supabase.storage.from('chat-media').uploadBinary(
         storagePath,
@@ -15372,19 +15374,19 @@ class _ChatPageState extends State<ChatPage> {
       );
       storageUploaded = true;
       item['upload_progress'] = 1.0;
-    if (mounted) setState(() {
-      _mediaUploadProgress = 1.0;
-      _mediaUploadLabel = 'بارگذاری $fileName کامل شد';
-    });
-    item['upload_progress'] = 1.0;
-    if (mounted) setState(() => _mediaUploadProgress = 1.0);
-    final saved = await _insertChatMessage(
+      if (mounted) setState(() {
+        _mediaUploadProgress = 1.0;
+        _mediaUploadLabel = 'بارگذاری $fileName کامل شد';
+      });
+      final savedResult = await _insertChatMessage(
       body: fileName,
       messageType: (item['message_type'] ?? 'file').toString(),
       replyTo: item['reply_to']?.toString(),
       clientMessageId: clientId,
-    );
-    final attachmentRow = <String, dynamic>{
+      );
+      saved = Map<String, dynamic>.from(savedResult);
+      insertedMessageId = saved['id']?.toString();
+      attachmentRow = <String, dynamic>{
       'message_id': saved['id'],
       'storage_path': storagePath,
       'file_name': fileName,
@@ -15392,11 +15394,10 @@ class _ChatPageState extends State<ChatPage> {
       'file_size': item['file_size'] ?? rawBytes.length,
       if (item['duration_ms'] != null) 'duration_ms': item['duration_ms'],
     };
-    final existing = await supabase.from('message_attachments')
-        .select('message_id')
-        .eq('message_id', saved['id'])
-        .maybeSingle();
-    insertedMessageId = saved['id']?.toString();
+      final existing = await supabase.from('message_attachments')
+          .select('message_id')
+          .eq('message_id', saved['id'])
+          .maybeSingle();
       if (existing == null) {
         await supabase.from('message_attachments').insert(attachmentRow);
       } else {
