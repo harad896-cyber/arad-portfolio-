@@ -151,6 +151,30 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
   }
 
   @override
+  void didUpdateWidget(covariant ProfileSharedMediaTabs oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.userId == widget.userId &&
+        oldWidget.conversationId == widget.conversationId &&
+        oldWidget.client == widget.client) return;
+    _refreshDebounce?.cancel();
+    final oldChannel = _realtimeChannel;
+    _realtimeChannel = null;
+    if (oldChannel != null) unawaited(widget.client.removeChannel(oldChannel));
+    _loadEpoch++;
+    messages.clear();
+    attachments.clear();
+    _signedUrlCache.clear();
+    _hiddenMessageIds.clear();
+    offset = 0;
+    hasMore = true;
+    loading = true;
+    loadingMore = false;
+    error = null;
+    _bindRealtime();
+    unawaited(load(reset: true));
+  }
+
+  @override
   void dispose() {
     _refreshDebounce?.cancel();
     final channel = _realtimeChannel;
