@@ -14359,20 +14359,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     _chatLoadInProgress = true;
-    // Paint cached history before probing connectivity or waiting for Supabase.
-    // The first frame should contain the conversation immediately; the network
-    // refresh below reconciles it without holding the route behind a spinner.
-    await _restoreCachedChat();
-    if (mounted && messages.isNotEmpty && !_initialTimelineReady) {
-      setState(() {
-        loading = false;
-        _initialTimelineReady = true;
-        _isSyncing = true;
-      });
-      if (widget.targetMessageId == null) {
-        _positionInitialTimelineWithoutAnimation();
-      }
-    }
+    // Start local cache/tombstone restoration immediately, but do not await
+    // disk before starting the first server page. The two independent reads
+    // overlap; the first useful frame waits for the slower one, not their sum.
+    final cacheRestoreFuture = _restoreCachedChat();
     unawaited(_restoreOfflineOutbox());
     // Do not spend up to two seconds probing connectivity before the first
     // history query. The realtime connectivity listener maintains _offlineMode;
@@ -14382,6 +14372,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       setState(() => _offlineMode = knownOffline);
     }
     if (knownOffline) {
+      // Offline rendering still waits for local tombstones and cached rows.
+      await cacheRestoreFuture;
       if (mounted) {
         setState(() {
           loading = false;
@@ -14479,6 +14471,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       })();
 
       final messageRows = await messageRowsFuture;
+      // Apply local deletion tombstones before publishing the server page.
+      // Cache restoration ran in parallel with the request above.
+      await cacheRestoreFuture;
+      if (mounted && messages.isNotEmpty && !_initialTimelineReady) {
+        setState(() {
+          loading = false;
+          _initialTimelineReady = true;
+          _isSyncing = true;
+        });
+        if (widget.targetMessageId == null) {
+          _positionInitialTimelineWithoutAnimation();
+        }
+      }
       final rawMessageRows = List<Map<String, dynamic>>.from(messageRows as List);
       if (!_hasLoadedOlderPage) {
         if (rawMessageRows.isNotEmpty) {
@@ -14582,7 +14587,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
       // Publish the first message page before optional metadata hydration so
       // slow profiles, receipts and call history cannot hold the chat screen blank.
-      if (mounted && messages.isEmpty && loaded.isNotEmpty) {
+      if (mounted && loaded.isNotEmpty) {
+        // Publish the server-confirmed latest page immediately, even when a
+        // cached page is already visible. This reconciles stale bubbles before
+        // optional profile, call-history and receipt hydration completes.
         setState(() {
           messages = List<Map<String, dynamic>>.from(loaded);
           timelineItems = loaded
