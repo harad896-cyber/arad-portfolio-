@@ -7214,11 +7214,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       }
       final outgoingLatestIds = outgoingLatestById.keys.toList(growable: false);
-      for (var offset = 0; offset < outgoingLatestIds.length; offset += 100) {
-        final batchIds = outgoingLatestIds.skip(offset).take(100).toList(growable: false);
+      final receiptBatches = <List<String>>[
+        for (var offset = 0; offset < outgoingLatestIds.length; offset += 100)
+          outgoingLatestIds.skip(offset).take(100).toList(growable: false),
+      ];
 
-        // Delivery and read receipts are independent. Fetch them together so
-        // every 100-message batch costs one network round-trip, not two.
+      Future<void> hydrateReceiptBatch(List<String> batchIds) async {
+        // Delivery and read receipts are independent; query them together.
         final receiptResults = await Future.wait<List<Map<String, dynamic>>>([
           () async {
             try {
@@ -7261,6 +7263,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           outgoingLatestById[messageId]!['__read_by_peer'] =
               readMessageIds.contains(messageId);
         }
+      }
+
+      // Keep a small concurrency window: long chat lists no longer wait for
+      // every batch in sequence, while lower-memory phones and Supabase avoid
+      // an unbounded burst of simultaneous queries.
+      for (var offset = 0; offset < receiptBatches.length; offset += 3) {
+        final window = receiptBatches.skip(offset).take(3);
+        await Future.wait<void>(window.map(hydrateReceiptBatch));
       }
 
       // 4) The secure RPC already returns only the other participant's
