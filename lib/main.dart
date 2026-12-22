@@ -13087,8 +13087,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // Restore the quick actions when the timeline returns to its top.
     if (position.pixels <= 4 && !_showConversationQuickBar &&
         !_composerFocus.hasFocus &&
-        (_chatType == 'group' || _chatType == 'channel') &&
-        _conversationAccess != null) {
+        _chatType == 'group' &&
+        _conversationAccess?.type == 'group') {
       setState(() => _showConversationQuickBar = true);
     }
     // Once the user deliberately scrolls away from the latest message, never
@@ -13289,14 +13289,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         preferSequence: ChatCoreFeatureFlags.messageSequenceV1,
       );
 
+  /// Capture the reader's scroll anchor before Android resizes the
+  /// chat viewport for the IME. This is called by the TextField tap itself,
+  /// before some keyboards deliver their first viewInsets notification.
+  void _captureComposerScrollAnchor() {
+    if (_lastKeyboardInset > 0 || _composerWasNearLatestAtFocus != null) return;
+    _composerWasNearLatestAtFocus =
+        _savedChatWasAtLatest.contains(_chatScrollStateKey) ||
+        _lastStableNearLatest ||
+        _lastStableDistanceToLatest <= 320 ||
+        (_messagesScroll.hasClients &&
+            ConversationAccessPolicy.isNearLatestMessage(
+              pixels: _messagesScroll.position.pixels,
+              maxScrollExtent: _messagesScroll.position.maxScrollExtent,
+              threshold: 320,
+            ));
+  }
+
   void _onComposerFocusChanged() {
     if (!_composerFocus.hasFocus) {
       _composerWasNearLatestAtFocus = null;
       return;
     }
-    var nearLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey) ||
-        _lastStableNearLatest ||
-        _lastStableDistanceToLatest <= 320;
+    _captureComposerScrollAnchor();
+    var nearLatest = _composerWasNearLatestAtFocus ??
+        (_savedChatWasAtLatest.contains(_chatScrollStateKey) ||
+            _lastStableNearLatest ||
+            _lastStableDistanceToLatest <= 320);
     if (_messagesScroll.hasClients) {
       final position = _messagesScroll.position;
       if (position.hasContentDimensions) {
@@ -13767,6 +13786,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _restoreComposerFocus() {
     if (!mounted) return;
+    _captureComposerScrollAnchor();
     _composerFocus.requestFocus();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -20407,6 +20427,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _focusPostComposer() {
     if (!_canSendText) return;
+    _captureComposerScrollAnchor();
     _composerFocus.requestFocus();
     _scrollToLatestForKeyboard();
   }
@@ -20522,8 +20543,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final shouldShowMessageComposer = _shouldShowMessageComposer;
     final showGroupPostingClosedNotice = _shouldShowGroupPostingClosedNotice;
     final showConversationQuickBar =
-        (_chatType == 'group' || _chatType == 'channel') &&
-        _conversationAccess != null;
+        ConversationAccessPolicy.shouldShowConversationQuickBar(
+          type: _chatType,
+          accessReady: _conversationAccess?.type == _chatType,
+        );
     Widget buildConversationQuickBar() => ConversationActionBar(
           type: _chatType,
           muted: _chatNotificationsMuted,
@@ -21420,6 +21443,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             child: TextField(
                               controller: text,
                               focusNode: _composerFocus,
+                              onTap: _captureComposerScrollAnchor,
                               readOnly: !_canSendText,
                               contextMenuBuilder: (context, editableTextState) {
                                 final selection = text.selection;
