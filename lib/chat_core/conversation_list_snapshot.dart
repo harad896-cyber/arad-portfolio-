@@ -7,6 +7,9 @@
 class ConversationListSnapshot {
   ConversationListSnapshot._();
 
+  static bool areValuesEqual(Object? left, Object? right) =>
+      _deepEquals(left, right);
+
   static bool hasSameContent(
     List<Map<String, dynamic>> current,
     List<Map<String, dynamic>> next,

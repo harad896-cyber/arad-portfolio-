@@ -6929,17 +6929,131 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setState(_selectedConversationIds.clear);
   }
 
+  bool _bulkConversationActionInProgress = false;
+
   Future<void> _applyBulkConversationAction(String action) async {
-    final selected = chats.where((c) => _selectedConversationIds.contains(c['id']?.toString())).toList();
-    if (selected.isEmpty) return;
-    for (final chat in selected) {
-      if (!mounted) break;
-      if (action == 'archive') await _toggleArchive(chat);
-      if (action == 'mute') await _toggleMute(chat);
-      if (action == 'pin') await _togglePin(chat);
-      if (action == 'read') await _toggleManualUnread(chat);
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || _bulkConversationActionInProgress) return;
+    final ids = _selectedConversationIds
+        .where((id) => id.isNotEmpty)
+        .toList(growable: false);
+    if (ids.isEmpty) return;
+
+    setState(() => _bulkConversationActionInProgress = true);
+    try {
+      // A bounded fan-out replaces one network round-trip per selected chat
+      // while keeping pressure on PostgREST predictable on slower phones.
+      final results = await BoundedBatchExecutor.mapInBatches<String, bool>(
+        items: ids,
+        batchSize: 4,
+        action: (id) async {
+          try {
+            switch (action) {
+              case 'archive':
+                if (archivedChatIds.contains(id)) {
+                  await supabase.from('chat_archives').delete()
+                      .eq('user_id', uid).eq('conversation_id', id);
+                } else {
+                  await supabase.from('chat_archives').insert({
+                    'user_id': uid,
+                    'conversation_id': id,
+                  });
+                }
+                break;
+              case 'mute':
+                if (mutedChatIds.contains(id)) {
+                  await supabase.from('chat_mutes').delete()
+                      .eq('user_id', uid).eq('conversation_id', id);
+                } else {
+                  await supabase.from('chat_mutes').upsert({
+                    'user_id': uid,
+                    'conversation_id': id,
+                    'muted_until': null,
+                  }, onConflict: 'user_id,conversation_id');
+                }
+                break;
+              case 'pin':
+                if (pinnedChatIds.contains(id)) {
+                  await supabase.from('chat_pins').delete()
+                      .eq('user_id', uid).eq('conversation_id', id);
+                } else {
+                  await supabase.from('chat_pins').insert({
+                    'user_id': uid,
+                    'conversation_id': id,
+                  });
+                }
+                break;
+              case 'read':
+                await supabase.rpc(
+                  'mark_conversation_read',
+                  params: {'p_conversation_id': id},
+                );
+                break;
+              default:
+                throw ArgumentError.value(action, 'action', 'Unknown bulk action.');
+            }
+            return true;
+          } catch (error) {
+            debugPrint('Bulk conversation action failed id=$id action=$action: $error');
+            return false;
+          }
+        },
+      );
+
+      if (!mounted) return;
+      final succeeded = <String>[
+        for (var index = 0; index < ids.length; index++)
+          if (results[index]) ids[index],
+      ];
+      final failedCount = ids.length - succeeded.length;
+      setState(() {
+        for (final id in succeeded) {
+          switch (action) {
+            case 'archive':
+              if (!archivedChatIds.add(id)) archivedChatIds.remove(id);
+              break;
+            case 'mute':
+              if (!mutedChatIds.add(id)) mutedChatIds.remove(id);
+              break;
+            case 'pin':
+              if (!pinnedChatIds.add(id)) pinnedChatIds.remove(id);
+              break;
+            case 'read':
+              manuallyUnreadChatIds.remove(id);
+              final chatIndex = chats.indexWhere(
+                (chat) => chat['id']?.toString() == id,
+              );
+              if (chatIndex >= 0) {
+                chats[chatIndex] = <String, dynamic>{
+                  ...chats[chatIndex],
+                  'unread_count': 0,
+                  'unread': false,
+                };
+              }
+              break;
+          }
+        }
+        _selectedConversationIds.removeAll(succeeded);
+        _bulkConversationActionInProgress = false;
+        _visibleChatProjection.invalidate();
+      });
+
+      if (succeeded.isNotEmpty) {
+        showMsg(
+          context,
+          failedCount == 0
+              ? 'عملیات روی ${succeeded.length} گفتگو انجام شد.'
+              : 'عملیات روی ${succeeded.length} گفتگو انجام شد؛ ${failedCount} مورد ناموفق ماند.',
+        );
+      } else {
+        showMsg(context, 'عملیات انجام نشد؛ دوباره تلاش کنید.');
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _bulkConversationActionInProgress = false);
+        showMsg(context, 'عملیات گروهی ناموفق بود: ${_friendlyError(error.toString())}');
+      }
     }
-    if (mounted) _clearConversationSelection();
   }
 
   List<Map<String, dynamic>> get visibleChats =>
@@ -7474,14 +7588,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       }
       if (mounted && supabase.auth.currentUser?.id == uid) {
-        setState(() {
-          chatFolders = folderRows;
-          folderAssignments = assignmentMap;
-          archivedChatIds = archived;
-          manuallyUnreadChatIds = manualUnread;
-          pinnedChatIds = pinned;
-          mutedChatIds = muted;
-        });
+        final preferencesChanged =
+            !ConversationListSnapshot.areValuesEqual(chatFolders, folderRows) ||
+            !ConversationListSnapshot.areValuesEqual(folderAssignments, assignmentMap) ||
+            !ConversationListSnapshot.areValuesEqual(archivedChatIds, archived) ||
+            !ConversationListSnapshot.areValuesEqual(manuallyUnreadChatIds, manualUnread) ||
+            !ConversationListSnapshot.areValuesEqual(pinnedChatIds, pinned) ||
+            !ConversationListSnapshot.areValuesEqual(mutedChatIds, muted);
+        if (preferencesChanged) {
+          setState(() {
+            chatFolders = folderRows;
+            folderAssignments = assignmentMap;
+            archivedChatIds = archived;
+            manuallyUnreadChatIds = manualUnread;
+            pinnedChatIds = pinned;
+            mutedChatIds = muted;
+          });
+        }
       }
     } catch (error) {
       debugPrint('Optional chat settings unavailable: $error');
@@ -8660,12 +8783,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           child: Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 6, 4),
             child: Row(children: [
-              Expanded(child: Text('${_selectedConversationIds.length} گفتگو انتخاب شد', style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onPrimaryContainer))),
-              IconButton(tooltip: 'آرشیو', onPressed: () => _applyBulkConversationAction('archive'), icon: const Icon(Icons.archive_outlined)),
-              IconButton(tooltip: 'بی‌صدا', onPressed: () => _applyBulkConversationAction('mute'), icon: const Icon(Icons.notifications_off_outlined)),
-              IconButton(tooltip: 'سنجاق', onPressed: () => _applyBulkConversationAction('pin'), icon: const Icon(Icons.push_pin_outlined)),
-              IconButton(tooltip: 'خوانده‌شده', onPressed: () => _applyBulkConversationAction('read'), icon: const Icon(Icons.mark_email_read_outlined)),
-              IconButton(tooltip: 'لغو انتخاب', onPressed: _clearConversationSelection, icon: const Icon(Icons.close_rounded)),
+              Expanded(child: Text(
+                _bulkConversationActionInProgress
+                    ? 'در حال اعمال تغییرات…'
+                    : '${_selectedConversationIds.length} گفتگو انتخاب شد',
+                style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onPrimaryContainer),
+              )),
+              IconButton(tooltip: 'آرشیو', onPressed: _bulkConversationActionInProgress ? null : () => _applyBulkConversationAction('archive'), icon: const Icon(Icons.archive_outlined)),
+              IconButton(tooltip: 'بی‌صدا', onPressed: _bulkConversationActionInProgress ? null : () => _applyBulkConversationAction('mute'), icon: const Icon(Icons.notifications_off_outlined)),
+              IconButton(tooltip: 'سنجاق', onPressed: _bulkConversationActionInProgress ? null : () => _applyBulkConversationAction('pin'), icon: const Icon(Icons.push_pin_outlined)),
+              IconButton(tooltip: 'خوانده‌شده', onPressed: _bulkConversationActionInProgress ? null : () => _applyBulkConversationAction('read'), icon: const Icon(Icons.mark_email_read_outlined)),
+              IconButton(tooltip: 'لغو انتخاب', onPressed: _bulkConversationActionInProgress ? null : _clearConversationSelection, icon: const Icon(Icons.close_rounded)),
             ]),
           ),
         ),

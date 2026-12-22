@@ -84,5 +84,22 @@ void main() {
       final same = <Map<String, dynamic>>[{'id': 'x'}];
       expect(ConversationListSnapshot.hasSameContent(same, same), isTrue);
     });
+    test('compares nested preference maps and unordered sets', () {
+      expect(
+        ConversationListSnapshot.areValuesEqual(
+          {'work': {'chat-b', 'chat-a'}},
+          {'work': {'chat-a', 'chat-b'}},
+        ),
+        isTrue,
+      );
+      expect(
+        ConversationListSnapshot.areValuesEqual(
+          {'work': {'chat-a'}},
+          {'work': {'chat-a', 'chat-b'}},
+        ),
+        isFalse,
+      );
+    });
+
   });
 }
