@@ -13315,20 +13315,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     _captureComposerScrollAnchor();
-    var nearLatest = _composerWasNearLatestAtFocus ??
-        (_savedChatWasAtLatest.contains(_chatScrollStateKey) ||
-            _lastStableNearLatest ||
-            _lastStableDistanceToLatest <= 320);
-    if (_messagesScroll.hasClients) {
+    final capturedAnchor = _composerWasNearLatestAtFocus;
+    var currentNearLatest = _savedChatWasAtLatest.contains(_chatScrollStateKey) ||
+        _lastStableNearLatest ||
+        _lastStableDistanceToLatest <= 320;
+    if (capturedAnchor == null && _messagesScroll.hasClients) {
       final position = _messagesScroll.position;
       if (position.hasContentDimensions) {
-        nearLatest = nearLatest || ConversationAccessPolicy.isNearLatestMessage(
+        currentNearLatest = ConversationAccessPolicy.isNearLatestMessage(
           pixels: position.pixels,
           maxScrollExtent: position.maxScrollExtent,
           threshold: 320,
         );
       }
     }
+    final nearLatest = ConversationAccessPolicy.resolveKeyboardScrollAnchor(
+      capturedBeforeResize: capturedAnchor,
+      currentNearLatest: currentNearLatest,
+    );
     _composerWasNearLatestAtFocus = nearLatest;
     if (_lastKeyboardInset > 0 && nearLatest) {
       _keepLatestVisibleOnKeyboard = true;
