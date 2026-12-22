@@ -15362,12 +15362,16 @@ class _ChatPageState extends State<ChatPage> {
     final safeName = fileName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
     final storagePath = '${widget.id}/${clientId}_${safeName.isEmpty ? 'attachment' : safeName}';
     final mime = (item['mime_type'] ?? 'application/octet-stream').toString();
-    await supabase.storage.from('chat-media').uploadBinary(
-      storagePath,
-      rawBytes,
-      fileOptions: FileOptions(contentType: mime, upsert: true),
-    );
-    item['upload_progress'] = 1.0;
+    var storageUploaded = false;
+    String? insertedMessageId;
+    try {
+      await supabase.storage.from('chat-media').uploadBinary(
+        storagePath,
+        rawBytes,
+        fileOptions: FileOptions(contentType: mime, upsert: true),
+      );
+      storageUploaded = true;
+      item['upload_progress'] = 1.0;
     if (mounted) setState(() {
       _mediaUploadProgress = 1.0;
       _mediaUploadLabel = 'بارگذاری $fileName کامل شد';
@@ -15392,12 +15396,41 @@ class _ChatPageState extends State<ChatPage> {
         .select('message_id')
         .eq('message_id', saved['id'])
         .maybeSingle();
-    if (existing == null) {
-      await supabase.from('message_attachments').insert(attachmentRow);
-    } else {
-      await supabase.from('message_attachments')
-          .update(attachmentRow)
-          .eq('message_id', saved['id']);
+    insertedMessageId = saved['id']?.toString();
+      if (existing == null) {
+        await supabase.from('message_attachments').insert(attachmentRow);
+      } else {
+        await supabase.from('message_attachments')
+            .update(attachmentRow)
+            .eq('message_id', saved['id']);
+      }
+    } catch (error) {
+      // Storage upload, message insert and attachment metadata are separate
+      // Supabase requests. If any later step fails, compensate earlier writes
+      // so a failed send never leaves an orphan message or an invisible object.
+      if (insertedMessageId != null && insertedMessageId!.isNotEmpty) {
+        try {
+          await supabase.from('message_attachments').delete()
+              .eq('message_id', insertedMessageId!);
+        } catch (cleanupError) {
+          debugPrint('Media rollback attachment cleanup deferred: $cleanupError');
+        }
+        try {
+          await supabase.from('messages').delete()
+              .eq('id', insertedMessageId!)
+              .eq('sender_id', supabase.auth.currentUser?.id ?? '');
+        } catch (cleanupError) {
+          debugPrint('Media rollback message cleanup deferred: $cleanupError');
+        }
+      }
+      if (storageUploaded) {
+        try {
+          await supabase.storage.from('chat-media').remove([storagePath]);
+        } catch (cleanupError) {
+          debugPrint('Media rollback storage cleanup deferred: $cleanupError');
+        }
+      }
+      rethrow;
     }
     await ChatMediaUploadQueue.remove(_offlineMediaOutboxKey, clientId);
     _offlineMediaOutbox.removeWhere((row) => row['client_message_id'] == clientId);
