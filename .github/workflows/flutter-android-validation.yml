@@ -100,10 +100,13 @@ jobs:
           ET.register_namespace("android", android)
           tree = ET.parse(manifest)
           root = tree.getroot()
-          notification_permission = "android.permission.POST_NOTIFICATIONS"
-          if not any(node.get(f"{{{android}}}name") == notification_permission
-                     for node in root.findall("uses-permission")):
-              ET.SubElement(root, "uses-permission", {f"{{{android}}}name": notification_permission})
+          for permission in (
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.RECORD_AUDIO",
+          ):
+              if not any(node.get(f"{{{android}}}name") == permission
+                         for node in root.findall("uses-permission")):
+                  ET.SubElement(root, "uses-permission", {f"{{{android}}}name": permission})
           activity = next(
               (node for node in root.iter("activity")
                if node.get(f"{{{android}}}name", "").endswith("MainActivity")),
