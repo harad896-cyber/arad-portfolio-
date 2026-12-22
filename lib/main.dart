@@ -12689,6 +12689,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   int _groupMemberCount = 0;
   int _groupOnlineCount = 0;
   DateTime? _voiceStartedAt;
+  final Stopwatch _voiceCaptureStopwatch = Stopwatch();
   Timer? _voiceTimer;
   int voiceSeconds = 0;
   List<double> voiceWaveform = [];
@@ -15988,6 +15989,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       unawaited(GapresanSounds.play(GapSound.recordStart));
       unawaited(HapticFeedback.selectionClick());
       _voiceStartedAt = DateTime.now();
+      // Stopwatch is monotonic: wall-clock changes and UI timer rounding must
+      // never make a short native capture look complete.
+      _voiceCaptureStopwatch
+        ..reset()
+        ..start();
       _voiceCapturePhase = _VoiceCapturePhase.recording;
       debugPrint('Gapresan voice native recording started at ${_voiceStartedAt!.toIso8601String()} path=$voicePath');
       if (mounted) {
@@ -16027,6 +16033,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }, onError: (_) {});
     } catch (e) {
       _voiceCapturePhase = _VoiceCapturePhase.idle;
+      _voiceCaptureStopwatch
+        ..stop()
+        ..reset();
       _voiceTimer?.cancel();
       _voiceTimer = null;
       await _voiceAmplitudeSub?.cancel();
@@ -16076,17 +16085,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _voiceAmplitudeSub = null;
 
     final startedAt = _voiceStartedAt;
-    var durationMilliseconds = startedAt == null
-        ? voiceSeconds * 1000
-        : DateTime.now().difference(startedAt).inMilliseconds;
-    // If the finger is released early, keep the native capture alive until the
-    // recording reaches the product minimum of 2 seconds. This avoids tiny
-    // header-only files while allowing valid short voice notes.g a tiny MP4 header-only file.
-    if (!cancel && durationMilliseconds < 2000) {
-      await Future.delayed(Duration(milliseconds: 2000 - durationMilliseconds));
-      durationMilliseconds = startedAt == null
-          ? 2000
-          : DateTime.now().difference(startedAt).inMilliseconds;
+    var durationMilliseconds = _voiceCaptureStopwatch.isRunning
+        ? _voiceCaptureStopwatch.elapsedMilliseconds
+        : (startedAt == null
+            ? voiceSeconds * 1000
+            : DateTime.now().difference(startedAt).inMilliseconds);
+    // Never stop the native encoder before it has had time to produce real AAC
+    // frames. Add a small finalization margin because Android devices can flush
+    // the final media/container packets asynchronously at the end of capture.
+    if (!cancel && durationMilliseconds < 2200) {
+      await Future.delayed(
+        Duration(milliseconds: 2200 - durationMilliseconds),
+      );
+      durationMilliseconds = _voiceCaptureStopwatch.isRunning
+          ? _voiceCaptureStopwatch.elapsedMilliseconds
+          : (startedAt == null
+              ? 2200
+              : DateTime.now().difference(startedAt).inMilliseconds);
     }
     final durationSeconds = (durationMilliseconds / 1000).ceil();
     String? path;
@@ -16100,6 +16115,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       debugPrint('Gapresan voice stop failed: $error');
       if (mounted) showMsg(context, 'ضبط ویس متوقف نشد: ' + _friendlyError(error.toString()));
     } finally {
+      _voiceCaptureStopwatch
+        ..stop()
+        ..reset();
       _voiceCapturePhase = _VoiceCapturePhase.idle;
       _voiceStartedAt = null;
       if (mounted) {
@@ -16127,14 +16145,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
       final fileLength = await recordedFile.length();
       final metadataDurationMs = await _readRecordedVoiceDurationMs(recordedFile.path);
-      final actualDurationMs = metadataDurationMs ?? durationMilliseconds;
+      // The monotonic capture clock is authoritative for local recording time.
+      // Some Android AAC extractors report a short/zero M4A duration before the
+      // container metadata is fully finalized; do not let that overwrite a
+      // verified live-capture duration when the payload contains real frames.
+      final actualDurationMs = metadataDurationMs != null &&
+              metadataDurationMs >= 2000
+          ? metadataDurationMs
+          : durationMilliseconds;
       debugPrint(
         'Gapresan voice capture: path=$path bytes=$fileLength '
         'elapsed_ms=$durationMilliseconds '
         'metadata_duration_ms=${metadataDurationMs ?? 'unavailable'} '
         'accepted_duration_ms=$actualDurationMs',
       );
-      if (fileLength < 4096 || actualDurationMs < 2000) {
+      if (fileLength < 8192 || actualDurationMs < 2000) {
         await deleteLocalFile(recordedFile.path);
         throw StateError(
           'فایل ضبط‌شده خالی یا ناقص است (حجم: $fileLength بایت، مدت: $actualDurationMs میلی‌ثانیه).',
@@ -19962,6 +19987,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // this, leaving a chat while recording can leave periodic callbacks alive.
     _voiceTimer?.cancel();
     _voiceTimer = null;
+    _voiceCaptureStopwatch
+      ..stop()
+      ..reset();
     _voiceStartedAt = null;
     _savedChatScrollOffsets[_chatScrollStateKey] = _messagesScroll.hasClients ? _messagesScroll.position.pixels : (_savedChatScrollOffsets[_chatScrollStateKey] ?? 0);
     if (_keepLatestVisibleOnKeyboard ||
