@@ -14003,6 +14003,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // Start the metadata request immediately; a connectivity probe here used
     // to add another serial network wait before the first useful chat state.
     try {
+      // Resolve the row metadata and server-issued role at the same time.
+      // These used to be serial network waits (6s + 8s) before the channel or
+      // group controls could become ready.
+      final accessFuture = ConversationSecurityService(supabase)
+          .loadAccess(conversationId)
+          .timeout(const Duration(seconds: 8))
+          .then<ConversationAccess?>((value) => value)
+          .catchError((Object _) => null);
       final r = await supabase.from('conversations')
           .select('type,only_admins_can_post,channel_mode,created_by,group_protect_content,channel_signature_enabled,pinned_message_id').eq('id', conversationId).maybeSingle()
           .timeout(const Duration(seconds: 6));
@@ -14051,7 +14059,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         unawaited(_flushOfflineMediaOutbox());
         return;
       }
-      final access = await ConversationSecurityService(supabase).loadAccess(conversationId).timeout(const Duration(seconds: 8));
+      final access = await accessFuture;
+      if (access == null) {
+        throw StateError('مجوزهای گفتگو از سرور دریافت نشد؛ ارسال بسته ماند.');
+      }
       if (!mounted || widget.id != conversationId) return;
       if (access.type != resolvedType) {
         throw StateError('نوع گفتگو با تصویر دسترسی سرور یکسان نیست؛ نوار ارسال بسته شد.');
