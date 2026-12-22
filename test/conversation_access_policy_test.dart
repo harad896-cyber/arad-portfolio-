@@ -77,6 +77,14 @@ void main() {
         type: 'group', role: 'admin',
         canSendText: false, canSendMedia: false, canSendStickers: false,
       ), isFalse);
+      expect(ConversationAccessPolicy.shouldShowGroupPostingClosedNotice(
+        type: 'group', role: '',
+        canSendText: false, canSendMedia: false, canSendStickers: false,
+      ), isFalse, reason: 'Unknown roles must not receive group-only controls');
+      expect(ConversationAccessPolicy.shouldShowGroupPostingClosedNotice(
+        type: 'group', role: ' MEMBER ',
+        canSendText: false, canSendMedia: false, canSendStickers: false,
+      ), isTrue, reason: 'Normalize verified member roles');
     });
 
     test('keyboard follows the latest bubble only from a latest/reply anchor', () {
