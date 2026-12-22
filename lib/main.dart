@@ -15763,7 +15763,10 @@ class _ChatPageState extends State<ChatPage> {
         final scheme = Theme.of(sheetContext).colorScheme;
         return Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 8), child: ClipRRect(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(30), bottom: Radius.circular(24)),
-          child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22), child: Container(
+          child: BackdropFilter(filter: ImageFilter.blur(
+                    sigmaX: (2 + appTheme.studioGlass * 6).clamp(2, 8).toDouble(),
+                    sigmaY: (2 + appTheme.studioGlass * 6).clamp(2, 8).toDouble(),
+                  ), child: Container(
             decoration: BoxDecoration(color: scheme.surface.withValues(alpha: .94), border: Border.all(color: scheme.onSurface.withValues(alpha: .08))),
             padding: EdgeInsets.fromLTRB(14, 12, 14, MediaQuery.viewPaddingOf(sheetContext).bottom + 12),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -19996,8 +19999,8 @@ class _ChatPageState extends State<ChatPage> {
         flexibleSpace: ClipRect(
           child: BackdropFilter(
             filter: ImageFilter.blur(
-              sigmaX: (3 + appTheme.studioGlass * 13).clamp(3, 16),
-              sigmaY: (3 + appTheme.studioGlass * 13).clamp(3, 16),
+              sigmaX: (2 + appTheme.studioGlass * 8).clamp(2, 10).toDouble(),
+              sigmaY: (2 + appTheme.studioGlass * 8).clamp(2, 10).toDouble(),
             ),
             child: Container(
               decoration: BoxDecoration(
@@ -20549,7 +20552,10 @@ class _ChatPageState extends State<ChatPage> {
                   ? ClipRRect(key: const ValueKey('reply-preview'),
                 borderRadius: BorderRadius.circular(16),
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                  filter: ImageFilter.blur(
+                    sigmaX: (2 + appTheme.studioGlass * 6).clamp(2, 8).toDouble(),
+                    sigmaY: (2 + appTheme.studioGlass * 6).clamp(2, 8).toDouble(),
+                  ),
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
@@ -20650,7 +20656,10 @@ class _ChatPageState extends State<ChatPage> {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(20),
                     child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                      filter: ImageFilter.blur(
+                        sigmaX: (2 + appTheme.studioGlass * 7).clamp(2, 9).toDouble(),
+                        sigmaY: (2 + appTheme.studioGlass * 7).clamp(2, 9).toDouble(),
+                      ),
                       child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                   decoration: BoxDecoration(
