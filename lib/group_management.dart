@@ -820,8 +820,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   Widget _linksTab() {
     final entries = <({String value, Map<String, dynamic> message})>[];
     final pattern = RegExp(r'https?://[^\s]+|t\.me/[^\s]+|@[A-Za-z0-9_]{5,}');
-      r'(?<![@A-Za-z0-9_])(?:https?://|www\.)[^\s<>]+'
-      r'|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?:/[^\s<>]*)?'
+    for (final message in _linkMessages) {
+      for (final match in pattern.allMatches('${message['body'] ?? ''}')) {
         final value = (match.group(0) ?? '').replaceAll(RegExp(r'[),.!؟]+$'), '');
         if (value.isNotEmpty) entries.add((value: value, message: message));
       }
@@ -1718,8 +1718,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
 
   Widget _buildGroupDescriptionLinks(String value, Color color) {
     final pattern = RegExp(
-      r'(?<![@A-Za-z0-9_])(?:https?://|www\\.)[^\\s<>]+'
-      r'|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}(?:/[^\\s<>]*)?'
+      r'(?<![@A-Za-z0-9_])(?:https?://|www\.)[^\s<>]+'
+      r'|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?:/[^\s<>]*)?'
       r'|@[A-Za-z0-9_]{2,32}',
       caseSensitive: false,
     );
