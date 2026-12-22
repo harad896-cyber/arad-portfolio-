@@ -12654,7 +12654,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // writable channel field for subscribers, publishers or moderators.
       return access.isManager &&
           access.canPublishChannel &&
-          access.can('send_messages') &&
+          (access.role == 'owner' || access.can('send_messages')) &&
           ConversationAccessPolicy.canShowChannelComposer(
             role: access.role,
             permissions: access.permissions,
