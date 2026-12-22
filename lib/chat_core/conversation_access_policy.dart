@@ -78,8 +78,10 @@ class ConversationAccessPolicy {
   static bool resolveKeyboardScrollAnchor({
     required bool? capturedBeforeResize,
     required bool currentNearLatest,
+    bool composerTapRequestedLatest = false,
   }) =>
-      capturedBeforeResize ?? currentNearLatest;
+      composerTapRequestedLatest ||
+      (capturedBeforeResize ?? currentNearLatest);
 
   static bool canPublishChannel({
     required String type,
