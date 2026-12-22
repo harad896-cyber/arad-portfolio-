@@ -1003,7 +1003,9 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             ),
         ],
       ),
-      body: Column(children: [
+      body: NestedScrollView(
+        headerSliverBuilder: (context, innerBoxIsScrolled) => [
+          SliverToBoxAdapter(child: Padding(
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
           child: Container(
@@ -1060,10 +1062,11 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
               ]),
             ]),
           ),
-        ),
-        Material(
-          color: scheme.surface,
-          child: TabBar(
+        )),
+        SliverPersistentHeader(
+          pinned: true,
+          delegate: _GroupProfileTabsDelegate(
+            TabBar(
             isScrollable: true,
             tabAlignment: TabAlignment.center,
             labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
@@ -1074,10 +1077,11 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
               Tab(icon: const Icon(Icons.link_rounded, size: 20), text: 'پیوندها (${_linkMessages.length})'),
               Tab(icon: const Icon(Icons.graphic_eq_rounded, size: 20), text: 'صداها (${_audio.length})'),
             ],
+            ),
           ),
-        ),
-        Expanded(child: TabBarView(children: [_mediaTab(), _membersTab(), _linksTab(), _audioTab()])),
-      ]),
+        ],
+        body: TabBarView(children: [_mediaTab(), _membersTab(), _linksTab(), _audioTab()]),
+      ),
       bottomNavigationBar: SafeArea(top: false, child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
         child: Wrap(alignment: WrapAlignment.spaceEvenly, spacing: 4, runSpacing: 0, children: [
@@ -1091,6 +1095,30 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       )),
     ));
   }
+}
+
+class _GroupProfileTabsDelegate extends SliverPersistentHeaderDelegate {
+  final TabBar tabBar;
+  const _GroupProfileTabsDelegate(this.tabBar);
+
+  @override
+  double get minExtent => 68;
+
+  @override
+  double get maxExtent => 68;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      elevation: overlapsContent ? 2 : 0,
+      child: SizedBox(height: 68, child: tabBar),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _GroupProfileTabsDelegate oldDelegate) =>
+      oldDelegate.tabBar != tabBar;
 }
 
 class GroupManagementPage extends StatefulWidget {
