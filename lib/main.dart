@@ -12116,18 +12116,22 @@ class _ChatPageState extends State<ChatPage> {
   // composer state changes rebuild ChatPage frequently; they must not parse
   // every message timestamp again when the underlying timeline is unchanged.
   List<Map<String, dynamic>>? _timelineSourceSnapshot;
+  String? _timelineProjectionDateContext;
   List<Map<String, dynamic>> _cachedDisplayTimelineItems = const [];
   List<Key> _cachedTimelineKeys = const [];
   Map<Key, int> _cachedTimelineIndexByKey = const {};
   final ChatMessageTimestampCache _messageTimestampCache =
       ChatMessageTimestampCache(maxEntries: 512);
 
+  String get _chatTimestampDateContext {
+    final now = DateTime.now();
+    return '${now.year}-${now.month}-${now.day}:${now.timeZoneOffset.inMinutes}';
+  }
+
   ChatMessageTimestampLabels _messageTimestampLabels(
     Map<String, dynamic> message,
   ) {
-    final now = DateTime.now();
-    final cacheContext =
-        '${now.year}-${now.month}-${now.day}:${now.timeZoneOffset.inMinutes}';
+    final cacheContext = _chatTimestampDateContext;
     return _messageTimestampCache.resolve(
       messageId: message['id']?.toString() ?? '',
       sourceTimestamp: message['created_at']?.toString() ?? '',
@@ -12138,7 +12142,11 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _refreshTimelineProjectionIfNeeded() {
-    if (identical(_timelineSourceSnapshot, timelineItems)) return;
+    final dateContext = _chatTimestampDateContext;
+    if (identical(_timelineSourceSnapshot, timelineItems) &&
+        _timelineProjectionDateContext == dateContext) {
+      return;
+    }
     final output = <Map<String, dynamic>>[];
     DateTime? previousDay;
     final liveMessageIds = <String>{};
@@ -12180,6 +12188,7 @@ class _ChatPageState extends State<ChatPage> {
       ]);
     _timelineItemCount = output.length;
     _timelineSourceSnapshot = timelineItems;
+    _timelineProjectionDateContext = dateContext;
   }
   Widget _systemTimelineTile(Map<String, dynamic> item) {
     final scheme = Theme.of(context).colorScheme;
