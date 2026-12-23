@@ -556,22 +556,24 @@ class _ProfilePageState extends State<ProfilePage> {
         bytes,
         fileOptions: const FileOptions(upsert: false, contentType: 'image/jpeg'),
       );
-      final canonicalUrl = supabase.storage.from('profile-avatars').getPublicUrl(path);
+      // Keep the private Storage object path, never a public URL. Every
+      // profile renderer resolves this object through a short-lived signed URL.
+      final privateAvatarPath = 'profile-avatars/$path';
       var savedAvatar = await supabase.from('profiles')
-          .update({'avatar_url': canonicalUrl})
+          .update({'avatar_url': privateAvatarPath})
           .eq('id', uid)
           .select('id,avatar_url')
           .maybeSingle();
       if (savedAvatar == null) {
         savedAvatar = await supabase.from('profiles')
-            .insert({'id': uid, 'avatar_url': canonicalUrl})
+            .insert({'id': uid, 'avatar_url': privateAvatarPath})
             .select('id,avatar_url')
             .single();
       }
       final savedRow = Map<String, dynamic>.from(savedAvatar);
       if (savedRow['id']?.toString() != uid ||
-          (savedRow['avatar_url'] ?? '').toString() != canonicalUrl) {
-        throw StateError('نشانی عکس در پروفایل ذخیره نشد.');
+          (savedRow['avatar_url'] ?? '').toString() != privateAvatarPath) {
+        throw StateError('نشانی خصوصی عکس در پروفایل ذخیره نشد.');
       }
       _applyRealtimeProfileUpdate(savedRow);
       try {
@@ -609,11 +611,13 @@ class _ProfilePageState extends State<ProfilePage> {
         final uri = Uri.tryParse(oldAvatar);
         final segments = uri?.pathSegments ?? const <String>[];
         final bucketIndex = segments.indexOf('profile-avatars');
-        if (bucketIndex >= 0 && bucketIndex + 1 < segments.length) {
-          final oldPath = segments.skip(bucketIndex + 1).join('/');
-          if (oldPath.startsWith('${user.id}/')) {
-            await supabase.storage.from('profile-avatars').remove([oldPath]);
-          }
+        final oldPath = bucketIndex >= 0 && bucketIndex + 1 < segments.length
+            ? segments.skip(bucketIndex + 1).join('/')
+            : oldAvatar.startsWith('profile-avatars/')
+                ? oldAvatar.substring('profile-avatars/'.length)
+                : '';
+        if (oldPath.startsWith('${user.id}/')) {
+          await supabase.storage.from('profile-avatars').remove([oldPath]);
         }
       } catch (cleanupError) {
         debugPrint('Old profile avatar cleanup skipped: $cleanupError');
