@@ -17763,6 +17763,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               .timeout(const Duration(seconds: 8));
         } catch (attachmentError) {
           debugPrint('Saved message attachment metadata unavailable: $attachmentError');
+          rethrow;
+        }
+        if (attachment == null ||
+            (attachment['storage_path'] ?? '').toString().trim().isEmpty) {
+          throw StateError('فایل اصلی پیام پیدا نشد؛ برای جلوگیری از ذخیره ناقص دوباره تلاش کنید.');
         }
       }
       final body = (message['body'] ?? '').toString().trim();
@@ -17787,7 +17792,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final originalPath = (attachment['storage_path'] ?? '').toString().trim();
         if (originalPath.isNotEmpty) {
           final originalBucket = (attachment['bucket_id'] ?? 'chat-media').toString();
-          final mimeType = (attachment['mime_type'] ?? 'application/octet-stream').toString();
+          final mimeType = (attachment['mime_type'] ?? 'application/octet-stream').toString().split(';').first.trim();
           final fileName = (attachment['file_name'] ?? '').toString();
           final extension = _savedMessageExtension(fileName, mimeType);
           final privatePath = '$uid/$sourceId/media$extension';
