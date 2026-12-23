@@ -7,10 +7,21 @@ import 'ludo_game.dart';
 
 /// Social lobby entry point embedded in GapResan chat.
 class LudoLobbyPage extends StatefulWidget {
-  const LudoLobbyPage({super.key, this.conversationId, this.initialInviteToken, this.initialRoomCode});
+  const LudoLobbyPage({
+    super.key,
+    this.conversationId,
+    this.initialInviteToken,
+    this.initialRoomCode,
+    this.initialInviteUserId,
+    this.initialInviteUserName,
+  });
   final String? conversationId;
   final String? initialInviteToken;
   final String? initialRoomCode;
+  /// When opened from a person's profile, create the room and invite that
+  /// exact account instead of merely showing the generic lobby.
+  final String? initialInviteUserId;
+  final String? initialInviteUserName;
   @override
   State<LudoLobbyPage> createState() => _LudoLobbyPageState();
 }
@@ -27,6 +38,7 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
   final Map<String, Future<Map<String, dynamic>?>> _profileCache = {};
   StreamSubscription<List<Map<String, dynamic>>>? _roomSubscription;
   bool _gameOpened = false;
+  String? _notice;
   String? get _uid => _db.auth.currentUser?.id;
 
   @override
@@ -80,6 +92,22 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
         'p_fill_with_bots': false,
       }).timeout(const Duration(seconds: 12));
       final created = Map<String, dynamic>.from(row as Map);
+      final targetUserId = widget.initialInviteUserId?.trim() ?? '';
+      if (targetUserId.isNotEmpty && targetUserId != _uid) {
+        try {
+          final invited = await _db.rpc('invite_ludo_players', params: {
+            'p_room_id': created['id'],
+            'p_user_ids': [targetUserId],
+          }).timeout(const Duration(seconds: 12));
+          final count = invited is num ? invited.toInt() : int.tryParse('$invited') ?? 0;
+          if (count < 1) {
+            throw StateError('دعوت کاربر در سرور ثبت نشد؛ شاید قبلاً عضو اتاق باشد.');
+          }
+          _notice = 'دعوت منچ برای ${widget.initialInviteUserName?.trim().isNotEmpty == true ? widget.initialInviteUserName!.trim() : 'این کاربر'} ثبت شد. دعوت در بخش «دعوت‌های دریافتی منچ» او نمایش داده می‌شود.';
+        } catch (inviteError) {
+          _error = 'اتاق ساخته شد، اما دعوت این کاربر ثبت نشد: ${_friendly(inviteError)}';
+        }
+      }
       if (widget.conversationId != null) {
         // Group conversations may contain more than the RPC's 20-recipient
         // safety limit. Invite in bounded batches so one large group does not
@@ -511,7 +539,16 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
         ),
       ),
       const SizedBox(height: 20),
-      const Text('ساخت اتاق جدید', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+      Text(
+        widget.initialInviteUserId?.trim().isNotEmpty == true
+            ? 'ساخت اتاق و دعوت از ${widget.initialInviteUserName?.trim().isNotEmpty == true ? widget.initialInviteUserName!.trim() : 'کاربر انتخاب‌شده'}'
+            : 'ساخت اتاق جدید',
+        style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
+      ),
+      if (widget.initialInviteUserId?.trim().isNotEmpty == true) ...[
+        const SizedBox(height: 5),
+        const Text('پس از ساخت اتاق، دعوت برای همین حساب ثبت می‌شود و در دعوت‌های دریافتی او قرار می‌گیرد.'),
+      ],
       const SizedBox(height: 8),
       SegmentedButton<int>(
         segments: const [ButtonSegment(value: 2,label:Text('۲ نفر')),ButtonSegment(value: 3,label:Text('۳ نفر')),ButtonSegment(value: 4,label:Text('۴ نفر'))],
@@ -532,7 +569,15 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
         subtitle: Text('این قابلیت هنوز فعال نشده و فعلاً بازیکن واقعی لازم است.'),
       ),
       const SizedBox(height: 8),
-      FilledButton.icon(onPressed:_busy?null:_createRoom,icon:_busy?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.add_circle_outline),label:const Text('ساخت اتاق و دعوت دوستان')),
+      FilledButton.icon(
+        onPressed: _busy ? null : _createRoom,
+        icon: _busy
+            ? const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2))
+            : const Icon(Icons.add_circle_outline),
+        label: Text(widget.initialInviteUserId?.trim().isNotEmpty == true
+            ? 'ساخت اتاق و دعوت همین کاربر'
+            : 'ساخت اتاق و دعوت دوستان'),
+      ),
       const SizedBox(height: 8),
       OutlinedButton.icon(
         onPressed: _busy ? null : _quickMatch,
@@ -588,6 +633,12 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
               const SizedBox(height:6),
               Text('${room['room_code']}',style:const TextStyle(fontSize:34,fontWeight:FontWeight.w900,letterSpacing:8)),
               Text('مهلت دعوت: ۱۰ دقیقه از زمان ساخت اتاق'),
+              if (_notice != null) ...[
+                const SizedBox(height: 8),
+                Text(_notice!, textAlign: TextAlign.center,
+                    style: TextStyle(color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w700)),
+              ],
               const SizedBox(height:10),
               Wrap(spacing:8,children:[
                 OutlinedButton.icon(onPressed:_copyInvite,icon:const Icon(Icons.link_rounded),label:const Text('کپی لینک')),
