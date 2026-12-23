@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../call_session.dart';
+import '../conversation_security_service.dart';
 import '../ludo_lobby.dart';
 import '../main.dart' show supabase, showMsg, avatar, trUi, friendlyError, ensureDirectConversationForUser, ChatPage, openAvatarPreview, SharedMediaPage, buildGapresanRichLinks, openAradLink;
 import '../polish_widgets.dart';
@@ -305,6 +306,138 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
       }
     } catch (e) {
       if (mounted) showMsg(context, 'تغییر وضعیت مسدودی ناموفق بود: ${friendlyError(e.toString())}');
+    }
+  }
+
+  Future<void> _inviteToGroup() async {
+    final uid = supabase.auth.currentUser?.id;
+    final targetId = profile['id']?.toString().trim() ?? '';
+    if (uid == null || targetId.isEmpty || targetId == uid || isBlocked || busy) {
+      if (uid == null) showMsg(context, 'برای دعوت، ابتدا وارد حساب شوید.');
+      return;
+    }
+
+    setState(() => busy = true);
+    try {
+      final memberRows = await supabase
+          .from('conversation_members')
+          .select('conversation_id')
+          .eq('user_id', uid)
+          .limit(200)
+          .timeout(const Duration(seconds: 10));
+      final conversationIds = List<Map<String, dynamic>>.from(memberRows)
+          .map((row) => row['conversation_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList();
+      if (conversationIds.isEmpty) {
+        showMsg(context, 'هنوز عضو هیچ گروهی نیستید.');
+        return;
+      }
+
+      final conversationRows = await supabase
+          .from('conversations')
+          .select('id,type,title,join_approval')
+          .inFilter('id', conversationIds)
+          .eq('type', 'group')
+          .order('title')
+          .limit(100)
+          .timeout(const Duration(seconds: 10));
+      final groups = List<Map<String, dynamic>>.from(conversationRows);
+      final security = ConversationSecurityService(supabase);
+      final accessRows = await Future.wait(groups.map((group) async {
+        try {
+          final access = await security.loadAccess(group['id'].toString());
+          return access.type == 'group' && access.can('create_invite_link')
+              ? group
+              : null;
+        } catch (_) {
+          return null;
+        }
+      }));
+      final eligibleGroups = accessRows.whereType<Map<String, dynamic>>().toList();
+      if (eligibleGroups.isEmpty) {
+        showMsg(context, 'در هیچ‌یک از گروه‌ها مجوز ساخت لینک دعوت ندارید.');
+        return;
+      }
+      if (!mounted || supabase.auth.currentUser?.id != uid) return;
+
+      final selectedGroup = await showModalBottomSheet<Map<String, dynamic>>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (sheetContext) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
+                child: Text(
+                  'انتخاب گروه برای دعوت از $displayName',
+                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+                ),
+              ),
+              ...eligibleGroups.map((group) => ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.groups_rounded)),
+                title: Text((group['title'] ?? 'گروه').toString()),
+                subtitle: Text(group['join_approval'] == true
+                    ? 'ورود پس از تأیید مدیر'
+                    : 'لینک دعوت یک‌بارمصرف'),
+                trailing: const Icon(Icons.chevron_left_rounded),
+                onTap: () => Navigator.pop(sheetContext, group),
+              )),
+            ],
+          ),
+        ),
+      );
+      if (selectedGroup == null || !mounted) return;
+      if (supabase.auth.currentUser?.id != uid) {
+        throw StateError('حساب کاربری تغییر کرده است؛ دوباره تلاش کنید.');
+      }
+
+      final groupId = selectedGroup['id'].toString();
+      final alreadyMember = await supabase
+          .from('conversation_members')
+          .select('user_id')
+          .eq('conversation_id', groupId)
+          .eq('user_id', targetId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
+      if (alreadyMember != null) {
+        showMsg(context, 'این کاربر از قبل عضو این گروه است.');
+        return;
+      }
+
+      final directId = (await ensureDirectConversationForUser(profile))?.trim() ?? '';
+      if (directId.isEmpty || directId == 'null') {
+        throw StateError('گفتگوی خصوصی با این کاربر آماده نشد.');
+      }
+      final invite = await security.createNamedInvite(
+        groupId,
+        linkName: 'دعوت برای $displayName'.characters.take(60).toString(),
+        expiresAt: DateTime.now().add(const Duration(days: 7)),
+        maxUses: 1,
+        approval: selectedGroup['join_approval'] == true,
+      ).timeout(const Duration(seconds: 15));
+      final token = (invite['token'] ?? '').toString().trim();
+      if (token.length != 64) {
+        throw StateError('لینک دعوت معتبر از سرور دریافت نشد.');
+      }
+      final inviteUrl =
+          'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(token)}';
+      final groupTitle = (selectedGroup['title'] ?? 'گروه').toString();
+      await supabase.from('messages').insert({
+        'conversation_id': directId,
+        'sender_id': uid,
+        'body': 'به گروه «$groupTitle» دعوتت کردم.\nبرای پیوستن روی لینک زیر بزن:\n$inviteUrl',
+        'message_type': 'text',
+      }).timeout(const Duration(seconds: 12));
+      if (mounted) showMsg(context, 'دعوت گروه برای $displayName در گفتگوی خصوصی فرستاده شد.');
+    } catch (error) {
+      if (mounted) showMsg(context, 'ارسال دعوت گروه ناموفق بود: ${friendlyError(error.toString())}');
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
   }
 
@@ -617,6 +750,12 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
             )),
           ],
           if (!isSelf && !isBlocked) ...[
+            SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              onPressed: busy ? null : _inviteToGroup,
+              icon: Icon(Icons.group_add_rounded),
+              label: Text('دعوت به گروه'),
+            )),
             SizedBox(height: 10),
             SizedBox(width: double.infinity, child: OutlinedButton.icon(
               onPressed: busy ? null : () => Navigator.push(context, MaterialPageRoute(
