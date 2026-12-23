@@ -27,6 +27,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
   int _requestGeneration = 0;
   bool _hasMore = true;
   bool _loading = true;
+  bool _refreshing = false;
   bool _loadingMore = false;
   bool _failed = false;
   final Set<String> _deleting = {};
@@ -48,7 +49,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
   }
 
   void _onListScroll() {
-    if (!_listScroll.hasClients || _loading || _loadingMore || !_hasMore) return;
+    if (!_listScroll.hasClients || _loading || _refreshing || _loadingMore || !_hasMore) return;
     if (_listScroll.position.extentAfter < 720) {
       unawaited(_loadMore());
     }
@@ -83,6 +84,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
     final generation = ++_requestGeneration;
     setState(() {
       _loading = _items.isEmpty;
+      _refreshing = _items.isNotEmpty;
       _loadingMore = false;
       _failed = false;
       _nextOffset = 0;
@@ -106,20 +108,21 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
         _nextOffset = page.length;
         _hasMore = page.length == _pageSize;
         _loading = false;
+        _refreshing = false;
         _failed = false;
       });
     } catch (error, stack) {
       debugPrint('Saved messages load failed: $error');
       debugPrintStack(stackTrace: stack);
       if (!mounted || generation != _requestGeneration) return;
-      setState(() { _loading = false; _failed = _items.isEmpty; });
+      setState(() { _loading = false; _refreshing = false; _failed = _items.isEmpty; });
       showMsg(context, 'بارگذاری پیام‌های ذخیره‌شده ناموفق بود: $error');
     }
   }
 
   Future<void> _loadMore() async {
     final uid = supabase.auth.currentUser?.id;
-    if (uid == null || _loading || _loadingMore || !_hasMore) return;
+    if (uid == null || _loading || _refreshing || _loadingMore || !_hasMore) return;
     final generation = _requestGeneration;
     setState(() => _loadingMore = true);
     try {
@@ -317,7 +320,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
       if (mounted) {
         setState(() {
           if (!_items.any((m) => m['id']?.toString() == id)) {
-            final restoreAt = index.clamp(0, _items.length);
+            final restoreAt = index.clamp(0, _items.length).toInt();
             _items = [..._items]..insert(restoreAt, removed);
           }
         });
