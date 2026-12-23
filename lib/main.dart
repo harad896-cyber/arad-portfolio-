@@ -12257,7 +12257,7 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
               ),
             ),
           ],
-          Card(child: Padding(
+          if (type != 'channel') Card(child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
