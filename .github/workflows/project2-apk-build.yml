@@ -56,7 +56,7 @@ jobs:
           print('Android plugin repositories verified; added:', ', '.join(additions) if additions else 'none needed')
           PY
       - name: Prepare green Gapresan icon
-${indent}  run: base64 --decode assets/app_icon.png.b64 > assets/app_icon.png
+        run: base64 --decode assets/app_icon.png.b64 > assets/app_icon.png
       - run: flutter pub get
       - name: Install persistent GapResan test signing key
         run: |
