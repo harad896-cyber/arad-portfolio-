@@ -1703,7 +1703,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
       (m) => m['user_id']?.toString() == id,
       orElse: () => <String, dynamic>{},
     );
-    final addedByMe = member['added_by']?.toString() == db.auth.currentUser?.id;
     final canChangeRole = owner && !isOwner;
     final canRemoveThisMember = !isOwner && canRemoveMembers;
     final canOpenAdminPermissions = owner && role == 'admin' && !isOwner;
@@ -2211,7 +2210,6 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   final role = (m['role'] ?? 'member').toString();
                   final isMuted = memberRestrictions[id]?['muted'] == true;
                   final avatar = avatarOf(id);
-                  final addedByMe = m['added_by']?.toString() == db.auth.currentUser?.id;
                   final canRemoveThisMember = !isOwner && canRemoveMembers;
                   return ListTile(
                     dense: true,
