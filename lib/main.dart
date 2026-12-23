@@ -12958,6 +12958,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Timer? _realtimeMessageFlushTimer;
   bool _realtimeInsertBatchWasAtLatest = true;
   bool _realtimeOutboxNeedsPersist = false;
+  final Set<String> _pendingRealtimeSenderProfileIds = <String>{};
+  Timer? _realtimeSenderProfileTimer;
   bool loading = true;
   // Keep the first timeline frame invisible until its initial scroll offset is set.
   bool _initialTimelineReady = false;
@@ -19967,6 +19969,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final updated = Map<String, dynamic>.from(raw);
       final id = updated['id']?.toString() ?? '';
       if (id.isEmpty || updated['conversation_id']?.toString() != widget.id) return;
+      final queuedMessage = _pendingRealtimeMessageInserts[id];
+      if (queuedMessage != null) {
+        if (updated['deleted_at'] != null) {
+          _pendingRealtimeMessageInserts.remove(id);
+        } else {
+          _pendingRealtimeMessageInserts[id] = <String, dynamic>{
+            ...queuedMessage,
+            ...updated,
+          };
+        }
+        return;
+      }
       if (!messages.any((message) => '${message['id']}' == id)) return;
 
       final previousMessage = messages.firstWhere(
@@ -20019,7 +20033,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // Supabase DELETE payloads may contain only the primary key. Message IDs
       // are globally unique, so membership in this page's loaded window is the
       // safe conversation-local test when conversation_id is absent.
-      if (id.isEmpty || !messages.any((message) => '${message['id']}' == id)) return;
+      if (id.isEmpty) return;
+      if (_pendingRealtimeMessageInserts.remove(id) != null) return;
+      if (!messages.any((message) => '${message['id']}' == id)) return;
       final attachment = attachments.remove(id);
       final storagePath = attachment?['storage_path']?.toString() ?? '';
       if (storagePath.isNotEmpty) _attachmentUrlCache.remove(storagePath);
@@ -20127,6 +20143,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _flushRealtimeSenderProfiles() async {
+    _realtimeSenderProfileTimer = null;
+    if (!mounted || _pendingRealtimeSenderProfileIds.isEmpty) return;
+    final ids = _pendingRealtimeSenderProfileIds
+        .where((id) => !profiles.containsKey(id))
+        .toList(growable: false);
+    _pendingRealtimeSenderProfileIds.clear();
+    if (ids.isEmpty) return;
+    try {
+      final rows = await supabase.from('profiles')
+          .select('id,display_name,username,avatar_url,bio,is_online,last_seen')
+          .inFilter('id', ids)
+          .timeout(const Duration(seconds: 6));
+      if (!mounted || rows is! List || rows.isEmpty) return;
+      setState(() {
+        for (final row in rows) {
+          if (row is! Map) continue;
+          final profile = Map<String, dynamic>.from(row);
+          final id = profile['id']?.toString() ?? '';
+          if (id.isNotEmpty) profiles[id] = profile;
+        }
+      });
+    } catch (error) {
+      debugPrint('Batched realtime sender profile hydration deferred: $error');
+    }
+  }
+
   void _applyRealtimeMessageInsert(dynamic payload) {
     try {
       final raw = payload.newRecord;
@@ -20157,21 +20200,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _queueRealtimeMessageInsert(incoming);
 
       if (senderId.isNotEmpty && !profiles.containsKey(senderId)) {
-        unawaited(() async {
-          try {
-            final profile = await supabase.from('profiles')
-                .select('id,display_name,username,avatar_url,bio,is_online,last_seen')
-                .eq('id', senderId)
-                .maybeSingle()
-                .timeout(const Duration(seconds: 5));
-            if (profile != null && mounted && !profiles.containsKey(senderId)) {
-              setState(() => profiles[senderId] =
-                  Map<String, dynamic>.from(profile));
-            }
-          } catch (error) {
-            debugPrint('Realtime sender profile hydration deferred: $error');
-          }
-        }());
+        _pendingRealtimeSenderProfileIds.add(senderId);
+        _realtimeSenderProfileTimer ??= Timer(
+          const Duration(milliseconds: 80),
+          _flushRealtimeSenderProfiles,
+        );
       }
 
       if (senderId.isNotEmpty && senderId != currentUserId) {
@@ -20676,6 +20709,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     unawaited(_voiceAmplitudeSub?.cancel());
     _voiceAmplitudeSub = null;
     _realtimeMessageFlushTimer?.cancel();
+    _realtimeSenderProfileTimer?.cancel();
+    _pendingRealtimeSenderProfileIds.clear();
     _pendingRealtimeMessageInserts.clear();
     _chatProfileSync.dispose();
     if (channel != null) unawaited(supabase.removeChannel(channel!));
