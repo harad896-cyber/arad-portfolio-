@@ -12631,6 +12631,23 @@ class ChatPage extends StatefulWidget {
 }
 
 class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
+  static const MethodChannel _screenProtectionChannel =
+      MethodChannel('com.gapresan/screen_protection');
+
+  Future<void> _applyNativeScreenProtection(bool enabled) async {
+    if (kIsWeb) return;
+    try {
+      await _screenProtectionChannel.invokeMethod<void>(
+        'setSecureScreen',
+        <String, Object>{'enabled': enabled},
+      );
+    } on PlatformException catch (error) {
+      debugPrint('Secure screen flag could not be updated: ${error.message}');
+    } on MissingPluginException {
+      debugPrint('Secure screen protection is unavailable on this platform build.');
+    }
+  }
+
   // Preserve the reader's viewport when a chat route is temporarily disposed
   // (for example after opening a profile) and later recreated.
   static final Map<String, double> _savedChatScrollOffsets = <String, double>{};
@@ -14310,6 +14327,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (_channelProtectContent != enabled) {
         setState(() => _channelProtectContent = enabled);
       }
+      // FLAG_SECURE is applied by the Android host for protected group/channel
+      // routes. This blocks Android screenshots and most screen recordings.
+      await _applyNativeScreenProtection(enabled);
     } catch (error) {
       debugPrint('Conversation content-protection refresh failed for $conversationId: $error');
     }
@@ -20427,6 +20447,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    unawaited(_applyNativeScreenProtection(false));
     _chatDisposed = true;
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_flushPendingChatReceiptsOnDispose());
