@@ -10152,6 +10152,47 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
         'p_title': title.text.trim(),
         'p_user_ids': memberIds,
       });
+
+      // Generate a dedicated invite token scoped to this newly created group.
+      // Failure to generate the link must not roll back or hide the new group.
+      String? groupInviteLink;
+      try {
+        final invite = await ConversationSecurityService(supabase)
+            .createInvite(conversationId.toString());
+        final token = invite['token']?.toString() ?? '';
+        if (token.isEmpty) throw StateError('توکن لینک دعوت از سرور دریافت نشد.');
+        groupInviteLink = 'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(token)}';
+      } catch (inviteError) {
+        if (mounted) showMsg(context, 'گروه ساخته شد، اما ساخت لینک دعوت انجام نشد. از بخش لینک دعوت دوباره تلاش کنید. ${_friendlyError(inviteError.toString())}');
+      }
+
+      if (groupInviteLink != null && mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('لینک اختصاصی گروه آماده شد'),
+            content: SelectableText(groupInviteLink!),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: groupInviteLink!));
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                  if (mounted) showMsg(context, 'لینک دعوت گروه کپی شد.');
+                },
+                child: const Text('کپی لینک'),
+              ),
+              FilledButton.icon(
+                onPressed: () async {
+                  await Share.share('دعوت به گروه ${title.text.trim()} در گپ‌رسان:\\n$groupInviteLink');
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                },
+                icon: const Icon(Icons.share_rounded),
+                label: const Text('اشتراک‌گذاری'),
+              ),
+            ],
+          ),
+        );
+      }
       if (mounted) {
         Navigator.pushReplacement(context, MaterialPageRoute(
           builder: (_) => ChatPage(id: conversationId.toString(), title: title.text.trim()),
