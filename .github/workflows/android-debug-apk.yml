@@ -131,7 +131,7 @@ jobs:
           keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
 
       - name: Prepare green Gapresan icon
-${indent}  run: base64 --decode assets/app_icon.png.b64 > assets/app_icon.png
+        run: base64 --decode assets/app_icon.png.b64 > assets/app_icon.png
       - name: Resolve dependencies
         run: flutter pub get
 
