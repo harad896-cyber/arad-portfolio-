@@ -6,6 +6,76 @@ import 'package:intl/intl.dart';
 
 import 'main.dart' show supabase, trUi, showMsg, openAradLink;
 
+
+/// Shared visual identity for the private Saved Messages space.
+/// Use the same mark in the profile shortcut and inside the saved-message page.
+class SavedMessagesIdentityMark extends StatelessWidget {
+  final double size;
+  const SavedMessagesIdentityMark({super.key, this.size = 44});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  scheme.primary,
+                  Color.lerp(scheme.primary, scheme.tertiary, .48)!,
+                ],
+              ),
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: scheme.primary.withValues(alpha: .20),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Center(
+              child: Icon(
+                Icons.bookmark_rounded,
+                size: size * .52,
+                color: scheme.onPrimary,
+              ),
+            ),
+          ),
+          Positioned(
+            right: -1,
+            bottom: -1,
+            child: Container(
+              width: size * .36,
+              height: size * .36,
+              decoration: BoxDecoration(
+                color: scheme.surface,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: scheme.primary.withValues(alpha: .28),
+                  width: 1.4,
+                ),
+              ),
+              child: Icon(
+                Icons.lock_rounded,
+                size: size * .21,
+                color: scheme.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class SavedMessagesPage extends StatefulWidget {
   const SavedMessagesPage({super.key});
   @override
