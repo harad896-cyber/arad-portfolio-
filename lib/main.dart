@@ -7001,7 +7001,13 @@ Widget buildGapresanRichLinks(
                   ? segments.first
                   : (uri.queryParameters['username'] ?? '');
               if (handle.trim().isNotEmpty) {
-                await onUsername(handle.replaceFirst(RegExp(r'^@'), ''));
+                // Resolve native profile routes through the shared router so
+                // both UUID user IDs and public usernames open the same profile.
+                await openAradLink(context, Uri(
+                  scheme: 'arad',
+                  host: 'user',
+                  pathSegments: [handle.replaceFirst(RegExp(r'^@'), '')],
+                ));
               }
               return;
             }
@@ -7067,9 +7073,13 @@ Widget buildGapresanRichLinks(
             return route == 'user' || route == 'profile';
           });
           if (profileIndex >= 0 && profileIndex + 1 < segments.length) {
-            await onUsername(
-              segments[profileIndex + 1].replaceFirst(RegExp(r'^@'), ''),
-            );
+            final profileHandle =
+                segments[profileIndex + 1].replaceFirst(RegExp(r'^@'), '');
+            await openAradLink(context, Uri(
+              scheme: 'arad',
+              host: 'user',
+              pathSegments: [profileHandle],
+            ));
             return;
           }
 
