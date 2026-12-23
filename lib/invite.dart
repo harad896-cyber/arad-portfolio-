@@ -48,9 +48,7 @@ class InvitePage extends StatelessWidget {
   String get inviteLink {
     final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
     if (userId.isEmpty) return '';
-    // This is a real public-profile route handled by the app's universal-link
-    // resolver. Do not send a fabricated ARAD-UUID value to the group-invite
-    // endpoint, which accepts only 256-bit conversation invite tokens.
+    // This public landing page resolves the account ID and opens its in-app profile.
     return 'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/user-profile-invite?user_id=${Uri.encodeComponent(userId)}';
   }
 
@@ -61,7 +59,7 @@ class InvitePage extends StatelessWidget {
 
   Future<void> shareInvite(BuildContext context) async {
     try {
-      await Share.share(inviteText, subject: 'دعوت به آراد');
+      await Share.share(inviteText, subject: 'دعوت به گپ‌رسان');
     } catch (e) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ارسال دعوت انجام نشد: $e')));
     }
@@ -80,7 +78,7 @@ class InvitePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('دعوت به آراد')),
+      appBar: AppBar(title: const Text('دعوت به گپ‌رسان')),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -92,9 +90,9 @@ class InvitePage extends StatelessWidget {
               children: [
                 CircleAvatar(radius: 34, child: Icon(Icons.person_add_alt_1, size: 34)),
                 SizedBox(height: 18),
-                Text('دوستت را به آراد دعوت کن', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                Text('دوستت را به گپ‌رسان دعوت کن', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                 SizedBox(height: 10),
-                Text('این پیوند، نمایه حساب شما را در آراد باز می‌کند تا دوستان بتوانند شما را پیدا کنند.', textAlign: TextAlign.center),
+                Text('این پیوند، نمایه حساب شما را در گپ‌رسان باز می‌کند تا دوستان بتوانند شما را پیدا کنند.', textAlign: TextAlign.center),
               ],
             ),
           ),
