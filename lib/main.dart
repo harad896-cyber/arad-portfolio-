@@ -7617,7 +7617,21 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
         showMsg(context, 'کد لینک دعوت معتبر نیست.');
         return;
       }
-      await openPreview(token: code);
+      final preview = await ConversationSecurityService(supabase)
+          .previewInvite(code)
+          .timeout(const Duration(seconds: 10));
+      if (preview == null) {
+        showMsg(context, 'این لینک دعوت وجود ندارد، باطل شده یا منقضی شده است.');
+        return;
+      }
+      final conversationId = (preview['conversation_id'] ?? '').toString();
+      final title = (preview['title'] ??
+          (preview['type'] == 'channel' ? 'کانال' : 'گروه')).toString();
+      if (preview['is_member'] == true && conversationId.isNotEmpty) {
+        await openChat(conversationId, title);
+      } else {
+        await openPreview(token: code);
+      }
       return;
     }
     if (host == 'user' || host == 'profile') {
