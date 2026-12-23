@@ -2176,8 +2176,7 @@ class StartupLoadingApp extends StatelessWidget {
                     ),
                     child: ClipRRect(borderRadius: BorderRadius.circular(22), child: Image.asset('assets/app_icon.png', width: 76, height: 76, fit: BoxFit.cover)),
                   ),
-                  SizedBox(height: 18),
-                  Text(trUi('گپ‌رسان'), style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
+                  // Keep the brand mark text-free; the launcher/splash icon is the identity.
                   SizedBox(height: 12),
                   SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFF00C2A8))),
                   SizedBox(height: 12),
@@ -2212,7 +2211,7 @@ class StartupFailureApp extends StatelessWidget {
                   ClipRRect(borderRadius: BorderRadius.circular(24), child: Image.asset('assets/app_icon.png', width: 88, height: 88, fit: BoxFit.cover)),
                   SizedBox(height: 16),
                   Text(
-                    'پیام رسان',
+                    'گپ‌رسان',
                     style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
                   ),
                   SizedBox(height: 12),
@@ -2416,7 +2415,7 @@ class AradMessenger extends StatelessWidget {
         );
       },
       debugShowCheckedModeBanner: false,
-      title: 'پیام رسان',
+      title: 'گپ‌رسان',
       themeMode: appTheme.dark ? ThemeMode.dark : ThemeMode.light,
       theme: AppTheme.light(seed: appTheme.seed),
       darkTheme: AppTheme.dark(seed: appTheme.seed),
