@@ -303,10 +303,33 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
     if (busy) return;
     setState(() => busy = true);
     try {
-      final conversationId = await ensureDirectConversationForUser(profile);
-      if (conversationId == null) throw Exception('گفتگوی شخصی ایجاد نشد.');
+      final conversationId = (await ensureDirectConversationForUser(profile))?.trim() ?? '';
+      if (conversationId.isEmpty || conversationId == 'null') {
+        throw StateError('گفتگوی شخصی از سرور دریافت نشد.');
+      }
+      final uid = supabase.auth.currentUser?.id;
+      if (uid == null) throw StateError('نشست کاربری پایان یافته است؛ دوباره وارد شوید.');
+      // Verify that the RPC-created direct conversation is visible to this
+      // account before navigating. This catches stale IDs and RLS failures
+      // here instead of opening an empty chat screen.
+      final rows = await Future.wait<dynamic>([
+        supabase.from('conversations').select('id,type,title')
+            .eq('id', conversationId).maybeSingle(),
+        supabase.from('conversation_members').select('user_id')
+            .eq('conversation_id', conversationId).eq('user_id', uid).maybeSingle(),
+      ]).timeout(const Duration(seconds: 10));
+      final conversation = rows[0] as Map<String, dynamic>?;
+      final membership = rows[1];
+      if (conversation == null || conversation['type'] != 'direct' || membership == null) {
+        throw StateError('گفتگوی شخصی آماده نیست؛ دوباره تلاش کنید.');
+      }
       if (!mounted) return;
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(id: conversationId, title: displayName)));
+      await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
+        builder: (_) => ChatPage(
+          id: conversationId,
+          title: (conversation['title'] ?? displayName).toString(),
+        ),
+      ));
     } catch (e) {
       if (mounted) showMsg(context, 'باز کردن گفتگو ناموفق بود: ${friendlyError(e.toString())}');
     } finally {
