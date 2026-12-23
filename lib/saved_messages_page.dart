@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui' as ui;
+import 'package:file_picker/file_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -163,6 +164,84 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
       await _load();
     } catch (error) {
       if (mounted) showMsg(context, 'ثبت یادداشت انجام نشد: ${error.toString()}');
+    } finally {
+      if (mounted) setState(() => _sendingNote = false);
+    }
+  }
+
+  Future<void> _sendAttachment() async {
+    final uid = _ownerUserId;
+    if (uid == null || _sendingNote || supabase.auth.currentUser?.id != uid) {
+      if (mounted) showMsg(context, 'برای ارسال فایل ابتدا وارد حساب خود شوید.');
+      return;
+    }
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.any,
+        allowMultiple: false,
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      final bytes = file.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        throw StateError('خواندن فایل انتخاب‌شده ناموفق بود؛ دوباره انتخاب کنید.');
+      }
+      if (bytes.length > 50 * 1024 * 1024) {
+        throw StateError('حجم فایل نباید بیشتر از ۵۰ مگابایت باشد.');
+      }
+      final name = file.name.trim().isEmpty ? 'attachment' : file.name.trim();
+      final extension = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+      final mime = switch (extension) {
+        'jpg' || 'jpeg' => 'image/jpeg',
+        'png' => 'image/png',
+        'webp' => 'image/webp',
+        'gif' => 'image/gif',
+        'mp4' || 'm4v' => 'video/mp4',
+        'mov' => 'video/quicktime',
+        'm4a' => 'audio/mp4',
+        'aac' => 'audio/aac',
+        'mp3' => 'audio/mpeg',
+        'ogg' || 'opus' => 'audio/ogg',
+        'pdf' => 'application/pdf',
+        'txt' => 'text/plain',
+        _ => 'application/octet-stream',
+      };
+      final type = mime.startsWith('image/') ? 'image'
+          : mime.startsWith('video/') ? 'video'
+          : mime.startsWith('audio/') ? 'audio' : 'file';
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      final safeName = name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      final storagePath = '$uid/saved/$stamp-$safeName';
+      if (mounted) setState(() => _sendingNote = true);
+      await supabase.storage.from('saved-messages').uploadBinary(
+        storagePath,
+        bytes,
+        fileOptions: FileOptions(contentType: mime, upsert: false),
+      ).timeout(const Duration(seconds: 45));
+      try {
+        await supabase.from('saved_messages').insert({
+          'user_id': uid,
+          'body': name,
+          'message_type': type,
+          'storage_path': storagePath,
+          'bucket_id': 'saved-messages',
+          'file_name': name,
+          'mime_type': mime,
+          'file_size': bytes.length,
+        }).select('id').single().timeout(const Duration(seconds: 12));
+      } catch (_) {
+        try {
+          await supabase.storage.from('saved-messages').remove([storagePath]);
+        } catch (cleanupError) {
+          debugPrint('Saved attachment cleanup deferred: $cleanupError');
+        }
+        rethrow;
+      }
+      _urlCache.remove('saved-messages/$storagePath');
+      await _load();
+    } catch (error) {
+      if (mounted) showMsg(context, 'ارسال رسانه به پیام‌های ذخیره‌شده ناموفق بود: $error');
     } finally {
       if (mounted) setState(() => _sendingNote = false);
     }
@@ -678,7 +757,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
         Expanded(child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('پیام‌های ذخیره‌شده من',
+            Text('پیام‌های ذخیره‌شده',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: scheme.onSurface)),
             const SizedBox(height: 4),
             Text('مثل گفتگوی خصوصی با خودت؛ یادداشت بنویس و پیام‌ها و فایل‌های مهم را همین‌جا نگه دار.',
@@ -740,42 +819,6 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
         ],
       ),
       body: Column(children: [
-        _privacyHeader(scheme),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 5, 14, 7),
-          child: TextField(
-            controller: _search,
-            onChanged: (value) {
-            _searchDebounce?.cancel();
-            _searchDebounce = Timer(const Duration(milliseconds: 180), () {
-              if (mounted) setState(() => _query = value);
-            });
-          },
-            textDirection: ui.TextDirection.rtl,
-            decoration: InputDecoration(
-              hintText: 'جستجو در دفتر شخصی...',
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: _query.isEmpty ? null : IconButton(
-                tooltip: 'پاک کردن جستجو',
-                onPressed: () { _search.clear(); setState(() => _query = ''); },
-                icon: const Icon(Icons.close_rounded),
-              ),
-              filled: true, isDense: true,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 3, 16, 8),
-          child: Row(children: [
-            Text(visible.length.toString() + ' پیام',
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-            const Spacer(),
-            if (_hasMore) Text('برای دیدن موارد قدیمی‌تر پایین بروید',
-              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
-          ]),
-        ),
         Expanded(child: _loading
           ? const Center(child: CircularProgressIndicator())
           : _failed && _items.isEmpty
@@ -824,6 +867,12 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              IconButton(
+                tooltip: 'ارسال عکس، ویدیو یا فایل',
+                onPressed: _sendingNote ? null : _sendAttachment,
+                icon: const Icon(Icons.attach_file_rounded),
+                color: Theme.of(context).colorScheme.primary,
+              ),
               Expanded(
                 child: TextField(
                   controller: _noteController,
@@ -831,12 +880,17 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
                   maxLines: 5,
                   textDirection: ui.TextDirection.rtl,
                   textCapitalization: TextCapitalization.sentences,
+                  textInputAction: TextInputAction.send,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurface,
+                    fontSize: 16,
+                  ),
                   onSubmitted: (_) => _sendNote(),
                   decoration: InputDecoration(
-                    hintText: 'برای خودت یادداشت بنویس...',
+                    hintText: 'پیام بنویسید...',
                     filled: true,
                     isDense: true,
-                    prefixIcon: const Icon(Icons.edit_note_rounded),
+                    hintStyle: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(24),
                       borderSide: BorderSide.none,
