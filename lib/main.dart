@@ -5026,7 +5026,6 @@ Future<void> _openAvatarPreview(BuildContext context, Map<String, dynamic> profi
   var fallbackUrl = _avatarFallbackUrl(profile, url);
   final isCharacter = url.startsWith('emoji:');
   var previewUrl = url.isNotEmpty && !isCharacter ? url : fallbackUrl;
-  final id = (profile['id'] ?? '').toString().trim();
   final storageLocation = _avatarStorageLocation(profile);
   if (!isCharacter && storageLocation != null &&
       storageLocation.$1 == 'profile-avatars') {
