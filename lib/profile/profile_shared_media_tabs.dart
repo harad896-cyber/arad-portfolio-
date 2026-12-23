@@ -609,11 +609,62 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
   Widget build(BuildContext context) {
     super.build(context);
     final s = Theme.of(context).colorScheme;
-    return DefaultTabController(length: 3, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Material(color: s.surfaceContainerLow, borderRadius: BorderRadius.circular(16), child: TabBar(isScrollable: true, tabAlignment: TabAlignment.start,
-        tabs: const [Tab(text: 'رسانه'), Tab(text: 'صداها'), Tab(text: 'لینک‌ها')])),
-      SizedBox(height: 390, child: TabBarView(children: [tab(0, s), tab(2, s), tab(3, s)])),
-    ]));
+    final mediaHeight = (MediaQuery.sizeOf(context).height * .52)
+        .clamp(320.0, 520.0)
+        .toDouble();
+    return DefaultTabController(
+      length: 3,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: s.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: s.outlineVariant.withValues(alpha: .42),
+              ),
+            ),
+            child: TabBar(
+              isScrollable: false,
+              dividerColor: Colors.transparent,
+              indicatorSize: TabBarIndicatorSize.tab,
+              indicatorPadding: const EdgeInsets.all(2),
+              indicator: BoxDecoration(
+                color: s.primaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              labelColor: s.onPrimaryContainer,
+              unselectedLabelColor: s.onSurfaceVariant,
+              labelStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+              ),
+              unselectedLabelStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+              tabs: const [
+                Tab(icon: Icon(Icons.photo_library_outlined, size: 18), text: 'رسانه'),
+                Tab(icon: Icon(Icons.graphic_eq_rounded, size: 18), text: 'صداها'),
+                Tab(icon: Icon(Icons.link_rounded, size: 18), text: 'لینک‌ها'),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: mediaHeight,
+            child: TabBarView(
+              children: [
+                tab(0, s),
+                tab(2, s),
+                tab(3, s),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
