@@ -83,13 +83,23 @@ jobs:
           manifest.write_text(s)
           values = root / 'res/values'
           values.mkdir(parents=True, exist_ok=True)
-          strings = values / 'strings.xml'
-          x = strings.read_text() if strings.exists() else '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n</resources>\n'
-          if re.search(r'<string name="app_name">.*?</string>', x, re.S):
-              x = re.sub(r'<string name="app_name">.*?</string>', '<string name="app_name">گپ‌رسان</string>', x, flags=re.S)
-          else:
-              x = x.replace('</resources>', '    <string name="app_name">گپ‌رسان</string>\n</resources>')
-          strings.write_text(x)
+          strings = values / "strings.xml"
+          import xml.etree.ElementTree as ET
+          try:
+              tree = ET.parse(strings)
+              resources = tree.getroot()
+              if resources.tag != "resources":
+                  raise ET.ParseError("Unexpected Android values root")
+          except (ET.ParseError, OSError):
+              resources = ET.Element("resources")
+              tree = ET.ElementTree(resources)
+          app_name = resources.find("./string[@name='app_name']")
+          if app_name is None:
+              app_name = ET.SubElement(resources, "string", {"name": "app_name"})
+          app_name.text = "گپ‌رسان"
+          ET.indent(tree, space="    ")
+          tree.write(strings, encoding="utf-8", xml_declaration=True)
+          ET.parse(strings)
           import cairosvg
           cairosvg.svg2png(url='assets/app_icon.svg', write_to='assets/app_icon.png', output_width=1024, output_height=1024)
           source = Image.open('assets/app_icon.png').convert('RGBA')
@@ -156,6 +166,39 @@ jobs:
               if invite_data in s and 'android:host="group"' not in s:
                   s = s.replace(invite_data, invite_data + extra_data, 1)
           p.write_text(s)
+          PY
+      - name: Enable Android core library desugaring
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          path = next((p for p in candidates if p.is_file()), None)
+          if path is None:
+              raise SystemExit("Android app Gradle file not found")
+          src = path.read_text()
+          if path.suffix == ".kts":
+              if "isCoreLibraryDesugaringEnabled" not in src:
+                  pattern = r"(?m)^(\s*)compileOptions\s*\{"
+                  if re.search(pattern, src):
+                      src = re.sub(pattern, r"\1compileOptions {\n\1    isCoreLibraryDesugaringEnabled = true", src, count=1)
+                  else:
+                      src = re.sub(r"(?m)^(\s*)android\s*\{", r"\1android {\n\1    compileOptions { isCoreLibraryDesugaringEnabled = true }", src, count=1)
+              if "coreLibraryDesugaring(" not in src:
+                  src += '\n\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+          else:
+              if "coreLibraryDesugaringEnabled" not in src:
+                  pattern = r"(?m)^(\s*)compileOptions\s*\{"
+                  if re.search(pattern, src):
+                      src = re.sub(pattern, r"\1compileOptions {\n\1    coreLibraryDesugaringEnabled true", src, count=1)
+                  else:
+                      src = re.sub(r"(?m)^(\s*)android\s*\{", r"\1android {\n\1    compileOptions { coreLibraryDesugaringEnabled true }", src, count=1)
+              if "coreLibraryDesugaring " not in src and "coreLibraryDesugaring(" not in src:
+                  src += "\n\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
+          path.write_text(src)
+          print(f"Core library desugaring enabled in {path}")
           PY
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test --no-pub
