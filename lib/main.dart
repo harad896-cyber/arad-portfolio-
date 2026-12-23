@@ -11096,7 +11096,8 @@ Widget _profileMediaChip(IconData icon, String label, int count, ColorScheme sch
 
 class SharedMediaPage extends StatefulWidget {
   final String conversationId;
-  const SharedMediaPage({super.key, this.conversationId = ''});
+  final bool protectContent;
+  const SharedMediaPage({super.key, this.conversationId = '', this.protectContent = false});
 
   @override
   State<SharedMediaPage> createState() => _SharedMediaPageState();
@@ -11257,7 +11258,7 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
   }
 
   Future<void> _openItem(Map<String, dynamic> message, int tabIndex) async {
-    if (_channelProtectContent && tabIndex == 3) {
+    if (widget.protectContent && tabIndex == 3) {
       if (mounted) showMsg(context, 'نمایش و کپی نشانی فایل در این گفت‌وگوی محافظت‌شده غیرفعال است.');
       return;
     }
@@ -21177,7 +21178,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         item(Icons.search_rounded, 'جستجوی پیام‌ها',
           () => showSearch(context: context, delegate: MessageSearchDelegate(widget.id)));
         item(Icons.photo_library_outlined, 'رسانه‌ها و فایل‌ها',
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => SharedMediaPage(conversationId: widget.id))));
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => SharedMediaPage(conversationId: widget.id, protectContent: _channelProtectContent))));
         item(Icons.info_outline_rounded, 'اطلاعات گفتگو',
           () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoPage(conversationId: widget.id, fallbackTitle: widget.title))));
         item(_focusMode ? Icons.center_focus_strong_rounded : Icons.center_focus_weak_rounded,
@@ -21363,7 +21364,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   break;
                 case 'media':
                   Navigator.push(context, MaterialPageRoute(
-                    builder: (_) => SharedMediaPage(conversationId: widget.id),
+                    builder: (_) => SharedMediaPage(conversationId: widget.id, protectContent: _channelProtectContent),
                   ));
                   break;
                 case 'info':
