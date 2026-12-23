@@ -19639,7 +19639,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 child: AnimatedContainer(
                 duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context)) ? Duration.zero : GapResanChatTheme.bubbleTransitionDuration,
                 curve: Curves.easeOutCubic,
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * GapResanChatTheme.messageMaxWidthFactor),
+                constraints: BoxConstraints(maxWidth: GapResanChatTheme.messageMaxWidth(MediaQuery.sizeOf(context).width)),
                 margin: EdgeInsets.only(
                   bottom: groupedWithPrevious
                       ? (appTheme.studioDensity == 'فشرده' ? 2 : 3)
@@ -35525,7 +35525,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 child: AnimatedContainer(
                 duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context)) ? Duration.zero : GapResanChatTheme.bubbleTransitionDuration,
                 curve: Curves.easeOutCubic,
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * GapResanChatTheme.messageMaxWidthFactor),
+                constraints: BoxConstraints(maxWidth: GapResanChatTheme.messageMaxWidth(MediaQuery.sizeOf(context).width)),
                 margin: EdgeInsets.only(
                   bottom: groupedWithPrevious
                       ? (appTheme.studioDensity == 'فشرده' ? 2 : 3)
@@ -51405,7 +51405,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 child: AnimatedContainer(
                 duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context)) ? Duration.zero : GapResanChatTheme.bubbleTransitionDuration,
                 curve: Curves.easeOutCubic,
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * GapResanChatTheme.messageMaxWidthFactor),
+                constraints: BoxConstraints(maxWidth: GapResanChatTheme.messageMaxWidth(MediaQuery.sizeOf(context).width)),
                 margin: EdgeInsets.only(
                   bottom: groupedWithPrevious
                       ? (appTheme.studioDensity == 'فشرده' ? 2 : 3)
