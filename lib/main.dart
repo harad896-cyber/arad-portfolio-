@@ -19464,9 +19464,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     ? null
                     : () => reactTo(m, '❤️'),
                 child: AnimatedContainer(
-                duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context)) ? Duration.zero : const Duration(milliseconds: 180),
+                duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context)) ? Duration.zero : GapResanChatTheme.bubbleTransitionDuration,
                 curve: Curves.easeOutCubic,
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .78),
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * GapResanChatTheme.messageMaxWidthFactor),
                 margin: EdgeInsets.only(
                   bottom: groupedWithPrevious
                       ? (appTheme.studioDensity == 'فشرده' ? 2 : 3)
@@ -20691,7 +20691,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Widget _buildMessageText(String body, Color textColor, bool mine) {
     if (_channelProtectContent) {
       return Text(body, softWrap: true, style: TextStyle(
-        fontSize: 15.5, height: 1.38, letterSpacing: 0, color: textColor,
+        GapResanChatTheme.messageTextStyle(textColor),
       ));
     }
     return buildGapresanRichLinks(
@@ -20699,8 +20699,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       body,
       textColor: textColor,
       linkColor: const Color(0xFF2196F3),
-      style: TextStyle(fontSize: 15.5, height: 1.38, letterSpacing: 0,
-        color: textColor),
+      style: GapResanChatTheme.messageTextStyle(textColor),
       onUsername: (username) async {
         final value = username.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
         if (value.isEmpty) return;
