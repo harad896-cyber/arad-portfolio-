@@ -4,6 +4,12 @@ import 'package:arad_messenger/chat_ui/chat_theme.dart';
 
 void main() {
   group('GapResanChatTheme bubble shapes', () {
+    test('message bubbles stay slim and cap width on large screens', () {
+      expect(GapResanChatTheme.messageMaxWidth(360), 252);
+      expect(GapResanChatTheme.messageMaxWidth(800), 560);
+      expect(GapResanChatTheme.messageMaxWidth(1200), 560);
+    });
+
     test('modern and minimal presets have compact, distinct corners', () {
       final modernMine = GapResanChatTheme.bubbleRadius(
         true,
