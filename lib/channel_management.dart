@@ -59,7 +59,15 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
       });
       // Each conversation owns its own invite. Existing groups without an
       // active link get one automatically when their invite page is opened.
-      if (ensureInvite && canCreateInvite && code == null && mounted) {
+      // Never create another token merely because the invite page was
+      // reopened. A previous token is intentionally unrecoverable (only its
+      // hash is stored), so preserve existing links and let the manager choose
+      // when to rotate/create a replacement.
+      if (ensureInvite &&
+          canCreateInvite &&
+          code == null &&
+          !activeInviteExists &&
+          mounted) {
         await make(automatic: true);
       }
     } catch(e) {
