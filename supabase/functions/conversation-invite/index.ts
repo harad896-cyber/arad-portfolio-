@@ -17,12 +17,19 @@ function page(status: number, title: string, message: string) {
 Deno.serve(async (req: Request) => {
   if (req.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { allow: "GET", "cache-control": "no-store" } });
   const url = new URL(req.url);
-  const token = (url.searchParams.get("code") ?? "").trim().toLowerCase();
-  if (!/^[a-f0-9]{64}$/.test(token)) return page(400, "لینک دعوت معتبر نیست", "کد دعوت ناقص یا نادرست است.");
-  const tokenHash = await sha256(token);
-  const { data: invite, error } = await admin.from("conversation_invite_links")
-    .select("id,conversation_id,expires_at,max_uses,use_count,requires_approval,revoked_at,link_name")
-    .eq("token_hash", tokenHash).maybeSingle();
+  const token = (url.searchParams.get("code") ?? "").trim();
+  const isLegacyToken = /^[a-f0-9]{64}$/i.test(token);
+  const isShortCode = /^[A-Za-z0-9_-]{12}$/.test(token);
+  if (!isLegacyToken && !isShortCode) {
+    return page(400, "لینک دعوت معتبر نیست", "کد دعوت ناقص یا نادرست است.");
+  }
+  const tokenHash = await sha256(isLegacyToken ? token.toLowerCase() : token);
+  let inviteQuery = admin.from("conversation_invite_links")
+    .select("id,conversation_id,expires_at,max_uses,use_count,requires_approval,revoked_at,link_name");
+  inviteQuery = isLegacyToken
+    ? inviteQuery.eq("token_hash", tokenHash)
+    : inviteQuery.eq("short_code_hash", tokenHash);
+  const { data: invite, error } = await inviteQuery.maybeSingle();
   if (error || !invite) return page(404, "دعوت پیدا نشد", "این لینک دعوت وجود ندارد یا دیگر معتبر نیست.");
   if (invite.revoked_at) return page(410, "لینک باطل شده", "مالک یا مدیر این لینک را باطل کرده است.");
   if (invite.expires_at && new Date(invite.expires_at).getTime() <= Date.now()) return page(410, "لینک منقضی شده", "مهلت استفاده از این لینک به پایان رسیده است.");
