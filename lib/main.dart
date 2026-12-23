@@ -12960,6 +12960,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _realtimeOutboxNeedsPersist = false;
   final Set<String> _pendingRealtimeSenderProfileIds = <String>{};
   Timer? _realtimeSenderProfileTimer;
+  Timer? _realtimeFollowTimer;
+  bool _realtimeFollowAnimationRunning = false;
+  bool _userPausedRealtimeFollow = false;
   bool loading = true;
   // Keep the first timeline frame invisible until its initial scroll offset is set.
   bool _initialTimelineReady = false;
@@ -13573,6 +13576,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     final show = distance > 220;
     if (show != _showJumpToLatest) setState(() => _showJumpToLatest = show);
+    // A deliberate upward gesture means the reader is catching up. Do not
+    // pull the viewport back to the live edge while new group messages arrive.
+    if (distance > 320 && !_realtimeFollowAnimationRunning) {
+      _userPausedRealtimeFollow = true;
+      _realtimeFollowTimer?.cancel();
+      _realtimeFollowTimer = null;
+    } else if (distance <= 80) {
+      _userPausedRealtimeFollow = false;
+    }
     // Restore the quick actions when the timeline returns to its top.
     if (position.pixels <= 4 && !_showConversationQuickBar &&
         !_composerFocus.hasFocus &&
@@ -20130,17 +20142,42 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     unawaited(_saveCachedChat(nextMessages));
 
-    if (shouldFollowLatest) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _messagesScroll.hasClients) {
-          final position = _messagesScroll.position;
-          if (position.hasContentDimensions &&
-              position.maxScrollExtent - position.pixels < 220) {
-            _messagesScroll.jumpTo(position.maxScrollExtent);
-          }
+    if (shouldFollowLatest && !_userPausedRealtimeFollow) {
+      _scheduleRealtimeFollow();
+    }
+  }
+
+  void _scheduleRealtimeFollow() {
+    if (!mounted || _userPausedRealtimeFollow) return;
+    _realtimeFollowTimer?.cancel();
+    _realtimeFollowTimer = Timer(const Duration(milliseconds: 65), () {
+      _realtimeFollowTimer = null;
+      if (!mounted || _userPausedRealtimeFollow ||
+          _realtimeFollowAnimationRunning || !_messagesScroll.hasClients) {
+        return;
+      }
+      final position = _messagesScroll.position;
+      if (!position.hasContentDimensions) return;
+      final distance = position.maxScrollExtent - position.pixels;
+      if (distance <= 2 || distance > 220) return;
+      _realtimeFollowAnimationRunning = true;
+      _messagesScroll.animateTo(
+        position.maxScrollExtent,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOutCubic,
+      ).whenComplete(() {
+        _realtimeFollowAnimationRunning = false;
+        if (!mounted || !_messagesScroll.hasClients ||
+            _userPausedRealtimeFollow) return;
+        final remaining = _messagesScroll.position.maxScrollExtent -
+            _messagesScroll.position.pixels;
+        // A fresh burst may have extended the list while the previous
+        // animation was running. Catch up with one coalesced follow-up.
+        if (remaining > 24 && remaining <= 220) {
+          _scheduleRealtimeFollow();
         }
       });
-    }
+    });
   }
 
   Future<void> _flushRealtimeSenderProfiles() async {
@@ -20709,6 +20746,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     unawaited(_voiceAmplitudeSub?.cancel());
     _voiceAmplitudeSub = null;
     _realtimeMessageFlushTimer?.cancel();
+    _realtimeFollowTimer?.cancel();
     _realtimeSenderProfileTimer?.cancel();
     _pendingRealtimeSenderProfileIds.clear();
     _pendingRealtimeMessageInserts.clear();
@@ -21882,7 +21920,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             ignoring: !_initialTimelineReady,
                             child: Stack(
                           children: [
-                            ListView.builder(
+                            NotificationListener<UserScrollNotification>(
+                              onNotification: (notification) {
+                                if (notification.direction == ScrollDirection.reverse) {
+                                  _userPausedRealtimeFollow = true;
+                                  _realtimeFollowTimer?.cancel();
+                                  _realtimeFollowTimer = null;
+                                } else if (notification.direction == ScrollDirection.forward) {
+                                  _userPausedRealtimeFollow = false;
+                                }
+                                return false;
+                              },
+                              child: ListView.builder(
                           controller: _messagesScroll,
                           findChildIndexCallback: (key) => timelineIndexByKey[key],
                           // Keep child identity stable when older messages are
@@ -21924,7 +21973,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                               child: RepaintBoundary(child: row),
                             );
                           },
-                        ),
+                              ),
+                            ),
                             if (_loadingOlderMessages)
                               Positioned(
                                 top: 8,
