@@ -9263,9 +9263,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ]),
                   ))
                 : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(11, 5, 11, 96),
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
                     itemCount: filteredChats.length,
-                    separatorBuilder: (_, __) => SizedBox(height: 6),
+                    separatorBuilder: (_, __) => const SizedBox(height: 3),
                     itemBuilder: (context, i) {
                       final c = filteredChats[i];
                       final id = c['id'].toString();
@@ -9288,22 +9288,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
                       return Material(
                         color: selected
-                            ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .24 : .14), scheme.surface)
+                            ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .20 : .10), scheme.surface)
                             : unread
-                            ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .17 : .10), scheme.surface).withValues(alpha: dark ? .76 : .82)
+                            ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .12 : .065), scheme.surface).withValues(alpha: dark ? .88 : .94)
                             : (isPinned
-                                ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .12 : .07), scheme.surface).withValues(alpha: dark ? .74 : .80)
-                                : scheme.surface.withValues(alpha: dark ? .68 : .76)),
+                                ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .08 : .045), scheme.surface).withValues(alpha: dark ? .86 : .92)
+                                : scheme.surface.withValues(alpha: dark ? .84 : .92)),
                         elevation: 0,
                         shadowColor: Colors.transparent,
                         surfaceTintColor: Colors.transparent,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(15),
                           side: BorderSide(
                             color: selected || unread || isPinned
-                                ? scheme.primary.withValues(alpha: selected ? .95 : (dark ? .72 : .52))
-                                : scheme.outlineVariant.withValues(alpha: dark ? .50 : .64),
-                            width: selected ? 1.6 : (unread ? 1.35 : (isPinned ? 1.2 : .9)),
+                                ? scheme.primary.withValues(alpha: selected ? .88 : (dark ? .52 : .38))
+                                : scheme.outlineVariant.withValues(alpha: dark ? .30 : .42),
+                            width: selected ? 1.5 : (unread ? 1.0 : (isPinned ? .85 : .55)),
                           ),
                         ),
                         clipBehavior: Clip.antiAlias,
@@ -9319,7 +9319,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           },
                           onLongPress: () => _toggleConversationSelection(id),
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
+                            padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
                             child: Row(children: [
                               if (_isSelectingConversations)
                                 Padding(
@@ -9332,12 +9332,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                 ),
                               Stack(clipBehavior: Clip.none, children: [
                                 Container(
-                                  padding: const EdgeInsets.all(2),
+                                  padding: const EdgeInsets.all(1.5),
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
                                     border: Border.all(
                                       color: unread || isPinned ? scheme.primary : scheme.outlineVariant,
-                                      width: unread || isPinned ? 2 : 1,
+                                      width: unread || isPinned ? 1.7 : .8,
                                     ),
                                   ),
                                   child: type == 'direct'
@@ -9388,9 +9388,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                           ? () => Navigator.push(context, MaterialPageRoute(
                                               builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(peer))))
                                           : null,
-                                      child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: unread ? FontWeight.w900 : FontWeight.w800, fontSize: 15, color: unread ? scheme.primary : scheme.onSurface)),
+                                      child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: unread ? FontWeight.w900 : FontWeight.w800, fontSize: 14.5, color: unread ? scheme.primary : scheme.onSurface)),
                                     )),
-                                    if (type == 'direct' && peer?['is_verified'] == true) Padding(padding: const EdgeInsets.only(right: 4), child: AnimatedVerifiedBadge(size: 16)),
+                                    if (type == 'direct' && peer?['is_verified'] == true) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.verified_rounded, color: scheme.primary, size: 15)),
                                   ])),
                                   if (lastAt != null) Text(_homeTime(lastAt), style: TextStyle(fontSize: 10.5, color: unread ? scheme.primary : scheme.onSurfaceVariant, fontWeight: unread ? FontWeight.w800 : FontWeight.w500)),
                                 ]),
@@ -9416,11 +9416,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                     ),
                                     const SizedBox(width: 4),
                                   ],
-                                  Expanded(child: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: unread ? scheme.onSurface : scheme.onSurfaceVariant, fontWeight: unread ? FontWeight.w700 : FontWeight.w400, fontSize: 12))),
+                                  Expanded(child: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: unread ? scheme.onSurface : scheme.onSurfaceVariant, fontWeight: unread ? FontWeight.w700 : FontWeight.w400, fontSize: 12.2))),
                                   if (unread) Container(constraints: BoxConstraints(minWidth: 21), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(10)), child: Text(unreadCount > 0 ? unreadCount.toString() : '•', textAlign: TextAlign.center, style: TextStyle(color: scheme.onPrimary, fontSize: 10, fontWeight: FontWeight.w900))),
                                 ]),
-                                if (type == 'direct')
-                                  ProfileBioLine(value: (peer?['bio'] ?? '').toString()),
+                                
                               ])),
                               SizedBox(width: 4),
                               if (!_isSelectingConversations) PopupMenuButton<String>(
