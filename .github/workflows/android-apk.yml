@@ -514,6 +514,7 @@ jobs:
           keytool -printcert -jarfile "$AAB" | tee aab-signing-certificate.txt
           AAB_SHA1="$(sed -n -E 's/^[[:space:]]*SHA1: //p' aab-signing-certificate.txt | tr -d ':' | tr '[:lower:]' '[:upper:]' | head -n 1)"
           echo "AAB signing SHA-1: $AAB_SHA1"
+          test -n "$AAB_SHA1"
           test "$AAB_SHA1" = "$EXPECTED_SHA1"
           test -s build/cafebazaar/app-release.bin
           sha256sum "$APK" "$AAB" build/cafebazaar/app-release.bin
