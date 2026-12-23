@@ -49,7 +49,9 @@ class AppLockService {
   }
 
   static Future<void> setPin(String pin) async {
-    if (!RegExp(r'^[0-9]{4,8}$').hasMatch(pin)) {
+    if (pin.length < 4 ||
+        pin.length > 8 ||
+        pin.codeUnits.any((unit) => unit < 48 || unit > 57)) {
       throw ArgumentError('رمز باید بین ۴ تا ۸ رقم باشد.');
     }
     final random = math.Random.secure();
