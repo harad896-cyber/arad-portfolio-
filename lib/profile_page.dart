@@ -47,6 +47,7 @@ class _ProfilePageState extends State<ProfilePage> {
   StreamSubscription<AuthState>? _profileAuthSubscription;
   final ProfileRealtimeSync _profileSync = ProfileRealtimeSync(supabase);
   String? _observedProfileUserId;
+  int _profileLoadGeneration = 0;
   bool _profileTopGlowVisible = true;
 
   @override
@@ -62,12 +63,58 @@ class _ProfilePageState extends State<ProfilePage> {
     // opens, retry profile loading for that authenticated account.
     _profileAuthSubscription = supabase.auth.onAuthStateChange.listen((state) {
       final nextUserId = state.session?.user.id;
-      if (nextUserId == null) return;
+      if (nextUserId == null) {
+        if (state.event == AuthChangeEvent.signedOut) {
+          _observedProfileUserId = null;
+          _profileSync.bind(
+            channelName: 'self-profile-signed-out',
+            profileIds: const [],
+            onUpdate: _applyRealtimeProfileUpdate,
+          );
+          _profileLoadGeneration++;
+          if (mounted) {
+            setState(() {
+              profile = {};
+              avatarImage = null;
+              loading = false;
+              saving = false;
+              name.clear();
+              username.clear();
+              bio.clear();
+              profileStatus.clear();
+              statusEmoji.clear();
+              nameEmoji.clear();
+            });
+          }
+        }
+        return;
+      }
       if (nextUserId != _observedProfileUserId ||
           state.event == AuthChangeEvent.signedIn ||
           state.event == AuthChangeEvent.tokenRefreshed) {
+        final accountChanged = nextUserId != _observedProfileUserId;
         _observedProfileUserId = nextUserId;
-        _profileSync.bind(channelName: 'self-profile-$nextUserId', profileIds: [nextUserId], onUpdate: _applyRealtimeProfileUpdate);
+        if (accountChanged && mounted) {
+          // Never let one account's cached name, bio or avatar flash in the
+          // next account's editor while its own profile is loading.
+          setState(() {
+            profile = {};
+            avatarImage = null;
+            loading = true;
+            saving = false;
+            name.clear();
+            username.clear();
+            bio.clear();
+            profileStatus.clear();
+            statusEmoji.clear();
+            nameEmoji.clear();
+          });
+        }
+        _profileSync.bind(
+          channelName: 'self-profile-$nextUserId',
+          profileIds: [nextUserId],
+          onUpdate: _applyRealtimeProfileUpdate,
+        );
         loadProfile();
       }
     });
@@ -146,6 +193,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> loadProfile() async {
+    final loadGeneration = ++_profileLoadGeneration;
     var user = supabase.auth.currentUser;
     // On some cold starts the auth SDK restores the token just after this page
     // is constructed. Ask Supabase to restore/validate it once instead of
@@ -164,8 +212,10 @@ class _ProfilePageState extends State<ProfilePage> {
       }
       return;
     }
+    if (!mounted || loadGeneration != _profileLoadGeneration ||
+        supabase.auth.currentUser?.id != user.id) return;
     final cacheKey = 'arad_profile_cache_${user.id}';
-    // Paint the last known profile immediately; refresh from Supabase in the background.
+    // Paint only this account's cache; never reuse the previous session's profile.
     try {
       final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
       final cached = prefs.getString(cacheKey);
@@ -217,6 +267,8 @@ class _ProfilePageState extends State<ProfilePage> {
       if (mounted) setState(() => loading = false);
     }
     try {
+      if (!mounted || loadGeneration != _profileLoadGeneration ||
+          supabase.auth.currentUser?.id != user.id) return;
       Map<String, dynamic>? row;
       // Keep the profile screen compatible with databases where newer optional
       // columns have not been migrated yet. A missing joined_at/is_verified
@@ -256,6 +308,8 @@ class _ProfilePageState extends State<ProfilePage> {
           'bio': '',
         };
       }
+      if (!mounted || loadGeneration != _profileLoadGeneration ||
+          supabase.auth.currentUser?.id != user.id) return;
       final fresh = Map<String, dynamic>.from(row);
       if ((fresh['display_name'] ?? '').toString().trim().isEmpty && metadataName.trim().isNotEmpty) {
         fresh['display_name'] = metadataName;
@@ -343,13 +397,22 @@ class _ProfilePageState extends State<ProfilePage> {
         showMsg(context, 'نمایش پروفایل محلی؛ برای به‌روزرسانی اطلاعات اینترنت را بررسی کنید.');
       }
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted && loadGeneration == _profileLoadGeneration) {
+        setState(() => loading = false);
+      }
     }
   }
 
   Future<void> saveProfile([BuildContext? editorContext]) async {
     final user = supabase.auth.currentUser;
-    if (user == null) return;
+    if (user == null) {
+      if (mounted) showMsg(context, 'برای ویرایش پروفایل ابتدا وارد حساب شوید.');
+      return;
+    }
+    if ((profile['id'] ?? '').toString() != user.id) {
+      showMsg(context, 'اطلاعات این حساب هنوز بارگذاری نشده؛ دوباره تلاش کنید.');
+      return;
+    }
     final display = name.text.trim();
     final cleanUsername = ProfileValidation.normalizeUsername(username.text);
     final currentUsername = (profile['username'] ?? '').toString().trim().toLowerCase();
@@ -384,6 +447,10 @@ class _ProfilePageState extends State<ProfilePage> {
         return;
       }
     }
+    if (supabase.auth.currentUser?.id != user.id) {
+      showMsg(context, 'حساب کاربری تغییر کرده است؛ دوباره صفحه را باز کنید.');
+      return;
+    }
     setState(() => saving = true);
     try {
       final data = <String, dynamic>{
@@ -415,6 +482,9 @@ class _ProfilePageState extends State<ProfilePage> {
             .select(selectedProfileFields)
             .single()
             .timeout(const Duration(seconds: 12));
+      }
+      if (supabase.auth.currentUser?.id != user.id) {
+        throw StateError('حساب کاربری هنگام ذخیره تغییر کرد؛ اطلاعات حساب جدید دست‌نخورده ماند.');
       }
       final savedRow = Map<String, dynamic>.from(saved);
       if (savedRow['id']?.toString() != user.id ||
