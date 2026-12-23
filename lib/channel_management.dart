@@ -33,14 +33,11 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
         db.from('conversations').select('join_approval').eq('id',widget.conversationId).maybeSingle(),
         db.rpc('get_active_conversation_invite',params:{'p_conversation_id':widget.conversationId}),
         ConversationSecurityService(db).loadAccess(widget.conversationId),
-        db.rpc('get_channel_subscriber_count', params: {'p_conversation_id': widget.conversationId}),
-        () async {
-          try {
-            return await db.rpc('list_conversation_member_restrictions', params: {'p_conversation_id': widget.conversationId});
-          } catch (_) {
-            return <Map<String, dynamic>>[];
-          }
-        }(),
+        // Invite management is shared by groups and channels. Channel-only
+        // subscriber/restriction RPCs must not be called here: they reject
+        // group IDs with "not_channel" and previously prevented every group
+        // invite page from loading.
+
       ]);
       final conversation=results[0] as Map?;
       final invite=results[1] as Map?;
