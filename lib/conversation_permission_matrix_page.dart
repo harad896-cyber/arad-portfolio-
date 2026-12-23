@@ -146,7 +146,7 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
   bool _channelRoleLocked(String role, String key, bool isChannel) {
     if (!isChannel) {
       if (role == 'member' && const {
-        'create_invite_link','revoke_invite_link','pin_messages','delete_others_messages',
+        'revoke_invite_link','pin_messages','delete_others_messages',
         'edit_group_info','mention_all','mute_member','remove_member','change_role',
         'approve_join','lock_group','delete_group',
       }.contains(key)) return true;
@@ -363,13 +363,16 @@ class _ConversationPermissionMatrixPageState extends State<ConversationPermissio
                     SwitchListTile(
                       dense: true,
                       title: Text(entry.value),
-                      subtitle: _channelRoleLocked(role, entry.key, isChannel)
-                          ? const Text('در کانال این دسترسی فقط برای نقش‌های مجاز فعال است.')
-                          : null,
+                      subtitle: !isChannel && role == 'member' && entry.key == 'create_invite_link'
+                          ? const Text('این دسترسی با گزینه کلی «فعال‌بودن لینک دعوت» کنترل می‌شود.')
+                          : _channelRoleLocked(role, entry.key, isChannel)
+                              ? const Text('در کانال این دسترسی فقط برای نقش‌های مجاز فعال است.')
+                              : null,
                       value: _effectiveValueOf(role, entry.key, isChannel),
                       onChanged: saving ||
                         (role == 'admin' && access?.role != 'owner') ||
                         (entry.key == 'approve_join' && role != 'admin') ||
+                        (!isChannel && role == 'member' && entry.key == 'create_invite_link') ||
                         _channelRoleLocked(role, entry.key, isChannel)
                         ? null : (v) => update(role, entry.key, v),
                     ),
