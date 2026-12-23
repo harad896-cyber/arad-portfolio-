@@ -2367,8 +2367,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 children: [
                   SwitchListTile(
                     secondary: const Icon(Icons.pan_tool_alt_rounded, color: Colors.redAccent),
-                    title: const Text('محافظت از محتوا'),
-                    subtitle: const Text('جلوگیری از فوروارد و ذخیره‌سازی محتوای گروه در بخش‌های پشتیبانی‌شدهٔ برنامه.'),
+                    title: const Text('محافظت از محتوای گروه'),
+                    subtitle: const Text('جلوگیری از کپی، فوروارد، اشتراک‌گذاری و ذخیره پیام‌ها و پیوندها؛ در اندروید اسکرین‌شات و ضبط صفحه نیز مسدود می‌شود.'),
                     value: g['group_protect_content'] == true,
                     onChanged: busy ? null : (v) => updateGroupDisplaySettings(protectContent: v),
                   ),
