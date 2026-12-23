@@ -50,7 +50,55 @@ class AppLockService {
   }
 
   static Future<void> setPin(String pin) async {
-    if (!RegExp(r'^\\d{4,8}
+    if (!RegExp(r'^[0-9]{4,8}$').hasMatch(pin)) {
+      throw ArgumentError('رمز باید بین ۴ تا ۸ رقم باشد.');
+    }
+    final random = math.Random.secure();
+    final salt = List<int>.generate(16, (_) => random.nextInt(256));
+    final key = await _kdf.deriveKey(
+      secretKey: SecretKey(utf8.encode(pin)),
+      nonce: salt,
+    );
+    await _storage.write(key: _saltKey, value: base64Encode(salt));
+    await _storage.write(
+      key: _hashKey,
+      value: base64Encode(await key.extractBytes()),
+    );
+    await setEnabled(true);
+  }
+
+  static Future<bool> verifyPin(String pin) async {
+    final saltValue = await _storage.read(key: _saltKey);
+    final hashValue = await _storage.read(key: _hashKey);
+    if (saltValue == null || hashValue == null) return false;
+    try {
+      final salt = base64Decode(saltValue);
+      final expected = base64Decode(hashValue);
+      final key = await _kdf.deriveKey(
+        secretKey: SecretKey(utf8.encode(pin)),
+        nonce: salt,
+      );
+      final actual = await key.extractBytes();
+      if (actual.length != expected.length) return false;
+      var difference = 0;
+      for (var i = 0; i < actual.length; i++) {
+        difference |= actual[i] ^ expected[i];
+      }
+      return difference == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> clear() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_enabledKey, false);
+    enabledNotifier.value = false;
+    await _storage.delete(key: _hashKey);
+    await _storage.delete(key: _saltKey);
+  }
+}
+
 class AdvancedFeaturesPage extends StatelessWidget {
   const AdvancedFeaturesPage({super.key});
 
