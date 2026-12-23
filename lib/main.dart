@@ -6661,40 +6661,71 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
 
   Future<void> save() async {
     final displayName = name.text.trim();
-    final userName = username.text.trim().replaceFirst('@', '');
+    final userName = username.text.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
     if (displayName.isEmpty) {
       setState(() => nameError = 'نام نمایشی را وارد کنید.');
       return;
     }
-    if (userName.isNotEmpty && userName.toLowerCase() != existingUsername && !RegExp(r'^[A-Za-z0-9_]{5,32}$').hasMatch(userName)) {
+    if (userName.isNotEmpty && userName != existingUsername &&
+        !RegExp(r'^[a-z0-9_]{5,32}$').hasMatch(userName)) {
       setState(() => usernameError = 'نام کاربری جدید باید ۵ تا ۳۲ کاراکتر و فقط شامل حروف انگلیسی، عدد یا _ باشد.');
       return;
     }
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) {
+      if (mounted) showMsg(context, 'نشست حساب پایان یافته است؛ دوباره وارد شوید.');
+      return;
+    }
     setState(() => busy = true);
+    String? uploadedAvatarPath;
     try {
-      final uid = supabase.auth.currentUser!.id;
+      if (userName.isNotEmpty && userName != existingUsername) {
+        final duplicate = await supabase.from('profiles')
+            .select('id')
+            .eq('username', userName)
+            .neq('id', uid)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 8));
+        if (duplicate != null) {
+          if (mounted) setState(() => usernameError = 'این آیدی قبلاً انتخاب شده است.');
+          return;
+        }
+      }
+
       final data = <String, dynamic>{
         'id': uid,
         'display_name': displayName,
-        'username': userName.isEmpty ? null : userName.toLowerCase(),
+        'username': userName.isEmpty ? null : userName,
         'bio': bio.text.trim(),
         'is_online': true,
-        'last_seen': DateTime.now().toIso8601String(),
+        'last_seen': DateTime.now().toUtc().toIso8601String(),
       };
       if (avatarImage != null) {
         final bytes = avatarBytes ?? await avatarImage!.readAsBytes();
-        // Versioned object paths prevent other users' signed-URL and image
-        // caches from keeping the previous profile photo after an update.
         final path = '$uid/avatar_${DateTime.now().microsecondsSinceEpoch}.jpg';
         await supabase.storage.from('profile-avatars').uploadBinary(
           path, bytes,
           fileOptions: const FileOptions(upsert: false, contentType: 'image/jpeg'),
         );
-        data['avatar_url'] = supabase.storage.from('profile-avatars').getPublicUrl(path);
+        uploadedAvatarPath = path;
+        data['avatar_url'] = 'profile-avatars/$path';
       } else if (selectedCharacter != null) {
         data['avatar_url'] = 'emoji:$selectedCharacter';
       }
-      await supabase.from('profiles').upsert(data);
+
+      final saved = await supabase.from('profiles')
+          .upsert(data)
+          .select('id,display_name,username,bio,avatar_url')
+          .single()
+          .timeout(const Duration(seconds: 12));
+      if (supabase.auth.currentUser?.id != uid ||
+          saved['id']?.toString() != uid ||
+          saved['display_name']?.toString().trim() != displayName ||
+          (saved['username'] ?? '').toString().toLowerCase() != userName ||
+          (saved['bio'] ?? '').toString() != bio.text.trim()) {
+        throw StateError('سرور اطلاعات پروفایل این حساب را تأیید نکرد.');
+      }
+      existingUsername = userName;
       if (mounted) {
         showMsg(context, 'پروفایل با موفقیت ذخیره شد.');
         Navigator.of(context).pushAndRemoveUntil(
@@ -6703,6 +6734,13 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
         );
       }
     } catch (e) {
+      if (uploadedAvatarPath != null) {
+        try {
+          await supabase.storage.from('profile-avatars').remove([uploadedAvatarPath]);
+        } catch (cleanupError) {
+          debugPrint('Profile setup avatar cleanup failed: $cleanupError');
+        }
+      }
       if (mounted) showMsg(context, 'ذخیره پروفایل ناموفق بود: $e');
     } finally {
       if (mounted) setState(() => busy = false);
