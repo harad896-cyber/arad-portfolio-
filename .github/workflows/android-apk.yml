@@ -500,6 +500,10 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | grep -q "arm64-v8a"
           echo "$BADGING" | grep -q "armeabi-v7a"
+          TARGET_SDK="$(echo "$BADGING" | sed -n -E "s/^targetSdkVersion:'([0-9]+)'.*/\\1/p" | head -n 1)"
+          echo "Android target SDK: $TARGET_SDK"
+          test -n "$TARGET_SDK"
+          test "$TARGET_SDK" -ge 36
           echo "$BADGING" | grep -E "^(sdkVersion|targetSdkVersion|native-code):"
           APKSIGNER="$(find "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$APKSIGNER"
