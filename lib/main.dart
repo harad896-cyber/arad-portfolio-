@@ -3849,7 +3849,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
             trailing: const Icon(Icons.chevron_left_rounded),
             onTap: () => _chooseVisualOption(
               title: 'شکل حباب پیام',
-              options: const ['نرم', 'تلگرامی', 'مدرن', 'مینیمال', 'گرد', 'مستطیل', 'کپسولی', 'کلاسیک', 'شیشه‌ای'],
+              options: const ['نرم', 'تلگرامی', 'مدرن', 'مینیمال', 'گرد', 'مستطیل', 'کپسولی', 'کلاسیک', 'شیشه‌ای', 'نئونی', 'کاغذی', 'تخت'],
               current: appTheme.studioBubbleStyle,
               onSelected: (value) async { await appTheme.setStudioOptions(bubbleStyle: value); if (mounted) setState(() {}); },
             ),
@@ -19175,6 +19175,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // palette changes real message bubbles, not just the settings preview.
     final catThemeActive = appTheme.backgroundStyle.startsWith('photo_cat');
     final glassBubble = appTheme.studioBubbleStyle == 'شیشه‌ای';
+    final neonBubble = appTheme.studioBubbleStyle == 'نئونی';
+    final paperBubble = appTheme.studioBubbleStyle == 'کاغذی';
+    final flatBubble = appTheme.studioBubbleStyle == 'تخت';
     final myBubble = gapResanOutgoingBubbleColor(appTheme.outgoingBubbleColor)
         .withValues(alpha: glassBubble ? (dark ? .82 : .86) : .97);
     final otherBubble = (catThemeActive
@@ -19479,28 +19482,31 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   appTheme.studioDensity == 'راحت' ? 11 : appTheme.studioDensity == 'فشرده' ? 8 : 9,
                 ),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
+                  color: (paperBubble || flatBubble) ? (mine ? myBubble : otherBubble) : null,
+                  gradient: (paperBubble || flatBubble) ? null : LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: mine
-                        ? [
-                            myBubble,
-                            Color.lerp(myBubble, Colors.white, dark ? .08 : .14)!,
-                          ]
-                        : [
-                            otherBubble,
-                            Color.lerp(otherBubble, scheme.primary, dark ? .06 : .035)!,
-                          ],
+                        ? [myBubble, Color.lerp(myBubble, Colors.white, dark ? .08 : .14)!]
+                        : [otherBubble, Color.lerp(otherBubble, scheme.primary, dark ? .06 : .035)!],
                   ),
                   borderRadius: GapResanChatTheme.bubbleRadius(mine, grouped: groupedWithPrevious, style: appTheme.studioBubbleStyle),
                   border: Border.all(
                     color: isReplyHighlighted || isSelectedMessage
                         ? scheme.tertiary
-                        : GapResanChatTheme.bubbleBorder(scheme, mine, dark),
-                    width: isReplyHighlighted ? 2.4 : isSelectedMessage ? 2.0 : 1.0,
+                        : neonBubble
+                            ? (mine ? const Color(0xFF65E6D0) : scheme.primary).withValues(alpha: .82)
+                            : paperBubble
+                                ? scheme.outlineVariant.withValues(alpha: .72)
+                                : GapResanChatTheme.bubbleBorder(scheme, mine, dark),
+                    width: isReplyHighlighted ? 2.4 : isSelectedMessage ? 2.0 : neonBubble ? 1.35 : paperBubble ? .8 : 1.0,
                   ),
                   boxShadow: [
                     ...GapResanChatTheme.bubbleShadows(mine: mine, dark: dark, bubble: myBubble),
+                    if (neonBubble) BoxShadow(
+                      color: (mine ? const Color(0xFF39D9C1) : scheme.primary).withValues(alpha: dark ? .22 : .14),
+                      blurRadius: 13, spreadRadius: 0,
+                    ),
                     if (isReplyHighlighted || isSelectedMessage)
                       BoxShadow(
                         color: scheme.tertiary.withValues(alpha: isReplyHighlighted ? .30 : .16),
@@ -21538,7 +21544,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         return const AnimatedTypingIndicator();
                       }
                       if (_chatType == 'direct' && _directPeerIsOnline) {
-                        return const SizedBox.shrink();
+                        return Row(mainAxisSize: MainAxisSize.min, children: [
+                          Container(width: 7, height: 7, decoration: const BoxDecoration(
+                            color: Color(0xFF2EAD72), shape: BoxShape.circle)),
+                          const SizedBox(width: 5),
+                          Text('آنلاین', style: TextStyle(fontSize: 11, height: 1.15,
+                            color: const Color(0xFF2EAD72), fontWeight: FontWeight.w700)),
+                        ]);
                       }
                       return Text(
                         _focusMode
