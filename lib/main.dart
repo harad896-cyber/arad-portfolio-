@@ -6882,8 +6882,6 @@ Widget buildGapresanRichLinks(
   Color? textColor,
   TextStyle? style,
 }) {
-  // One renderer is shared by chat messages and profile bios. Keep the
-  // recognition rules broad enough for public handles and app invite links.
   final pattern = RegExp(
     r'(?<![@A-Za-z0-9_])(?:https?://|www\.|arad://|gapresan://|tg://|mailto:|tel:)[^\s<>]+'
     r'|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::\d{2,5})?(?:/[^\s<>]*)?(?:\?[^\s<>]*)?(?:#[^\s<>]*)?'
@@ -6893,21 +6891,32 @@ Widget buildGapresanRichLinks(
   );
   final matches = pattern.allMatches(body).toList();
   if (matches.isEmpty) {
-    return Text(body, textDirection: ui.TextDirection.rtl,
-      style: (style ?? const TextStyle()).copyWith(color: textColor));
+    return Text(
+      body,
+      textDirection: ui.TextDirection.rtl,
+      style: (style ?? const TextStyle()).copyWith(color: textColor),
+    );
   }
+
   const punctuation = ".,!?،؛)]}>»\"'";
   final spans = <InlineSpan>[];
   var cursor = 0;
+
   for (final match in matches) {
     if (match.start > cursor) {
       spans.add(TextSpan(text: body.substring(cursor, match.start)));
     }
+
     final original = match.group(0)!;
-    final isBareUuid = RegExp(r'^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}
+    final handleValue = original.startsWith('@')
+        ? original.substring(1)
+        : original;
+    final isUserId = RegExp(
+      r'^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$',
+    ).hasMatch(handleValue);
+    final isUsername = original.startsWith('@') || isUserId;
+
     var shown = original;
-    // Do not absorb sentence punctuation into the clickable target. This is
-    // important for @handles as well as URLs (for example: "سلام @ali،").
     while (shown.isNotEmpty && punctuation.contains(shown[shown.length - 1])) {
       shown = shown.substring(0, shown.length - 1);
     }
@@ -6916,42 +6925,70 @@ Widget buildGapresanRichLinks(
       cursor = match.end;
       continue;
     }
-    final displayLabel = isUsername ? shown : _compactGapresanLinkLabel(shown);
+
+    final visibleHandle = shown.startsWith('@') ? shown.substring(1) : shown;
+    final isVisibleUserId = RegExp(
+      r'^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$',
+    ).hasMatch(visibleHandle);
+    final visibleIsUsername = shown.startsWith('@') || isVisibleUserId;
+    final displayLabel = visibleIsUsername
+        ? shown
+        : _compactGapresanLinkLabel(shown);
+
     spans.add(WidgetSpan(
       alignment: PlaceholderAlignment.middle,
       child: InkWell(
         borderRadius: BorderRadius.circular(4),
         onTap: () async {
-          if (isUsername) {
-            await onUsername(isBareUuid ? shown : shown.substring(1));
+          if (visibleIsUsername) {
+            if (isVisibleUserId) {
+              await openAradLink(context, Uri(
+                scheme: 'arad',
+                host: 'user',
+                pathSegments: [visibleHandle],
+              ));
+            } else {
+              await onUsername(visibleHandle);
+            }
             return;
           }
+
           final normalizedLink = shown.startsWith('www.')
               ? 'https://$shown'
-              : (RegExp(r'^[A-Za-z0-9-]+\.[A-Za-z]{2,}')
-                      .hasMatch(shown)
+              : (RegExp(r'^[A-Za-z0-9-]+\.[A-Za-z]{2,}').hasMatch(shown)
                   ? 'https://$shown'
                   : shown);
           final uri = Uri.tryParse(normalizedLink);
           if (uri == null) return;
+
           final scheme = uri.scheme.toLowerCase();
           final host = uri.host.toLowerCase();
           final segments = uri.pathSegments
               .where((segment) => segment.trim().isNotEmpty)
               .toList();
 
-          // App-native user links open the matching profile; group and channel
-          // links share the same in-app conversation resolver.
           if (scheme == 'arad' || scheme == 'gapresan') {
             if (host == 'user' || host == 'profile') {
               final handle = segments.isNotEmpty
                   ? segments.first
                   : (uri.queryParameters['username'] ?? '');
-              if (handle.trim().isNotEmpty) {
-                await onUsername(handle.replaceFirst(RegExp(r'^@'), ''));
+              if (handle.trim().isEmpty) return;
+              final normalizedHandle = handle.replaceFirst(RegExp(r'^@'), '');
+              final isUuid = RegExp(
+                r'^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$',
+              ).hasMatch(normalizedHandle);
+              if (isUuid) {
+                await openAradLink(context, Uri(
+                  scheme: 'arad',
+                  host: 'user',
+                  pathSegments: [normalizedHandle],
+                ));
+              } else {
+                await onUsername(normalizedHandle);
               }
               return;
             }
+
             if (host == 'group' || host == 'channel') {
               if (segments.isNotEmpty) {
                 await openAradLink(context, Uri(
@@ -6969,7 +7006,8 @@ Widget buildGapresanRichLinks(
           final inviteCode = uri.queryParameters['code'];
           if ((uri.path.contains('invite-redirect') ||
                   uri.path.contains('conversation-invite')) &&
-              inviteCode != null && inviteCode.isNotEmpty) {
+              inviteCode != null &&
+              inviteCode.isNotEmpty) {
             await openAradLink(context, Uri(
               scheme: 'arad',
               host: 'invite',
@@ -6978,8 +7016,6 @@ Widget buildGapresanRichLinks(
             return;
           }
 
-          // Recognize explicit /group, /channel, /user and /profile routes on
-          // any public-link domain, not only GapResan's own domain.
           final routeIndex = segments.indexWhere((value) {
             final route = value.toLowerCase();
             return route == 'group' || route == 'channel';
@@ -6992,20 +7028,32 @@ Widget buildGapresanRichLinks(
             ));
             return;
           }
+
           final profileIndex = segments.indexWhere((value) {
             final route = value.toLowerCase();
             return route == 'user' || route == 'profile';
           });
           if (profileIndex >= 0 && profileIndex + 1 < segments.length) {
-            await onUsername(
-              segments[profileIndex + 1].replaceFirst(RegExp(r'^@'), ''),
-            );
+            final handle = segments[profileIndex + 1].replaceFirst(RegExp(r'^@'), '');
+            final isUuid = RegExp(
+              r'^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$',
+            ).hasMatch(handle);
+            if (isUuid) {
+              await openAradLink(context, Uri(
+                scheme: 'arad',
+                host: 'user',
+                pathSegments: [handle],
+              ));
+            } else {
+              await onUsername(handle);
+            }
             return;
           }
 
-          // Telegram-style public handles: t.me/name and telegram.me/name.
-          if ((host == 't.me' || host == 'www.t.me' ||
-                  host == 'telegram.me' || host == 'www.telegram.me') &&
+          if ((host == 't.me' ||
+                  host == 'www.t.me' ||
+                  host == 'telegram.me' ||
+                  host == 'www.telegram.me') &&
               segments.isNotEmpty &&
               !segments.first.startsWith('+') &&
               segments.first.toLowerCase() != 'joinchat') {
@@ -7013,33 +7061,42 @@ Widget buildGapresanRichLinks(
             return;
           }
 
-          // Also support links written as /@username on a profile or bio.
           if (segments.isNotEmpty && segments.first.startsWith('@')) {
             await onUsername(segments.first.substring(1));
             return;
           }
+
           await launchUrl(uri, mode: LaunchMode.externalApplication);
         },
-        child: Text(displayLabel, textDirection: ui.TextDirection.ltr,
+        child: Text(
+          displayLabel,
+          textDirection: ui.TextDirection.ltr,
           style: (style ?? const TextStyle()).copyWith(
             color: linkColor ?? const Color(0xFF2196F3),
             fontWeight: FontWeight.w800,
             decoration: TextDecoration.underline,
             decorationColor: linkColor ?? const Color(0xFF2196F3),
-          )),
+          ),
+        ),
       ),
     ));
+
     cursor = match.start + shown.length;
     if (shown.length < original.length) {
       spans.add(TextSpan(text: original.substring(shown.length)));
       cursor = match.end;
     }
   }
+
   if (cursor < body.length) {
     spans.add(TextSpan(text: body.substring(cursor)));
   }
-  return Text.rich(TextSpan(children: spans), textDirection: ui.TextDirection.rtl,
-    style: (style ?? const TextStyle()).copyWith(color: textColor));
+
+  return Text.rich(
+    TextSpan(children: spans),
+    textDirection: ui.TextDirection.rtl,
+    style: (style ?? const TextStyle()).copyWith(color: textColor),
+  );
 }
 
 
