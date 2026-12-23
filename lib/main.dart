@@ -10151,7 +10151,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         child: Row(children: [
           Expanded(child: _glassAction(Icons.campaign_rounded, 'ایجاد کانال', () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelCreatePage())).then((_) => load()))),
           SizedBox(width: 8),
-          Expanded(child: _glassAction(Icons.bookmark_rounded, 'پیام‌های ذخیره‌شده', () => Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage())))),
+          Expanded(child: _glassSavedMessagesAction('پیام‌های ذخیره‌شده', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SavedMessagesPage())))),
         ]),
       ),
       Padding(
@@ -10411,6 +10411,40 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
       )),
     ));
+  }
+
+  Widget _glassSavedMessagesAction(String label, VoidCallback onTap) {
+    final s = Theme.of(context).colorScheme;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(kAppRadius),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 7, sigmaY: 7),
+        child: Material(
+          color: s.surface.withValues(alpha: .70),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(kAppRadius),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SavedMessagesIdentityMark(size: 30),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: Text(
+                      trUi(label),
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
 
@@ -22078,7 +22112,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _chatNotificationsMuted ? 'فعال‌کردن اعلان‌ها' : 'بی‌صداکردن گفتگو', _toggleChatNotifications);
 
         heading('ابزارهای پیام');
-        item(Icons.bookmark_border_rounded, 'پیام‌های ذخیره‌شده',
+        item(Icons.bookmark_added_rounded, 'پیام‌های ذخیره‌شده',
           () => Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage())));
         item(Icons.schedule_send_rounded, 'پیام‌های زمان‌بندی‌شده', _openScheduledMessages);
         item(Icons.flag_outlined, 'گزارش گفتگو', _reportConversation, danger: true);
