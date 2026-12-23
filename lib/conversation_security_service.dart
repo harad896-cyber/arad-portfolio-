@@ -43,8 +43,35 @@ class ConversationSecurityService {
     final permissions = rawPermissions is Map
         ? Map<String, dynamic>.from(rawPermissions)
         : <String, dynamic>{};
+
+    // Older migrations and the permission editor used slightly different
+    // names for the same group capability. Normalize them once at the access
+    // boundary so every screen reads the same canonical permission keys.
+    const aliases = <String, List<String>>{
+      'add_members': ['add_member'],
+      'remove_members': ['remove_member', 'ban_members'],
+      'mute_members': ['mute_member'],
+      'delete_messages': ['delete_others_messages', 'delete_any_message'],
+      'pin_messages': ['pin_message'],
+      'send_messages': ['send_message'],
+      'send_media': ['send_attachments'],
+      'approve_join': ['approve_join_requests'],
+      'create_invite_link': ['create_invite'],
+      'revoke_invite_link': ['revoke_invite'],
+    };
+    for (final entry in aliases.entries) {
+      if (permissions[entry.key] == true) continue;
+      for (final alias in entry.value) {
+        if (permissions[alias] == true) {
+          permissions[entry.key] = true;
+          break;
+        }
+      }
+    }
     permissions['comments_enabled'] = map['comments_enabled'] == true;
-    permissions['remove_members'] = permissions['ban_members'] == true;
+    permissions['remove_members'] = permissions['remove_members'] == true ||
+        permissions['ban_members'] == true ||
+        permissions['remove_member'] == true;
     return ConversationAccess(
       type: type,
       role: role,
