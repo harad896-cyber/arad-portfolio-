@@ -94,7 +94,15 @@ class GapResanChatTheme {
     required bool mine,
     required bool dark,
     required Color bubble,
-  }) => const <BoxShadow>[];
+  }) => [
+        BoxShadow(
+          color: (mine ? bubble : Colors.black)
+              .withValues(alpha: dark ? .07 : .025),
+          blurRadius: 0,
+          spreadRadius: 0,
+          offset: const Offset(0, 1),
+        ),
+      ];
 }
 
 /// A tiny animated companion shown when one of the cat chat skins is active.
