@@ -2463,13 +2463,13 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               ),
             ),
           ],
-          if (admin) ...[
+          if (admin && canManageInvite) ...[
             const SizedBox(height: 8),
             Card(
               child: ListTile(
                 leading: const Icon(Icons.link_rounded),
                 title: const Text('لینک دعوت'),
-                subtitle: Text(owner ? 'ساخت، کپی یا باطل‌کردن لینک' : 'مشاهده لینک ساخته‌شده توسط مالک'),
+                subtitle: Text(canCreateInvite ? 'ساخت، کپی و اشتراک‌گذاری لینک دعوت' : 'مدیریت لینک‌های دعوت فعال'),
                 trailing: const Icon(Icons.chevron_left_rounded),
                 onTap: busy ? null : () => Navigator.push(context, MaterialPageRoute(
                   builder: (_) => ConversationInvitePage(
