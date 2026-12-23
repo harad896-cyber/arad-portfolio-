@@ -18,11 +18,27 @@ void main() {
         isNotNull,
       );
       expect(
+        ChatMessagePatterns.firstInternalLink('arad://channel/news'),
+        isNotNull,
+      );
+      expect(
+        ChatMessagePatterns.firstInternalLink('gapresan://user/@nasir'),
+        isNotNull,
+      );
+      expect(
+        ChatMessagePatterns.firstInternalLink('arad://conversation/abc-123'),
+        isNotNull,
+      );
+      expect(
         ChatMessagePatterns.firstInternalLink('arad://unsupported/path'),
         isNull,
       );
       expect(
         ChatMessagePatterns.firstHttpLink('مشاهده https://example.com/a'),
+        isNotNull,
+      );
+      expect(
+        ChatMessagePatterns.firstHttpLink('www.example.com/path'),
         isNotNull,
       );
       expect(ChatMessagePatterns.stripWww('www.example.com'), 'example.com');
