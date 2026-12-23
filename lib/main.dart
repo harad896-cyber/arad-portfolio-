@@ -7537,7 +7537,7 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
   }
 
   Future<void> openUserProfile(String rawHandle) async {
-    final handle = Uri.decodeComponent(rawHandle).trim().replaceFirst(RegExp(r'^@'), '');
+    final handle = Uri.decodeComponent(rawHandle).trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
     if (handle.isEmpty) return;
     final isUuid = RegExp(
       r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$',
