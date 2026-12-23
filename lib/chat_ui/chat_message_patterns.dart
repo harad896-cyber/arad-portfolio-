@@ -11,10 +11,14 @@ class ChatMessagePatterns {
       RegExp(r'\.(jpe?g|png|webp|gif)(\?|$)');
   static final RegExp _videoPath =
       RegExp(r'\.(mp4|mov|webm|mkv)(\?|$)');
+  // Keep the fast-path recognizer aligned with the richer in-chat link parser.
+  // Include channel/profile/conversation routes and both supported app schemes.
   static final RegExp _internalLink = RegExp(
-    r'arad://(?:invite\?code=[^\s]+|group/[^\s]+|chat/[^\s]+)',
+    r'(?:arad|gapresan)://(?:invite(?:\\?[^\\s]*)?|group/[^\\s]+|channel/[^\\s]+|chat/[^\\s]+|conversation/[^\\s]+|user/[^\\s]+|profile/[^\\s]+)',
+    caseSensitive: false,
   );
-  static final RegExp _httpLink = RegExp(r'https?://\S+');
+  static final RegExp _httpLink =
+      RegExp(r'(?:https?://|www\\.)\\S+', caseSensitive: false);
   static final RegExp _ludoInvite =
       RegExp(r'^\[\[GAPRESAN_LUDO_INVITE\]\]([0-9a-fA-F-]+)\|(\d{6})$');
   static final RegExp _sticker =
