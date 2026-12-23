@@ -5789,60 +5789,74 @@ class _LoginPageState extends State<LoginPage>{
         );
       }
 
-      // Prefer native Google sign-in. If the Android OAuth client or signing
-      // certificate is not registered correctly, fall back to Supabase OAuth.
+      // Keep Android sign-in native: the Google account chooser is shown by
+      // Google Play Services and a valid ID token is exchanged directly with
+      // Supabase. Do not send users to a broken external OAuth webpage.
+      await _ensureGoogleSignInInitialized();
+      GoogleSignInAccount account;
       try {
-        await _ensureGoogleSignInInitialized();
-        final account = await googleSignIn.authenticate();
-        final idToken = account.authentication.idToken;
-        if (idToken == null || idToken.isEmpty) {
-          throw AuthException('از گوگل شناسه ورود دریافت نشد.');
-        }
-        await supabase.auth.signInWithIdToken(
-          provider: OAuthProvider.google,
-          idToken: idToken,
-        );
-      } catch (nativeError, nativeStack) {
+        account = await googleSignIn.authenticate();
+      } catch (nativeError) {
         final reason = nativeError.toString().toLowerCase();
-        // Google Sign-In may report an internal account re-authentication
-        // failure as `canceled` with status [16]. This is not a user pressing
-        // Cancel: allow the secure Supabase browser OAuth flow to recover.
-        final accountReauthFailed = reason.contains('account reauth failed') ||
+        final accountReauthFailed =
+            reason.contains('account reauth failed') ||
             (reason.contains('[16]') && reason.contains('reauth'));
-        final userCancelled =
-            (reason.contains('cancel') || reason.contains('canceled')) &&
-            !accountReauthFailed;
-        if (userCancelled) rethrow;
-        debugPrint('Gapresan native Google sign-in failed; starting browser OAuth fallback: $nativeError');
-        debugPrintStack(stackTrace: nativeStack);
-        final launched = await supabase.auth.signInWithOAuth(
-          OAuthProvider.google,
-          redirectTo: 'arad://auth-callback',
-          authScreenLaunchMode: LaunchMode.externalApplication,
-        );
-        if (!launched) {
-          throw AuthException('ورود گوگل از مرورگر آغاز نشد؛ تنظیمات OAuth را بررسی کنید.');
+        if (!accountReauthFailed) rethrow;
+
+        // Recover once from a stale Google account re-authentication state.
+        // This remains entirely within the native Google sign-in flow.
+        debugPrint('Gapresan Google account re-authentication failed; resetting native sign-in state once: $nativeError');
+        try {
+          await googleSignIn.signOut();
+        } catch (resetError) {
+          debugPrint('Google native sign-out reset failed: $resetError');
         }
-        // Supabase Flutter completes the session on arad://auth-callback.
-        return;
+        account = await googleSignIn.authenticate();
       }
 
-      await rememberCurrentSession();
-      await appTheme.loadForUser();
-      if (mounted) {
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => ProfileGate()),
-          (route) => false,
+      final idToken = account.authentication.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        throw AuthException(
+          'گوگل شناسه ورود صادر نکرد. تنظیمات شناسه Web Client و گواهی امضای APK را بررسی کنید.',
         );
       }
+
+      await supabase.auth.signInWithIdToken(
+        provider: OAuthProvider.google,
+        idToken: idToken,
+      ).timeout(const Duration(seconds: 20));
+
+      // The app session is now established in-place; no browser redirect is
+      // involved in this native path.
+      await rememberCurrentSession().timeout(const Duration(seconds: 4));
+      if (!mounted) return;
+      await appTheme.loadForUser().timeout(const Duration(seconds: 5));
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => ProfileGate()),
+        (route) => false,
+      );
     } on AuthException catch (e, stackTrace) {
       debugPrint('Gapresan Google Login AuthException: ${e.message}');
       debugPrintStack(stackTrace: stackTrace);
-      if (mounted) showMsg(context, 'ورود با گوگل ناموفق بود: ${e.message}');
+      if (mounted) {
+        showMsg(context, 'ورود با گوگل ناموفق بود: ${_friendlyError(e.message)}');
+      }
     } catch (e, stackTrace) {
-      debugPrint('Gapresan Google Login unexpected error: $e');
+      debugPrint('Gapresan native Google Login failed: $e');
       debugPrintStack(stackTrace: stackTrace);
-      if (mounted) showMsg(context, 'ورود با گوگل ناموفق بود: ${_friendlyError(e.toString())}');
+      if (mounted) {
+        final reason = e.toString().toLowerCase();
+        final accountReauthFailed =
+            reason.contains('account reauth failed') ||
+            (reason.contains('[16]') && reason.contains('reauth'));
+        showMsg(
+          context,
+          accountReauthFailed
+              ? 'تأیید حساب گوگل در خود گوشی ناموفق شد. یک‌بار حساب گوگل را در تنظیمات گوشی همگام‌سازی کنید و دوباره تلاش کنید.'
+              : 'ورود امن گوگل انجام نشد: ${_friendlyError(e.toString())}',
+        );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
