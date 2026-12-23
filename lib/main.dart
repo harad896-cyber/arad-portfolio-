@@ -11258,6 +11258,10 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
   }
 
   Future<void> _openItem(Map<String, dynamic> message, int tabIndex) async {
+    if (_channelProtectContent && tabIndex == 3) {
+      if (mounted) showMsg(context, 'نمایش و کپی نشانی فایل در این گفت‌وگوی محافظت‌شده غیرفعال است.');
+      return;
+    }
     if (tabIndex == 3) {
       final text = (message['body'] ?? '').toString().trim();
       final match = RegExp(r'https?://[^\s]+|t\.me/[^\s]+').firstMatch(text);
@@ -17491,7 +17495,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void> saveMessage(Map<String, dynamic> message) async {
     if (_channelProtectContent) {
-      if (mounted) showMsg(context, 'ذخیره پیام‌های این کانال غیرفعال است.');
+      if (mounted) showMsg(context, 'ذخیره پیام‌های این گفت‌وگوی محافظت‌شده غیرفعال است.');
       return;
     }
     final uid = supabase.auth.currentUser?.id;
@@ -17523,8 +17527,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> shareMessage(Map<String, dynamic> message) async {
+    if (_channelProtectContent) {
+      if (mounted) showMsg(context, 'اشتراک‌گذاری پیام‌های این گروه محافظت‌شده غیرفعال است.');
+      return;
+    }
     final body = "${message['body'] ?? ''}".trim();
     if (body.isEmpty) return;
+    if (_channelProtectContent) {
+      if (mounted) showMsg(context, 'اشتراک‌گذاری پیام‌های این گروه محافظت‌شده غیرفعال است.');
+      return;
+    }
     try {
       await Share.share(body);
     } catch (e) {
@@ -17985,7 +17997,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       .toList(growable: false);
 
   Future<void> _copySelectedMessages() async {
-    if (_channelProtectContent) return;
+    if (_channelProtectContent) {
+      if (mounted) showMsg(context, 'کپی پیام‌های این گروه محافظت‌شده غیرفعال است.');
+      return;
+    }
     final selected = _selectedMessages;
     final value = selected.map((m) => (m['body'] ?? '').toString().trim())
         .where((v) => v.isNotEmpty).join('\n\n');
@@ -17996,7 +18011,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _shareSelectedMessages() async {
-    if (_channelProtectContent) return;
+    if (_channelProtectContent) {
+      if (mounted) showMsg(context, 'اشتراک‌گذاری پیام‌های این گروه محافظت‌شده غیرفعال است.');
+      return;
+    }
     final selected = _selectedMessages;
     final value = selected.map((m) => (m['body'] ?? '').toString().trim())
         .where((v) => v.isNotEmpty).join('\n\n');
@@ -20591,6 +20609,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   // Reuse the same rich-link renderer used by profile bios so links and
   // @handles behave consistently in messages, including group/channel handles.
   Widget _buildMessageText(String body, Color textColor, bool mine) {
+    if (_channelProtectContent) {
+      return Text(body, softWrap: true, style: TextStyle(
+        fontSize: 15, height: 1.42, letterSpacing: .02, color: textColor,
+      ));
+    }
     return buildGapresanRichLinks(
       context,
       body,
