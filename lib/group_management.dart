@@ -605,11 +605,18 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             )));
         });
       if (picked == null || picked.isEmpty) return;
-      await db.rpc('add_group_members', params: {'p_conversation_id': widget.conversationId, 'p_user_ids': picked});
+      final rawCount = await db.rpc('add_group_members', params: {
+        'p_conversation_id': widget.conversationId,
+        'p_user_ids': picked,
+      });
+      final count = rawCount is num ? rawCount.toInt() : 0;
+      // load() deliberately hydrates the member list asynchronously after the
+      // profile header is ready. Use the server's atomic RPC result here rather
+      // than counting the stale in-memory list immediately after load().
       await load();
-      final now = members.map((m) => m['user_id'].toString()).toSet();
-      final count = picked.where(now.contains).length;
-      toast(count > 0 ? '$count عضو به گروه اضافه شد.' : 'افزودن عضو از سرور تأیید نشد؛ مجوزها را بررسی کنید.');
+      toast(count > 0
+          ? '$count عضو به گروه اضافه شد.'
+          : 'کاربرها از قبل عضو بودند یا سرور عضویت تازه‌ای ثبت نکرد.');
     } catch (e) {
       toast('افزودن عضو ناموفق بود: $e');
     } finally {
