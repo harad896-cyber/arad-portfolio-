@@ -6907,31 +6907,33 @@ Widget buildGapresanRichLinks(
   Color? textColor,
   TextStyle? style,
 }) {
-  // One renderer is shared by chat messages and profile bios. Keep the
-  // recognition rules broad enough for public handles and app invite links.
   final pattern = RegExp(
     r'(?<![@A-Za-z0-9_])(?:https?://|www\.|arad://|gapresan://|tg://|mailto:|tel:)[^\s<>]+'
     r'|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::\d{2,5})?(?:/[^\s<>]*)?(?:\?[^\s<>]*)?(?:#[^\s<>]*)?'
-    r'|@(?:[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}|[A-Za-z0-9_]{2,32})',
+    r'|@(?:[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}|[A-Za-z0-9_]{2,32})'
+    r'|(?<![@A-Za-z0-9_])[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}',
     caseSensitive: false,
   );
   final matches = pattern.allMatches(body).toList();
   if (matches.isEmpty) {
-    return Text(body, textDirection: ui.TextDirection.rtl,
-      style: (style ?? const TextStyle()).copyWith(color: textColor));
+    return Text(
+      body,
+      textDirection: ui.TextDirection.rtl,
+      style: (style ?? const TextStyle()).copyWith(color: textColor),
+    );
   }
+
   const punctuation = ".,!?،؛)]}>»\"'";
   final spans = <InlineSpan>[];
   var cursor = 0;
+
   for (final match in matches) {
     if (match.start > cursor) {
       spans.add(TextSpan(text: body.substring(cursor, match.start)));
     }
+
     final original = match.group(0)!;
-    final isUsername = original.startsWith('@');
     var shown = original;
-    // Do not absorb sentence punctuation into the clickable target. This is
-    // important for @handles as well as URLs (for example: "سلام @ali،").
     while (shown.isNotEmpty && punctuation.contains(shown[shown.length - 1])) {
       shown = shown.substring(0, shown.length - 1);
     }
@@ -6940,39 +6942,64 @@ Widget buildGapresanRichLinks(
       cursor = match.end;
       continue;
     }
-    final displayLabel = isUsername ? shown : _compactGapresanLinkLabel(shown);
+
+    final handle = shown.startsWith('@') ? shown.substring(1) : shown;
+    final isUuid = RegExp(
+      r'^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$',
+    ).hasMatch(handle);
+    final isHandle = shown.startsWith('@') || isUuid;
+    final displayLabel = isHandle ? shown : _compactGapresanLinkLabel(shown);
+
     spans.add(WidgetSpan(
       alignment: PlaceholderAlignment.middle,
       child: InkWell(
         borderRadius: BorderRadius.circular(4),
         onTap: () async {
-          if (isUsername) {
-            await onUsername(shown.substring(1));
+          if (isHandle) {
+            if (isUuid) {
+              await openAradLink(context, Uri(
+                scheme: 'arad',
+                host: 'user',
+                pathSegments: [handle],
+              ));
+            } else {
+              await onUsername(handle);
+            }
             return;
           }
+
           final normalizedLink = shown.startsWith('www.')
               ? 'https://$shown'
-              : (RegExp(r'^[A-Za-z0-9-]+\.[A-Za-z]{2,}')
-                      .hasMatch(shown)
+              : (RegExp(r'^[A-Za-z0-9-]+\.[A-Za-z]{2,}').hasMatch(shown)
                   ? 'https://$shown'
                   : shown);
           final uri = Uri.tryParse(normalizedLink);
           if (uri == null) return;
+
           final scheme = uri.scheme.toLowerCase();
           final host = uri.host.toLowerCase();
           final segments = uri.pathSegments
               .where((segment) => segment.trim().isNotEmpty)
               .toList();
 
-          // App-native user links open the matching profile; group and channel
-          // links share the same in-app conversation resolver.
           if (scheme == 'arad' || scheme == 'gapresan') {
             if (host == 'user' || host == 'profile') {
-              final handle = segments.isNotEmpty
+              final target = segments.isNotEmpty
                   ? segments.first
                   : (uri.queryParameters['username'] ?? '');
-              if (handle.trim().isNotEmpty) {
-                await onUsername(handle.replaceFirst(RegExp(r'^@'), ''));
+              final cleanTarget = target.replaceFirst(RegExp(r'^@'), '');
+              if (cleanTarget.isEmpty) return;
+              final isTargetUuid = RegExp(
+                r'^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$',
+              ).hasMatch(cleanTarget);
+              if (isTargetUuid) {
+                await openAradLink(context, Uri(
+                  scheme: 'arad',
+                  host: 'user',
+                  pathSegments: [cleanTarget],
+                ));
+              } else {
+                await onUsername(cleanTarget);
               }
               return;
             }
@@ -6980,7 +7007,7 @@ Widget buildGapresanRichLinks(
               if (segments.isNotEmpty) {
                 await openAradLink(context, Uri(
                   scheme: 'arad',
-                  host: 'group',
+                  host: host,
                   pathSegments: [segments.first],
                 ));
               }
@@ -6993,7 +7020,8 @@ Widget buildGapresanRichLinks(
           final inviteCode = uri.queryParameters['code'];
           if ((uri.path.contains('invite-redirect') ||
                   uri.path.contains('conversation-invite')) &&
-              inviteCode != null && inviteCode.isNotEmpty) {
+              inviteCode != null &&
+              inviteCode.isNotEmpty) {
             await openAradLink(context, Uri(
               scheme: 'arad',
               host: 'invite',
@@ -7002,8 +7030,6 @@ Widget buildGapresanRichLinks(
             return;
           }
 
-          // Recognize explicit /group, /channel, /user and /profile routes on
-          // any public-link domain, not only GapResan's own domain.
           final routeIndex = segments.indexWhere((value) {
             final route = value.toLowerCase();
             return route == 'group' || route == 'channel';
@@ -7011,25 +7037,37 @@ Widget buildGapresanRichLinks(
           if (routeIndex >= 0 && routeIndex + 1 < segments.length) {
             await openAradLink(context, Uri(
               scheme: 'arad',
-              host: 'group',
+              host: segments[routeIndex].toLowerCase(),
               pathSegments: [segments[routeIndex + 1]],
             ));
             return;
           }
+
           final profileIndex = segments.indexWhere((value) {
             final route = value.toLowerCase();
             return route == 'user' || route == 'profile';
           });
           if (profileIndex >= 0 && profileIndex + 1 < segments.length) {
-            await onUsername(
-              segments[profileIndex + 1].replaceFirst(RegExp(r'^@'), ''),
-            );
+            final target = segments[profileIndex + 1].replaceFirst(RegExp(r'^@'), '');
+            final isTargetUuid = RegExp(
+              r'^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$',
+            ).hasMatch(target);
+            if (isTargetUuid) {
+              await openAradLink(context, Uri(
+                scheme: 'arad',
+                host: 'user',
+                pathSegments: [target],
+              ));
+            } else {
+              await onUsername(target);
+            }
             return;
           }
 
-          // Telegram-style public handles: t.me/name and telegram.me/name.
-          if ((host == 't.me' || host == 'www.t.me' ||
-                  host == 'telegram.me' || host == 'www.telegram.me') &&
+          if ((host == 't.me' ||
+                  host == 'www.t.me' ||
+                  host == 'telegram.me' ||
+                  host == 'www.telegram.me') &&
               segments.isNotEmpty &&
               !segments.first.startsWith('+') &&
               segments.first.toLowerCase() != 'joinchat') {
@@ -7037,33 +7075,42 @@ Widget buildGapresanRichLinks(
             return;
           }
 
-          // Also support links written as /@username on a profile or bio.
           if (segments.isNotEmpty && segments.first.startsWith('@')) {
             await onUsername(segments.first.substring(1));
             return;
           }
+
           await launchUrl(uri, mode: LaunchMode.externalApplication);
         },
-        child: Text(displayLabel, textDirection: ui.TextDirection.ltr,
+        child: Text(
+          displayLabel,
+          textDirection: ui.TextDirection.ltr,
           style: (style ?? const TextStyle()).copyWith(
             color: linkColor ?? const Color(0xFF2196F3),
             fontWeight: FontWeight.w800,
             decoration: TextDecoration.underline,
             decorationColor: linkColor ?? const Color(0xFF2196F3),
-          )),
+          ),
+        ),
       ),
     ));
+
     cursor = match.start + shown.length;
     if (shown.length < original.length) {
       spans.add(TextSpan(text: original.substring(shown.length)));
       cursor = match.end;
     }
   }
+
   if (cursor < body.length) {
     spans.add(TextSpan(text: body.substring(cursor)));
   }
-  return Text.rich(TextSpan(children: spans), textDirection: ui.TextDirection.rtl,
-    style: (style ?? const TextStyle()).copyWith(color: textColor));
+
+  return Text.rich(
+    TextSpan(children: spans),
+    textDirection: ui.TextDirection.rtl,
+    style: (style ?? const TextStyle()).copyWith(color: textColor),
+  );
 }
 
 
@@ -7458,57 +7505,127 @@ class _ConversationPreviewPageState extends State<ConversationPreviewPage> {
 }
 
 Future<void> openAradLink(BuildContext context, Uri uri) async {
-  if (uri.scheme.toLowerCase() != 'arad') return;
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'arad' && scheme != 'gapresan') return;
+
   final host = uri.host.toLowerCase();
   final uid = supabase.auth.currentUser?.id;
   if (uid == null) {
-    showMsg(context, 'برای باز کردن لینک ابتدا وارد آراد شوید.');
+    showMsg(context, 'برای باز کردن لینک ابتدا وارد گپ‌رسان شوید.');
     return;
   }
-  Future<void> openChat(String conversationId, String title, {String? messageId}) async {
-    final membership = await supabase.from('conversation_members').select('user_id')
-        .eq('conversation_id', conversationId).eq('user_id', uid).maybeSingle();
+
+  Future<void> pushPreview({
+    String? lookup,
+    String? token,
+    String? typeHint,
+    String? messageId,
+  }) async {
+    if (!context.mounted) return;
+    await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
+      builder: (_) => ConversationPreviewPage(
+        conversationLookup: lookup,
+        inviteToken: token,
+        typeHint: typeHint,
+        targetMessageId: messageId,
+      ),
+    ));
+  }
+
+  Future<void> openMemberChat(
+    String conversationId,
+    String title, {
+    String? messageId,
+  }) async {
+    final membership = await supabase.from('conversation_members')
+        .select('user_id')
+        .eq('conversation_id', conversationId)
+        .eq('user_id', uid)
+        .maybeSingle()
+        .timeout(const Duration(seconds: 8));
     if (membership == null) {
-      showMsg(context, 'به این گفتگوی خصوصی دسترسی ندارید؛ لینک دعوت معتبر لازم است.');
+      showMsg(context, 'برای ورود به این گفتگو، لینک دعوت معتبر یا عضویت لازم است.');
       return;
     }
     if (!context.mounted) return;
     await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
-      builder: (_) => ChatPage(id: conversationId, title: title, targetMessageId: messageId),
+      builder: (_) => ChatPage(
+        id: conversationId,
+        title: title,
+        targetMessageId: messageId,
+      ),
     ));
   }
-  try {
-    if (host == 'invite') {
-      final code = (uri.queryParameters['code'] ?? '').trim();
-      if (code.isEmpty) return;
-      String id;
-      if (RegExp(r'^[a-f0-9]{64}$', caseSensitive: false).hasMatch(code)) {
-        final secureRaw = await supabase.rpc('join_conversation_with_invite', params: {'p_token': code});
-        final secure = Map<String, dynamic>.from(secureRaw as Map);
-        id = secure['conversation_id']?.toString() ?? '';
-        if (secure['status'] == 'pending_approval') {
-          showMsg(context, 'درخواست عضویت ثبت شد؛ پس از تأیید مدیر می‌توانید وارد شوید.');
-          return;
-        }
-      } else {
-        final legacy = await supabase.rpc('join_conversation_by_invite', params: {'p_code': code});
-        id = legacy.toString();
-      }
-      if (id.isEmpty) throw StateError('شناسه گفتگو از سرور دریافت نشد.');
-      final c = Map<String, dynamic>.from(await supabase.from('conversations')
-          .select('id,type,title').eq('id', id).single());
-      final member = await supabase.from('conversation_members').select('user_id')
-          .eq('conversation_id', id).eq('user_id', uid).maybeSingle();
-      if (member == null) {
-        showMsg(context, 'درخواست عضویت ثبت شد؛ پس از تأیید مدیر می‌توانید وارد شوید.');
-        return;
-      }
-      if (!context.mounted) return;
-      await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
-        builder: (_) => ChatPage(id: id, title: (c['title'] ?? (c['type'] == 'channel' ? 'کانال' : 'گروه')).toString()),
-      ));
+
+  Future<Map<String, dynamic>?> resolveConversation(String rawLookup) async {
+    final lookup = Uri.decodeComponent(rawLookup).trim().replaceFirst(RegExp(r'^@'), '');
+    if (lookup.isEmpty) return null;
+    final isUuid = RegExp(
+      r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$',
+      caseSensitive: false,
+    ).hasMatch(lookup);
+    Map<String, dynamic>? row;
+    if (isUuid) {
+      row = await supabase.from('conversations')
+          .select('id,type,title,username,is_public')
+          .eq('id', lookup)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
+    } else {
+      row = await supabase.from('conversations')
+          .select('id,type,title,username,is_public')
+          .eq('username', lookup.toLowerCase())
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
+    }
+    return row == null ? null : Map<String, dynamic>.from(row);
+  }
+
+  Future<void> openUserProfile(String rawHandle) async {
+    final handle = Uri.decodeComponent(rawHandle)
+        .trim()
+        .replaceFirst(RegExp(r'^@'), '')
+        .toLowerCase();
+    if (handle.isEmpty) return;
+    final isUuid = RegExp(
+      r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$',
+    ).hasMatch(handle);
+    final profile = await supabase.from('profiles')
+        .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at,profile_status,status_emoji,name_emoji')
+        .eq(isUuid ? 'id' : 'username', handle)
+        .maybeSingle()
+        .timeout(const Duration(seconds: 8));
+    if (profile == null) {
+      showMsg(context, 'این آیدی کاربر پیدا نشد.');
       return;
     }
+    if (!context.mounted) return;
+    await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
+      builder: (_) => PublicUserProfilePage(
+        profile: Map<String, dynamic>.from(profile),
+      ),
+    ));
+  }
+
+  try {
+    if (host == 'invite') {
+      final code = (uri.queryParameters['code'] ?? '').trim().toLowerCase();
+      if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(code)) {
+        showMsg(context, 'کد لینک دعوت معتبر نیست.');
+        return;
+      }
+      await pushPreview(token: code);
+      return;
+    }
+
+    if (host == 'user' || host == 'profile') {
+      final handle = uri.pathSegments.isNotEmpty
+          ? uri.pathSegments.first
+          : (uri.queryParameters['username'] ?? '');
+      await openUserProfile(handle);
+      return;
+    }
+
     if (host == 'ludo') {
       final token = (uri.queryParameters['token'] ?? '').trim();
       final code = (uri.queryParameters['code'] ?? '').trim();
@@ -7525,6 +7642,7 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
       ));
       return;
     }
+
     if (host == 'story') {
       if (uri.pathSegments.isEmpty) return;
       final storyId = Uri.decodeComponent(uri.pathSegments.first).trim();
@@ -7534,91 +7652,119 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
       ));
       return;
     }
+
     if (host == 'group' || host == 'channel') {
-      if (uri.pathSegments.isEmpty) return;
-      final key = Uri.decodeComponent(uri.pathSegments.first).trim();
-      Map<String, dynamic>? c;
-      // Handles may identify either a public username or a copied conversation
-      // UUID. Resolve both so @id opens the exact same group/channel.
-      c = await supabase.from('conversations')
-          .select('id,type,title,username,is_public').eq('username', key).maybeSingle();
-      c ??= await supabase.from('conversations')
-          .select('id,type,title,username,is_public').eq('id', key).maybeSingle();
-      if (c == null || c['type'] == 'direct') {
-        showMsg(context, 'لینک گروه معتبر نیست یا گروه در دسترس نیست.');
+      if (uri.pathSegments.isEmpty) {
+        showMsg(context, 'شناسه گروه یا کانال در لینک وجود ندارد.');
         return;
       }
-      final id = c['id'].toString();
-      var member = await supabase.from('conversation_members').select('user_id')
-          .eq('conversation_id', id).eq('user_id', uid).maybeSingle();
-      if (member == null && c['is_public'] == true && (c['username'] ?? '').toString().isNotEmpty) {
-        await supabase.rpc('join_public_conversation', params: {'p_username': c['username']});
-        member = await supabase.from('conversation_members').select('user_id')
-            .eq('conversation_id', id).eq('user_id', uid).maybeSingle();
-      }
-      if (member == null) {
-        showMsg(context, c['is_public'] == true
-            ? 'درخواست عضویت ثبت شد؛ اگر تأیید مدیر لازم باشد باید منتظر بمانید.'
-            : 'این گروه خصوصی است؛ از مدیر گروه لینک دعوت خصوصی بگیرید.');
+      final lookup = Uri.decodeComponent(uri.pathSegments.first).trim();
+      final conversation = await resolveConversation(lookup);
+      if (conversation == null || conversation['type'] != host) {
+        showMsg(context, 'این لینک به گروه یا کانال معتبری نمی‌رسد.');
         return;
       }
-      await openChat(id, (c['title'] ?? c['username'] ?? 'گروه').toString());
+      final id = conversation['id'].toString();
+      final member = await supabase.from('conversation_members')
+          .select('user_id')
+          .eq('conversation_id', id)
+          .eq('user_id', uid)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
+      if (member != null) {
+        await openMemberChat(
+          id,
+          (conversation['title'] ?? conversation['username'] ?? (host == 'channel' ? 'کانال' : 'گروه')).toString(),
+        );
+      } else {
+        await pushPreview(
+          lookup: lookup,
+          typeHint: host,
+        );
+      }
       return;
     }
+
     if (host == 'conversation' && uri.pathSegments.isNotEmpty) {
-      final conversationId = Uri.decodeComponent(uri.pathSegments.first).trim();
-      final c = await supabase.from('conversations')
-          .select('id,type,title,username,is_public').eq('id', conversationId).maybeSingle();
-      if (c == null) {
+      final lookup = Uri.decodeComponent(uri.pathSegments.first).trim();
+      final conversation = await resolveConversation(lookup);
+      if (conversation == null) {
         showMsg(context, 'این گفتگو پیدا نشد یا شناسه آن معتبر نیست.');
         return;
       }
-      var member = await supabase.from('conversation_members').select('user_id')
-          .eq('conversation_id', conversationId).eq('user_id', uid).maybeSingle();
-      if (member == null && c['type'] != 'direct' && c['is_public'] == true &&
-          (c['username'] ?? '').toString().isNotEmpty) {
-        await supabase.rpc('join_public_conversation', params: {'p_username': c['username']});
-        member = await supabase.from('conversation_members').select('user_id')
-            .eq('conversation_id', conversationId).eq('user_id', uid).maybeSingle();
-      }
-      if (member == null) {
-        showMsg(context, c['type'] == 'direct'
-            ? 'این گفتگوی شخصی در فهرست گفتگوهای شما نیست.'
-            : 'برای ورود به این گروه یا کانال باید عضو شوید یا لینک دعوت داشته باشید.');
+      final type = (conversation['type'] ?? 'direct').toString();
+      final id = conversation['id'].toString();
+      if (type == 'group' || type == 'channel') {
+        final member = await supabase.from('conversation_members')
+            .select('user_id')
+            .eq('conversation_id', id)
+            .eq('user_id', uid)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 8));
+        if (member != null) {
+          await openMemberChat(
+            id,
+            (conversation['title'] ?? conversation['username'] ?? (type == 'channel' ? 'کانال' : 'گروه')).toString(),
+          );
+        } else {
+          await pushPreview(lookup: lookup, typeHint: type);
+        }
         return;
       }
-      await openChat(conversationId,
-          (c['title'] ?? c['username'] ?? 'گفتگو').toString());
+      await openMemberChat(
+        id,
+        (conversation['title'] ?? conversation['username'] ?? 'گفتگوی شخصی').toString(),
+      );
       return;
     }
-    if (host == 'chat' && uri.pathSegments.length >= 3 && uri.pathSegments[1] == 'message') {
-      final conversationId = uri.pathSegments[0];
-      final messageId = uri.pathSegments[2];
-      final c = await supabase.from('conversations').select('id,type,title,username,is_public')
-          .eq('id', conversationId).maybeSingle();
-      if (c == null) {
+
+    if (host == 'chat' &&
+        uri.pathSegments.length >= 3 &&
+        uri.pathSegments[1] == 'message') {
+      final conversationId = Uri.decodeComponent(uri.pathSegments[0]).trim();
+      final messageId = Uri.decodeComponent(uri.pathSegments[2]).trim();
+      final conversation = await supabase.from('conversations')
+          .select('id,type,title,username,is_public')
+          .eq('id', conversationId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
+      if (conversation == null) {
         showMsg(context, 'این گفتگو پیدا نشد یا لینک آن دیگر معتبر نیست.');
         return;
       }
-      var member = await supabase.from('conversation_members').select('user_id')
-          .eq('conversation_id', conversationId).eq('user_id', uid).maybeSingle();
-      if (member == null && c['is_public'] == true && (c['username'] ?? '').toString().isNotEmpty) {
-        await supabase.rpc('join_public_conversation', params: {'p_username': c['username']});
-        member = await supabase.from('conversation_members').select('user_id')
-            .eq('conversation_id', conversationId).eq('user_id', uid).maybeSingle();
-      }
+      final type = (conversation['type'] ?? 'direct').toString();
+      final member = await supabase.from('conversation_members')
+          .select('user_id')
+          .eq('conversation_id', conversationId)
+          .eq('user_id', uid)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
       if (member == null) {
-        showMsg(context, 'برای دیدن این پیام ابتدا باید عضو گفتگو شوید؛ عضویت خصوصی است یا در انتظار تأیید است.');
+        if (type == 'group' || type == 'channel') {
+          await pushPreview(
+            lookup: conversationId,
+            typeHint: type,
+            messageId: messageId,
+          );
+        } else {
+          showMsg(context, 'این پیام به گفتگوی شخصی تعلق دارد که در دسترس شما نیست.');
+        }
         return;
       }
-      final title = (c['title'] ?? c['username'] ?? (c['type'] == 'direct' ? 'گفتگو' : 'گروه')).toString();
-      await openChat(conversationId, title, messageId: messageId);
+      await openMemberChat(
+        conversationId,
+        (conversation['title'] ?? conversation['username'] ?? (type == 'direct' ? 'گفتگوی شخصی' : type == 'channel' ? 'کانال' : 'گروه')).toString(),
+        messageId: messageId,
+      );
       return;
     }
-  } catch (e) {
-    if (context.mounted) showMsg(context, 'باز کردن لینک ناموفق بود: ${_friendlyError(e.toString())}');
+  } catch (error) {
+    if (context.mounted) {
+      showMsg(context, 'باز کردن لینک ناموفق بود: ${_friendlyError(error.toString())}');
+    }
   }
 }
+
 
 class HomePage extends StatefulWidget {
   HomePage({super.key});
