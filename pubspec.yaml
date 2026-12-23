@@ -51,8 +51,9 @@ flutter:
   uses-material-design: true
   assets:
     - assets/app_icon.jpg
+    - assets/app_icon.png
 
 flutter_launcher_icons:
   android: true
-  image_path: assets/app_icon.jpg
+  image_path: assets/app_icon.png
   min_sdk_android: 23
