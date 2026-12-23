@@ -20,15 +20,15 @@ class InviteDrawer extends StatelessWidget {
                 children: [
                   CircleAvatar(radius: 28, child: Icon(Icons.person_add_alt_1)),
                   SizedBox(height: 12),
-                  Text('آراد', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                  Text('گپ‌رسان', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                   SizedBox(height: 4),
-                  Text('دعوت از دوستان برای پیوستن به آراد'),
+                  Text('دعوت از دوستان برای پیوستن به گپ‌رسان'),
                 ],
               ),
             ),
             ListTile(
               leading: const Icon(Icons.person_add_alt_1),
-              title: const Text('دعوت به آراد'),
+              title: const Text('دعوت به گپ‌رسان'),
               subtitle: const Text('ارسال دعوت برای یک دوست'),
               onTap: () {
                 Navigator.pop(context);
@@ -51,12 +51,12 @@ class InvitePage extends StatelessWidget {
     // This is a real public-profile route handled by the app's universal-link
     // resolver. Do not send a fabricated ARAD-UUID value to the group-invite
     // endpoint, which accepts only 256-bit conversation invite tokens.
-    return 'https://arad-messenger.app/user/${Uri.encodeComponent(userId)}';
+    return 'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/user-profile-invite?user_id=${Uri.encodeComponent(userId)}';
   }
 
   String get inviteText {
     if (inviteLink.isEmpty) return 'برای ساخت لینک معرفی، ابتدا وارد حساب کاربری شوید.';
-    return 'سلام 👋\nمن در پیام‌رسان آراد هستم. خوشحال می‌شوم تو هم به آراد بپیوندی.\n\nلینک نمایه من در آراد:\n$inviteLink\n\nآراد — پیام‌رسان ساده و امن';
+    return 'سلام 👋\nمن در گپ‌رسان هستم. خوشحال می‌شوم تو هم به گپ‌رسان بپیوندی.\n\nلینک نمایه من در گپ‌رسان:\n$inviteLink\n\nگپ‌رسان — پیام‌رسان ساده و امن';
   }
 
   Future<void> shareInvite(BuildContext context) async {
@@ -102,7 +102,7 @@ class InvitePage extends StatelessWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.link_rounded),
-              title: const Text('لینک معرفی پروفایل شما'),
+              title: const Text('لینک نمایه شما در گپ‌رسان'),
               subtitle: Text(inviteLink, maxLines: 3, overflow: TextOverflow.ellipsis),
               trailing: IconButton(icon: const Icon(Icons.copy), onPressed: inviteLink.isEmpty ? null : () => copyLink(context)),
             ),
