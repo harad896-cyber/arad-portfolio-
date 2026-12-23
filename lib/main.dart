@@ -23841,26 +23841,185 @@ class AppLockGate extends StatefulWidget {
   State<AppLockGate> createState() => _AppLockGateState();
 }
 
-class _AppLockGateState extends State<AppLockGate> {
+class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
+  final TextEditingController _pinController = TextEditingController();
+  bool _loading = true;
+  bool _enabled = false;
+  bool _locked = false;
+  bool _checking = false;
+  String? _error;
+
   @override
   void initState() {
     super.initState();
-    _disableLocalAppLock();
+    WidgetsBinding.instance.addObserver(this);
+    AppLockService.enabledNotifier.addListener(_onLockSettingChanged);
+    _loadLockState();
   }
 
-  Future<void> _disableLocalAppLock() async {
+  Future<void> _loadLockState() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('app_lock_enabled', false);
-      await prefs.setBool('app_lock_biometric', false);
-      await const FlutterSecureStorage().delete(key: 'app_lock_pin');
+      final enabled = await AppLockService.isEnabled();
+      if (!mounted) return;
+      setState(() {
+        _enabled = enabled;
+        _locked = enabled;
+        _loading = false;
+      });
     } catch (error) {
-      debugPrint('Could not clear disabled app PIN settings: $error');
+      debugPrint('App lock state load failed: $error');
+      if (mounted) setState(() { _enabled = false; _locked = false; _loading = false; });
+    }
+  }
+
+  void _onLockSettingChanged() {
+    final enabled = AppLockService.enabledNotifier.value;
+    if (!mounted || enabled == _enabled) return;
+    setState(() {
+      _enabled = enabled;
+      if (!enabled) {
+        _locked = false;
+        _error = null;
+        _pinController.clear();
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_enabled) return;
+    if (state == AppLifecycleState.paused) {
+      _pinController.clear();
+      if (mounted) setState(() { _locked = true; _error = null; });
+    }
+  }
+
+  Future<void> _unlock() async {
+    if (_checking || !_enabled) return;
+    final pin = _pinController.text.trim();
+    if (pin.isEmpty) {
+      setState(() => _error = 'رمز قفل را وارد کنید.');
+      return;
+    }
+    setState(() { _checking = true; _error = null; });
+    try {
+      final valid = await AppLockService.verifyPin(pin);
+      if (!mounted) return;
+      if (valid) {
+        _pinController.clear();
+        setState(() { _locked = false; _error = null; });
+      } else {
+        _pinController.clear();
+        setState(() => _error = 'رمز واردشده درست نیست.');
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = 'بررسی رمز انجام نشد؛ دوباره تلاش کنید.');
+      debugPrint('App lock verification failed: $error');
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  Future<void> _forgotPin() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('بازیابی قفل برنامه'),
+        content: const Text('برای بازیابی رمز فراموش‌شده، از حساب خارج می‌شوید و قفل محلی این دستگاه پاک می‌شود. سپس می‌توانید دوباره وارد شوید.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('خروج و بازیابی')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await AppLockService.clear();
+      await supabase.auth.signOut();
+    } catch (error) {
+      if (mounted) setState(() => _error = 'بازیابی قفل انجام نشد: $error');
     }
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    AppLockService.enabledNotifier.removeListener(_onLockSettingChanged);
+    _pinController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_loading && (!_enabled || !_locked)) return widget.child;
+    final scheme = Theme.of(context).colorScheme;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(offstage: true, child: widget.child),
+        Scaffold(
+          backgroundColor: scheme.surface,
+          body: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(28),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 380),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 82,
+                        height: 82,
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(Icons.lock_rounded, size: 38, color: scheme.primary),
+                      ),
+                      const SizedBox(height: 20),
+                      const Text('قفل گپ‌رسان', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 8),
+                      Text('برای ادامه، رمز قفل برنامه را وارد کنید.', textAlign: TextAlign.center,
+                        style: TextStyle(color: scheme.onSurfaceVariant)),
+                      const SizedBox(height: 22),
+                      TextField(
+                        controller: _pinController,
+                        autofocus: !_loading,
+                        obscureText: true,
+                        keyboardType: TextInputType.number,
+                        maxLength: 8,
+                        textAlign: TextAlign.center,
+                        onSubmitted: (_) => _unlock(),
+                        decoration: InputDecoration(
+                          hintText: 'رمز ۴ تا ۸ رقمی',
+                          counterText: '',
+                          errorText: _error,
+                          prefixIcon: const Icon(Icons.password_rounded),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: _loading || _checking ? null : _unlock,
+                          child: _loading || _checking
+                              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Text('باز کردن قفل'),
+                        ),
+                      ),
+                      TextButton(onPressed: _checking ? null : _forgotPin, child: const Text('رمز را فراموش کرده‌ام')),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// Lightweight typing feedback: a short label with three animated dots.
