@@ -7564,6 +7564,8 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
       ),
     ));
   }
+  // Uri.pathSegments already returns percent-decoded segments. Decoding them
+  // again corrupts valid usernames/IDs containing encoded percent sequences.
   try {
     if (host == 'invite') {
       final code = (uri.queryParameters['code'] ?? '').trim().toLowerCase();
@@ -7599,7 +7601,7 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
     }
     if (host == 'story') {
       if (uri.pathSegments.isEmpty) return;
-      final storyId = Uri.decodeComponent(uri.pathSegments.first).trim();
+      final storyId = uri.pathSegments.first.trim();
       if (storyId.isEmpty || !context.mounted) return;
       await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(
         builder: (_) => StoriesPage(initialStoryId: storyId),
@@ -7611,7 +7613,7 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
         showMsg(context, 'شناسه گروه یا کانال در لینک وجود ندارد.');
         return;
       }
-      final lookup = Uri.decodeComponent(uri.pathSegments.first).trim();
+      final lookup = uri.pathSegments.first.trim();
       final conversation = await resolveConversation(lookup);
       if (conversation == null || conversation['type'] != host) {
         showMsg(context, 'این لینک به گروه یا کانال معتبری نمی‌رسد.');
@@ -7630,7 +7632,7 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
       return;
     }
     if (host == 'conversation' && uri.pathSegments.isNotEmpty) {
-      final lookup = Uri.decodeComponent(uri.pathSegments.first).trim();
+      final lookup = uri.pathSegments.first.trim();
       final conversation = await resolveConversation(lookup);
       if (conversation == null) {
         showMsg(context, 'این گفتگو پیدا نشد یا شناسه آن معتبر نیست.');
@@ -7653,8 +7655,8 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
     if (host == 'chat' &&
         uri.pathSegments.length >= 3 &&
         uri.pathSegments[1] == 'message') {
-      final conversationId = Uri.decodeComponent(uri.pathSegments[0]).trim();
-      final messageId = Uri.decodeComponent(uri.pathSegments[2]).trim();
+      final conversationId = uri.pathSegments[0].trim();
+      final messageId = uri.pathSegments[2].trim();
       final conversation = await supabase.from('conversations')
           .select('id,type,title,username')
           .eq('id', conversationId)
