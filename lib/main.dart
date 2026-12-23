@@ -12657,16 +12657,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             : action == 'joined_after_approval'
                                 ? '$targetName پس از تأیید مدیر به گروه پیوست'
                                 : 'رویداد گروه';
+    final icon = action == 'group_created' ? Icons.celebration_rounded
+        : action == 'member_added' ? Icons.person_add_alt_1_rounded
+        : Icons.group_rounded;
     return Center(
       child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        margin: const EdgeInsets.symmetric(vertical: 7),
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 13, 6),
         decoration: BoxDecoration(
-          color: scheme.secondaryContainer.withValues(alpha: .68),
-          borderRadius: BorderRadius.circular(16),
+          color: scheme.secondaryContainer.withValues(alpha: .54),
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(color: scheme.outlineVariant.withValues(alpha: .45)),
         ),
-        child: Text(label, textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: scheme.onSecondaryContainer)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 14, color: scheme.primary),
+          const SizedBox(width: 7),
+          Flexible(child: Text(label, textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11, height: 1.3, fontWeight: FontWeight.w700, color: scheme.onSecondaryContainer))),
+        ]),
       ),
     );
   }
@@ -12697,15 +12705,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Widget _dateSeparator(String label) {
     final scheme = Theme.of(context).colorScheme;
     return Center(
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 10),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: scheme.surface.withValues(alpha: .88),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: scheme.outline.withValues(alpha: .14)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: scheme.surface.withValues(alpha: .82),
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: scheme.outlineVariant.withValues(alpha: .58)),
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .035), blurRadius: 10, offset: const Offset(0, 3))],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.calendar_today_rounded, size: 11, color: scheme.primary),
+              const SizedBox(width: 6),
+              Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: scheme.onSurfaceVariant)),
+            ]),
+          ),
         ),
-        child: Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: scheme.onSurfaceVariant)),
       ),
     );
   }
@@ -18945,6 +18962,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final mine = m['sender_id'] == supabase.auth.currentUser?.id;
     final timestampLabels = _messageTimestampLabels(m);
     final isReplyHighlighted = _highlightedMessageId == '${m['id']}';
+    final isSelectedMessage = _selectedMessageIds.contains('${m['id']}');
     final receiptList = readReceipts['${m['id']}'];
     final isRead = (receiptList?.isNotEmpty ?? false) || m['read_at'] != null;
     final isDelivered = _chatType == 'direct' && !isRead && m['delivered_at'] != null;
@@ -19267,9 +19285,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 child: AnimatedContainer(
                 duration: (!appTheme.studioMotion || MediaQuery.disableAnimationsOf(context)) ? Duration.zero : const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .75),
-                margin: EdgeInsets.only(bottom: groupedWithPrevious ? (appTheme.studioDensity == 'فشرده' ? 1 : 3) : (appTheme.studioDensity == 'راحت' ? 9 : 6)),
-                padding: EdgeInsets.fromLTRB(11, appTheme.studioDensity == 'راحت' ? 10 : appTheme.studioDensity == 'فشرده' ? 6 : 8, 10, appTheme.studioDensity == 'راحت' ? 11 : appTheme.studioDensity == 'فشرده' ? 8 : 9),
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .78),
+                margin: EdgeInsets.only(
+                  bottom: groupedWithPrevious
+                      ? (appTheme.studioDensity == 'فشرده' ? 2 : 3)
+                      : (appTheme.studioDensity == 'راحت' ? 9 : 7),
+                ),
+                padding: EdgeInsets.fromLTRB(
+                  12,
+                  appTheme.studioDensity == 'راحت' ? 11 : appTheme.studioDensity == 'فشرده' ? 7 : 9,
+                  11,
+                  appTheme.studioDensity == 'راحت' ? 11 : appTheme.studioDensity == 'فشرده' ? 8 : 9,
+                ),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
@@ -19286,15 +19313,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   ),
                   borderRadius: GapResanChatTheme.bubbleRadius(mine, grouped: groupedWithPrevious, style: appTheme.studioBubbleStyle),
                   border: Border.all(
-                    color: isReplyHighlighted
+                    color: isReplyHighlighted || isSelectedMessage
                         ? scheme.tertiary
                         : GapResanChatTheme.bubbleBorder(scheme, mine, dark),
-                    width: isReplyHighlighted ? 2.4 : 1.15,
+                    width: isReplyHighlighted ? 2.4 : isSelectedMessage ? 2.0 : 1.0,
                   ),
                   boxShadow: [
                     ...GapResanChatTheme.bubbleShadows(mine: mine, dark: dark, bubble: myBubble),
-                    if (isReplyHighlighted)
-                      BoxShadow(color: scheme.tertiary.withValues(alpha: .34), blurRadius: 22, spreadRadius: 2),
+                    if (isReplyHighlighted || isSelectedMessage)
+                      BoxShadow(
+                        color: scheme.tertiary.withValues(alpha: isReplyHighlighted ? .30 : .16),
+                        blurRadius: isReplyHighlighted ? 20 : 12,
+                        spreadRadius: isReplyHighlighted ? 2 : 0,
+                      ),
                   ],
                 ),
                 child: Column(
