@@ -101,6 +101,60 @@ class ConversationSecurityService {
     return Map<String, dynamic>.from(raw as Map);
   }
 
+  Future<Map<String, dynamic>> createNamedInvite(
+    String conversationId, {
+    String? linkName,
+    DateTime? expiresAt,
+    int? maxUses,
+    bool approval = false,
+  }) async {
+    final raw = await client.rpc('create_named_conversation_invite', params: {
+      'p_conversation_id': conversationId,
+      'p_link_name': linkName?.trim().isEmpty == true ? null : linkName?.trim(),
+      'p_expires_at': expiresAt?.toUtc().toIso8601String(),
+      'p_max_uses': maxUses,
+      'p_requires_approval': approval,
+    });
+    if (raw is! Map) {
+      throw StateError('پاسخ ساخت لینک دعوت معتبر نیست.');
+    }
+    return Map<String, dynamic>.from(raw);
+  }
+
+  Future<Map<String, dynamic>?> previewInvite(String token) async {
+    final raw = await client.rpc('preview_conversation_invite', params: {
+      'p_token': token.trim().toLowerCase(),
+    }).timeout(const Duration(seconds: 10));
+    if (raw == null) return null;
+    if (raw is! Map) {
+      throw StateError('پیش‌نمایش لینک دعوت از سرور معتبر نیست.');
+    }
+    return Map<String, dynamic>.from(raw);
+  }
+
+  Future<Map<String, dynamic>?> previewPublicConversation(String lookup) async {
+    final raw = await client.rpc('preview_public_conversation', params: {
+      'p_lookup': lookup.trim().replaceFirst(RegExp(r'^@'), ''),
+    }).timeout(const Duration(seconds: 10));
+    if (raw == null) return null;
+    if (raw is! Map) {
+      throw StateError('پیش‌نمایش گروه یا کانال از سرور معتبر نیست.');
+    }
+    return Map<String, dynamic>.from(raw);
+  }
+
+  Future<Map<String, dynamic>> joinPublicConversationById(
+    String conversationId,
+  ) async {
+    final raw = await client.rpc('join_public_conversation_by_id', params: {
+      'p_conversation_id': conversationId,
+    }).timeout(const Duration(seconds: 15));
+    if (raw is! Map) {
+      throw StateError('پاسخ عضویت از سرور معتبر نیست.');
+    }
+    return Map<String, dynamic>.from(raw);
+  }
+
   Future<List<Map<String, dynamic>>> searchAddableUsers(String conversationId, String query) async {
     final raw = await client.rpc('search_conversation_addable_users', params: {'p_conversation_id': conversationId, 'p_query': query});
     return List<Map<String, dynamic>>.from((raw as List).map((row) => Map<String, dynamic>.from(row as Map)));
