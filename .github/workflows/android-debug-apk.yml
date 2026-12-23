@@ -261,10 +261,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish verified test release
-        # Test-key APKs must not be distributed as installable updates; the
-        # canonical release workflow signs with the user's stable release key.
-        if: false
+      - name: Publish verified direct APK download
+        # This is a separately labelled test build signed with the stable test key.
+        # It is directly installable, but cannot update an APK signed with a different key.
+        if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: gapresan-test-${{ github.run_number }}
@@ -273,7 +273,8 @@ jobs:
           body: |
             Built from commit ${{ github.sha }}.
             Flutter format, analyze, tests, APK archive/signature/ABI checks and Android emulator install/launch must all pass.
-            Direct APK installer; no ZIP extraction required.
+            Direct APK installer; download GapResan.apk from the release assets. No ZIP extraction required.
+            Test signing key: uninstall a differently signed previous build before installing.
           prerelease: true
           make_latest: false
           files: |
