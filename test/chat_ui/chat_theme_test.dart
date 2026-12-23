@@ -23,6 +23,16 @@ void main() {
       expect(minimalMine.bottomRight, const Radius.circular(4));
     });
 
+    test('glass and classic presets keep distinct rounded geometry', () {
+      final glass = GapResanChatTheme.bubbleRadius(true, style: 'شیشه‌ای');
+      final classic = GapResanChatTheme.bubbleRadius(true, style: 'کلاسیک');
+
+      expect(glass.topLeft, const Radius.circular(22));
+      expect(glass.bottomRight, const Radius.circular(7));
+      expect(classic.topLeft, const Radius.circular(19));
+      expect(classic.bottomRight, const Radius.circular(5));
+    });
+
     test('grouped messages connect only on the sender edge', () {
       final mine = GapResanChatTheme.bubbleRadius(
         true,
