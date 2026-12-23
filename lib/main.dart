@@ -16247,6 +16247,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           bitRate: 128000,
           sampleRate: 44100,
           numChannels: 1,
+          // Android's newer MediaCodec path has produced tiny/incomplete AAC
+          // containers on some Samsung devices (e.g. ~3 KB after 2.2 s).
+          // Use the platform MediaRecorder path for a finalized M4A voice note.
+          androidConfig: kIsWeb
+              ? const AndroidRecordConfig()
+              : const AndroidRecordConfig(useLegacy: true),
         ),
         path: voicePath,
       );
