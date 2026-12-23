@@ -168,6 +168,20 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
 
+      - name: Generate and verify Android launcher icon
+        shell: bash
+        run: |
+          set -euo pipefail
+          dart run flutter_launcher_icons
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          grep -q 'android:icon="@mipmap/ic_launcher"' "$MANIFEST"
+          test -s android/app/src/main/res/mipmap-mdpi/ic_launcher.png
+          test -s android/app/src/main/res/mipmap-hdpi/ic_launcher.png
+          test -s android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
+          test -s android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+          test -s android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          echo "Verified GapResan launcher icon generated from assets/app_icon.svg."
+
       - name: Format changed chat-management source and verify
         run: |
           dart format lib/group_management.dart
