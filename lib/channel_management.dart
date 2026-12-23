@@ -16,8 +16,10 @@ class ConversationInvitePage extends StatefulWidget {
 
 class _ConversationInvitePageState extends State<ConversationInvitePage> {
   final db=Supabase.instance.client;
+  final TextEditingController linkNameController = TextEditingController();
   String? code;
   String? inviteId;
+  String? activeLinkName;
   bool loading=true,busy=false,requiresApproval=false,groupRequiresApproval=false,activeInviteExists=false,canRevokeInvite=false,canCreateInvite=false;
   int maxUses=0,activeInviteCount=0;
   DateTime? expiresAt;
@@ -50,6 +52,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
         inviteId=invite?['id']?.toString();
         canRevokeInvite=access.role == 'owner' || invite?['can_revoke']==true;
         activeInviteCount=(invite?['active_count'] as num? ?? 0).toInt();
+        activeLinkName=invite?['link_name']?.toString();
         requiresApproval=groupRequiresApproval || invite?['requires_approval']==true;
         activeInviteExists=activeInviteCount>0;
         loading=false;
@@ -82,15 +85,25 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
     if(busy)return;
     setState(()=>busy=true);
     try {
-      final r=await ConversationSecurityService(db).createInvite(
+      final r=await ConversationSecurityService(db).createNamedInvite(
         widget.conversationId,
+        linkName: linkNameController.text.trim().isEmpty
+            ? (channel ? 'دعوت کانال ${widget.title}' : 'دعوت گروه ${widget.title}')
+            : linkNameController.text.trim(),
         expiresAt: expiresAt,
         maxUses: maxUses == 0 ? null : maxUses,
         approval: requiresApproval || groupRequiresApproval,
       ).timeout(const Duration(seconds: 15));
       final token = (r['token'] ?? '').toString().trim();
       if (token.isEmpty) throw StateError('توکن لینک دعوت از سرور دریافت نشد.');
-      if(mounted)setState(() { code=token; inviteId=r['id']?.toString(); canRevokeInvite=r['can_revoke']==true; activeInviteCount=(r['active_count'] as num? ?? activeInviteCount+1).toInt(); activeInviteExists=true; });
+      if(mounted)setState(() {
+        code=token;
+        inviteId=r['id']?.toString();
+        activeLinkName=(r['link_name'] ?? linkNameController.text).toString();
+        canRevokeInvite=r['can_revoke']==true;
+        activeInviteCount=(r['active_count'] as num? ?? activeInviteCount+1).toInt();
+        activeInviteExists=true;
+      });
       if (!automatic) toast('لینک اختصاصی ${channel?'کانال':'گروه'} ساخته شد.');
     } catch(e) {
       toast('ساخت لینک ناموفق بود: $e');
@@ -105,7 +118,11 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
     setState(()=>busy=true);
     try {
       if (inviteId != null) await ConversationSecurityService(db).revokeInvite(inviteId!);
-      if(mounted)setState(() { code=null; inviteId=null; activeInviteCount=(activeInviteCount-1).clamp(0,999999); activeInviteExists=activeInviteCount>0; });
+      if(mounted)setState(() {
+        code=null; inviteId=null; activeLinkName=null;
+        activeInviteCount=(activeInviteCount-1).clamp(0,999999);
+        activeInviteExists=activeInviteCount>0;
+      });
       await load();
       toast('لینک دعوت در سرور باطل شد.');
     } catch(e) {
@@ -120,7 +137,10 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
     setState(()=>busy=true);
     try {
       await db.rpc('revoke_all_conversation_invites',params:{'p_conversation_id':widget.conversationId});
-      if(mounted)setState(() { code=null; inviteId=null; activeInviteCount=0; activeInviteExists=false; });
+      if(mounted)setState(() {
+        code=null; inviteId=null; activeLinkName=null;
+        activeInviteCount=0; activeInviteExists=false;
+      });
       toast('تمام لینک‌های دعوت فعال باطل شدند.');
     } catch(e) {
       toast('ابطال لینک‌ها ناموفق بود: $e');
@@ -130,8 +150,26 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
   }
 
   Future<void> copy(String value)async{await Clipboard.setData(ClipboardData(text:value));toast('کپی شد.');}
-  Future<void> share()async{if(link.isNotEmpty)await Share.share('${widget.title}\n${channel?'لینک دعوت کانال':'لینک دعوت گروه'}:\n$link');}
-  @override void initState(){super.initState();load(ensureInvite: true);}
+  Future<void> share()async{
+    if(link.isNotEmpty) {
+      final label = activeLinkName?.trim().isNotEmpty == true
+          ? activeLinkName!.trim()
+          : (channel ? 'لینک دعوت کانال' : 'لینک دعوت گروه');
+      await Share.share('${widget.title}\n$label:\n$link');
+    }
+  }
+  @override void initState(){
+    super.initState();
+    linkNameController.text = (channel ? 'دعوت کانال ' : 'دعوت گروه ') + widget.title;
+    if (linkNameController.text.length > 60) {
+      linkNameController.text = linkNameController.text.substring(0, 60);
+    }
+    load(ensureInvite: true);
+  }
+  @override void dispose() {
+    linkNameController.dispose();
+    super.dispose();
+  }
 
   @override Widget build(BuildContext context) {
     final localExpiry=expiresAt==null?'بدون انقضا':'${expiresAt!.year}/${expiresAt!.month.toString().padLeft(2,'0')}/${expiresAt!.day.toString().padLeft(2,'0')} • ${expiresAt!.hour.toString().padLeft(2,'0')}:${expiresAt!.minute.toString().padLeft(2,'0')}';
@@ -145,6 +183,33 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
           const SizedBox(height:5),Text(channel?'دعوت امن برای عضویت در کانال':'دعوت امن برای عضویت در گروه'),
         ]))),
         const SizedBox(height:12),
+        if (canCreateInvite) Card(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('نام اختصاصی لینک', style: TextStyle(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 7),
+                TextField(
+                  controller: linkNameController,
+                  maxLength: 60,
+                  enabled: !busy && code == null,
+                  textDirection: TextDirection.rtl,
+                  decoration: const InputDecoration(
+                    hintText: 'مثلاً دعوت اعضای تیم یا دوستان',
+                    prefixIcon: Icon(Icons.edit_link_rounded),
+                    counterText: '',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text('این عنوان در پیش‌نمایش لینک برای دعوت‌شده‌ها دیده می‌شود.',
+                  style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+        ),
         Card(child:Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:8),child:Column(children:[
           ListTile(contentPadding:EdgeInsets.zero,title:const Text('حداکثر تعداد استفاده'),subtitle:const Text('پس از رسیدن به این تعداد، لینک خودکار نامعتبر می‌شود.'),
             trailing:DropdownButton<int>(value:maxUses,items:const [
@@ -160,8 +225,11 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
           subtitle:const Text('درخواست عضویت تا زمان تأیید مدیر در حالت انتظار می‌ماند.'),
           value:requiresApproval || groupRequiresApproval,onChanged:(busy || groupRequiresApproval)?null:(v)=>setState(()=>requiresApproval=v))),
         if(code==null && (canCreateInvite || canRevokeInvite))...[
-          if(activeInviteExists)Card(child:ListTile(leading:const Icon(Icons.info_outline_rounded),title:const Text('یک لینک فعال وجود دارد'),
-            subtitle:const Text('به دلیل ذخیره‌نشدن متن خام توکن، لینک قبلی دوباره نمایش داده نمی‌شود. لینک‌های قبلی تا زمان ابطال توسط مدیر معتبر می‌مانند.'))),
+          if(activeInviteExists)Card(child:ListTile(
+            leading:const Icon(Icons.info_outline_rounded),
+            title:Text(activeLinkName?.trim().isNotEmpty == true ? activeLinkName!.trim() : 'یک لینک فعال وجود دارد'),
+            subtitle:const Text('متن خام لینک قبلی پس از ساخت فقط یک‌بار نمایش داده می‌شود. در صورت نیاز می‌توانید لینک تازه بسازید و قبلی را باطل کنید.'),
+          )),
           if(canCreateInvite)
             Card(child:ListTile(leading:const Icon(Icons.link_rounded),title:Text(activeInviteExists?'ساخت لینک تازه':'هنوز لینک فعالی وجود ندارد'),
               subtitle:const Text('توکن تصادفی ۲۵۶ بیتی ساخته و فقط هش آن در پایگاه داده نگهداری می‌شود.'),
@@ -170,7 +238,15 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
         if(code!=null)...[
           Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[
             QrImageView(data:link,size:190,backgroundColor:Colors.white),const SizedBox(height:8),
-            const Text('این لینک را فقط با افراد موردنظر به اشتراک بگذارید.',textAlign:TextAlign.center),
+            Text(
+              activeLinkName?.trim().isNotEmpty == true
+                  ? activeLinkName!.trim()
+                  : 'این لینک را فقط با افراد موردنظر به اشتراک بگذارید.',
+              textAlign:TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 5),
+            const Text('باز کردن لینک، پیش‌نمایش را نشان می‌دهد؛ عضویت فقط با انتخاب خود کاربر انجام می‌شود.', textAlign: TextAlign.center),
           ]))),
           Card(child:ListTile(leading:const Icon(Icons.link),title:const Text('لینک دعوت'),subtitle:SelectableText(link),
             trailing:IconButton(onPressed:()=>copy(link),icon:const Icon(Icons.copy)))),
