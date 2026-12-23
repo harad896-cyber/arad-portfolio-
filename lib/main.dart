@@ -7433,7 +7433,8 @@ class _ConversationPreviewPageState extends State<ConversationPreviewPage> {
 }
 
 Future<void> openAradLink(BuildContext context, Uri uri) async {
-  if (uri.scheme.toLowerCase() != 'arad') return;
+  final incomingScheme = uri.scheme.toLowerCase();
+  if (incomingScheme != 'arad' && incomingScheme != 'gapresan') return;
   final host = uri.host.toLowerCase();
   final uid = supabase.auth.currentUser?.id;
   if (uid == null) {
