@@ -1973,32 +1973,6 @@ class AppAccessibilityController extends ChangeNotifier {
   Timer? _scaleSaveTimer;
   String get _scope => supabase.auth.currentUser?.id ?? 'guest';
 
-  void _mergeRealtimeMutationsIntoLoadedMessages(
-    List<Map<String, dynamic>> loaded,
-  ) {
-    if (_realtimeMessageMutationsDuringLoad.isEmpty) return;
-    final byId = <String, Map<String, dynamic>>{
-      for (final row in loaded)
-        if (row['id'] != null) row['id'].toString(): row,
-    };
-    for (final entry in _realtimeMessageMutationsDuringLoad.entries) {
-      final mutation = entry.value;
-      if (mutation['__realtime_deleted'] == true ||
-          mutation['deleted_at'] != null) {
-        byId.remove(entry.key);
-      } else {
-        final previous = byId[entry.key];
-        byId[entry.key] = previous == null
-            ? Map<String, dynamic>.from(mutation)
-            : <String, dynamic>{...previous, ...mutation};
-      }
-    }
-    loaded
-      ..clear()
-      ..addAll(byId.values)
-      ..sort(_compareChatMessages);
-  }
-
   Future<void> load() async {
     try {
       final p = await SharedPreferences.getInstance();
@@ -13806,6 +13780,32 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  void _mergeRealtimeMutationsIntoLoadedMessages(
+    List<Map<String, dynamic>> loaded,
+  ) {
+    if (_realtimeMessageMutationsDuringLoad.isEmpty) return;
+    final byId = <String, Map<String, dynamic>>{
+      for (final row in loaded)
+        if (row['id'] != null) row['id'].toString(): row,
+    };
+    for (final entry in _realtimeMessageMutationsDuringLoad.entries) {
+      final mutation = entry.value;
+      if (mutation['__realtime_deleted'] == true ||
+          mutation['deleted_at'] != null) {
+        byId.remove(entry.key);
+      } else {
+        final previous = byId[entry.key];
+        byId[entry.key] = previous == null
+            ? Map<String, dynamic>.from(mutation)
+            : <String, dynamic>{...previous, ...mutation};
+      }
+    }
+    loaded
+      ..clear()
+      ..addAll(byId.values)
+      ..sort(_compareChatMessages);
+  }
+
   int _compareChatMessages(Map<String, dynamic> a, Map<String, dynamic> b) =>
       ChatMessageOrdering.compareMessages(
         a,
@@ -21987,7 +21987,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
                           // Warm a modest viewport ahead so normal flings feel
                           // continuous without eagerly building the full history.
-                          scrollCacheExtent: 360,
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(360),
                            // Rows below provide their own paint boundary.
                            // Avoid a second automatic RepaintBoundary per message.
                            addRepaintBoundaries: false,
