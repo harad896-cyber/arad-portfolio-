@@ -822,6 +822,60 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                     ),
                     const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topRight,
+                          end: Alignment.bottomLeft,
+                          colors: [
+                            Theme.of(sheet).colorScheme.primary.withValues(alpha: .16),
+                            Theme.of(sheet).colorScheme.tertiary.withValues(alpha: .10),
+                            Theme.of(sheet).colorScheme.surfaceContainerHighest.withValues(alpha: .45),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(color: Theme.of(sheet).colorScheme.primary.withValues(alpha: .20)),
+                      ),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Row(children: [
+                          Icon(Icons.auto_awesome_rounded, size: 17, color: Theme.of(sheet).colorScheme.primary),
+                          const SizedBox(width: 7),
+                          Text('پیش‌نمایش نام و معرفی', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Theme.of(sheet).colorScheme.primary)),
+                          const Spacer(),
+                          const Icon(Icons.visibility_outlined, size: 17),
+                        ]),
+                        const SizedBox(height: 12),
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: name,
+                          builder: (context, nameValue, _) => ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: nameEmoji,
+                            builder: (context, emojiValue, _) {
+                              final shownName = nameValue.text.trim().isEmpty ? 'نام شما' : nameValue.text.trim();
+                              return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                Flexible(child: Text(shownName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900))),
+                                if (emojiValue.text.trim().isNotEmpty) ...[
+                                  const SizedBox(width: 6),
+                                  Text(emojiValue.text.trim(), style: const TextStyle(fontSize: 19)),
+                                ],
+                              ]);
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: bio,
+                          builder: (context, value, _) => Text(
+                            value.text.trim().isEmpty ? 'معرفی کوتاه شما اینجا نمایش داده می‌شود' : value.text.trim(),
+                            textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, height: 1.5, color: Theme.of(sheet).colorScheme.onSurfaceVariant),
+                          ),
+                        ),
+                      ]),
+                    ),
+                    const SizedBox(height: 18),
                     _profileFieldLabel(sheet, 'نام نمایشی', Icons.badge_outlined),
                     const SizedBox(height: 7),
                     TextField(controller: name, textDirection: TextDirection.rtl, textInputAction: TextInputAction.next, maxLength: 40, decoration: const InputDecoration(hintText: 'نامی که دیگران می‌بینند', counterText: '', prefixIcon: Icon(Icons.person_outline_rounded))),
@@ -1091,15 +1145,22 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               ]),
             ),
-            const SizedBox(height: 12),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Flexible(child: SelectableText(display, textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900))),
-              if ('${profile['name_emoji'] ?? ''}'.trim().isNotEmpty) ...[
-                const SizedBox(width: 5),
-                Text('${profile['name_emoji']}', style: const TextStyle(fontSize: 17)),
+            const SizedBox(height: 14),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 7,
+              runSpacing: 5,
+              children: [
+                Text(display, textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: -.35)),
+                if ('${profile['name_emoji'] ?? ''}'.trim().isNotEmpty)
+                  Text('${profile['name_emoji']}', style: const TextStyle(fontSize: 20)),
+                if (verified) Icon(Icons.verified_rounded, color: s.primary, size: 22),
               ],
-              if (verified) ...[const SizedBox(width: 6), Icon(Icons.verified_rounded, color: s.primary, size: 22)],
-            ]),
+            ),
+            const SizedBox(height: 5),
+            Text('نمایه شخصی گپ‌رسان', style: TextStyle(fontSize: 11, letterSpacing: .2, color: s.onSurfaceVariant)),
             if ('${profile['profile_status'] ?? ''}'.trim().isNotEmpty) ...[
               const SizedBox(height: 7),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -1128,45 +1189,68 @@ class _ProfilePageState extends State<ProfilePage> {
               const SizedBox(height: 6),
               Text('هنوز آیدی تنظیم نشده', style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
             ],
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(17),
               decoration: BoxDecoration(
-                color: s.primaryContainer.withValues(alpha: .42),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: s.primary.withValues(alpha: .18)),
+                gradient: LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [
+                    s.primaryContainer.withValues(alpha: .58),
+                    s.surfaceContainerHighest.withValues(alpha: .58),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(23),
+                border: Border.all(color: s.primary.withValues(alpha: .20)),
+                boxShadow: [BoxShadow(color: s.primary.withValues(alpha: .07), blurRadius: 22, offset: const Offset(0, 8))],
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(children: [
-                  Icon(Icons.auto_awesome_rounded, size: 19, color: s.primary),
-                  const SizedBox(width: 8),
-                  const Expanded(child: Text('درباره من', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900))),
+                  Container(
+                    width: 36, height: 36,
+                    decoration: BoxDecoration(color: s.primary.withValues(alpha: .13), borderRadius: BorderRadius.circular(12)),
+                    child: Icon(Icons.auto_awesome_rounded, size: 19, color: s.primary),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('درباره من', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+                    SizedBox(height: 2),
+                    Text('چند خط برای معرفی خودت', style: TextStyle(fontSize: 11)),
+                  ])),
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     tooltip: 'ویرایش بیو',
                     onPressed: editProfile,
-                    icon: Icon(Icons.edit_outlined, color: s.primary, size: 19),
+                    icon: Icon(Icons.edit_rounded, color: s.primary, size: 19),
                   ),
                 ]),
-                const SizedBox(height: 3),
-                b.isEmpty
-                  ? Text('چند کلمه درباره خودت بنویس تا دیگران بهتر بشناسنت.',
-                      textAlign: TextAlign.start,
-                      style: TextStyle(color: s.onSurfaceVariant, height: 1.65, fontSize: 14))
-                  : SelectableText(
-                      b,
-                      textAlign: TextAlign.start,
-                      style: TextStyle(color: s.onSurface, height: 1.65, fontSize: 14),
-                    ),
+                const SizedBox(height: 13),
+                Container(height: 1, color: s.outlineVariant.withValues(alpha: .55)),
+                const SizedBox(height: 13),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(Icons.format_quote_rounded, size: 25, color: s.primary.withValues(alpha: .75)),
+                  const SizedBox(width: 7),
+                  Expanded(child: b.isEmpty
+                    ? Text('اینجا داستان کوتاه خودت را بنویس؛ علایق، کارها یا چیزی که دوست داری دیگران درباره‌ات بدانند.',
+                        textAlign: TextAlign.start,
+                        style: TextStyle(color: s.onSurfaceVariant, height: 1.75, fontSize: 13))
+                    : SelectableText(
+                        b,
+                        textAlign: TextAlign.start,
+                        style: TextStyle(color: s.onSurface, height: 1.8, fontSize: 14, fontWeight: FontWeight.w500),
+                      ),
+                  ),
+                ]),
                 if (b.isEmpty) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FilledButton.tonalIcon(
                       onPressed: editProfile,
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('نوشتن بیو'),
+                      icon: const Icon(Icons.edit_note_rounded, size: 18),
+                      label: const Text('نوشتن معرفی من'),
                     ),
                   ),
                 ],
