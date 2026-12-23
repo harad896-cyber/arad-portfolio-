@@ -75,6 +75,7 @@ import 'live_motion_backdrop.dart';
 import 'chat_background_page.dart';
 import 'chat_wallpaper_pattern.dart';
 import 'chat_ui/chat_theme.dart';
+import 'saved_messages_page.dart';
 import 'chat_ui/focus_aware_visibility.dart';
 import 'chat_ui/chat_message_patterns.dart';
 import 'chat_ui/chat_message_timestamp_cache.dart';
@@ -11771,51 +11772,6 @@ class _CallsPageState extends State<CallsPage> {
   }
 }
 
-class SavedMessagesPage extends StatefulWidget {
-  SavedMessagesPage({super.key});
-  @override
-  State<SavedMessagesPage> createState() => _SavedMessagesPageState();
-}
-
-class _SavedMessagesPageState extends State<SavedMessagesPage> {
-  List<Map<String, dynamic>> items = [];
-  bool loading = true;
-  @override void initState() { super.initState(); _load(); }
-  Future<void> _load() async {
-    try {
-      final rows = await supabase.from('saved_messages').select('id, body, message_type, created_at').eq('user_id', supabase.auth.currentUser!.id).order('created_at', ascending: false);
-      if (!mounted) return;
-      setState(() { items = List<Map<String, dynamic>>.from(rows); loading = false; });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => loading = false);
-      showMsg(context, 'پیام‌های ذخیره‌شده بارگذاری نشد');
-    }
-  }
-  Future<void> _remove(String id) async {
-    final previous = List<Map<String,dynamic>>.from(items);
-    if (mounted) setState(() => items = items.where((m) => '${m['id']}' != id).toList());
-    try {
-      await supabase.from('saved_messages').delete().eq('id', id);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => items = previous);
-      showMsg(context, 'حذف پیام ناموفق بود؛ پیام برگردانده شد.');
-    }
-  }
-  @override Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(trUi('پیام‌های ذخیره‌شده'))),
-    body: loading ? Center(child: CircularProgressIndicator()) : items.isEmpty
-      ? Center(child: Text(trUi('هنوز پیامی ذخیره نکرده‌اید.')))
-      : ListView.separated(padding: const EdgeInsets.all(12), itemCount: items.length, separatorBuilder: (_, __) => SizedBox(height: 8), itemBuilder: (context, i) {
-          final m = items[i];
-          final type = '${m['message_type'] ?? 'text'}';
-          final body = '${m['body'] ?? ''}';
-          final title = body.isEmpty ? (type == 'image' ? 'تصویر' : type == 'audio' ? 'پیام صوتی' : 'پیام') : body;
-          return Card(child: ListTile(leading: Icon(Icons.bookmark_rounded), title: Text(title, maxLines: 3, overflow: TextOverflow.ellipsis), subtitle: Text(trUi('ذخیره‌شده در گپ‌رسان')), trailing: IconButton(icon: Icon(Icons.delete_outline_rounded), onPressed: () => _remove('${m['id']}'))));
-        }),
-  );
-}
 class ConversationInfoPage extends StatefulWidget {
   final String conversationId;
   final String fallbackTitle;
@@ -17761,21 +17717,53 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
     try {
+      final messageType = (message['message_type'] ?? 'text').toString();
+      Map<String, dynamic>? attachment;
+      if (messageType != 'text') {
+        try {
+          attachment = await supabase.from('message_attachments')
+              .select('storage_path,bucket_id,file_name,mime_type,file_size,duration_ms')
+              .eq('message_id', sourceId)
+              .maybeSingle()
+              .timeout(const Duration(seconds: 6));
+        } catch (attachmentError) {
+          // Saving the text snapshot remains possible when optional media
+          // metadata is temporarily unavailable.
+          debugPrint('Saved message attachment metadata unavailable: $attachmentError');
+        }
+      }
+      final body = (message['body'] ?? '').toString().trim();
       final payload = <String, dynamic>{
         'user_id': uid,
         'source_message_id': sourceId,
-        // saved_messages.body is NOT NULL in the live database; media messages
-        // may have no textual caption, so store a useful fallback label.
-        'body': (message['body'] ?? '').toString().trim().isNotEmpty
-            ? message['body'].toString()
-            : ({'image':'تصویر','video':'ویدئو','audio':'پیام صوتی','file':'فایل'}[message['message_type']?.toString()] ?? 'پیام'),
-        'message_type': message['message_type'] ?? 'text',
+        'conversation_id': message['conversation_id'] ?? widget.id,
+        if (message['sender_id'] != null) 'sender_id': message['sender_id'],
+        if (message['created_at'] != null) 'source_created_at': message['created_at'],
+        'body': body.isNotEmpty
+            ? body
+            : ({
+                'image': 'تصویر',
+                'video': 'ویدئو',
+                'audio': 'پیام صوتی',
+                'voice': 'پیام صوتی',
+                'file': 'فایل',
+              }[messageType] ?? 'پیام'),
+        'message_type': messageType,
+        if (attachment != null) ...{
+          'storage_path': attachment['storage_path'],
+          'bucket_id': attachment['bucket_id'] ?? 'chat-media',
+          'file_name': attachment['file_name'],
+          'mime_type': attachment['mime_type'],
+          'file_size': attachment['file_size'],
+          'duration_ms': attachment['duration_ms'],
+        },
       };
-      // The unique key makes this one request both idempotent and race-safe.
+      // One idempotent upsert stores both the original message reference and
+      // its attachment snapshot, so the saved card does not need a history scan.
       await supabase.from('saved_messages').upsert(
         payload,
         onConflict: 'user_id,source_message_id',
-      );
+      ).timeout(const Duration(seconds: 10));
       if (mounted) showMsg(context, 'پیام در پیام‌های ذخیره‌شده ثبت شد.');
     } catch (e) {
       if (mounted) showMsg(context, 'ذخیره پیام انجام نشد: ${_friendlyError(e.toString())}');
