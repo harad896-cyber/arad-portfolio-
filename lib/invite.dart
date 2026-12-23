@@ -45,18 +45,19 @@ class InviteDrawer extends StatelessWidget {
 class InvitePage extends StatelessWidget {
   const InvitePage({super.key});
 
-  String get referralCode {
-    final id = Supabase.instance.client.auth.currentUser?.id ?? '';
-    if (id.isEmpty) return 'ARAD';
-    final clean = id.replaceAll('-', '');
-    return 'ARAD-${clean.toUpperCase()}';
+  String get inviteLink {
+    final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
+    if (userId.isEmpty) return '';
+    // This is a real public-profile route handled by the app's universal-link
+    // resolver. Do not send a fabricated ARAD-UUID value to the group-invite
+    // endpoint, which accepts only 256-bit conversation invite tokens.
+    return 'https://arad-messenger.app/user/${Uri.encodeComponent(userId)}';
   }
 
-  String get inviteLink =>
-      'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(referralCode)}';
-
-  String get inviteText =>
-      'سلام 👋\nمن در پیام‌رسان آراد هستم. خوشحال می‌شوم تو هم به آراد بپیوندی.\n\nلینک دعوت:\n$inviteLink\n\nکد دعوت: $referralCode\n\nآراد — پیام‌رسان ساده و امن';
+  String get inviteText {
+    if (inviteLink.isEmpty) return 'برای ساخت لینک معرفی، ابتدا وارد حساب کاربری شوید.';
+    return 'سلام 👋\nمن در پیام‌رسان آراد هستم. خوشحال می‌شوم تو هم به آراد بپیوندی.\n\nلینک نمایه من در آراد:\n$inviteLink\n\nآراد — پیام‌رسان ساده و امن';
+  }
 
   Future<void> shareInvite(BuildContext context) async {
     try {
@@ -93,7 +94,7 @@ class InvitePage extends StatelessWidget {
                 SizedBox(height: 18),
                 Text('دوستت را به آراد دعوت کن', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                 SizedBox(height: 10),
-                Text('لینک دعوت را بفرست تا دوستت صفحه دعوت آراد را باز کند.', textAlign: TextAlign.center),
+                Text('این پیوند، نمایه حساب شما را در آراد باز می‌کند تا دوستان بتوانند شما را پیدا کنند.', textAlign: TextAlign.center),
               ],
             ),
           ),
@@ -101,27 +102,16 @@ class InvitePage extends StatelessWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.link_rounded),
-              title: const Text('لینک دعوت شما'),
+              title: const Text('لینک معرفی پروفایل شما'),
               subtitle: Text(inviteLink, maxLines: 3, overflow: TextOverflow.ellipsis),
               trailing: IconButton(icon: const Icon(Icons.copy), onPressed: () => copyLink(context)),
             ),
           ),
           const SizedBox(height: 12),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.confirmation_number_outlined),
-              title: const Text('کد دعوت شما'),
-              subtitle: Text(referralCode, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-              trailing: IconButton(icon: const Icon(Icons.copy), onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: referralCode));
-                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کد دعوت کپی شد.')));
-              }),
-            ),
-          ),
           const SizedBox(height: 14),
-          FilledButton.icon(onPressed: () => shareInvite(context), icon: const Icon(Icons.share), label: const Text('ارسال دعوت برای دوست')),
+          FilledButton.icon(onPressed: inviteLink.isEmpty ? null : () => shareInvite(context), icon: const Icon(Icons.share), label: const Text('ارسال دعوت برای دوست')),
           const SizedBox(height: 10),
-          OutlinedButton.icon(onPressed: () => copyInvite(context), icon: const Icon(Icons.content_copy), label: const Text('کپی متن دعوت')),
+          OutlinedButton.icon(onPressed: inviteLink.isEmpty ? null : () => copyInvite(context), icon: const Icon(Icons.content_copy), label: const Text('کپی متن دعوت')),
         ],
       ),
     );
