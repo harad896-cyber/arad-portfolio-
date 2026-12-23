@@ -5716,16 +5716,18 @@ class _LoginPageState extends State<LoginPage>{
         } catch (signOutError) {
           debugPrint('Registration local sign-out deferred: $signOutError');
         }
-        await supabase.auth.signInWithOtp(
-          email: mail,
-          emailRedirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
-          shouldCreateUser: true,
+        await _retryAuthRequest(
+          () => supabase.auth.signInWithOtp(
+            email: mail,
+            emailRedirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
+            shouldCreateUser: true,
           data: {
             'first_name': first.text.trim(),
             'last_name': last.text.trim(),
             'full_name': '${first.text.trim()} ${last.text.trim()}',
-          },
-        ).timeout(const Duration(seconds: 25));
+            },
+          ),
+        );
         if (mounted) {
           Navigator.push(context, MaterialPageRoute(
             builder: (_) => EmailVerificationPage(
@@ -5919,10 +5921,12 @@ class _LoginPageState extends State<LoginPage>{
     try {
       // Android recovery returns to the app through the registered custom
       // scheme. Never start a browser OAuth flow for password recovery.
-      await supabase.auth.resetPasswordForEmail(
-        mail,
-        redirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
-      ).timeout(const Duration(seconds: 25));
+      await _retryAuthRequest(
+        () => supabase.auth.resetPasswordForEmail(
+          mail,
+          redirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
+        ),
+      );
       if (mounted) showMsg(context, 'اگر این ایمیل ثبت شده باشد، لینک بازیابی ارسال می‌شود. پوشه هرزنامه را هم بررسی کنید.');
     } on AuthException catch (e) {
       if (mounted) showMsg(context, 'درخواست بازیابی ناموفق بود: ${_friendlyError(e.message)}');
@@ -6489,6 +6493,19 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
   Timer? resendTimer;
   static const int maxResends = 3;
 
+  Future<T> _retryEmailAuth<T>(Future<T> Function() request) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await request().timeout(const Duration(seconds: 25));
+      } catch (error) {
+        final transient = error is TimeoutException || _isNetworkFailure(error);
+        if (!transient || attempt >= 1) rethrow;
+        debugPrint('Email verification network retry: $error');
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+      }
+    }
+  }
+
   Future<void> verify() async {
     final token = normalizeOtpDigits(code.text).replaceAll(RegExp(r'\s+'), '');
     if (token != code.text) {
@@ -6506,11 +6523,13 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
     _verificationStarted = true;
     setState(() => busy = true);
     try {
-      final response = await supabase.auth.verifyOTP(
-        type: OtpType.email,
-        email: widget.email.trim().toLowerCase(),
-        token: token,
-      ).timeout(const Duration(seconds: 25));
+      final response = await _retryEmailAuth(
+        () => supabase.auth.verifyOTP(
+          type: OtpType.email,
+          email: widget.email.trim().toLowerCase(),
+          token: token,
+        ),
+      );
 
       if (response.session == null || supabase.auth.currentSession == null) {
         throw AuthException('تأیید کد انجام نشد. دوباره تلاش کنید.');
@@ -6525,7 +6544,8 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
             .from('admin_users')
             .select('user_id')
             .eq('user_id', user.id)
-            .maybeSingle();
+            .maybeSingle()
+            .timeout(const Duration(seconds: 12));
         if (adminRow == null) {
           await supabase.auth.signOut();
           throw AuthException('این ایمیل دسترسی مالک ندارد.');
@@ -6533,9 +6553,17 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
       }
 
       if (widget.allowCreateUser) { if (!mounted) return; Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => PasswordSetupPage())); return; }
-      await rememberCurrentSession();
-      // Theme is private to the signed-in account, not shared between accounts.
-      await appTheme.loadForUser();
+      try {
+        await rememberCurrentSession().timeout(const Duration(seconds: 5));
+      } catch (cacheError) {
+        debugPrint('Verified email session cache deferred: $cacheError');
+      }
+      // Theme loading is non-critical and must not trap a verified user here.
+      unawaited(appTheme.loadForUser()
+          .timeout(const Duration(seconds: 5))
+          .catchError((error) {
+        debugPrint('Verified email theme restore deferred: $error');
+      }));
 
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
@@ -6544,11 +6572,11 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
       );
     } on AuthException catch (e) {
       if (!mounted) return;
-      showMsg(context, 'تأیید کد ناموفق بود: ${e.message}');
+      showMsg(context, 'تأیید کد ناموفق بود: ${_friendlyError(e.message)}');
       code.clear();
     } catch (e) {
       if (!mounted) return;
-      showMsg(context, 'تأیید کد ناموفق بود: $e');
+      showMsg(context, 'تأیید کد ناموفق بود: ${_friendlyError(e.toString())}');
       code.clear();
     } finally {
       if (mounted) setState(() => busy = false);
@@ -6582,18 +6610,20 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
     }
     setState(() => resending = true);
     try {
-      await supabase.auth.signInWithOtp(
-        email: widget.email.trim().toLowerCase(),
-        emailRedirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
-        shouldCreateUser: widget.allowCreateUser,
-      ).timeout(const Duration(seconds: 25));
+      await _retryEmailAuth(
+        () => supabase.auth.signInWithOtp(
+          email: widget.email.trim().toLowerCase(),
+          emailRedirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
+          shouldCreateUser: widget.allowCreateUser,
+        ),
+      );
       if (!mounted) return;
       setState(() => resendCount++);
       startResendCooldown();
       code.clear();
       showMsg(context, 'کد ۶ رقمی جدید ارسال شد.');
     } on AuthException catch (e) {      if (mounted) showMsg(context, 'ارسال کد ناموفق بود: ${_friendlyError(e.message)}');
-    } catch (e) {      if (mounted) showMsg(context, 'ارسال کد ناموفق بود: $e');
+    } catch (e) {      if (mounted) showMsg(context, 'ارسال کد ناموفق بود: ${_friendlyError(e.toString())}');
     } finally {      if (mounted) setState(() => resending = false);
     }
   }
