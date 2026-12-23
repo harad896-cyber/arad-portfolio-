@@ -15,7 +15,7 @@ import 'package:image/image.dart' as img;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'main.dart' show supabase, showMsg, appTheme, avatar, rememberedAccountEmails, rememberCurrentSession, LoginPage, ContactsToolsPage, ProfessionalSettingsPage;
-import 'saved_messages_page.dart' show SavedMessagesPage;
+import 'saved_messages_page.dart' show SavedMessagesPage, SavedMessagesIdentityMark;
 import 'profile/public_user_profile_page.dart';
 import 'profile/profile_realtime_sync.dart';
 import 'profile/profile_shared_media_tabs.dart';
@@ -1466,7 +1466,7 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           const Divider(height: 1),
           ListTile(
-            leading: CircleAvatar(backgroundColor: s.primaryContainer, child: Icon(Icons.bookmark_rounded, color: s.primary)),
+            leading: SavedMessagesIdentityMark(size: 42),
             title: const Text('پیام‌های ذخیره‌شده', style: TextStyle(fontWeight: FontWeight.w800)),
             subtitle: const Text('دسترسی سریع به پیام‌های مهم'),
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage())),
