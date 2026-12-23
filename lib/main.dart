@@ -2669,7 +2669,7 @@ class _ProfessionalSettingsPageState extends State<ProfessionalSettingsPage>{
       case 'تنظیمات گفتگو': Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatSettingsPage())); break;
       case 'پوشه‌های گفتگو': Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatFoldersPage())); break;
       case 'پیام‌های ذخیره‌شده': Navigator.push(context,MaterialPageRoute(builder:(_)=>SavedMessagesPage())); break;
-      case 'پیام‌رسانی پیشرفته': Navigator.push(context,MaterialPageRoute(builder:(_)=>AdvancedFeaturesPage())); break;
+      case 'پیام‌رسانی پیشرفته': Navigator.push(context,MaterialPageRoute(builder:(_)=>const AdvancedFeaturesPage())); break;
       case 'درباره برنامه': Navigator.push(context,MaterialPageRoute(builder:(_)=>AboutAppPage())); break;
     }
   }
