@@ -318,7 +318,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
       if (deleted == null) throw StateError('پیام ذخیره‌شده پیدا نشد یا اجازه حذف ندارید.');
       // Offset pagination counts server rows, not the locally visible list.
       // Compensate for a successful deletion so the next page has no gap.
-      _nextOffset = (_nextOffset - 1).clamp(0, 1 << 30).toInt();
+      if (_nextOffset > 0) _nextOffset -= 1;
     } catch (error) {
       if (mounted) {
         setState(() {
