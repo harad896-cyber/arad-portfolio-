@@ -22025,6 +22025,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                   _userPausedRealtimeFollow = true;
                                   _realtimeFollowTimer?.cancel();
                                   _realtimeFollowTimer = null;
+                                  // Cancel an in-flight auto-follow immediately.
+                                  // Otherwise its animation can keep pulling the
+                                  // reader toward the newest message while they
+                                  // are deliberately scrolling through history.
+                                  if (_realtimeFollowAnimationRunning &&
+                                      _messagesScroll.hasClients) {
+                                    final position = _messagesScroll.position;
+                                    if (position.hasContentDimensions) {
+                                      _messagesScroll.jumpTo(position.pixels);
+                                    }
+                                  }
                                 } else if (notification.direction == ScrollDirection.forward) {
                                   _userPausedRealtimeFollow = false;
                                 }
@@ -24359,6 +24370,17 @@ class _AnimatedTypingIndicatorState extends State<AnimatedTypingIndicator>
                                   _userPausedRealtimeFollow = true;
                                   _realtimeFollowTimer?.cancel();
                                   _realtimeFollowTimer = null;
+                                  // Cancel an in-flight auto-follow immediately.
+                                  // Otherwise its animation can keep pulling the
+                                  // reader toward the newest message while they
+                                  // are deliberately scrolling through history.
+                                  if (_realtimeFollowAnimationRunning &&
+                                      _messagesScroll.hasClients) {
+                                    final position = _messagesScroll.position;
+                                    if (position.hasContentDimensions) {
+                                      _messagesScroll.jumpTo(position.pixels);
+                                    }
+                                  }
                                 } else if (notification.direction == ScrollDirection.forward) {
                                   _userPausedRealtimeFollow = false;
                                 }
@@ -26689,6 +26711,17 @@ class _AnimatedTypingIndicatorState extends State<AnimatedTypingIndicator>
                                   _userPausedRealtimeFollow = true;
                                   _realtimeFollowTimer?.cancel();
                                   _realtimeFollowTimer = null;
+                                  // Cancel an in-flight auto-follow immediately.
+                                  // Otherwise its animation can keep pulling the
+                                  // reader toward the newest message while they
+                                  // are deliberately scrolling through history.
+                                  if (_realtimeFollowAnimationRunning &&
+                                      _messagesScroll.hasClients) {
+                                    final position = _messagesScroll.position;
+                                    if (position.hasContentDimensions) {
+                                      _messagesScroll.jumpTo(position.pixels);
+                                    }
+                                  }
                                 } else if (notification.direction == ScrollDirection.forward) {
                                   _userPausedRealtimeFollow = false;
                                 }
@@ -37911,6 +37944,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                   _userPausedRealtimeFollow = true;
                                   _realtimeFollowTimer?.cancel();
                                   _realtimeFollowTimer = null;
+                                  // Cancel an in-flight auto-follow immediately.
+                                  // Otherwise its animation can keep pulling the
+                                  // reader toward the newest message while they
+                                  // are deliberately scrolling through history.
+                                  if (_realtimeFollowAnimationRunning &&
+                                      _messagesScroll.hasClients) {
+                                    final position = _messagesScroll.position;
+                                    if (position.hasContentDimensions) {
+                                      _messagesScroll.jumpTo(position.pixels);
+                                    }
+                                  }
                                 } else if (notification.direction == ScrollDirection.forward) {
                                   _userPausedRealtimeFollow = false;
                                 }
@@ -40245,6 +40289,17 @@ class _AnimatedTypingIndicatorState extends State<AnimatedTypingIndicator>
                                   _userPausedRealtimeFollow = true;
                                   _realtimeFollowTimer?.cancel();
                                   _realtimeFollowTimer = null;
+                                  // Cancel an in-flight auto-follow immediately.
+                                  // Otherwise its animation can keep pulling the
+                                  // reader toward the newest message while they
+                                  // are deliberately scrolling through history.
+                                  if (_realtimeFollowAnimationRunning &&
+                                      _messagesScroll.hasClients) {
+                                    final position = _messagesScroll.position;
+                                    if (position.hasContentDimensions) {
+                                      _messagesScroll.jumpTo(position.pixels);
+                                    }
+                                  }
                                 } else if (notification.direction == ScrollDirection.forward) {
                                   _userPausedRealtimeFollow = false;
                                 }
@@ -42575,6 +42630,17 @@ class _AnimatedTypingIndicatorState extends State<AnimatedTypingIndicator>
                                   _userPausedRealtimeFollow = true;
                                   _realtimeFollowTimer?.cancel();
                                   _realtimeFollowTimer = null;
+                                  // Cancel an in-flight auto-follow immediately.
+                                  // Otherwise its animation can keep pulling the
+                                  // reader toward the newest message while they
+                                  // are deliberately scrolling through history.
+                                  if (_realtimeFollowAnimationRunning &&
+                                      _messagesScroll.hasClients) {
+                                    final position = _messagesScroll.position;
+                                    if (position.hasContentDimensions) {
+                                      _messagesScroll.jumpTo(position.pixels);
+                                    }
+                                  }
                                 } else if (notification.direction == ScrollDirection.forward) {
                                   _userPausedRealtimeFollow = false;
                                 }
@@ -53791,6 +53857,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                   _userPausedRealtimeFollow = true;
                                   _realtimeFollowTimer?.cancel();
                                   _realtimeFollowTimer = null;
+                                  // Cancel an in-flight auto-follow immediately.
+                                  // Otherwise its animation can keep pulling the
+                                  // reader toward the newest message while they
+                                  // are deliberately scrolling through history.
+                                  if (_realtimeFollowAnimationRunning &&
+                                      _messagesScroll.hasClients) {
+                                    final position = _messagesScroll.position;
+                                    if (position.hasContentDimensions) {
+                                      _messagesScroll.jumpTo(position.pixels);
+                                    }
+                                  }
                                 } else if (notification.direction == ScrollDirection.forward) {
                                   _userPausedRealtimeFollow = false;
                                 }
@@ -56125,6 +56202,17 @@ class _AnimatedTypingIndicatorState extends State<AnimatedTypingIndicator>
                                   _userPausedRealtimeFollow = true;
                                   _realtimeFollowTimer?.cancel();
                                   _realtimeFollowTimer = null;
+                                  // Cancel an in-flight auto-follow immediately.
+                                  // Otherwise its animation can keep pulling the
+                                  // reader toward the newest message while they
+                                  // are deliberately scrolling through history.
+                                  if (_realtimeFollowAnimationRunning &&
+                                      _messagesScroll.hasClients) {
+                                    final position = _messagesScroll.position;
+                                    if (position.hasContentDimensions) {
+                                      _messagesScroll.jumpTo(position.pixels);
+                                    }
+                                  }
                                 } else if (notification.direction == ScrollDirection.forward) {
                                   _userPausedRealtimeFollow = false;
                                 }
@@ -58455,6 +58543,17 @@ class _AnimatedTypingIndicatorState extends State<AnimatedTypingIndicator>
                                   _userPausedRealtimeFollow = true;
                                   _realtimeFollowTimer?.cancel();
                                   _realtimeFollowTimer = null;
+                                  // Cancel an in-flight auto-follow immediately.
+                                  // Otherwise its animation can keep pulling the
+                                  // reader toward the newest message while they
+                                  // are deliberately scrolling through history.
+                                  if (_realtimeFollowAnimationRunning &&
+                                      _messagesScroll.hasClients) {
+                                    final position = _messagesScroll.position;
+                                    if (position.hasContentDimensions) {
+                                      _messagesScroll.jumpTo(position.pixels);
+                                    }
+                                  }
                                 } else if (notification.direction == ScrollDirection.forward) {
                                   _userPausedRealtimeFollow = false;
                                 }
