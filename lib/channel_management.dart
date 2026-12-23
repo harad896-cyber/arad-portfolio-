@@ -25,7 +25,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
   String get link=>code==null?'':'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(code!)}';
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
 
-  Future<void> load() async {
+  Future<void> load({bool ensureInvite = false}) async {
     try {
       final results=await Future.wait<dynamic>([
         db.from('conversations').select('join_approval').eq('id',widget.conversationId).maybeSingle(),
@@ -54,6 +54,11 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
         activeInviteExists=activeInviteCount>0;
         loading=false;
       });
+      // Each conversation owns its own invite. Existing groups without an
+      // active link get one automatically when their invite page is opened.
+      if (ensureInvite && canCreateInvite && !activeInviteExists && mounted) {
+        await make(automatic: true);
+      }
     } catch(e) {
       if(mounted)setState(()=>loading=false);
       debugPrint('Invite metadata load failed: $e');
@@ -72,7 +77,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
     setState(()=>expiresAt=value);
   }
 
-  Future<void> make() async {
+  Future<void> make({bool automatic = false}) async {
     if(!canCreateInvite){toast('مجوز ساخت لینک دعوت را ندارید.');return;}
     if(busy)return;
     setState(()=>busy=true);
@@ -84,7 +89,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
         approval: requiresApproval || groupRequiresApproval,
       );
       if(mounted)setState(() { code=r['token']?.toString(); inviteId=r['id']?.toString(); canRevokeInvite=r['can_revoke']==true; activeInviteCount=(r['active_count'] as num? ?? activeInviteCount+1).toInt(); activeInviteExists=true; });
-      toast('لینک امن ${channel?'کانال':'گروه'} ساخته شد. کد محرمانه فقط در همین صفحه نمایش داده می‌شود.');
+      if (!automatic) toast('لینک اختصاصی ${channel?'کانال':'گروه'} ساخته شد.');
     } catch(e) {
       toast('ساخت لینک ناموفق بود: $e');
     } finally {
@@ -124,7 +129,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
 
   Future<void> copy(String value)async{await Clipboard.setData(ClipboardData(text:value));toast('کپی شد.');}
   Future<void> share()async{if(link.isNotEmpty)await Share.share('${widget.title}\n${channel?'لینک دعوت کانال':'لینک دعوت گروه'}:\n$link');}
-  @override void initState(){super.initState();load();}
+  @override void initState(){super.initState();load(ensureInvite: true);}
 
   @override Widget build(BuildContext context) {
     final localExpiry=expiresAt==null?'بدون انقضا':'${expiresAt!.year}/${expiresAt!.month.toString().padLeft(2,'0')}/${expiresAt!.day.toString().padLeft(2,'0')} • ${expiresAt!.hour.toString().padLeft(2,'0')}:${expiresAt!.minute.toString().padLeft(2,'0')}';
