@@ -413,9 +413,12 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
       if (directId.isEmpty || directId == 'null') {
         throw StateError('گفتگوی خصوصی با این کاربر آماده نشد.');
       }
+      final inviteLabel = 'دعوت برای $displayName';
       final invite = await security.createNamedInvite(
         groupId,
-        linkName: 'دعوت برای $displayName'.characters.take(60).toString(),
+        linkName: inviteLabel.length > 60
+            ? inviteLabel.substring(0, 60)
+            : inviteLabel,
         expiresAt: DateTime.now().add(const Duration(days: 7)),
         maxUses: 1,
         approval: selectedGroup['join_approval'] == true,
@@ -427,13 +430,19 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
       final inviteUrl =
           'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(token)}';
       final groupTitle = (selectedGroup['title'] ?? 'گروه').toString();
-      await supabase.from('messages').insert({
-        'conversation_id': directId,
-        'sender_id': uid,
-        'body': 'به گروه «$groupTitle» دعوتت کردم.\nبرای پیوستن روی لینک زیر بزن:\n$inviteUrl',
-        'message_type': 'text',
-      }).timeout(const Duration(seconds: 12));
-      if (mounted) showMsg(context, 'دعوت گروه برای $displayName در گفتگوی خصوصی فرستاده شد.');
+      try {
+        await supabase.from('messages').insert({
+          'conversation_id': directId,
+          'sender_id': uid,
+          'body': 'به گروه «$groupTitle» دعوتت کردم.\nبرای پیوستن روی لینک زیر بزن:\n$inviteUrl',
+          'message_type': 'text',
+        }).timeout(const Duration(seconds: 12));
+        if (mounted) showMsg(context, 'دعوت گروه برای $displayName در گفتگوی خصوصی فرستاده شد.');
+      } catch (sendError) {
+        await Clipboard.setData(ClipboardData(text: inviteUrl));
+        if (mounted) showMsg(context, 'لینک دعوت ساخته شد، اما پیام ارسال نشد؛ لینک کپی شد.');
+        debugPrint('Group invite DM delivery failed: $sendError');
+      }
     } catch (error) {
       if (mounted) showMsg(context, 'ارسال دعوت گروه ناموفق بود: ${friendlyError(error.toString())}');
     } finally {
