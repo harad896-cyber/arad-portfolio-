@@ -198,12 +198,13 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
         // keeps the invitation visible even if one invite batch fails.
         try {
           final card = '[[GAPRESAN_LUDO_INVITE]]${created['invite_token']}|${created['room_code']}';
-          await _db.from('messages').insert({
+          final inviteMessage = await _db.from('messages').insert({
             'conversation_id': widget.conversationId,
             'sender_id': _uid,
             'body': card,
             'message_type': 'text',
-          }).timeout(const Duration(seconds: 12));
+          }).select('id').single().timeout(const Duration(seconds: 12));
+          unawaited(_notifyLudoInviteRecipient(inviteMessage['id'].toString()));
         } catch (cardError) {
           debugPrint('Ludo chat invite card could not be posted: $cardError');
         }
