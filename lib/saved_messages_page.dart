@@ -615,7 +615,13 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
       if (_size(m['file_size']).isNotEmpty) _size(m['file_size']),
       if (durationLabel.isNotEmpty) durationLabel,
     ].join('  •  ');
-    return Card(
+    return Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * .88,
+        ),
+        child: Card(
       margin: EdgeInsets.zero, elevation: 0,
       color: scheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
@@ -673,6 +679,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
               ),
             ]),
           ]),
+        ),
         ),
       ),
     );
