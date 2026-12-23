@@ -1,0 +1,428 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import 'main.dart' show supabase, trUi, showMsg, openAradLink;
+
+class SavedMessagesPage extends StatefulWidget {
+  const SavedMessagesPage({super.key});
+  @override
+  State<SavedMessagesPage> createState() => _SavedMessagesPageState();
+}
+
+class _SavedMessagesPageState extends State<SavedMessagesPage> {
+  static const _filters = ['همه', 'متن', 'رسانه', 'صدا', 'فایل', 'پیوند'];
+  final _search = TextEditingController();
+  final Map<String, Future<String?>> _urlCache = {};
+  List<Map<String, dynamic>> _items = [];
+  Map<String, String> _titles = {};
+  String _filter = 'همه';
+  String _query = '';
+  bool _loading = true;
+  bool _failed = false;
+  final Set<String> _deleting = {};
+
+  @override
+  void initState() { super.initState(); _load(); }
+  @override
+  void dispose() { _search.dispose(); super.dispose(); }
+
+  Future<void> _load() async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) {
+      if (mounted) setState(() { _loading = false; _failed = true; });
+      return;
+    }
+    if (mounted) setState(() { _loading = true; _failed = false; });
+    try {
+      final rows = await supabase.from('saved_messages').select(
+        'id,source_message_id,conversation_id,sender_id,source_created_at,body,'
+        'message_type,storage_path,bucket_id,file_name,mime_type,file_size,'
+        'duration_ms,created_at',
+      ).eq('user_id', uid).order('created_at', ascending: false)
+       .limit(500).timeout(const Duration(seconds: 12));
+      final items = List<Map<String, dynamic>>.from(rows);
+      final ids = items.map((m) => m['conversation_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty).toSet().toList();
+      final titles = <String, String>{};
+      if (ids.isNotEmpty) {
+        try {
+          final rows = await supabase.from('conversations')
+              .select('id,title,username').inFilter('id', ids)
+              .timeout(const Duration(seconds: 6));
+          for (final row in List<Map<String, dynamic>>.from(rows)) {
+            final id = row['id']?.toString() ?? '';
+            final title = (row['title'] ?? row['username'] ?? '').toString().trim();
+            if (id.isNotEmpty && title.isNotEmpty) titles[id] = title;
+          }
+        } catch (error) {
+          debugPrint('Saved message conversation labels unavailable: $error');
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _items = items;
+        _titles = titles;
+        _urlCache.clear();
+        _loading = false;
+        _failed = false;
+      });
+    } catch (error, stack) {
+      debugPrint('Saved messages load failed: $error');
+      debugPrintStack(stackTrace: stack);
+      if (!mounted) return;
+      setState(() { _loading = false; _failed = true; });
+      showMsg(context, 'بارگذاری پیام‌های ذخیره‌شده ناموفق بود: $error');
+    }
+  }
+
+  String _type(Map<String, dynamic> m) =>
+      (m['message_type'] ?? 'text').toString().toLowerCase();
+  String _mime(Map<String, dynamic> m) =>
+      (m['mime_type'] ?? '').toString().toLowerCase();
+  String _path(Map<String, dynamic> m) => (m['storage_path'] ?? '').toString();
+
+  bool _audio(Map<String, dynamic> m) {
+    final type = _type(m), mime = _mime(m), path = _path(m).toLowerCase();
+    return type.contains('audio') || type.contains('voice') ||
+        mime.startsWith('audio/') ||
+        RegExp(r'\.(m4a|aac|mp3|ogg|opus|wav)(\?|$)').hasMatch(path);
+  }
+
+  bool _image(Map<String, dynamic> m) {
+    final type = _type(m), mime = _mime(m), path = _path(m).toLowerCase();
+    return type == 'image' || type == 'gif' || mime.startsWith('image/') ||
+        RegExp(r'\.(jpe?g|png|webp|gif)(\?|$)').hasMatch(path);
+  }
+
+  bool _video(Map<String, dynamic> m) {
+    final type = _type(m), mime = _mime(m), path = _path(m).toLowerCase();
+    return type == 'video' || mime.startsWith('video/') ||
+        RegExp(r'\.(mp4|mov|webm|mkv)(\?|$)').hasMatch(path);
+  }
+
+  bool _file(Map<String, dynamic> m) =>
+      _path(m).isNotEmpty && !_audio(m) && !_image(m) && !_video(m);
+  bool _link(Map<String, dynamic> m) =>
+      RegExp(r'https?://|www\.|arad://|gapresan://|@[A-Za-z0-9_]{2,32}')
+          .hasMatch((m['body'] ?? '').toString());
+
+  bool _matches(Map<String, dynamic> m) {
+    final matches = switch (_filter) {
+      'متن' => _type(m) == 'text' && !_link(m),
+      'رسانه' => _image(m) || _video(m),
+      'صدا' => _audio(m),
+      'فایل' => _file(m),
+      'پیوند' => _link(m),
+      _ => true,
+    };
+    if (!matches) return false;
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final conversationId = m['conversation_id']?.toString() ?? '';
+    return [
+      m['body'], m['file_name'], m['mime_type'], _titles[conversationId],
+    ].whereType<Object>().join(' ').toLowerCase().contains(q);
+  }
+
+  List<Map<String, dynamic>> get _visible =>
+      _items.where(_matches).toList(growable: false);
+
+  String _label(Map<String, dynamic> m) {
+    final body = (m['body'] ?? '').toString().trim();
+    if (body.isNotEmpty) return body;
+    if (_image(m)) return 'تصویر ذخیره‌شده';
+    if (_video(m)) return 'ویدئوی ذخیره‌شده';
+    if (_audio(m)) return 'پیام صوتی ذخیره‌شده';
+    if (_file(m)) return 'فایل ذخیره‌شده';
+    return 'پیام ذخیره‌شده';
+  }
+
+  String _size(dynamic value) {
+    final bytes = value is num ? value.toInt() : int.tryParse('$value') ?? 0;
+    if (bytes <= 0) return '';
+    if (bytes < 1024) return '$bytes بایت';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} کیلوبایت';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} مگابایت';
+  }
+
+  String _date(Map<String, dynamic> m) {
+    final raw = (m['created_at'] ?? m['source_created_at'] ?? '').toString();
+    final date = DateTime.tryParse(raw)?.toLocal();
+    return date == null ? 'ذخیره‌شده' : DateFormat('yyyy/MM/dd  HH:mm').format(date);
+  }
+
+  Future<String?> _signedUrl(Map<String, dynamic> m) {
+    final path = _path(m);
+    if (path.isEmpty) return Future<String?>.value(null);
+    final bucket = (m['bucket_id'] ?? 'chat-media').toString();
+    return _urlCache.putIfAbsent('$bucket/$path', () async {
+      try {
+        return await supabase.storage.from(bucket).createSignedUrl(path, 3600)
+            .timeout(const Duration(seconds: 8));
+      } catch (error) {
+        debugPrint('Saved message image unavailable: $error');
+        return null;
+      }
+    });
+  }
+
+  Widget _icon(IconData icon, ColorScheme scheme) => Container(
+    width: 58, height: 58,
+    decoration: BoxDecoration(
+      color: scheme.primary.withValues(alpha: .10),
+      borderRadius: BorderRadius.circular(13),
+    ),
+    child: Icon(icon, color: scheme.primary, size: 25),
+  );
+
+  Widget _leading(Map<String, dynamic> m, ColorScheme scheme) {
+    if (_image(m) && _path(m).isNotEmpty) {
+      return FutureBuilder<String?>(
+        future: _signedUrl(m),
+        builder: (context, snapshot) {
+          final url = snapshot.data;
+          if (url == null || url.isEmpty) return _icon(Icons.image_outlined, scheme);
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(13),
+            child: CachedNetworkImage(
+              imageUrl: url, width: 58, height: 58, fit: BoxFit.cover,
+              fadeInDuration: const Duration(milliseconds: 100),
+              placeholder: (_, __) => _icon(Icons.image_outlined, scheme),
+              errorWidget: (_, __, ___) => _icon(Icons.broken_image_outlined, scheme),
+            ),
+          );
+        },
+      );
+    }
+    final icon = _video(m) ? Icons.play_circle_outline_rounded
+        : _audio(m) ? Icons.graphic_eq_rounded
+        : _file(m) ? Icons.insert_drive_file_outlined
+        : _link(m) ? Icons.link_rounded : Icons.notes_rounded;
+    return _icon(icon, scheme);
+  }
+
+  Future<void> _open(Map<String, dynamic> m) async {
+    final conversationId = m['conversation_id']?.toString() ?? '';
+    if (conversationId.isEmpty) {
+      showMsg(context, 'گفتگوی اصلی در دسترس نیست؛ متن ذخیره‌شده باقی مانده است.');
+      return;
+    }
+    final sourceId = m['source_message_id']?.toString() ?? '';
+    await openAradLink(context, Uri(
+      scheme: 'arad',
+      host: sourceId.isEmpty ? 'conversation' : 'chat',
+      pathSegments: sourceId.isEmpty
+          ? [conversationId] : [conversationId, 'message', sourceId],
+    ));
+  }
+
+  Future<void> _remove(String id) async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || _deleting.contains(id)) return;
+    final previous = List<Map<String, dynamic>>.from(_items);
+    setState(() {
+      _deleting.add(id);
+      _items = _items.where((m) => m['id']?.toString() != id).toList();
+    });
+    try {
+      await supabase.from('saved_messages').delete()
+          .eq('id', id).eq('user_id', uid)
+          .timeout(const Duration(seconds: 8));
+    } catch (error) {
+      if (mounted) {
+        setState(() => _items = previous);
+        showMsg(context, 'حذف پیام انجام نشد: $error');
+      }
+    } finally {
+      if (mounted) setState(() => _deleting.remove(id));
+    }
+  }
+
+  Future<void> _confirmRemove(Map<String, dynamic> m) async {
+    final id = m['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف از پیام‌های ذخیره‌شده؟'),
+        content: const Text('این کار فقط نسخه ذخیره‌شده شما را حذف می‌کند.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false),
+              child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(context, true),
+              child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (yes == true) await _remove(id);
+  }
+
+  Widget _card(Map<String, dynamic> m, ColorScheme scheme) {
+    final duration = m['duration_ms'] is num
+        ? Duration(milliseconds: (m['duration_ms'] as num).toInt()) : null;
+    final durationLabel = duration == null ? ''
+        : '${duration.inMinutes}:${(duration.inSeconds % 60).toString().padLeft(2, '0')}';
+    final conversationId = m['conversation_id']?.toString() ?? '';
+    final details = [
+      _titles[conversationId] ?? 'پیام ذخیره‌شده',
+      _date(m),
+      if (_size(m['file_size']).isNotEmpty) _size(m['file_size']),
+      if (durationLabel.isNotEmpty) durationLabel,
+    ].join('  •  ');
+    return Card(
+      margin: EdgeInsets.zero, elevation: 0,
+      color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: .55)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _open(m),
+        child: Padding(
+          padding: const EdgeInsets.all(11),
+          child: Row(children: [
+            _leading(m, scheme),
+            const SizedBox(width: 11),
+            Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_label(m), maxLines: 3, overflow: TextOverflow.ellipsis,
+                  textDirection: TextDirection.rtl,
+                  style: const TextStyle(fontSize: 14.5, height: 1.4,
+                      fontWeight: FontWeight.w600)),
+                const SizedBox(height: 5),
+                Text(details, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  textDirection: TextDirection.rtl,
+                  style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant)),
+                if ((m['file_name'] ?? '').toString().trim().isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(m['file_name'].toString(), maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, color: scheme.primary)),
+                ],
+              ],
+            )),
+            const SizedBox(width: 3),
+            Column(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                tooltip: 'باز کردن پیام اصلی',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _open(m),
+                icon: const Icon(Icons.open_in_new_rounded, size: 19),
+              ),
+              IconButton(
+                tooltip: 'حذف از ذخیره‌شده‌ها',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _confirmRemove(m),
+                icon: Icon(Icons.delete_outline_rounded, size: 19, color: scheme.error),
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _empty(ColorScheme scheme, {required bool noResults}) => ListView(
+    physics: const AlwaysScrollableScrollPhysics(),
+    children: [
+      const SizedBox(height: 70),
+      Icon(noResults ? Icons.search_off_rounded : Icons.bookmark_border_rounded,
+          size: 54, color: scheme.onSurfaceVariant.withValues(alpha: .65)),
+      const SizedBox(height: 14),
+      Center(child: Text(
+        noResults ? 'پیامی با این جستجو پیدا نشد.' : 'هنوز پیامی ذخیره نکرده‌اید.',
+        style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
+      )),
+      const SizedBox(height: 8),
+      Center(child: Text(
+        noResults ? 'عبارت یا دسته‌بندی را تغییر دهید.' : 'از منوی هر پیام، گزینه ذخیره را بزنید.',
+        style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+      )),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final visible = _visible;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(trUi('پیام‌های ذخیره‌شده')),
+        actions: [
+          IconButton(tooltip: 'تازه‌سازی', onPressed: _loading ? null : _load,
+              icon: const Icon(Icons.refresh_rounded)),
+        ],
+      ),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 7),
+          child: TextField(
+            controller: _search,
+            onChanged: (value) => setState(() => _query = value),
+            textDirection: TextDirection.rtl,
+            decoration: InputDecoration(
+              hintText: 'جستجو در متن، فایل و گفتگو...',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: _query.isEmpty ? null : IconButton(
+                tooltip: 'پاک کردن جستجو',
+                onPressed: () { _search.clear(); setState(() => _query = ''); },
+                icon: const Icon(Icons.close_rounded),
+              ),
+              filled: true, isDense: true,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+            ),
+          ),
+        ),
+        SizedBox(height: 45, child: ListView.separated(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+          scrollDirection: Axis.horizontal,
+          itemCount: _filters.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 7),
+          itemBuilder: (context, i) => ChoiceChip(
+            label: Text(_filters[i]), selected: _filter == _filters[i],
+            onSelected: (_) => setState(() => _filter = _filters[i]),
+            visualDensity: VisualDensity.compact, showCheckmark: false,
+          ),
+        )),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 3, 16, 8),
+          child: Row(children: [
+            Text(visible.length.toString() + ' پیام',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            const Spacer(),
+            if (_items.length >= 500) Text('نمایش ۵۰۰ مورد اخیر',
+              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+          ]),
+        ),
+        Expanded(child: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _failed && _items.isEmpty
+            ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.cloud_off_rounded, size: 42),
+                const SizedBox(height: 10),
+                const Text('بارگذاری انجام نشد.'),
+                const SizedBox(height: 8),
+                FilledButton.tonalIcon(onPressed: _load,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('تلاش دوباره')),
+              ]))
+            : visible.isEmpty
+              ? _empty(scheme, noResults: _items.isNotEmpty)
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 18),
+                    itemCount: visible.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (context, i) => _card(visible[i], scheme),
+                  ),
+                )),
+      ]),
+    );
+  }
+}
