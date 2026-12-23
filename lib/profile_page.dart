@@ -381,37 +381,40 @@ class _ProfilePageState extends State<ProfilePage> {
     setState(() => saving = true);
     try {
       final data = <String, dynamic>{
+        // display_name is the canonical editable name. The database trigger
+        // synchronizes full_name; sending both aliases can revive stale values
+        // from older clients and make profile edits appear to revert.
         'display_name': display,
-        'full_name': display,
         'username': cleanUsername,
         'bio': bio.text.trim(),
         'profile_status': profileStatus.text.trim(),
         'status_emoji': statusEmoji.text.trim(),
         'name_emoji': nameEmoji.text.trim(),
-        'is_online': true,
-        'last_seen': DateTime.now().toUtc().toIso8601String(),
       };
-      // Update the authenticated user's existing row explicitly; do not rely on
-      // an upsert that may be rejected by the deployed INSERT/UPDATE RLS pair.
+      const selectedProfileFields =
+          'id,display_name,full_name,username,bio,avatar_url,profile_status,status_emoji,name_emoji';
+      // Update only profile fields. Presence timestamps are maintained by the
+      // presence flow and must not be coupled to a name/bio edit.
       var saved = await supabase.from('profiles')
           .update(data)
           .eq('id', user.id)
-          .select('id,display_name,full_name,username,bio,avatar_url,profile_status,status_emoji,name_emoji')
-          .maybeSingle();
+          .select(selectedProfileFields)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 12));
       if (saved == null) {
-        // INSERT grants intentionally exclude presence columns; let their
-        // database defaults apply when a legacy account has no profile row.
-        final insertData = Map<String, dynamic>.from(data)
-          ..remove('is_online')
-          ..remove('last_seen');
+        // A legacy account may not have a profiles row yet. The INSERT trigger
+        // fills full_name from display_name and the row is verified below.
         saved = await supabase.from('profiles')
-            .insert({'id': user.id, ...insertData})
-            .select('id,display_name,username,bio,avatar_url,profile_status,status_emoji,name_emoji')
-            .single();
+            .insert({'id': user.id, ...data})
+            .select(selectedProfileFields)
+            .single()
+            .timeout(const Duration(seconds: 12));
       }
       final savedRow = Map<String, dynamic>.from(saved);
-      if (savedRow['id']?.toString() != user.id) {
-        throw StateError('پروفایل کاربر از سرور تأیید نشد.');
+      if (savedRow['id']?.toString() != user.id ||
+          (savedRow['display_name'] ?? '').toString().trim() != display ||
+          (savedRow['bio'] ?? '').toString() != bio.text.trim()) {
+        throw StateError('سرور نام یا بیو را با مقدار جدید تأیید نکرد؛ تغییرات ذخیره نشد.');
       }
       // Apply the server-confirmed row immediately to this screen. Other
       // screens/devices receive the same row through profiles Realtime.
