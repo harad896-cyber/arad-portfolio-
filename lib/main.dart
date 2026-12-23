@@ -11836,7 +11836,11 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             }()
           : Future<bool>.value(false);
 
-      final sharedFuture = () async {
+      // Channel profiles use the dedicated media/voice/link tabs below;
+      // fetching a second 60-message preview here only delays profile opening.
+      final sharedFuture = type == 'channel'
+          ? Future.value(<Map<String, dynamic>>[])
+          : () async {
         try {
           final rows = await supabase.from('messages')
               .select('id,body,message_type,created_at')
