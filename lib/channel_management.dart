@@ -229,17 +229,51 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
         if(canCreateInvite) Card(child:SwitchListTile(secondary:const Icon(Icons.verified_user_rounded),title:const Text('نیاز به تأیید مدیر'),
           subtitle:const Text('درخواست عضویت تا زمان تأیید مدیر در حالت انتظار می‌ماند.'),
           value:requiresApproval || groupRequiresApproval,onChanged:(busy || groupRequiresApproval)?null:(v)=>setState(()=>requiresApproval=v))),
-        if(code==null && (canCreateInvite || canRevokeInvite))...[
-          if(activeInviteExists)Card(child:ListTile(
-            leading:const Icon(Icons.info_outline_rounded),
-            title:Text(activeLinkName?.trim().isNotEmpty == true ? activeLinkName!.trim() : 'یک لینک فعال وجود دارد'),
-            subtitle:const Text('متن خام لینک قبلی پس از ساخت فقط یک‌بار نمایش داده می‌شود. در صورت نیاز می‌توانید لینک تازه بسازید و قبلی را باطل کنید.'),
-          )),
-          if(canCreateInvite)
-            Card(child:ListTile(leading:const Icon(Icons.link_rounded),title:Text(activeInviteExists?'ساخت لینک تازه':'هنوز لینک فعالی وجود ندارد'),
-              subtitle:const Text('توکن تصادفی ۲۵۶ بیتی ساخته و فقط هش آن در پایگاه داده نگهداری می‌شود.'),
-              trailing:FilledButton(onPressed:busy?null:make,child:Text(activeInviteExists?'ساخت تازه':'ساخت لینک')))),
-        ],
+        if(code==null && activeInviteExists && canCreateInvite)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(15),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    Icon(Icons.info_outline_rounded,
+                      color: Theme.of(context).colorScheme.primary),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(
+                      activeLinkName?.trim().isNotEmpty == true
+                          ? activeLinkName!.trim()
+                          : 'برای این گفتگو لینک فعال وجود دارد',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    )),
+                  ]),
+                  const SizedBox(height: 7),
+                  const Text(
+                    'به‌دلیل نگهداری امن توکن به‌صورت هش، متن لینک قبلی قابل بازیابی نیست. برای دریافت لینکی که بتوانید کپی و ارسال کنید، لینک تازه بسازید؛ لینک قبلی تا زمان ابطال همچنان معتبر می‌ماند.',
+                    style: TextStyle(fontSize: 12, height: 1.5),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: busy ? null : make,
+                    icon: const Icon(Icons.add_link_rounded),
+                    label: const Text('ساخت و نمایش لینک دعوت جدید'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if(code==null && !activeInviteExists && (canCreateInvite || canRevokeInvite))
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.link_rounded),
+              title: const Text('هنوز لینک فعالی وجود ندارد'),
+              subtitle: const Text('برای گروه یک لینک دعوت امن و قابل اشتراک بسازید.'),
+              trailing: canCreateInvite
+                  ? FilledButton(onPressed: busy ? null : make,
+                      child: const Text('ساخت لینک'))
+                  : null,
+            ),
+          ),
         if(code!=null)...[
           Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[
             QrImageView(data:link,size:190,backgroundColor:Colors.white),const SizedBox(height:8),
