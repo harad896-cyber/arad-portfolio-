@@ -387,7 +387,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     if (!admin || busy || group == null) return;
     final current = group!;
     final nextProtect = protectContent ?? current['group_protect_content'] == true;
-    if (nextProtect && current['is_public'] == true) {
+    if (protectContent == true && current['is_public'] == true) {
       toast('محافظت از محتوا فقط برای گروه خصوصی فعال می‌شود.');
       return;
     }
@@ -1225,7 +1225,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     if (!admin || busy || group == null) return;
     final current = group!;
     final nextProtect = protectContent ?? current['group_protect_content'] == true;
-    if (nextProtect && current['is_public'] == true) {
+    if (protectContent == true && current['is_public'] == true) {
       toast('محافظت از محتوا فقط برای گروه خصوصی فعال می‌شود.');
       return;
     }
