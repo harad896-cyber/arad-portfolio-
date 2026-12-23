@@ -20102,76 +20102,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       content = _fileAttachment(m);
     } else if (m['message_type'] == 'file') {
       content = _fileAttachment(m);
-    } else if (internalLinkMatch != null && internalLinkMatch.start == 0) {
-      final link = internalLinkMatch.group(0)!;
-      content = InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () => openAradLink(context, Uri.parse(link)),
-        child: Container(
-          width: 235,
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: (mine ? Colors.white : scheme.primary).withValues(alpha: .10),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(Icons.link_rounded, size: 28),
-            SizedBox(height: 4),
-            Text('گپ‌رسان • پیوند داخلی', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: textColor)),
-            Text(trUi('پیوند داخلی گپ‌رسان'), style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : scheme.primary)),
-          ]),
-        ),
-      );
-    } else if (urlMatch != null && urlMatch.start == 0 && !containsRawStorageUrl) {
-      final url = urlMatch.group(0)!;
-      final parsedUrl = Uri.tryParse(url);
-      final inviteCode = parsedUrl?.queryParameters['code'];
-      final isConversationInvite = parsedUrl != null &&
-          (parsedUrl.path.contains('conversation-invite') || parsedUrl.path.contains('invite-redirect')) &&
-          inviteCode != null && inviteCode.trim().isNotEmpty;
-      content = InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: parsedUrl == null
-            ? null
-            : () async {
-                if (isConversationInvite) {
-                  await openAradLink(context, Uri(
-                    scheme: 'arad',
-                    host: 'invite',
-                    queryParameters: {'code': inviteCode},
-                  ));
-                } else {
-                  await launchUrl(parsedUrl, mode: LaunchMode.externalApplication);
-                }
-              },
-        child: Container(
-          width: 235,
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: (mine ? Colors.white : scheme.primary).withValues(alpha: .10),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.link_rounded, size: 28),
-              SizedBox(height: 4),
-              Text(parsedUrl?.host.isNotEmpty == true ? ChatMessagePatterns.stripWww(parsedUrl!.host).toLowerCase() : trUi('پیش‌نمایش لینک'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: textColor)),
-              Text(
-                isConversationInvite
-                    ? trUi('باز کردن دعوت و پیوستن به گروه یا کانال')
-                    : (parsedUrl == null || parsedUrl.host.isEmpty
-                        ? trUi('لینک')
-                        : ChatMessagePatterns.stripWww(parsedUrl.host)),
-                style: TextStyle(
-                  fontSize: 11,
-                  color: mine ? Colors.white70 : scheme.primary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
+    } else if ((internalLinkMatch != null && internalLinkMatch.start == 0) ||
+        (urlMatch != null && urlMatch.start == 0 && !containsRawStorageUrl)) {
+      // Do not divert leading URLs into a separate preview-card handler.
+      // The shared rich-link renderer keeps them visibly blue and sends
+      // invite/group/channel/profile links through the same in-app resolver
+      // whether the URL appears first or in the middle of a message.
+      content = _buildMessageText(body, textColor, mine);
     } else if (containsRawStorageUrl) {
       content = Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(Icons.attach_file_rounded, size: 17, color: textColor.withValues(alpha: .75)),
