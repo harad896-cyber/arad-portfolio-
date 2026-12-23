@@ -14319,11 +14319,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!mounted || (_chatType != 'group' && _chatType != 'channel')) return;
     try {
       final row = await supabase.from('conversations')
-          .select('group_protect_content')
+          .select('type,is_public,group_protect_content')
           .eq('id', conversationId)
           .maybeSingle();
       if (!mounted || widget.id != conversationId || row == null) return;
-      final enabled = row['group_protect_content'] == true;
+      final type = (row['type'] ?? _chatType).toString();
+      final enabled = row['group_protect_content'] == true &&
+          (type == 'channel' || (type == 'group' && row['is_public'] != true));
       if (_channelProtectContent != enabled) {
         setState(() => _channelProtectContent = enabled);
       }
@@ -14446,7 +14448,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           .then<ConversationAccess?>((value) => value)
           .catchError((Object _) => null);
       final r = await supabase.from('conversations')
-          .select('type,only_admins_can_post,channel_mode,created_by,group_protect_content,channel_signature_enabled,pinned_message_id').eq('id', conversationId).maybeSingle()
+          .select('type,only_admins_can_post,channel_mode,created_by,is_public,group_protect_content,channel_signature_enabled,pinned_message_id').eq('id', conversationId).maybeSingle()
           .timeout(const Duration(seconds: 6));
       if (!mounted || widget.id != conversationId || r == null) return;
       final resolvedType = (r['type'] ?? 'direct').toString();
@@ -14475,7 +14477,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         if (resolvedType != 'group') _groupThemeKey = 'default';
         _groupOnlyAdminsCanPost = resolvedType == 'group' && r['only_admins_can_post'] == true;
         _channelMode = resolvedType == 'channel' ? (r['channel_mode'] ?? 'one_way').toString() : 'one_way';
-        _channelProtectContent = (resolvedType == 'channel' || resolvedType == 'group') && r['group_protect_content'] == true;
+        _channelProtectContent = (resolvedType == 'channel' && r['group_protect_content'] == true) ||
+            (resolvedType == 'group' && r['is_public'] != true && r['group_protect_content'] == true);
         _channelSignatureEnabled = resolvedType == 'channel' && r['channel_signature_enabled'] == true;
         _pinnedChannelMessageId = pinnedId;
         _pinnedChannelMessagePreview = pinnedPreview;
@@ -14487,8 +14490,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // Apply Android FLAG_SECURE on the first frame after conversation
       // metadata arrives, not only after a later realtime update.
       unawaited(_applyNativeScreenProtection(
-        (resolvedType == 'group' || resolvedType == 'channel') &&
-            r['group_protect_content'] == true,
+        (resolvedType == 'channel' && r['group_protect_content'] == true) ||
+            (resolvedType == 'group' && r['is_public'] != true &&
+                r['group_protect_content'] == true),
       ));
       if (pinnedId != null && pinnedId.isNotEmpty) {
         unawaited(_loadPinnedChannelPreview(conversationId, pinnedId));
