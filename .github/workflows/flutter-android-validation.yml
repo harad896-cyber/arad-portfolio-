@@ -137,14 +137,14 @@ jobs:
               for node in intent_filter.findall("data")
               if node.get(f"{{{android}}}scheme") == "arad"
           }
-          for host in ("invite", "group", "chat", "story", "ludo", "auth-callback"):
+          for host in ("invite", "group", "channel", "conversation", "chat", "story", "ludo", "auth-callback"):
               if host not in existing:
                   ET.SubElement(intent_filter, "data", {
                       f"{{{android}}}scheme": "arad",
                       f"{{{android}}}host": host,
                   })
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
-          print("Registered arad:// deep links: invite, group, chat, story, ludo")
+          print("Registered arad:// deep links: invite, group, channel, conversation, chat, story, ludo")
           PY
       - name: Install persistent GapResan test signing key
         run: |
