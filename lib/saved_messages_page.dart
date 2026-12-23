@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -289,12 +290,12 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(_label(m), maxLines: 3, overflow: TextOverflow.ellipsis,
-                  textDirection: TextDirection.rtl,
+                  textDirection: ui.TextDirection.rtl,
                   style: const TextStyle(fontSize: 14.5, height: 1.4,
                       fontWeight: FontWeight.w600)),
                 const SizedBox(height: 5),
                 Text(details, maxLines: 2, overflow: TextOverflow.ellipsis,
-                  textDirection: TextDirection.rtl,
+                  textDirection: ui.TextDirection.rtl,
                   style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant)),
                 if ((m['file_name'] ?? '').toString().trim().isNotEmpty) ...[
                   const SizedBox(height: 3),
@@ -362,7 +363,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
           child: TextField(
             controller: _search,
             onChanged: (value) => setState(() => _query = value),
-            textDirection: TextDirection.rtl,
+            textDirection: ui.TextDirection.rtl,
             decoration: InputDecoration(
               hintText: 'جستجو در متن، فایل و گفتگو...',
               prefixIcon: const Icon(Icons.search_rounded),
