@@ -145,12 +145,22 @@ jobs:
           values = root / "res/values"
           values.mkdir(parents=True, exist_ok=True)
           strings = values / "strings.xml"
-          xml = strings.read_text() if strings.exists() else '<?xml version="1.0" encoding="utf-8"?>\\n<resources>\\n</resources>\\n'
-          if re.search(r'<string name="app_name">.*?</string>', xml, re.S):
-              xml = re.sub(r'<string name="app_name">.*?</string>', '<string name="app_name">گپ‌رسان</string>', xml, flags=re.S)
-          else:
-              xml = xml.replace("</resources>", '    <string name="app_name">گپ‌رسان</string>\\n</resources>')
-          strings.write_text(xml)
+          import xml.etree.ElementTree as ET
+          try:
+              tree = ET.parse(strings)
+              resources = tree.getroot()
+              if resources.tag != "resources":
+                  raise ET.ParseError("Unexpected Android values root")
+          except (ET.ParseError, OSError):
+              resources = ET.Element("resources")
+              tree = ET.ElementTree(resources)
+          app_name = resources.find("./string[@name='app_name']")
+          if app_name is None:
+              app_name = ET.SubElement(resources, "string", {"name": "app_name"})
+          app_name.text = "گپ‌رسان"
+          ET.indent(tree, space="    ")
+          tree.write(strings, encoding="utf-8", xml_declaration=True)
+          ET.parse(strings)
           cairosvg.svg2png(url="assets/app_icon.svg", write_to="assets/app_icon.png", output_width=1024, output_height=1024)
           print("GapResan icon and launcher name configured")
           PY
