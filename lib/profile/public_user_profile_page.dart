@@ -620,7 +620,10 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
             SizedBox(height: 10),
             SizedBox(width: double.infinity, child: OutlinedButton.icon(
               onPressed: busy ? null : () => Navigator.push(context, MaterialPageRoute(
-                builder: (_) => const LudoLobbyPage(),
+                builder: (_) => LudoLobbyPage(
+                  initialInviteUserId: profile['id']?.toString(),
+                  initialInviteUserName: displayName,
+                ),
               )),
               icon: Icon(Icons.casino_rounded),
               label: Text('دعوت به بازی منچ'),
