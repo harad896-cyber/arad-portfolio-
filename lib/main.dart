@@ -21597,13 +21597,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   // Reuse the same rich-link renderer used by profile bios so links and
   // @handles behave consistently in messages, including group/channel handles.
   Widget _buildMessageText(String body, Color textColor, bool mine) {
-    if (_channelProtectContent) {
-      return Text(
-        body,
-        softWrap: true,
-        style: GapResanChatTheme.messageTextStyle(textColor),
-      );
-    }
+    // Content protection controls screenshots/recording; it must not disable
+    // normal message navigation. Keep URLs, @handles and invite links tappable
+    // and visibly blue in protected private channels as well.
     return buildGapresanRichLinks(
       context,
       body,
