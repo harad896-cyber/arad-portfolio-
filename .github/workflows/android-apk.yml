@@ -489,7 +489,7 @@ jobs:
           set -euo pipefail
           APP_VERSION="$(grep '^version:' pubspec.yaml | awk '{print $2}')"
           BUILD_NUMBER="$((2000000 + GITHUB_RUN_NUMBER))"
-          printf 'version=%s\nbuild_number=%s\ncommit=%s\nbranch=%s\n' "$APP_VERSION" "$BUILD_NUMBER" "$GITHUB_SHA" "$GITHUB_REF_NAME" > build/app/outputs/flutter-apk/GapResan-build-info.txt
+          printf 'version=%s\nbuild_number=%s\npackage=com.gapresan.arad_messenger\narchitectures=armeabi-v7a,arm64-v8a\nformats=APK,AAB\ncommit=%s\nbranch=%s\n' "$APP_VERSION" "$BUILD_NUMBER" "$GITHUB_SHA" "$GITHUB_REF_NAME" > build/app/outputs/flutter-apk/GapResan-build-info.txt
           cat build/app/outputs/flutter-apk/GapResan-build-info.txt
 
       - name: Upload Android APK artifact (ZIP fallback)
@@ -499,7 +499,8 @@ jobs:
           path: |
             build/app/outputs/flutter-apk/app-release.apk
             build/app/outputs/bundle/release/app-release.aab
-            build/app/outputs/flutter-apk/GapResan-build-info.txt\n          if-no-files-found: error
+            build/app/outputs/flutter-apk/GapResan-build-info.txt
+          if-no-files-found: error
           retention-days: 14
 
       - name: Publish direct APK download
@@ -507,9 +508,10 @@ jobs:
         with:
           tag_name: gapresan-android-build-${{ github.run_number }}
           name: Gapresan Android build ${{ github.run_number }}
-          body: "Installable Gapresan Android APK. Built from commit ${{ github.sha }} on branch ${{ github.ref_name }}. Build number: ${{ github.run_number }}. See GapResan-build-info.txt included with this release."
+          body: "Gapresan release outputs: signed APK for Myket and signed AAB for Cafe Bazaar. Built from commit ${{ github.sha }} on branch ${{ github.ref_name }}. Build number: ${{ github.run_number }}."
           prerelease: true
           files: |
             build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/bundle/release/app-release.aab
             build/app/outputs/flutter-apk/GapResan-build-info.txt
           fail_on_unmatched_files: true
