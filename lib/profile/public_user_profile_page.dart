@@ -348,8 +348,19 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
       final accessRows = await Future.wait(groups.map((group) async {
         try {
           final access = await security.loadAccess(group['id'].toString());
-          return access.type == 'group' && access.can('create_invite_link')
-              ? group
+          // ADD_MEMBER and CREATE_INVITE_LINK are separate server permissions.
+          // A manager with either capability should see the group here.
+          final canCreateInvite =
+              access.role == 'owner' || access.can('create_invite_link');
+          final canAddMembers =
+              access.role == 'owner' || access.can('add_members');
+          return access.type == 'group' &&
+                  (canCreateInvite || canAddMembers)
+              ? <String, dynamic>{
+                  ...group,
+                  '_canCreateInvite': canCreateInvite,
+                  '_canAddMembers': canAddMembers,
+                }
               : null;
         } catch (_) {
           return null;
@@ -381,9 +392,11 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
               ...eligibleGroups.map((group) => ListTile(
                 leading: const CircleAvatar(child: Icon(Icons.groups_rounded)),
                 title: Text((group['title'] ?? 'گروه').toString()),
-                subtitle: Text(group['join_approval'] == true
-                    ? 'ورود پس از تأیید مدیر'
-                    : 'لینک دعوت یک‌بارمصرف'),
+                subtitle: Text(group['_canCreateInvite'] == true
+                    ? (group['join_approval'] == true
+                        ? 'لینک دعوت؛ ورود پس از تأیید مدیر'
+                        : 'ساخت لینک دعوت برای پیوستن')
+                    : 'افزودن مستقیم عضو با مجوز گروه'),
                 trailing: const Icon(Icons.chevron_left_rounded),
                 onTap: () => Navigator.pop(sheetContext, group),
               )),
@@ -413,6 +426,38 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
       if (directId.isEmpty || directId == 'null') {
         throw StateError('گفتگوی خصوصی با این کاربر آماده نشد.');
       }
+
+      // When ADD_MEMBER is granted but CREATE_INVITE_LINK is not, use the
+      // protected RPC instead of hiding this group from the invite flow.
+      if (selectedGroup['_canCreateInvite'] != true) {
+        if (selectedGroup['_canAddMembers'] != true) {
+          throw StateError('مجوز افزودن عضو یا ساخت لینک دعوت را ندارید.');
+        }
+        final rawCount = await supabase.rpc('add_group_members', params: {
+          'p_conversation_id': groupId,
+          'p_user_ids': [targetId],
+        }).timeout(const Duration(seconds: 12));
+        final addedCount = (rawCount as num).toInt();
+        if (addedCount != 1) {
+          showMsg(context, 'عضویت انجام نشد؛ ممکن است کاربر قبلاً عضو یا از گروه محروم شده باشد.');
+          return;
+        }
+        try {
+          final groupTitle = (selectedGroup['title'] ?? 'گروه').toString();
+          await supabase.from('messages').insert({
+            'conversation_id': directId,
+            'sender_id': uid,
+            'body': 'به گروه «' + groupTitle + '» اضافه شدی. حالا می‌توانی گفتگو را باز کنی.',
+            'message_type': 'text',
+          }).timeout(const Duration(seconds: 12));
+          if (mounted) showMsg(context, displayName + ' با مجوز گروه به گروه اضافه شد.');
+        } catch (sendError) {
+          if (mounted) showMsg(context, displayName + ' به گروه اضافه شد، اما پیام اطلاع‌رسانی ارسال نشد.');
+          debugPrint('Group add DM notification failed: $sendError');
+        }
+        return;
+      }
+
       final inviteLabel = 'دعوت برای $displayName';
       final invite = await security.createNamedInvite(
         groupId,
