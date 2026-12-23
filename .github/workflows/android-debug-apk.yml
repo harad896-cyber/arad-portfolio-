@@ -130,8 +130,30 @@ jobs:
           chmod 600 "$HOME/.android/debug.keystore"
           keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
 
-      - name: Prepare green Gapresan icon
-        run: base64 --decode assets/app_icon.png.b64 > assets/app_icon.png
+      - name: Apply GapResan green branding and app name
+        run: |
+          python3 -m pip install --quiet pillow cairosvg
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import cairosvg
+          root = Path("android/app/src/main")
+          manifest = root / "AndroidManifest.xml"
+          source = manifest.read_text()
+          source = re.sub(r'android:label="[^"]+"', 'android:label="گپ‌رسان"', source, count=1)
+          manifest.write_text(source)
+          values = root / "res/values"
+          values.mkdir(parents=True, exist_ok=True)
+          strings = values / "strings.xml"
+          xml = strings.read_text() if strings.exists() else '<?xml version="1.0" encoding="utf-8"?>\\n<resources>\\n</resources>\\n'
+          if re.search(r'<string name="app_name">.*?</string>', xml, re.S):
+              xml = re.sub(r'<string name="app_name">.*?</string>', '<string name="app_name">گپ‌رسان</string>', xml, flags=re.S)
+          else:
+              xml = xml.replace("</resources>", '    <string name="app_name">گپ‌رسان</string>\\n</resources>')
+          strings.write_text(xml)
+          cairosvg.svg2png(url="assets/app_icon.svg", write_to="assets/app_icon.png", output_width=1024, output_height=1024)
+          print("GapResan icon and launcher name configured")
+          PY
       - name: Resolve dependencies
         run: flutter pub get
 
