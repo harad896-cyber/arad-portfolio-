@@ -10760,7 +10760,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   const SizedBox(width: 7),
                   Flexible(
                     child: Text(
-                      trUi(label),
+                      'پیام‌های ذخیره‌شده',
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
@@ -23473,6 +23473,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             child: TextField(
                               controller: text,
                               focusNode: _composerFocus,
+                              style: TextStyle(
+                                color: scheme.onSurface,
+                                fontSize: 16,
+                                height: 1.3,
+                              ),
+                              cursorColor: scheme.primary,
                               onTap: _onComposerTapped,
                               readOnly: !_canSendText,
                               contextMenuBuilder: (context, editableTextState) {
