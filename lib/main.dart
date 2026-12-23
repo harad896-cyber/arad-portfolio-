@@ -17743,7 +17743,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // never the original sender or the conversation owner.
     final uid = supabase.auth.currentUser?.id;
     final sourceId = message['id']?.toString();
-    if (sourceId != null && _savingMessageIds.contains(sourceId)) return;
+    if (sourceId != null && _savingMessageIds.contains(sourceId)) return false;
     if (uid == null || sourceId == null || sourceId.startsWith('pending-')) {
       if (showResult && mounted) showMsg(context, 'این پیام هنوز در سرور ثبت نشده است؛ کمی بعد دوباره امتحان کنید.');
       return false;
