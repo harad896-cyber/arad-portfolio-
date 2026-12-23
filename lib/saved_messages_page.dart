@@ -83,7 +83,6 @@ class SavedMessagesPage extends StatefulWidget {
 }
 
 class _SavedMessagesPageState extends State<SavedMessagesPage> {
-  static const _filters = ['همه', 'متن', 'رسانه', 'صدا', 'فایل', 'پیوند'];
   static const int _pageSize = 60;
   final _search = TextEditingController();
   final _noteController = TextEditingController();
@@ -92,7 +91,6 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
   final Map<String, Future<String?>> _urlCache = {};
   List<Map<String, dynamic>> _items = [];
   Map<String, String> _titles = {};
-  String _filter = 'همه';
   String _query = '';
   Timer? _searchDebounce;
   int _nextOffset = 0;
@@ -352,15 +350,6 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
           .hasMatch((m['body'] ?? '').toString());
 
   bool _matches(Map<String, dynamic> m) {
-    final matches = switch (_filter) {
-      'متن' => _type(m) == 'text' && !_link(m),
-      'رسانه' => _image(m) || _video(m),
-      'صدا' => _audio(m),
-      'فایل' => _file(m),
-      'پیوند' => _link(m),
-      _ => true,
-    };
-    if (!matches) return false;
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return true;
     final conversationId = m['conversation_id']?.toString() ?? '';
