@@ -152,14 +152,14 @@ jobs:
               (data.get(f"{{{android}}}scheme"), data.get(f"{{{android}}}host"))
               for data in intent_filter.findall("data")
           }
-          for host in ("invite", "group", "channel", "chat", "story", "ludo", "auth-callback"):
+          for host in ("invite", "group", "channel", "conversation", "chat", "story", "ludo", "auth-callback"):
               if ("arad", host) not in registered:
                   ET.SubElement(intent_filter, "data", {
                       f"{{{android}}}scheme": "arad",
                       f"{{{android}}}host": host,
                   })
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
-          print("Registered arad:// invite, group, channel, chat, story, ludo and auth-callback links")
+          print("Registered arad:// invite, group, channel, conversation, chat, story, ludo and auth-callback links")
           PY
 
       - name: Declare Android notification permission
