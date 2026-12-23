@@ -23,7 +23,10 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
   int maxUses=0,activeInviteCount=0;
   DateTime? expiresAt;
   bool get channel=>widget.type=='channel';
-  String get link=>code==null?'':'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/i?c=${Uri.encodeComponent(code!)}';
+  // Native app links are compact and open the exact invite preview directly.
+  String get link=>code==null?'':'arad://invite?code=${Uri.encodeComponent(code!)}';
+  // Web fallback remains available for recipients who do not have Gapresan installed.
+  String get webLink=>code==null?'':'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/i?c=${Uri.encodeComponent(code!)}';
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
 
   Future<void> load({bool ensureInvite = false}) async {
@@ -298,9 +301,19 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
               ),
             ),
           ),
-          Card(child:ListTile(leading:const Icon(Icons.link),title:const Text('لینک دعوت'),subtitle:SelectableText(link),
-            trailing:IconButton(onPressed:()=>copy(link),icon:const Icon(Icons.copy)))),
-          FilledButton.icon(onPressed:busy?null:share,icon:const Icon(Icons.share),label:const Text('اشتراک‌گذاری لینک')),
+          Card(child:ListTile(
+            leading:const Icon(Icons.link_rounded),
+            title:const Text('پیوند کوتاه داخل گپ‌رسان'),
+            subtitle:SelectableText(link),
+            trailing:IconButton(onPressed:()=>copy(link),icon:const Icon(Icons.copy)),
+          )),
+          Card(child:ListTile(
+            leading:const Icon(Icons.public_rounded),
+            title:const Text('پیوند وب برای ارسال خارج از گپ‌رسان'),
+            subtitle:SelectableText(webLink),
+            trailing:IconButton(onPressed:()=>copy(webLink),icon:const Icon(Icons.copy)),
+          )),
+          FilledButton.icon(onPressed:busy?null:share,icon:const Icon(Icons.share),label:const Text('اشتراک‌گذاری پیوند کوتاه')),
           OutlinedButton.icon(onPressed:busy?null:make,icon:const Icon(Icons.autorenew),label:const Text('ساخت لینک جدید')),
         ],
         if((activeInviteExists || code!=null) && canRevokeInvite)TextButton.icon(onPressed:busy?null:revoke,icon:const Icon(Icons.link_off_rounded),label:const Text('باطل‌کردن این لینک')),
