@@ -124,12 +124,49 @@ jobs:
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
           PY
 
-      - name: Install stable test signing key
+      - name: Configure stable Google-approved Android release signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          mkdir -p "$HOME/.android"
-          base64 --decode .github/keys/gapresan-test-debug.keystore.b64 > "$HOME/.android/debug.keystore"
-          chmod 600 "$HOME/.android/debug.keystore"
-          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
+          set -euo pipefail
+          missing=()
+          [[ -n "$ANDROID_KEYSTORE_BASE64" ]] || missing+=("ANDROID_KEYSTORE_BASE64")
+          [[ -n "$ANDROID_KEYSTORE_PASSWORD" ]] || missing+=("ANDROID_KEYSTORE_PASSWORD")
+          [[ -n "$ANDROID_KEY_ALIAS" ]] || missing+=("ANDROID_KEY_ALIAS")
+          [[ -n "$ANDROID_KEY_PASSWORD" ]] || missing+=("ANDROID_KEY_PASSWORD")
+          if (( ${#missing[@]} )); then
+            printf 'Missing Android signing secret(s): %s\\n' "${missing[*]}"
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/gapresan-release.jks
+          test -s android/app/gapresan-release.jks
+          EXPECTED_KEYSTORE_SHA256="94fdbac49a50abcaf9b80e2d65dd7daba5c39a7b4e996cdb812ea29ead5cab81"
+          ACTUAL_KEYSTORE_SHA256="$(sha256sum android/app/gapresan-release.jks | awk '{print $1}')"
+          test "$ACTUAL_KEYSTORE_SHA256" = "$EXPECTED_KEYSTORE_SHA256"
+          keytool -list -keystore android/app/gapresan-release.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          cat >> android/app/build.gradle.kts <<'KOTLIN'
+
+          android {
+              signingConfigs {
+                  create("gapresanRelease") {
+                      storeFile = file("gapresan-release.jks")
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("gapresanRelease")
+                  }
+              }
+          }
+          KOTLIN
+          echo "Stable release signing configured for Firebase SHA-1."
 
       - name: Apply GapResan green branding and app name
         run: |
@@ -227,6 +264,10 @@ jobs:
           print(f"Core library desugaring enabled in {path}")
           PY
       - name: Build universal release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: flutter build apk --release --build-number=$((1000000 + ${{ github.run_number }}))
 
       - name: Verify APK, signing and phone architectures
@@ -236,8 +277,6 @@ jobs:
           APK="build/app/outputs/flutter-apk/app-release.apk"
           test -s "$APK"
           TOOLS="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
-          "$TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$APK.signed" "$APK"
-          mv "$APK.signed" "$APK"
           unzip -t "$APK"
           "$TOOLS/aapt" dump badging "$APK" | tee /tmp/gapresan-badging.txt
           grep -q "^package: name=" /tmp/gapresan-badging.txt
@@ -247,7 +286,7 @@ jobs:
           grep -q '^lib/armeabi-v7a/libflutter.so$' /tmp/gapresan-files.txt
           grep -q '^lib/armeabi-v7a/libapp.so$' /tmp/gapresan-files.txt
           "$TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-signature.txt
-          grep -qi 'f676a6dd950c09ce54066fa7d06a4d83d51ae7d7891006d724e6b42f30d5263c' /tmp/gapresan-signature.txt
+          grep -qi 'a330f9633932337ccbc6f0cbdb58e0181be9bc94' /tmp/gapresan-signature.txt
           cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
           (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
 
@@ -276,8 +315,7 @@ jobs:
           retention-days: 14
 
       - name: Publish verified direct APK download
-        # This is a separately labelled test build signed with the stable test key.
-        # It is directly installable, but cannot update an APK signed with a different key.
+        # Test installer uses the same stable signer as the Firebase Android OAuth client.
         if: github.ref == 'refs/heads/feature/gapresan-dice-prototype'
         uses: softprops/action-gh-release@v3
         with:
@@ -288,7 +326,7 @@ jobs:
             Built from commit ${{ github.sha }}.
             Flutter format, analyze, tests, APK archive/signature/ABI checks and Android emulator install/launch must all pass.
             Direct APK installer; download GapResan.apk from the release assets. No ZIP extraction required.
-            Test signing key: uninstall a differently signed previous build before installing.
+            Signed with the stable production-compatible GapResan key; compatible with the Firebase Android OAuth SHA-1.
           prerelease: true
           make_latest: false
           files: |
