@@ -1853,9 +1853,13 @@ void _showGapresanForegroundBanner(
   _gapresanForegroundBanner?.dispose();
 
   final senderId = (data['sender_id'] ?? '').toString();
+  final isChannelNotification =
+      (data['conversation_type'] ?? '').toString() == 'channel';
   unawaited(() async {
+    // Channel posts belong to the channel itself; never expose the owner or
+    // administrator as the notification author.
     var displayTitle = title.trim().isEmpty ? 'پیام جدید' : title.trim();
-    if (senderId.isNotEmpty) {
+    if (!isChannelNotification && senderId.isNotEmpty) {
       try {
         final profile = await Supabase.instance.client.from('profiles')
             .select('display_name,username')
@@ -4340,6 +4344,27 @@ class _NotificationsCenterPageState extends State<NotificationsCenterPage> {
   Future<void> _openConversation(Map<String, dynamic> row) async {
     final id = row['id']?.toString() ?? '';
     if (id.isEmpty) return;
+
+    // Clear the account's unread marker before navigation. The chat page also
+    // marks its visible messages read, but this makes the notification center
+    // respond immediately and avoids stale rows after returning to this page.
+    var markedRead = false;
+    try {
+      await supabase.rpc(
+        'mark_conversation_read',
+        params: {'p_conversation_id': id},
+      ).timeout(const Duration(seconds: 6));
+      markedRead = true;
+    } catch (error) {
+      debugPrint('Notification-center read acknowledgement deferred to chat: $error');
+    }
+    if (!mounted) return;
+    if (markedRead) {
+      setState(() {
+        rows = rows.where((item) => item['id']?.toString() != id).toList();
+      });
+    }
+
     await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(
       id: id,
       title: (row['title'] ?? 'گفتگو').toString(),
@@ -8994,6 +9019,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         'conversation_id': conversationId,
         'message_id': (row['id'] ?? '').toString(),
         'sender_id': senderId,
+        'conversation_type': chatType,
       },
       title: chatTitle,
       body: preview.isEmpty ? 'پیام جدید دریافت کردید' : preview,
@@ -19912,6 +19938,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final internalLinkMatch = ChatMessagePatterns.firstInternalLink(body);
     final urlMatch = ChatMessagePatterns.firstHttpLink(body);
     final isGroup = _chatType == 'group';
+    final isChannel = _chatType == 'channel';
+    // Channel posts are authored by the channel, not by the publishing admin.
+    // Keep individual profile identity out of the channel message timeline.
     // Show group sender details only at the beginning of a consecutive message run.
     // The previous row is supplied by the ListView builder. Avoid scanning the
     // complete timeline for every visible bubble (which made long chats O(n²)).
@@ -20112,15 +20141,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       : null,
                 ),
               ),
-            if (showGroupSender) ...[
+            if (!isChannel && showGroupSender) ...[
               GestureDetector(
                 onTap: () => _openGroupMemberProfile('${m['sender_id']}'),
                 onLongPress: () => _showGroupMemberActions(m),
                 child: avatar(senderProfile, size: 32),
               ),
               SizedBox(width: 6),
-            ] else if (!mine && isGroup) SizedBox(width: 38)
-            else if (!mine && !isGroup && !groupedWithPrevious) ...[
+            ] else if (!isChannel && !mine && isGroup) SizedBox(width: 38)
+            else if (!isChannel && !mine && !isGroup && !groupedWithPrevious) ...[
               GestureDetector(
                 onTap: () => _openGroupMemberProfile('${m['sender_id']}'),
                 child: avatar(senderProfile, size: 28),
