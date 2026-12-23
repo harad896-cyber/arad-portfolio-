@@ -9523,6 +9523,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final dark = theme.brightness == Brightness.dark;
     final glass = scheme.surface.withValues(alpha: dark ? .96 : .98);
     final filteredChats = visibleChats;
+    // Keep a first-class Saved Messages destination in the default chat list
+    // for every account, using the same shared Gapresan identity mark.
+    final showSavedMessagesShortcut =
+        selectedFilter == 0 && selectedFolderId == null && !_isSelectingConversations;
     final isFirstRun = chats.isEmpty && selectedFilter == 0 && selectedFolderId == null;
     final emptyTitle = selectedFilter == 4
         ? 'پیام خوانده‌نشده‌ای ندارید'
@@ -9875,7 +9879,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       FilledButton.icon(onPressed: load, icon: Icon(Icons.refresh_rounded), label: Text(trUi('تلاش دوباره'))),
                     ]),
                   ))
-                : filteredChats.isEmpty
+                : filteredChats.isEmpty && !showSavedMessagesShortcut
                 ? Center(child: Padding(
                     padding: const EdgeInsets.all(28),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -9901,10 +9905,47 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ))
                 : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
-                    itemCount: filteredChats.length,
+                    itemCount: filteredChats.length + (showSavedMessagesShortcut ? 1 : 0),
                     separatorBuilder: (_, __) => const SizedBox(height: 3),
                     itemBuilder: (context, i) {
-                      final c = filteredChats[i];
+                      if (showSavedMessagesShortcut && i == 0) {
+                        return Material(
+                          key: const ValueKey<String>('gapresan-saved-messages'),
+                          color: scheme.surface.withValues(alpha: dark ? .90 : .96),
+                          borderRadius: BorderRadius.circular(15),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(15),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const SavedMessagesPage(),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+                              child: Row(children: [
+                                SavedMessagesIdentityMark(size: 50),
+                                const SizedBox(width: 12),
+                                Expanded(child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('پیام‌های ذخیره‌شده',
+                                      style: TextStyle(fontWeight: FontWeight.w900)),
+                                    const SizedBox(height: 3),
+                                    Text('فضای شخصی شما برای نگهداری پیام‌ها',
+                                      style: TextStyle(fontSize: 11.5,
+                                        color: scheme.onSurfaceVariant)),
+                                  ],
+                                )),
+                                Icon(Icons.chevron_left_rounded,
+                                  color: scheme.onSurfaceVariant),
+                              ]),
+                            ),
+                          ),
+                        );
+                      }
+                      final chatIndex = i - (showSavedMessagesShortcut ? 1 : 0);
+                      final c = filteredChats[chatIndex];
                       final id = c['id'].toString();
                       final type = c['type'].toString();
                       final peer = c['_peer'] as Map<String,dynamic>?;
