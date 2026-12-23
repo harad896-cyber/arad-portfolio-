@@ -1973,6 +1973,32 @@ class AppAccessibilityController extends ChangeNotifier {
   Timer? _scaleSaveTimer;
   String get _scope => supabase.auth.currentUser?.id ?? 'guest';
 
+  void _mergeRealtimeMutationsIntoLoadedMessages(
+    List<Map<String, dynamic>> loaded,
+  ) {
+    if (_realtimeMessageMutationsDuringLoad.isEmpty) return;
+    final byId = <String, Map<String, dynamic>>{
+      for (final row in loaded)
+        if (row['id'] != null) row['id'].toString(): row,
+    };
+    for (final entry in _realtimeMessageMutationsDuringLoad.entries) {
+      final mutation = entry.value;
+      if (mutation['__realtime_deleted'] == true ||
+          mutation['deleted_at'] != null) {
+        byId.remove(entry.key);
+      } else {
+        final previous = byId[entry.key];
+        byId[entry.key] = previous == null
+            ? Map<String, dynamic>.from(mutation)
+            : <String, dynamic>{...previous, ...mutation};
+      }
+    }
+    loaded
+      ..clear()
+      ..addAll(byId.values)
+      ..sort(_compareChatMessages);
+  }
+
   Future<void> load() async {
     try {
       final p = await SharedPreferences.getInstance();
@@ -12958,6 +12984,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Timer? _realtimeMessageFlushTimer;
   bool _realtimeInsertBatchWasAtLatest = true;
   bool _realtimeOutboxNeedsPersist = false;
+  // Preserve server events that arrive while a history refresh is in flight.
+  // The HTTP page can be older than Realtime by the time it is published.
+  final Map<String, Map<String, dynamic>> _realtimeMessageMutationsDuringLoad =
+      <String, Map<String, dynamic>>{};
   final Set<String> _pendingRealtimeSenderProfileIds = <String>{};
   Timer? _realtimeSenderProfileTimer;
   Timer? _realtimeFollowTimer;
@@ -15167,6 +15197,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
       // Publish the first message page before optional metadata hydration so
       // slow profiles, receipts and call history cannot hold the chat screen blank.
+      _mergeRealtimeMutationsIntoLoadedMessages(loaded);
       if (mounted && loaded.isNotEmpty) {
         // Publish the server-confirmed latest page immediately, even when a
         // cached page is already visible. This reconciles stale bubbles before
@@ -15391,6 +15422,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // The request was started when the initial message page arrived; await it only
       // when assembling the timeline so profile/reaction lookups run concurrently.
       final calls = await callRowsFuture;
+      _mergeRealtimeMutationsIntoLoadedMessages(loaded);
       final merged = <Map<String, dynamic>>[
         ...loaded.map((m) => <String, dynamic>{...m, '__kind': 'message'}),
         ...calls.map((c) => <String, dynamic>{...c, '__kind': 'call', 'created_at': c['created_at'] ?? c['started_at']}),
@@ -15455,6 +15487,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           loading = false;
           _isSyncing = false;
         });
+        _realtimeMessageMutationsDuringLoad.clear();
         // Keep cache writes and offline queue recovery out of the first
         // visible frame; message history is already on screen at this point.
         _chatProfileSync.bind(
@@ -19981,6 +20014,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final updated = Map<String, dynamic>.from(raw);
       final id = updated['id']?.toString() ?? '';
       if (id.isEmpty || updated['conversation_id']?.toString() != widget.id) return;
+      if (_chatLoadInProgress) {
+        _realtimeMessageMutationsDuringLoad[id] = updated;
+      }
       final queuedMessage = _pendingRealtimeMessageInserts[id];
       if (queuedMessage != null) {
         if (updated['deleted_at'] != null) {
@@ -20046,6 +20082,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // are globally unique, so membership in this page's loaded window is the
       // safe conversation-local test when conversation_id is absent.
       if (id.isEmpty) return;
+      if (_chatLoadInProgress) {
+        _realtimeMessageMutationsDuringLoad[id] = <String, dynamic>{
+          'id': id,
+          '__realtime_deleted': true,
+        };
+      }
       if (_pendingRealtimeMessageInserts.remove(id) != null) return;
       if (!messages.any((message) => '${message['id']}' == id)) return;
       final attachment = attachments.remove(id);
@@ -20225,6 +20267,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
       final clientId = incoming['client_message_id']?.toString() ?? '';
       final senderId = incoming['sender_id']?.toString() ?? '';
+      if (_chatLoadInProgress) {
+        _realtimeMessageMutationsDuringLoad[messageId] = incoming;
+      }
       final currentUserId = supabase.auth.currentUser?.id ?? '';
 
       if (clientId.isNotEmpty) {
