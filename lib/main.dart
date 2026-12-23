@@ -21909,9 +21909,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openConversationInvite() async {
+    final canManage = _conversationAccess?.isManager == true;
     final canCreate = _conversationAccess?.can('create_invite_link') == true;
     final canRevoke = _conversationAccess?.can('revoke_invite_link') == true;
-    if (!canCreate && !canRevoke) {
+    if (!canManage && !canCreate && !canRevoke) {
       if (mounted) showMsg(context, 'مجوز مدیریت لینک دعوت را ندارید.');
       return;
     }
@@ -22097,9 +22098,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _shareConversation() async {
+    final canManage = _conversationAccess?.isManager == true;
     final canCreate = _conversationAccess?.can('create_invite_link') == true;
     final canRevoke = _conversationAccess?.can('revoke_invite_link') == true;
-    if (!canCreate && !canRevoke) {
+    if (!canManage && !canCreate && !canRevoke) {
       if (mounted) showMsg(context, 'برای اشتراک‌گذاری لینک خصوصی، مدیر کانال باید لینک دعوت بسازد.');
       return;
     }
@@ -22176,7 +22178,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             item(Icons.tune_rounded, 'دسترسی‌ها و اختیارات',
               () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPermissionMatrixPage(conversationId: widget.id, title: widget.title))));
           }
-          if (_conversationAccess?.can('create_invite_link') == true ||
+          if (_conversationAccess?.isManager == true ||
+              _conversationAccess?.can('create_invite_link') == true ||
               _conversationAccess?.can('revoke_invite_link') == true) {
             item(Icons.link_rounded, 'لینک دعوت', _showSecureInviteDialog);
           }
