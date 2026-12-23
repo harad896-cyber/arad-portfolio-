@@ -49,7 +49,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
   }
 
   void _onListScroll() {
-    if (!_listScroll.hasClients || _loading || _refreshing || _loadingMore || !_hasMore) return;
+    if (!_listScroll.hasClients || _loading || _refreshing || _loadingMore || _deleting.isNotEmpty || !_hasMore) return;
     if (_listScroll.position.extentAfter < 720) {
       unawaited(_loadMore());
     }
@@ -122,7 +122,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
 
   Future<void> _loadMore() async {
     final uid = supabase.auth.currentUser?.id;
-    if (uid == null || _loading || _refreshing || _loadingMore || !_hasMore) return;
+    if (uid == null || _loading || _refreshing || _loadingMore || _deleting.isNotEmpty || !_hasMore) return;
     final generation = _requestGeneration;
     setState(() => _loadingMore = true);
     try {
@@ -316,6 +316,9 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
           .select('id').maybeSingle()
           .timeout(const Duration(seconds: 8));
       if (deleted == null) throw StateError('پیام ذخیره‌شده پیدا نشد یا اجازه حذف ندارید.');
+      // Offset pagination counts server rows, not the locally visible list.
+      // Compensate for a successful deletion so the next page has no gap.
+      _nextOffset = (_nextOffset - 1).clamp(0, 1 << 30).toInt();
     } catch (error) {
       if (mounted) {
         setState(() {
