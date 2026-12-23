@@ -7347,7 +7347,7 @@ class _ConversationPreviewPageState extends State<ConversationPreviewPage> {
                               style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
                             if (username.isNotEmpty) ...[
                               const SizedBox(height: 5),
-                              Text('@$username', textDirection: TextDirection.ltr,
+                              Text('@$username', textDirection: ui.TextDirection.ltr,
                                 style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w800)),
                             ],
                             const SizedBox(height: 12),
