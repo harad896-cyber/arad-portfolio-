@@ -12952,6 +12952,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _hasEstablishedInitialScroll = false;
   bool _chatLoadInProgress = false;
   bool _chatLoadQueued = false;
+  // Coalesce bursts of concurrent group messages into one timeline update.
+  final Map<String, Map<String, dynamic>> _pendingRealtimeMessageInserts =
+      <String, Map<String, dynamic>>{};
+  Timer? _realtimeMessageFlushTimer;
+  bool _realtimeInsertBatchWasAtLatest = true;
+  bool _realtimeOutboxNeedsPersist = false;
   bool loading = true;
   // Keep the first timeline frame invisible until its initial scroll offset is set.
   bool _initialTimelineReady = false;
@@ -20031,6 +20037,96 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  void _queueRealtimeMessageInsert(Map<String, dynamic> incoming) {
+    final messageId = incoming['id']?.toString() ?? '';
+    if (messageId.isEmpty || !mounted) return;
+
+    if (_pendingRealtimeMessageInserts.isEmpty) {
+      _realtimeInsertBatchWasAtLatest = !_messagesScroll.hasClients ||
+          _messagesScroll.position.maxScrollExtent -
+              _messagesScroll.position.pixels < 100;
+    }
+    // A duplicate INSERT for the same row replaces the queued copy instead of
+    // causing a second list rebuild. PostgreSQL message IDs are unique.
+    _pendingRealtimeMessageInserts[messageId] = incoming;
+    _realtimeMessageFlushTimer ??= Timer(
+      const Duration(milliseconds: 45),
+      _flushRealtimeMessageInserts,
+    );
+  }
+
+  void _flushRealtimeMessageInserts() {
+    _realtimeMessageFlushTimer = null;
+    if (!mounted || _pendingRealtimeMessageInserts.isEmpty) return;
+
+    final batch = _pendingRealtimeMessageInserts.values.toList(growable: false);
+    _pendingRealtimeMessageInserts.clear();
+    final wasAtLatest = _realtimeInsertBatchWasAtLatest;
+    _realtimeInsertBatchWasAtLatest = true;
+
+    final incomingIds = batch.map((row) => row['id']?.toString() ?? '').toSet();
+    final clientIds = batch
+        .map((row) => row['client_message_id']?.toString() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final pendingIds = clientIds.map((id) => 'pending-$id').toSet();
+
+    // Merge the whole burst and sort only once. This avoids O(n log n) sorting
+    // and a full widget rebuild for every person typing at the same time.
+    final nextMessages = <Map<String, dynamic>>[
+      ...messages.where((message) {
+        final id = message['id']?.toString() ?? '';
+        final clientId = message['client_message_id']?.toString() ?? '';
+        return !incomingIds.contains(id) &&
+            !pendingIds.contains(id) &&
+            (clientId.isEmpty || !clientIds.contains(clientId));
+      }),
+      ...batch,
+    ]..sort(_compareChatMessages);
+
+    final nextTimeline = <Map<String, dynamic>>[
+      ...timelineItems.where((item) {
+        if (item['__kind'] != 'message') return true;
+        final id = item['id']?.toString() ?? '';
+        final clientId = item['client_message_id']?.toString() ?? '';
+        return !incomingIds.contains(id) &&
+            !pendingIds.contains(id) &&
+            (clientId.isEmpty || !clientIds.contains(clientId));
+      }),
+      ...batch.map((row) => <String, dynamic>{...row, '__kind': 'message'}),
+    ]..sort(_compareTimelineItems);
+
+    final shouldFollowLatest = wasAtLatest &&
+        (!_messagesScroll.hasClients ||
+            _messagesScroll.position.maxScrollExtent -
+                    _messagesScroll.position.pixels <
+                180);
+
+    setState(() {
+      messages = nextMessages;
+      timelineItems = nextTimeline;
+      if (!shouldFollowLatest) _showJumpToLatest = true;
+    });
+
+    if (_realtimeOutboxNeedsPersist) {
+      _realtimeOutboxNeedsPersist = false;
+      unawaited(_persistOfflineOutbox());
+    }
+    unawaited(_saveCachedChat(nextMessages));
+
+    if (shouldFollowLatest) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _messagesScroll.hasClients) {
+          final position = _messagesScroll.position;
+          if (position.hasContentDimensions &&
+              position.maxScrollExtent - position.pixels < 220) {
+            _messagesScroll.jumpTo(position.maxScrollExtent);
+          }
+        }
+      });
+    }
+  }
+
   void _applyRealtimeMessageInsert(dynamic payload) {
     try {
       final raw = payload.newRecord;
@@ -20041,16 +20137,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final incoming = Map<String, dynamic>.from(raw);
       final messageId = incoming['id']?.toString() ?? '';
       final conversationId = incoming['conversation_id']?.toString() ?? '';
-      if (messageId.isEmpty || conversationId != widget.id ||
+      if (messageId.isEmpty ||
+          conversationId != widget.id ||
           incoming['deleted_at'] != null) {
         return;
       }
 
       final clientId = incoming['client_message_id']?.toString() ?? '';
-      final pendingId = clientId.isEmpty ? '' : 'pending-$clientId';
-      final wasAtLatest = !_messagesScroll.hasClients ||
-          _messagesScroll.position.maxScrollExtent -
-              _messagesScroll.position.pixels < 100;
       final senderId = incoming['sender_id']?.toString() ?? '';
       final currentUserId = supabase.auth.currentUser?.id ?? '';
 
@@ -20058,40 +20151,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _offlineOutbox.removeWhere(
           (item) => item['client_message_id']?.toString() == clientId,
         );
-        unawaited(_persistOfflineOutbox());
+        _realtimeOutboxNeedsPersist = true;
       }
 
-      if (!mounted) return;
-      setState(() {
-        messages = [
-          ...messages.where((message) =>
-              '${message['id']}' != messageId &&
-              (pendingId.isEmpty || '${message['id']}' != pendingId) &&
-              (clientId.isEmpty ||
-                  message['client_message_id']?.toString() != clientId)),
-          incoming,
-        ]..sort(_compareChatMessages);
-
-        timelineItems = [
-          ...timelineItems.where((item) =>
-              '${item['id']}' != messageId &&
-              (pendingId.isEmpty || '${item['id']}' != pendingId) &&
-              (clientId.isEmpty ||
-                  item['client_message_id']?.toString() != clientId)),
-          <String, dynamic>{...incoming, '__kind': 'message'},
-        ]..sort(_compareTimelineItems);
-
-        if (!wasAtLatest) _showJumpToLatest = true;
-      });
-
-      unawaited(_saveCachedChat(messages));
-      if (wasAtLatest) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _messagesScroll.hasClients) {
-            _messagesScroll.jumpTo(_messagesScroll.position.maxScrollExtent);
-          }
-        });
-      }
+      _queueRealtimeMessageInsert(incoming);
 
       if (senderId.isNotEmpty && !profiles.containsKey(senderId)) {
         unawaited(() async {
@@ -20101,7 +20164,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 .eq('id', senderId)
                 .maybeSingle()
                 .timeout(const Duration(seconds: 5));
-            if (profile != null && mounted) {
+            if (profile != null && mounted && !profiles.containsKey(senderId)) {
               setState(() => profiles[senderId] =
                   Map<String, dynamic>.from(profile));
             }
@@ -20112,8 +20175,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
 
       if (senderId.isNotEmpty && senderId != currentUserId) {
-        // A remote INSERT is the authoritative in-chat receive event. Keep this
-        // independent from the outgoing send sound and deduplicate Realtime echoes.
+        // Side effects remain per message even though painting is batched.
         if (_receivedSoundMessageIds.add(messageId)) {
           if (_receivedSoundMessageIds.length > 512) {
             _receivedSoundMessageIds.remove(_receivedSoundMessageIds.first);
@@ -20142,7 +20204,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _scheduleChatReload();
     }
   }
-
 
   void _handleReadReceiptRealtime(dynamic payload) {
     try {
@@ -20614,6 +20675,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     unawaited(_voiceAmplitudeSub?.cancel());
     _voiceAmplitudeSub = null;
+    _realtimeMessageFlushTimer?.cancel();
+    _pendingRealtimeMessageInserts.clear();
     _chatProfileSync.dispose();
     if (channel != null) unawaited(supabase.removeChannel(channel!));
     _voiceRecorder.dispose();
