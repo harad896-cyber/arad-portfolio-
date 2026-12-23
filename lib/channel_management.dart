@@ -45,10 +45,10 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
       final access=results[2] as ConversationAccess;
       if(access.type!=widget.type) throw StateError('نوع گفتگو با صفحه دعوت یکسان نیست.');
       if(mounted)setState((){
-        canCreateInvite=access.can('create_invite_link');
+        canCreateInvite=access.role == 'owner' || access.can('create_invite_link');
         groupRequiresApproval=conversation?['join_approval']==true;
         inviteId=invite?['id']?.toString();
-        canRevokeInvite=invite?['can_revoke']==true;
+        canRevokeInvite=access.role == 'owner' || invite?['can_revoke']==true;
         activeInviteCount=(invite?['active_count'] as num? ?? 0).toInt();
         requiresApproval=groupRequiresApproval || invite?['requires_approval']==true;
         activeInviteExists=activeInviteCount>0;
