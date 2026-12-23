@@ -16775,8 +16775,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         return Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 8), child: ClipRRect(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(30), bottom: Radius.circular(24)),
           child: BackdropFilter(filter: ImageFilter.blur(
-                    sigmaX: (2 + appTheme.studioGlass * 6).clamp(2, 8).toDouble(),
-                    sigmaY: (2 + appTheme.studioGlass * 6).clamp(2, 8).toDouble(),
+                    sigmaX: (1.5 + appTheme.studioGlass * 2.5).clamp(1.5, 4).toDouble(),
+                    sigmaY: (1.5 + appTheme.studioGlass * 2.5).clamp(1.5, 4).toDouble(),
                   ), child: Container(
             decoration: BoxDecoration(color: scheme.surface.withValues(alpha: .94), border: Border.all(color: scheme.onSurface.withValues(alpha: .08))),
             padding: EdgeInsets.fromLTRB(14, 12, 14, MediaQuery.viewPaddingOf(sheetContext).bottom + 12),
@@ -20691,7 +20691,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Widget _buildMessageText(String body, Color textColor, bool mine) {
     if (_channelProtectContent) {
       return Text(body, softWrap: true, style: TextStyle(
-        fontSize: 15, height: 1.42, letterSpacing: .02, color: textColor,
+        fontSize: 15.5, height: 1.38, letterSpacing: 0, color: textColor,
       ));
     }
     return buildGapresanRichLinks(
@@ -20699,7 +20699,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       body,
       textColor: textColor,
       linkColor: const Color(0xFF2196F3),
-      style: TextStyle(fontSize: 15, height: 1.42, letterSpacing: .02,
+      style: TextStyle(fontSize: 15.5, height: 1.38, letterSpacing: 0,
         color: textColor),
       onUsername: (username) async {
         final value = username.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
@@ -21298,8 +21298,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         flexibleSpace: ClipRect(
           child: BackdropFilter(
             filter: ImageFilter.blur(
-              sigmaX: (2 + appTheme.studioGlass * 8).clamp(2, 10).toDouble(),
-              sigmaY: (2 + appTheme.studioGlass * 8).clamp(2, 10).toDouble(),
+              sigmaX: (1.5 + appTheme.studioGlass * 3).clamp(1.5, 5).toDouble(),
+              sigmaY: (1.5 + appTheme.studioGlass * 3).clamp(1.5, 5).toDouble(),
             ),
             child: Container(
               decoration: BoxDecoration(
@@ -21322,8 +21322,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 boxShadow: [
                   BoxShadow(
                     color: scheme.primary.withValues(alpha: dark ? .10 : .055),
-                    blurRadius: 18,
-                    offset: const Offset(0, 5),
+                    blurRadius: 12,
+                    offset: const Offset(0, 3),
                   ),
                 ],
               ),
@@ -21830,7 +21830,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               },
             ),
             AnimatedSize(
-              duration: const Duration(milliseconds: 300),
+              duration: const Duration(milliseconds: 190),
               curve: Curves.easeOutCubic,
               alignment: Alignment.bottomCenter,
               child: AnimatedSwitcher(
@@ -21848,8 +21848,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 borderRadius: BorderRadius.circular(16),
                 child: BackdropFilter(
                   filter: ImageFilter.blur(
-                    sigmaX: (2 + appTheme.studioGlass * 6).clamp(2, 8).toDouble(),
-                    sigmaY: (2 + appTheme.studioGlass * 6).clamp(2, 8).toDouble(),
+                    sigmaX: (1.5 + appTheme.studioGlass * 2.5).clamp(1.5, 4).toDouble(),
+                    sigmaY: (1.5 + appTheme.studioGlass * 2.5).clamp(1.5, 4).toDouble(),
                   ),
                   child: Container(
                     width: double.infinity,
@@ -21952,8 +21952,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     borderRadius: BorderRadius.circular(20),
                     child: BackdropFilter(
                       filter: ImageFilter.blur(
-                        sigmaX: (2 + appTheme.studioGlass * 7).clamp(2, 9).toDouble(),
-                        sigmaY: (2 + appTheme.studioGlass * 7).clamp(2, 9).toDouble(),
+                        sigmaX: (1.5 + appTheme.studioGlass * 3).clamp(1.5, 5).toDouble(),
+                        sigmaY: (1.5 + appTheme.studioGlass * 3).clamp(1.5, 5).toDouble(),
                       ),
                       child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
@@ -21972,8 +21972,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     boxShadow: [
                       BoxShadow(
                         color: scheme.error.withValues(alpha: .20),
-                        blurRadius: 18,
-                        offset: const Offset(0, 4),
+                        blurRadius: 12,
+                        offset: const Offset(0, 3),
                       ),
                     ],
                   ),
