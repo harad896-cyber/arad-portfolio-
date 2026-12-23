@@ -13008,6 +13008,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Map<String, dynamic>? replyToMessage;
   String? _highlightedMessageId;
   final Set<String> _selectedMessageIds = <String>{};
+  final Set<String> _savingMessageIds = <String>{};
   bool get _isSelectingMessages => _selectedMessageIds.isNotEmpty;
   Timer? _replyHighlightTimer;
   final AudioRecorder _voiceRecorder = AudioRecorder();
@@ -17742,6 +17743,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // never the original sender or the conversation owner.
     final uid = supabase.auth.currentUser?.id;
     final sourceId = message['id']?.toString();
+    if (sourceId != null && _savingMessageIds.contains(sourceId)) return;
     if (uid == null || sourceId == null || sourceId.startsWith('pending-')) {
       if (mounted) showMsg(context, 'این پیام هنوز در سرور ثبت نشده است؛ کمی بعد دوباره امتحان کنید.');
       return;
@@ -17751,6 +17753,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (mounted) showMsg(context, 'گفتگوی اصلی پیام مشخص نیست؛ ذخیره انجام نشد.');
       return;
     }
+    _savingMessageIds.add(sourceId);
+    if (mounted) setState(() {});
     try {
       final messageType = (message['message_type'] ?? 'text').toString();
       Map<String, dynamic>? attachment;
@@ -17833,6 +17837,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (mounted) showMsg(context, 'پیام فقط در پیام‌های ذخیره‌شده حساب شما ثبت شد.');
     } catch (e) {
       if (mounted) showMsg(context, 'ذخیره پیام انجام نشد: ${_friendlyError(e.toString())}');
+    } finally {
+      _savingMessageIds.remove(sourceId);
+      if (mounted) setState(() {});
     }
   }
 
@@ -18562,7 +18569,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             if (mounted) setReply(message);
           }),
           if (!_channelProtectContent)
-            action(Icons.bookmark_add_rounded, 'ذخیره', () => saveMessage(message)),
+            action(
+              _savingMessageIds.contains(message['id']?.toString())
+                  ? Icons.hourglass_top_rounded
+                  : Icons.bookmark_add_rounded,
+              _savingMessageIds.contains(message['id']?.toString())
+                  ? 'در حال ذخیره'
+                  : 'ذخیره من',
+              () => saveMessage(message),
+            ),
           if (body.trim().isNotEmpty && !_channelProtectContent) action(Icons.copy_rounded, 'کپی', () async {
             await Clipboard.setData(ClipboardData(text: body));
             if (mounted) showMsg(this.context, trUi('متن پیام کپی شد.'));
