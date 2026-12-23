@@ -9315,9 +9315,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       final id = c['id'].toString();
                       final type = c['type'].toString();
                       final peer = c['_peer'] as Map<String,dynamic>?;
-                      final title = (type == 'direct'
-                          ? (peer?['display_name'] ?? peer?['full_name'] ?? peer?['username'] ?? c['title'] ?? 'کاربر')
-                          : (c['title'] ?? (type == 'group' ? 'گروه' : 'کانال'))).toString();
+                      final rawTitle = (type == 'direct'
+                          ? (peer?['display_name'] ?? peer?['full_name'] ?? peer?['username'] ?? c['title'] ?? '')
+                          : (c['title'] ?? (type == 'group' ? 'گروه' : 'کانال'))).toString().trim();
+                      final title = rawTitle.isNotEmpty
+                          ? rawTitle
+                          : (type == 'direct' ? 'کاربر بدون نام' : type == 'group' ? 'گروه بدون نام' : 'کانال بدون نام');
                       final avatarUrl = (type == 'direct' ? (peer?['avatar_url'] ?? '') : (c['avatar_url'] ?? '')).toString();
                       final icon = type == 'group' ? Icons.groups_rounded : type == 'channel' ? Icons.campaign_rounded : Icons.person_rounded;
                       final last = c['_last'] as Map<String,dynamic>?;
@@ -12856,16 +12859,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final scheme = Theme.of(context).colorScheme;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
+        padding: const EdgeInsets.symmetric(vertical: 9),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: scheme.surface.withValues(alpha: .82),
             borderRadius: BorderRadius.circular(30),
             border: Border.all(color: scheme.outlineVariant.withValues(alpha: .58)),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .035), blurRadius: 10, offset: const Offset(0, 3))],
+            // Date markers stay clear without a blurred shadow on every
+            // timeline section; this keeps long chats cheaper to paint.
+            boxShadow: const [],
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.calendar_today_rounded, size: 11, color: scheme.primary),
               const SizedBox(width: 6),
