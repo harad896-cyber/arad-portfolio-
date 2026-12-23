@@ -20690,9 +20690,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   // @handles behave consistently in messages, including group/channel handles.
   Widget _buildMessageText(String body, Color textColor, bool mine) {
     if (_channelProtectContent) {
-      return Text(body, softWrap: true, style: TextStyle(
-        GapResanChatTheme.messageTextStyle(textColor),
-      ));
+      return Text(
+        body,
+        softWrap: true,
+        style: GapResanChatTheme.messageTextStyle(textColor),
+      );
     }
     return buildGapresanRichLinks(
       context,
