@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -13,67 +14,140 @@ class SavedMessagesPage extends StatefulWidget {
 
 class _SavedMessagesPageState extends State<SavedMessagesPage> {
   static const _filters = ['همه', 'متن', 'رسانه', 'صدا', 'فایل', 'پیوند'];
+  static const int _pageSize = 60;
   final _search = TextEditingController();
+  final _listScroll = ScrollController();
   final Map<String, Future<String?>> _urlCache = {};
   List<Map<String, dynamic>> _items = [];
   Map<String, String> _titles = {};
   String _filter = 'همه';
   String _query = '';
+  Timer? _searchDebounce;
+  int _nextOffset = 0;
+  int _requestGeneration = 0;
+  bool _hasMore = true;
   bool _loading = true;
+  bool _loadingMore = false;
   bool _failed = false;
   final Set<String> _deleting = {};
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _listScroll.addListener(_onListScroll);
+    _load();
+  }
+
   @override
-  void dispose() { _search.dispose(); super.dispose(); }
+  void dispose() {
+    _searchDebounce?.cancel();
+    _listScroll.removeListener(_onListScroll);
+    _listScroll.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _onListScroll() {
+    if (!_listScroll.hasClients || _loading || _loadingMore || !_hasMore) return;
+    if (_listScroll.position.extentAfter < 720) {
+      unawaited(_loadMore());
+    }
+  }
+
+  Future<void> _loadTitles(Iterable<Map<String, dynamic>> items) async {
+    final ids = items.map((m) => m['conversation_id']?.toString() ?? '')
+        .where((id) => id.isNotEmpty && !_titles.containsKey(id))
+        .toSet().toList();
+    if (ids.isEmpty) return;
+    try {
+      final rows = await supabase.from('conversations')
+          .select('id,title,username').inFilter('id', ids)
+          .timeout(const Duration(seconds: 6));
+      for (final row in List<Map<String, dynamic>>.from(rows)) {
+        final id = row['id']?.toString() ?? '';
+        final title = (row['title'] ?? row['username'] ?? '').toString().trim();
+        if (id.isNotEmpty && title.isNotEmpty) _titles[id] = title;
+      }
+    } catch (error) {
+      debugPrint('Saved message conversation labels unavailable: $error');
+    }
+  }
 
   Future<void> _load() async {
+    if (_loading && _items.isNotEmpty) return;
     final uid = supabase.auth.currentUser?.id;
     if (uid == null) {
       if (mounted) setState(() { _loading = false; _failed = true; });
       return;
     }
-    if (mounted) setState(() { _loading = true; _failed = false; });
+    final generation = ++_requestGeneration;
+    setState(() {
+      _loading = _items.isEmpty;
+      _loadingMore = false;
+      _failed = false;
+      _nextOffset = 0;
+      _hasMore = true;
+    });
     try {
       final rows = await supabase.from('saved_messages').select(
         'id,source_message_id,conversation_id,sender_id,source_created_at,body,'
         'message_type,storage_path,bucket_id,file_name,mime_type,file_size,'
         'duration_ms,created_at',
-      ).eq('user_id', uid).order('created_at', ascending: false)
-       .limit(500).timeout(const Duration(seconds: 12));
-      final items = List<Map<String, dynamic>>.from(rows);
-      final ids = items.map((m) => m['conversation_id']?.toString() ?? '')
-          .where((id) => id.isNotEmpty).toSet().toList();
-      final titles = <String, String>{};
-      if (ids.isNotEmpty) {
-        try {
-          final rows = await supabase.from('conversations')
-              .select('id,title,username').inFilter('id', ids)
-              .timeout(const Duration(seconds: 6));
-          for (final row in List<Map<String, dynamic>>.from(rows)) {
-            final id = row['id']?.toString() ?? '';
-            final title = (row['title'] ?? row['username'] ?? '').toString().trim();
-            if (id.isNotEmpty && title.isNotEmpty) titles[id] = title;
-          }
-        } catch (error) {
-          debugPrint('Saved message conversation labels unavailable: $error');
-        }
-      }
-      if (!mounted) return;
+      ).eq('user_id', uid)
+       .order('created_at', ascending: false)
+       .order('id', ascending: false)
+       .range(0, _pageSize - 1)
+       .timeout(const Duration(seconds: 12));
+      final page = List<Map<String, dynamic>>.from(rows);
+      await _loadTitles(page);
+      if (!mounted || generation != _requestGeneration) return;
       setState(() {
-        _items = items;
-        _titles = titles;
-        _urlCache.clear();
+        _items = page;
+        _nextOffset = page.length;
+        _hasMore = page.length == _pageSize;
         _loading = false;
         _failed = false;
       });
     } catch (error, stack) {
       debugPrint('Saved messages load failed: $error');
       debugPrintStack(stackTrace: stack);
-      if (!mounted) return;
-      setState(() { _loading = false; _failed = true; });
+      if (!mounted || generation != _requestGeneration) return;
+      setState(() { _loading = false; _failed = _items.isEmpty; });
       showMsg(context, 'بارگذاری پیام‌های ذخیره‌شده ناموفق بود: $error');
+    }
+  }
+
+  Future<void> _loadMore() async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || _loading || _loadingMore || !_hasMore) return;
+    final generation = _requestGeneration;
+    setState(() => _loadingMore = true);
+    try {
+      final rows = await supabase.from('saved_messages').select(
+        'id,source_message_id,conversation_id,sender_id,source_created_at,body,'
+        'message_type,storage_path,bucket_id,file_name,mime_type,file_size,'
+        'duration_ms,created_at',
+      ).eq('user_id', uid)
+       .order('created_at', ascending: false)
+       .order('id', ascending: false)
+       .range(_nextOffset, _nextOffset + _pageSize - 1)
+       .timeout(const Duration(seconds: 12));
+      final page = List<Map<String, dynamic>>.from(rows);
+      await _loadTitles(page);
+      if (!mounted || generation != _requestGeneration) return;
+      final knownIds = _items.map((m) => m['id']?.toString()).toSet();
+      final additions = page.where((m) => !knownIds.contains(m['id']?.toString()));
+      setState(() {
+        _items = [..._items, ...additions];
+        _nextOffset += page.length;
+        _hasMore = page.length == _pageSize;
+        _loadingMore = false;
+      });
+    } catch (error) {
+      debugPrint('Saved messages next page failed: $error');
+      if (!mounted || generation != _requestGeneration) return;
+      setState(() => _loadingMore = false);
+      showMsg(context, 'بارگذاری پیام‌های بیشتر ناموفق بود؛ دوباره پایین بروید.');
     }
   }
 
@@ -157,11 +231,15 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
     final path = _path(m);
     if (path.isEmpty) return Future<String?>.value(null);
     final bucket = (m['bucket_id'] ?? 'chat-media').toString();
-    return _urlCache.putIfAbsent('$bucket/$path', () async {
+    final key = '$bucket/$path';
+    return _urlCache.putIfAbsent(key, () async {
       try {
         return await supabase.storage.from(bucket).createSignedUrl(path, 3600)
             .timeout(const Duration(seconds: 8));
       } catch (error) {
+        // Do not permanently cache a failed/expired URL; a later rebuild or
+        // refresh can retry without reloading the saved-message timeline.
+        _urlCache.remove(key);
         debugPrint('Saved message image unavailable: $error');
         return null;
       }
@@ -204,6 +282,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
   }
 
   Future<void> _open(Map<String, dynamic> m) async {
+    if (!mounted) return;
     final conversationId = m['conversation_id']?.toString() ?? '';
     if (conversationId.isEmpty) {
       showMsg(context, 'گفتگوی اصلی در دسترس نیست؛ متن ذخیره‌شده باقی مانده است.');
@@ -221,18 +300,27 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
   Future<void> _remove(String id) async {
     final uid = supabase.auth.currentUser?.id;
     if (uid == null || _deleting.contains(id)) return;
-    final previous = List<Map<String, dynamic>>.from(_items);
+    final index = _items.indexWhere((m) => m['id']?.toString() == id);
+    if (index < 0) return;
+    final removed = _items[index];
     setState(() {
       _deleting.add(id);
-      _items = _items.where((m) => m['id']?.toString() != id).toList();
+      _items = [..._items]..removeAt(index);
     });
     try {
-      await supabase.from('saved_messages').delete()
+      final deleted = await supabase.from('saved_messages').delete()
           .eq('id', id).eq('user_id', uid)
+          .select('id').maybeSingle()
           .timeout(const Duration(seconds: 8));
+      if (deleted == null) throw StateError('پیام ذخیره‌شده پیدا نشد یا اجازه حذف ندارید.');
     } catch (error) {
       if (mounted) {
-        setState(() => _items = previous);
+        setState(() {
+          if (!_items.any((m) => m['id']?.toString() == id)) {
+            final restoreAt = index.clamp(0, _items.length);
+            _items = [..._items]..insert(restoreAt, removed);
+          }
+        });
         showMsg(context, 'حذف پیام انجام نشد: $error');
       }
     } finally {
@@ -362,7 +450,12 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 7),
           child: TextField(
             controller: _search,
-            onChanged: (value) => setState(() => _query = value),
+            onChanged: (value) {
+            _searchDebounce?.cancel();
+            _searchDebounce = Timer(const Duration(milliseconds: 180), () {
+              if (mounted) setState(() => _query = value);
+            });
+          },
             textDirection: ui.TextDirection.rtl,
             decoration: InputDecoration(
               hintText: 'جستجو در متن، فایل و گفتگو...',
@@ -395,7 +488,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
             Text(visible.length.toString() + ' پیام',
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
             const Spacer(),
-            if (_items.length >= 500) Text('نمایش ۵۰۰ مورد اخیر',
+            if (_hasMore) Text('برای دیدن موارد قدیمی‌تر پایین بروید',
               style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
           ]),
         ),
@@ -417,10 +510,26 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
                   onRefresh: _load,
                   child: ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
+                    controller: _listScroll,
                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 18),
-                    itemCount: visible.length,
+                    itemCount: visible.length + (_loadingMore ? 1 : 0),
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
-                    itemBuilder: (context, i) => _card(visible[i], scheme),
+                    itemBuilder: (context, i) {
+                      if (i >= visible.length) {
+                        return const Padding(
+                          padding: EdgeInsets.all(18),
+                          child: Center(child: SizedBox(
+                            width: 22, height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )),
+                        );
+                      }
+                      final item = visible[i];
+                      return KeyedSubtree(
+                        key: ValueKey(item['id']?.toString() ?? 'saved-$i'),
+                        child: RepaintBoundary(child: _card(item, scheme)),
+                      );
+                    },
                   ),
                 )),
       ]),
