@@ -33,6 +33,17 @@ void main() {
       expect(classic.bottomRight, const Radius.circular(5));
     });
 
+    test('neon, paper and flat presets expose distinct compact geometry', () {
+      final neon = GapResanChatTheme.bubbleRadius(true, style: 'نئونی');
+      final paper = GapResanChatTheme.bubbleRadius(true, style: 'کاغذی');
+      final flat = GapResanChatTheme.bubbleRadius(true, style: 'تخت');
+
+      expect(neon.topLeft, const Radius.circular(22));
+      expect(paper.topLeft, const Radius.circular(18));
+      expect(flat.topLeft, const Radius.circular(12));
+      expect(flat.bottomRight, const Radius.circular(3));
+    });
+
     test('grouped messages connect only on the sender edge', () {
       final mine = GapResanChatTheme.bubbleRadius(
         true,
