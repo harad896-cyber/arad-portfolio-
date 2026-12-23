@@ -117,7 +117,7 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
             await _db.from('messages').insert({
               'conversation_id': directConversationId,
               'sender_id': _uid,
-              'body': 'به بازی منچ گپ‌رسان دعوتت کردم. کد اتاق: ${created['room_code']}\\nبرای پیوستن، بخش «دعوت‌های دریافتی منچ» را باز کن.',
+              'body': 'به بازی منچ گپ‌رسان دعوتت کردم. کد اتاق: ${created['room_code']}\nبرای پیوستن، بخش «دعوت‌های دریافتی منچ» را باز کن.',
               'message_type': 'text',
             }).timeout(const Duration(seconds: 12));
             _notice = 'دعوت منچ برای $targetName ثبت شد و پیام دعوت هم در گفتگوی خصوصی فرستاده شد.';
