@@ -9287,6 +9287,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       final selected = _selectedConversationIds.contains(id);
 
                       return Material(
+                        key: ValueKey<String>('conversation-$id'),
                         color: selected
                             ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .20 : .10), scheme.surface)
                             : unread
