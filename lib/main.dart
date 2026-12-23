@@ -2121,22 +2121,19 @@ Future<void> main() async {
       ),
     ),
   );
-  // Restore saved appearance, language and accessibility before the first
-  // real application frame. This prevents the default theme/locale from
-  // flashing briefly on every launch. Preferences are local-only: if Android
-  // storage is slow, continue after two seconds and let the pending reads
-  // notify their controllers when they finish.
-  try {
-    await Future.wait<void>([
+  // Show the authenticated application immediately after the backend client
+  // is ready. Local preferences are non-critical and must not hold the first
+  // usable frame behind disk I/O on slower Android devices.
+  runApp(AradMessenger());
+  unawaited(
+    Future.wait<void>([
       appTheme.load(),
       aradLanguageController.load(),
       appAccessibility.load(),
-    ]).timeout(const Duration(seconds: 2));
-  } catch (settingsError) {
-    debugPrint('گپ‌رسان local settings restore delayed: $settingsError');
-  }
-
-  runApp(AradMessenger());
+    ]).timeout(const Duration(seconds: 2)).catchError((settingsError) {
+      debugPrint('گپ‌رسان local settings restore delayed: $settingsError');
+    }),
+  );
   // Create the high-importance Android channel before registering the device
   // token or allowing the server to send notification payloads to this install.
   await GapresanNotificationService.instance.initialize(
