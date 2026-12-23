@@ -14484,6 +14484,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _conversationAccess = null;
         _chatTypeReady = false;
       });
+      // Apply Android FLAG_SECURE on the first frame after conversation
+      // metadata arrives, not only after a later realtime update.
+      unawaited(_applyNativeScreenProtection(
+        (resolvedType == 'group' || resolvedType == 'channel') &&
+            r['group_protect_content'] == true,
+      ));
       if (pinnedId != null && pinnedId.isNotEmpty) {
         unawaited(_loadPinnedChannelPreview(conversationId, pinnedId));
       }
