@@ -534,10 +534,11 @@ jobs:
         with:
           tag_name: gapresan-android-build-${{ github.run_number }}
           name: Gapresan Android build ${{ github.run_number }}
-          body: "Gapresan release outputs: signed APK for Myket and signed AAB for Cafe Bazaar. Built from commit ${{ github.sha }} on branch ${{ github.ref_name }}. Build number: ${{ github.run_number }}."
+          body: "Gapresan release outputs: signed APK for Myket, signed AAB and .bin digest for Cafe Bazaar. Built from commit ${{ github.sha }} on branch ${{ github.ref_name }}. Build number: ${{ github.run_number }}."
           prerelease: true
           files: |
             build/app/outputs/flutter-apk/app-release.apk
             build/app/outputs/bundle/release/app-release.aab
+            build/cafebazaar/app-release.bin
             build/app/outputs/flutter-apk/GapResan-build-info.txt
           fail_on_unmatched_files: true
