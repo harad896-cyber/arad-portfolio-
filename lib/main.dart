@@ -6908,14 +6908,6 @@ Widget buildGapresanRichLinks(
     }
 
     final original = match.group(0)!;
-    final handleValue = original.startsWith('@')
-        ? original.substring(1)
-        : original;
-    final isUserId = RegExp(
-      r'^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$',
-    ).hasMatch(handleValue);
-    final isUsername = original.startsWith('@') || isUserId;
-
     var shown = original;
     while (shown.isNotEmpty && punctuation.contains(shown[shown.length - 1])) {
       shown = shown.substring(0, shown.length - 1);
@@ -21639,8 +21631,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final conversation = await supabase.from('conversations')
             .select('id,type,title,username').eq('username', value).maybeSingle();
         if (conversation != null && conversation['type'] != 'direct' && context.mounted) {
-          await openAradLink(context, Uri(scheme: 'arad', host: 'group',
-            pathSegments: [value]));
+          await openAradLink(context, Uri(
+            scheme: 'arad',
+            host: conversation['type'] == 'channel' ? 'channel' : 'group',
+            pathSegments: [value],
+          ));
           return;
         }
         if (context.mounted) showMsg(context, 'این آیدی پیدا نشد.');
