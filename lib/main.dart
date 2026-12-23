@@ -5709,7 +5709,13 @@ class _LoginPageState extends State<LoginPage>{
       setState(()=>busy=true);
       try {
         // Clear only the previous local session, then request a signup OTP.
-        await supabase.auth.signOut().timeout(Duration(seconds: 8));
+        // A stale local session must not block registration. Sign-out is
+        // best-effort; the OTP request is the authoritative operation.
+        try {
+          await supabase.auth.signOut().timeout(const Duration(seconds: 6));
+        } catch (signOutError) {
+          debugPrint('Registration local sign-out deferred: $signOutError');
+        }
         await supabase.auth.signInWithOtp(
           email: mail,
           shouldCreateUser: true,
@@ -5718,7 +5724,7 @@ class _LoginPageState extends State<LoginPage>{
             'last_name': last.text.trim(),
             'full_name': '${first.text.trim()} ${last.text.trim()}',
           },
-        ).timeout(Duration(seconds: 15));
+        ).timeout(const Duration(seconds: 25));
         if (mounted) {
           Navigator.push(context, MaterialPageRoute(
             builder: (_) => EmailVerificationPage(
@@ -5840,7 +5846,7 @@ class _LoginPageState extends State<LoginPage>{
       final idToken = account.authentication.idToken;
       if (idToken == null || idToken.isEmpty) {
         throw AuthException(
-          'گوگل شناسه ورود صادر نکرد. تنظیمات شناسه Web Client و گواهی امضای APK را بررسی کنید.',
+          'گوگل شناسه ورود صادر نکرد. شناسه Web Client و گواهی امضای نسخه نصب‌شده باید در Firebase یکسان باشند.',
         );
       }
 
@@ -5885,11 +5891,15 @@ class _LoginPageState extends State<LoginPage>{
         final accountReauthFailed =
             reason.contains('account reauth failed') ||
             (reason.contains('[16]') && reason.contains('reauth'));
+        final cancelled = reason.contains('canceled') ||
+            reason.contains('cancelled');
         showMsg(
           context,
-          accountReauthFailed
-              ? 'تأیید حساب گوگل در خود گوشی ناموفق شد. یک‌بار حساب گوگل را در تنظیمات گوشی همگام‌سازی کنید و دوباره تلاش کنید.'
-              : 'ورود امن گوگل انجام نشد: ${_friendlyError(e.toString())}',
+          cancelled
+              ? 'ورود گوگل لغو شد. برای ادامه، دوباره حساب گوگل را انتخاب کنید.'
+              : accountReauthFailed
+                  ? 'تأیید حساب گوگل توسط سرویس اندروید انجام نشد. اتصال اینترنت و همگام‌سازی حساب گوگل را بررسی کنید؛ برنامه به مرورگر منتقل نمی‌شود.'
+                  : 'ورود امن گوگل انجام نشد: ${_friendlyError(e.toString())}',
         );
       }
     } finally {
@@ -5906,10 +5916,12 @@ class _LoginPageState extends State<LoginPage>{
     if (busy) return;
     setState(() => busy = true);
     try {
+      // Android recovery returns to the app through the registered custom
+      // scheme. Never start a browser OAuth flow for password recovery.
       await supabase.auth.resetPasswordForEmail(
         mail,
         redirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
-      ).timeout(Duration(seconds: 15));
+      ).timeout(const Duration(seconds: 25));
       if (mounted) showMsg(context, 'اگر این ایمیل ثبت شده باشد، لینک بازیابی ارسال می‌شود. پوشه هرزنامه را هم بررسی کنید.');
     } on AuthException catch (e) {
       if (mounted) showMsg(context, 'درخواست بازیابی ناموفق بود: ${_friendlyError(e.message)}');
@@ -6315,13 +6327,136 @@ class _PhoneOtpPageState extends State<PhoneOtpPage> {
   }
 }
 
-class PasswordSetupPage extends StatefulWidget{PasswordSetupPage({super.key});@override State<PasswordSetupPage> createState()=>_PasswordSetupPageState();}
-class _PasswordSetupPageState extends State<PasswordSetupPage>{
- final p=TextEditingController(),c=TextEditingController();bool busy=false;
- String? err(String v)=>v.length<8||!RegExp(r'[A-Z]').hasMatch(v)||!RegExp(r'[0-9]').hasMatch(v)?'حداقل ۸ کاراکتر، یک حرف بزرگ و یک عدد لازم است':null;
- Future<void> save()async{if(p.text!=c.text){showMsg(context,'رمزها یکسان نیستند.');return;}final e=err(p.text);if(e!=null){showMsg(context,e);return;}setState(()=>busy=true);try{await supabase.auth.updateUser(UserAttributes(password:p.text));await rememberCurrentSession();if(mounted)Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=>ProfileGate()),(_)=>false);}catch(e){if(mounted)showMsg(context,'ذخیره رمز ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
- @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(trUi('ساخت رمز عبور'))),body:ListView(padding:const EdgeInsets.all(20),children:[Text(trUi('ساخت رمز عبور'),style:TextStyle(fontSize:22,fontWeight:FontWeight.w900)),SizedBox(height:18),TextField(controller:p,obscureText:true,onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:'رمز عبور',errorText:err(p.text))),SizedBox(height:12),TextField(controller:c,obscureText:true,decoration:InputDecoration(labelText:'تکرار رمز عبور')),SizedBox(height:20),FilledButton(onPressed:busy?null:save,child:Text(busy?'در حال ذخیره...':'ادامه'))]));
- @override void dispose(){p.dispose();c.dispose();super.dispose();}
+class PasswordSetupPage extends StatefulWidget {
+  const PasswordSetupPage({super.key});
+
+  @override
+  State<PasswordSetupPage> createState() => _PasswordSetupPageState();
+}
+
+class _PasswordSetupPageState extends State<PasswordSetupPage> {
+  final p = TextEditingController();
+  final c = TextEditingController();
+  bool busy = false;
+  bool hidePassword = true;
+  bool hideConfirmation = true;
+
+  String? err(String value) {
+    if (value.length < 8 ||
+        !RegExp(r'[A-Z]').hasMatch(value) ||
+        !RegExp(r'[0-9]').hasMatch(value)) {
+      return 'حداقل ۸ کاراکتر، یک حرف بزرگ و یک عدد لازم است.';
+    }
+    return null;
+  }
+
+  Future<void> save() async {
+    if (busy) return;
+    if (supabase.auth.currentSession == null) {
+      showMsg(context, 'نشست بازیابی معتبر نیست. دوباره درخواست بازیابی رمز بدهید.');
+      return;
+    }
+    if (p.text != c.text) {
+      showMsg(context, 'رمزها یکسان نیستند.');
+      return;
+    }
+    final validation = err(p.text);
+    if (validation != null) {
+      showMsg(context, validation);
+      return;
+    }
+
+    setState(() => busy = true);
+    try {
+      await supabase.auth.updateUser(
+        UserAttributes(password: p.text),
+      ).timeout(const Duration(seconds: 25));
+      try {
+        await rememberCurrentSession().timeout(const Duration(seconds: 5));
+      } catch (cacheError) {
+        debugPrint('Password update session cache deferred: $cacheError');
+      }
+      if (!mounted) return;
+      showMsg(context, 'رمز عبور با موفقیت ذخیره شد.');
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => ProfileGate()),
+        (route) => false,
+      );
+    } on AuthException catch (error) {
+      if (mounted) showMsg(context, 'ذخیره رمز ناموفق بود: ${_friendlyError(error.message)}');
+    } catch (error) {
+      if (mounted) showMsg(context, 'ذخیره رمز ناموفق بود: ${_friendlyError(error.toString())}');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(trUi('ساخت رمز عبور'))),
+        body: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(
+              trUi('ساخت رمز عبور'),
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 8),
+            const Text('رمز جدید را وارد و برای تأیید دوباره تکرار کنید.'),
+            const SizedBox(height: 18),
+            TextField(
+              controller: p,
+              obscureText: hidePassword,
+              autocorrect: false,
+              enableSuggestions: false,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'رمز عبور جدید',
+                errorText: p.text.isEmpty ? null : err(p.text),
+                suffixIcon: IconButton(
+                  onPressed: () => setState(() => hidePassword = !hidePassword),
+                  icon: Icon(hidePassword ? Icons.visibility : Icons.visibility_off),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: c,
+              obscureText: hideConfirmation,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                labelText: 'تکرار رمز عبور',
+                errorText: c.text.isNotEmpty && c.text != p.text
+                    ? 'رمزها یکسان نیستند.'
+                    : null,
+                suffixIcon: IconButton(
+                  onPressed: () => setState(() => hideConfirmation = !hideConfirmation),
+                  icon: Icon(hideConfirmation ? Icons.visibility : Icons.visibility_off),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton(
+              onPressed: busy ? null : save,
+              child: busy
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('ذخیره رمز و ادامه'),
+            ),
+          ],
+        ),
+      );
+
+  @override
+  void dispose() {
+    p.dispose();
+    c.dispose();
+    super.dispose();
+  }
 }
 class EmailVerificationPage extends StatefulWidget {
   final String email;
@@ -6374,7 +6509,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
         type: OtpType.email,
         email: widget.email.trim().toLowerCase(),
         token: token,
-      );
+      ).timeout(const Duration(seconds: 25));
 
       if (response.session == null || supabase.auth.currentSession == null) {
         throw AuthException('تأیید کد انجام نشد. دوباره تلاش کنید.');
@@ -6449,7 +6584,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
       await supabase.auth.signInWithOtp(
         email: widget.email.trim().toLowerCase(),
         shouldCreateUser: widget.allowCreateUser,
-      );
+      ).timeout(const Duration(seconds: 25));
       if (!mounted) return;
       setState(() => resendCount++);
       startResendCooldown();
