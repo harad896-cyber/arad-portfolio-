@@ -5828,13 +5828,23 @@ class _LoginPageState extends State<LoginPage>{
 
       // The app session is now established in-place; no browser redirect is
       // involved in this native path.
-      await rememberCurrentSession().timeout(const Duration(seconds: 4));
-      if (!mounted) return;
-      await appTheme.loadForUser().timeout(const Duration(seconds: 5));
+      try {
+        await rememberCurrentSession().timeout(const Duration(seconds: 4));
+      } catch (sessionCacheError) {
+        debugPrint('Google session cache deferred: $sessionCacheError');
+      }
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => ProfileGate()),
         (route) => false,
+      );
+      // User navigation must not wait for non-critical theme preferences.
+      unawaited(
+        appTheme.loadForUser()
+            .timeout(const Duration(seconds: 5))
+            .catchError((error) {
+          debugPrint('Google account theme restore deferred: $error');
+        }),
       );
     } on AuthException catch (e, stackTrace) {
       debugPrint('Gapresan Google Login AuthException: ${e.message}');
