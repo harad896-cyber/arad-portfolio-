@@ -1090,7 +1090,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       bottomNavigationBar: SafeArea(top: false, child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
         child: Wrap(alignment: WrapAlignment.spaceEvenly, spacing: 4, runSpacing: 0, children: [
-          if (admin && canManageInvite) TextButton.icon(
+          if (canManageInvite) TextButton.icon(
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) =>
               ConversationInvitePage(conversationId: widget.conversationId, title: title, type: 'group'))).then((_) => load()),
             icon: const Icon(Icons.link_rounded, size: 18), label: const Text('لینک دعوت')),
@@ -2472,7 +2472,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
               ),
             ),
           ],
-          if (admin && canManageInvite) ...[
+          if (canManageInvite) ...[
             const SizedBox(height: 8),
             Card(
               child: ListTile(
