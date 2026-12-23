@@ -19,6 +19,10 @@ class GapresanNotificationService {
   GapresanNotificationTap? _onTap;
   GapresanForegroundNotification? _onForeground;
   bool _initialized = false;
+  // FCM's initial-message callback and the local-notification launch callback
+  // can both surface the same payload during cold start. Deduplicate by the
+  // stable message ID so one tap opens one destination only.
+  final Set<String> _dispatchedNotificationKeys = <String>{};
 
   // New ID: Android does not allow upgrading importance on an existing channel.
   static const AndroidNotificationChannel _highImportance = AndroidNotificationChannel(
@@ -101,9 +105,24 @@ class GapresanNotificationService {
   }
 
   Future<void> _dispatch(Map<String, dynamic> data) async {
+    final stableId = (data['message_id'] ??
+            data['notification_id'] ??
+            data['id'] ??
+            '')
+        .toString()
+        .trim();
+    if (stableId.isNotEmpty && !_dispatchedNotificationKeys.add(stableId)) {
+      debugPrint('Duplicate notification tap ignored: $stableId');
+      return;
+    }
+    if (_dispatchedNotificationKeys.length > 512) {
+      _dispatchedNotificationKeys.remove(_dispatchedNotificationKeys.first);
+    }
     try {
       await _onTap?.call(data);
     } catch (error, stack) {
+      // Allow retry after a failed navigation attempt.
+      if (stableId.isNotEmpty) _dispatchedNotificationKeys.remove(stableId);
       debugPrint('Gapresan notification navigation failed: $error');
       debugPrintStack(stackTrace: stack);
     }
