@@ -11856,10 +11856,16 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
             try {
               final hidden = await supabase.from('message_user_deletions')
                   .select('message_id').eq('user_id', currentUid)
-                  .inFilter('message_id', shared.map((m) => '${m['id']}').toList());
+                  .inFilter('message_id', shared.map((m) => '${m['id']}').toList())
+                  .timeout(const Duration(seconds: 7));
               final hiddenIds = (hidden as List).map((r) => '${r['message_id']}').toSet();
               shared.removeWhere((m) => hiddenIds.contains('${m['id']}'));
-            } catch (_) {}
+            } catch (error) {
+              // Fail closed: don't expose profile previews if the viewer's
+              // personal deletion markers could not be verified.
+              debugPrint('Conversation profile deletion markers unavailable: $error');
+              return <Map<String, dynamic>>[];
+            }
           }
           return shared;
         } catch (error) {
