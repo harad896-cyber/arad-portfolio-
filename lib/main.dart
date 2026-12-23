@@ -5718,6 +5718,7 @@ class _LoginPageState extends State<LoginPage>{
         }
         await supabase.auth.signInWithOtp(
           email: mail,
+          emailRedirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
           shouldCreateUser: true,
           data: {
             'first_name': first.text.trim(),
@@ -6583,6 +6584,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
     try {
       await supabase.auth.signInWithOtp(
         email: widget.email.trim().toLowerCase(),
+        emailRedirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
         shouldCreateUser: widget.allowCreateUser,
       ).timeout(const Duration(seconds: 25));
       if (!mounted) return;
