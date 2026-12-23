@@ -17734,10 +17734,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> saveMessage(Map<String, dynamic> message) async {
+  Future<bool> saveMessage(Map<String, dynamic> message, {bool showResult = true}) async {
     if (_channelProtectContent) {
-      if (mounted) showMsg(context, 'ذخیره پیام‌های این گفت‌وگوی محافظت‌شده غیرفعال است.');
-      return;
+      if (showResult && mounted) showMsg(context, 'ذخیره پیام‌های این گفت‌وگوی محافظت‌شده غیرفعال است.');
+      return false;
     }
     // The owner is always the authenticated account performing this action,
     // never the original sender or the conversation owner.
@@ -17745,13 +17745,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final sourceId = message['id']?.toString();
     if (sourceId != null && _savingMessageIds.contains(sourceId)) return;
     if (uid == null || sourceId == null || sourceId.startsWith('pending-')) {
-      if (mounted) showMsg(context, 'این پیام هنوز در سرور ثبت نشده است؛ کمی بعد دوباره امتحان کنید.');
-      return;
+      if (showResult && mounted) showMsg(context, 'این پیام هنوز در سرور ثبت نشده است؛ کمی بعد دوباره امتحان کنید.');
+      return false;
     }
     final conversationId = (message['conversation_id'] ?? widget.id).toString();
     if (conversationId.isEmpty) {
-      if (mounted) showMsg(context, 'گفتگوی اصلی پیام مشخص نیست؛ ذخیره انجام نشد.');
-      return;
+      if (showResult && mounted) showMsg(context, 'گفتگوی اصلی پیام مشخص نیست؛ ذخیره انجام نشد.');
+      return false;
     }
     _savingMessageIds.add(sourceId);
     if (mounted) setState(() {});
@@ -17834,9 +17834,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         payload,
         onConflict: 'user_id,source_message_id',
       ).timeout(const Duration(seconds: 12));
-      if (mounted) showMsg(context, 'پیام فقط در پیام‌های ذخیره‌شده حساب شما ثبت شد.');
+      if (showResult && mounted) showMsg(context, 'پیام فقط در پیام‌های ذخیره‌شده حساب شما ثبت شد.');
+      return true;
     } catch (e) {
-      if (mounted) showMsg(context, 'ذخیره پیام انجام نشد: ${_friendlyError(e.toString())}');
+      if (showResult && mounted) showMsg(context, 'ذخیره پیام انجام نشد: ${_friendlyError(e.toString())}');
+      return false;
     } finally {
       _savingMessageIds.remove(sourceId);
       if (mounted) setState(() {});
@@ -18321,6 +18323,32 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       .where((m) => _selectedMessageIds.contains('${m['id']}'))
       .toList(growable: false);
 
+  Future<void> _saveSelectedMessages() async {
+    if (_channelProtectContent) {
+      if (mounted) showMsg(context, 'ذخیره پیام‌های این گفتگوی محافظت‌شده غیرفعال است.');
+      return;
+    }
+    final selected = _selectedMessages;
+    if (selected.isEmpty) return;
+    var saved = 0;
+    var failed = 0;
+    for (final message in selected) {
+      if (!mounted) return;
+      final ok = await saveMessage(message, showResult: false);
+      if (ok) {
+        saved++;
+      } else {
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    _clearMessageSelection();
+    final summary = failed == 0
+        ? '$saved پیام به آرشیو شخصی شما ذخیره شد.'
+        : '$saved پیام ذخیره شد؛ ذخیره $failed پیام ناموفق بود.';
+    showMsg(context, summary);
+  }
+
   Future<void> _copySelectedMessages() async {
     if (_channelProtectContent) {
       if (mounted) showMsg(context, 'کپی پیام‌های این گروه محافظت‌شده غیرفعال است.');
@@ -18576,7 +18604,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               _savingMessageIds.contains(message['id']?.toString())
                   ? 'در حال ذخیره'
                   : 'ذخیره من',
-              () => saveMessage(message),
+              () async { await saveMessage(message); },
             ),
           if (body.trim().isNotEmpty && !_channelProtectContent) action(Icons.copy_rounded, 'کپی', () async {
             await Clipboard.setData(ClipboardData(text: body));
@@ -21720,6 +21748,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         actions: [
           if (_isSelectingMessages) ...[
             if (!_channelProtectContent) ...[
+              IconButton(
+                tooltip: 'ذخیره در پیام‌های من',
+                onPressed: _saveSelectedMessages,
+                icon: const Icon(Icons.bookmark_add_rounded),
+              ),
               IconButton(
                 tooltip: 'کپی',
                 onPressed: _copySelectedMessages,
