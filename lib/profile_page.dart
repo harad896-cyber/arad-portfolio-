@@ -613,6 +613,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> changeAvatar() async {
     String? uploadedPath;
+    String? uploadedOwnerId;
     try {
       final x = await ImagePicker().pickImage(
         source: ImageSource.gallery,
@@ -626,6 +627,7 @@ class _ProfilePageState extends State<ProfilePage> {
       final user = supabase.auth.currentUser;
       if (user == null) throw StateError('برای تغییر عکس ابتدا وارد حساب شوید.');
       final uid = user.id;
+      uploadedOwnerId = uid;
       // A unique object key prevents stale CDN/image-provider cache hits.
       final path = '$uid/avatar_${DateTime.now().microsecondsSinceEpoch}.jpg';
       uploadedPath = path;
@@ -663,7 +665,7 @@ class _ProfilePageState extends State<ProfilePage> {
       // If the database update fails after upload, remove the unreferenced
       // object instead of leaving an invisible avatar behind.
       final path = uploadedPath;
-      final uid = supabase.auth.currentUser?.id;
+      final uid = uploadedOwnerId;
       if (path != null && uid != null && path.startsWith('$uid/')) {
         try {
           await supabase.storage.from('profile-avatars').remove([path]);
