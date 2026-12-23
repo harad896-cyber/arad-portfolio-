@@ -803,7 +803,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
       )),
       const SizedBox(height: 8),
       Center(child: Text(
-        noResults ? 'عبارت جستجو را تغییر دهید.' : 'از کادر پایین یک یادداشت تازه بنویس.',
+        noResults ? 'عبارت جستجو را تغییر دهید.' : 'از کادر پایین پیام یا رسانه بفرستید.',
         style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
       )),
     ],
@@ -820,7 +820,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
           padding: const EdgeInsetsDirectional.only(start: 10),
           child: Center(child: _savedMessagesMark(scheme, size: 40)),
         ),
-        title: Text(trUi('پیام‌های ذخیره‌شده')),
+        title: const Text('پیام‌های ذخیره‌شده'),
         actions: [
           IconButton(tooltip: 'تازه‌سازی', onPressed: _loading ? null : _load,
               icon: const Icon(Icons.refresh_rounded)),
