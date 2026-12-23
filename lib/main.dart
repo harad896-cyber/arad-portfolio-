@@ -3849,7 +3849,7 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
             trailing: const Icon(Icons.chevron_left_rounded),
             onTap: () => _chooseVisualOption(
               title: 'شکل حباب پیام',
-              options: const ['نرم', 'تلگرامی', 'مدرن', 'مینیمال', 'گرد', 'مستطیل', 'کپسولی'],
+              options: const ['نرم', 'تلگرامی', 'مدرن', 'مینیمال', 'گرد', 'مستطیل', 'کپسولی', 'کلاسیک', 'شیشه‌ای'],
               current: appTheme.studioBubbleStyle,
               onSelected: (value) async { await appTheme.setStudioOptions(bubbleStyle: value); if (mounted) setState(() {}); },
             ),
@@ -19174,11 +19174,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // Use the active app accent in both light and dark modes so selecting a
     // palette changes real message bubbles, not just the settings preview.
     final catThemeActive = appTheme.backgroundStyle.startsWith('photo_cat');
+    final glassBubble = appTheme.studioBubbleStyle == 'شیشه‌ای';
     final myBubble = gapResanOutgoingBubbleColor(appTheme.outgoingBubbleColor)
-        .withValues(alpha: .97);
-    final otherBubble = catThemeActive
+        .withValues(alpha: glassBubble ? (dark ? .82 : .86) : .97);
+    final otherBubble = (catThemeActive
         ? (dark ? const Color(0xFF493342) : const Color(0xFFFFF0F5))
-        : GapResanChatTheme.incomingBubble(scheme, dark);
+        : GapResanChatTheme.incomingBubble(scheme, dark))
+        .withValues(alpha: glassBubble ? (dark ? .80 : .86) : (dark ? .97 : .99));
     final textColor = mine
         ? Colors.white
         : scheme.onSurface;
