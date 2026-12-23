@@ -18,7 +18,7 @@ grant select (
 
 grant insert (
   id, username, display_name, full_name, avatar_url, bio,
-  profile_status, status_emoji, name_emoji
+  is_online, last_seen, profile_status, status_emoji, name_emoji
 ) on public.profiles to authenticated;
 
 grant update (
