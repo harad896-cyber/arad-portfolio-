@@ -7041,6 +7041,397 @@ Widget buildGapresanRichLinks(
     style: (style ?? const TextStyle()).copyWith(color: textColor));
 }
 
+
+class ConversationPreviewPage extends StatefulWidget {
+  final String? conversationLookup;
+  final String? inviteToken;
+  final String? typeHint;
+  final String? targetMessageId;
+
+  const ConversationPreviewPage({
+    super.key,
+    this.conversationLookup,
+    this.inviteToken,
+    this.typeHint,
+    this.targetMessageId,
+  });
+
+  @override
+  State<ConversationPreviewPage> createState() => _ConversationPreviewPageState();
+}
+
+class _ConversationPreviewPageState extends State<ConversationPreviewPage> {
+  Map<String, dynamic>? _preview;
+  bool _loading = true;
+  bool _joining = false;
+  bool _requestPending = false;
+  String? _error;
+  int _loadGeneration = 0;
+
+  bool get _isChannel => _preview?['type']?.toString() == 'channel';
+  bool get _isMember => _preview?['is_member'] == true;
+  bool get _isBanned => _preview?['is_banned'] == true;
+  bool get _needsApproval => _preview?['requires_approval'] == true;
+  String get _conversationId => _preview?['conversation_id']?.toString() ?? '';
+  String get _title {
+    final value = (_preview?['title'] ?? _preview?['username'] ?? '').toString().trim();
+    return value.isEmpty ? (_isChannel ? 'کانال بدون نام' : 'گروه بدون نام') : value;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final generation = ++_loadGeneration;
+    if (mounted) setState(() { _loading = true; _error = null; });
+    try {
+      final service = ConversationSecurityService(supabase);
+      final result = widget.inviteToken?.trim().isNotEmpty == true
+          ? await service.previewInvite(widget.inviteToken!)
+          : await service.previewPublicConversation(widget.conversationLookup ?? '');
+      if (result == null) {
+        throw StateError('این لینک وجود ندارد، باطل شده یا دیگر قابل استفاده نیست.');
+      }
+      final type = (result['type'] ?? '').toString();
+      if (type != 'group' && type != 'channel') {
+        throw StateError('این پیوند به گروه یا کانال معتبر متصل نیست.');
+      }
+      if ((widget.typeHint == 'channel' && type != 'channel') ||
+          (widget.typeHint == 'group' && type != 'group')) {
+        throw StateError('نوع مقصد لینک با شناسه آن مطابقت ندارد.');
+      }
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _preview = result;
+        _requestPending = result['request_pending'] == true;
+        _loading = false;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _loading = false;
+        _error = friendlyError(error.toString());
+      });
+    }
+  }
+
+  Future<void> _openConversation() async {
+    final id = _conversationId;
+    if (id.isEmpty || !mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ChatPage(
+        id: id,
+        title: _title,
+        targetMessageId: widget.targetMessageId,
+      ),
+    ));
+  }
+
+  Future<void> _joinOrOpen() async {
+    if (_joining || _preview == null || !mounted) return;
+    if (_isMember) {
+      await _openConversation();
+      return;
+    }
+    if (_requestPending) {
+      showMsg(context, 'درخواست عضویت شما در انتظار بررسی مدیر است.');
+      return;
+    }
+    if (_isBanned) {
+      showMsg(context, 'دسترسی این حساب به این گفتگو محدود شده است.');
+      return;
+    }
+    final id = _conversationId;
+    if (id.isEmpty) return;
+
+    setState(() => _joining = true);
+    try {
+      Map<String, dynamic> result;
+      if (widget.inviteToken?.trim().isNotEmpty == true) {
+        result = await ConversationSecurityService(supabase)
+            .joinByToken(widget.inviteToken!.trim().toLowerCase())
+            .timeout(const Duration(seconds: 18));
+      } else {
+        result = await ConversationSecurityService(supabase)
+            .joinPublicConversationById(id)
+            .timeout(const Duration(seconds: 18));
+      }
+
+      final status = (result['status'] ?? '').toString();
+      if (status == 'pending_approval') {
+        if (mounted) {
+          setState(() {
+            _requestPending = true;
+            _preview = {...?_preview, 'request_pending': true};
+          });
+          showMsg(context, _isChannel
+              ? 'درخواست اشتراک در کانال ثبت شد؛ پس از تأیید مدیر اطلاع داده می‌شوید.'
+              : 'درخواست عضویت در گروه ثبت شد؛ پس از تأیید مدیر اطلاع داده می‌شوید.');
+        }
+        return;
+      }
+
+      // Never open the chat just because an RPC returned a conversation id.
+      // Confirm the membership row under the current authenticated session.
+      final uid = supabase.auth.currentUser?.id;
+      final membership = uid == null
+          ? null
+          : await supabase.from('conversation_members')
+              .select('user_id')
+              .eq('conversation_id', id)
+              .eq('user_id', uid)
+              .maybeSingle()
+              .timeout(const Duration(seconds: 8));
+      if (membership == null) {
+        throw StateError('عضویت در سرور تأیید نشد؛ گفتگو باز نشد.');
+      }
+      if (!mounted) return;
+      setState(() {
+        _preview = {...?_preview, 'is_member': true};
+        _requestPending = false;
+      });
+      showMsg(context, status == 'already_member'
+          ? 'شما از قبل عضو این گفتگو بودید.'
+          : (_isChannel ? 'با موفقیت مشترک کانال شدید.' : 'با موفقیت عضو گروه شدید.'));
+      await _openConversation();
+    } catch (error) {
+      if (mounted) {
+        showMsg(context, 'عضویت انجام نشد: ${friendlyError(error.toString())}');
+      }
+    } finally {
+      if (mounted) setState(() => _joining = false);
+    }
+  }
+
+  Widget _infoChip(IconData icon, String label, ColorScheme scheme) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: .72),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: .55)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 15, color: scheme.primary),
+        const SizedBox(width: 6),
+        Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final memberCount = (_preview?['member_count'] as num?)?.toInt();
+    final username = (_preview?['username'] ?? '').toString().trim();
+    final description = (_preview?['description'] ?? '').toString().trim();
+    final linkName = (_preview?['link_name'] ?? '').toString().trim();
+    final validUntil = DateTime.tryParse('${_preview?['expires_at'] ?? ''}')?.toLocal();
+    final maxUses = (_preview?['max_uses'] as num?)?.toInt();
+    final useCount = (_preview?['use_count'] as num?)?.toInt() ?? 0;
+    final actionLabel = _isMember
+        ? 'رفتن به ${_isChannel ? 'کانال' : 'گروه'}'
+        : _requestPending
+            ? 'درخواست در انتظار تأیید است'
+            : _isBanned
+                ? 'عضویت برای این حساب مسدود است'
+                : _needsApproval
+                    ? (_isChannel ? 'درخواست اشتراک در کانال' : 'درخواست عضویت در گروه')
+                    : (_isChannel ? 'اشتراک در کانال' : 'عضویت در گروه');
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_loading ? 'پیش‌نمایش گفتگو' : (_isChannel ? 'پیش‌نمایش کانال' : 'پیش‌نمایش گروه')),
+        actions: [
+          IconButton(
+            tooltip: 'بارگذاری دوباره',
+            onPressed: _loading || _joining ? null : _load,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.link_off_rounded, size: 48, color: scheme.error),
+                        const SizedBox(height: 12),
+                        Text(_error!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          onPressed: _load,
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text('بررسی دوباره لینک'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : SafeArea(
+                  bottom: false,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topRight,
+                            end: Alignment.bottomLeft,
+                            colors: [
+                              scheme.primary.withValues(alpha: .17),
+                              scheme.tertiary.withValues(alpha: .08),
+                              scheme.surfaceContainerLow,
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(color: scheme.primary.withValues(alpha: .16)),
+                        ),
+                        child: Column(
+                          children: [
+                            if (linkName.isNotEmpty) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: scheme.primaryContainer.withValues(alpha: .78),
+                                  borderRadius: BorderRadius.circular(30),
+                                ),
+                                child: Text(linkName, style: TextStyle(
+                                  color: scheme.onPrimaryContainer,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                )),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                            Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(colors: [scheme.primary, scheme.tertiary]),
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.all(3),
+                                decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.surface),
+                                child: avatar({
+                                  'id': _conversationId,
+                                  'display_name': _title,
+                                  'avatar_url': _preview?['avatar_url'],
+                                }, size: 104),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Text(_title, textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
+                            if (username.isNotEmpty) ...[
+                              const SizedBox(height: 5),
+                              Text('@$username', textDirection: TextDirection.ltr,
+                                style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w800)),
+                            ],
+                            const SizedBox(height: 12),
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: 7,
+                              runSpacing: 7,
+                              children: [
+                                _infoChip(_isChannel ? Icons.campaign_rounded : Icons.groups_rounded,
+                                  _isChannel ? 'کانال' : 'گروه', scheme),
+                                _infoChip(
+                                  _preview?['is_public'] == true ? Icons.public_rounded : Icons.lock_outline_rounded,
+                                  _preview?['is_public'] == true ? 'عمومی' : 'خصوصی',
+                                  scheme,
+                                ),
+                                if (memberCount != null)
+                                  _infoChip(Icons.people_alt_outlined, '$memberCount ${_isChannel ? 'مشترک' : 'عضو'}', scheme),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Card(
+                        clipBehavior: Clip.antiAlias,
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(children: [
+                                Icon(Icons.info_outline_rounded, color: scheme.primary, size: 19),
+                                const SizedBox(width: 7),
+                                const Text('درباره این گفتگو', style: TextStyle(fontWeight: FontWeight.w900)),
+                              ]),
+                              const SizedBox(height: 10),
+                              Text(
+                                description.isEmpty
+                                    ? (_isChannel ? 'این کانال توضیحی ثبت نکرده است.' : 'این گروه توضیحی ثبت نکرده است.')
+                                    : description,
+                                style: TextStyle(color: scheme.onSurfaceVariant, height: 1.8, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (widget.inviteToken?.isNotEmpty == true) ...[
+                        const SizedBox(height: 8),
+                        Card(
+                          child: ListTile(
+                            dense: true,
+                            leading: Icon(Icons.verified_user_outlined, color: scheme.primary),
+                            title: Text(_needsApproval ? 'عضویت با تأیید مدیر' : 'لینک دعوت معتبر است'),
+                            subtitle: Text([
+                              if (maxUses != null) 'استفاده: $useCount از $maxUses',
+                              if (validUntil != null)
+                                'اعتبار تا ${validUntil.year}/${validUntil.month.toString().padLeft(2, '0')}/${validUntil.day.toString().padLeft(2, '0')}',
+                              if (maxUses == null && validUntil == null) 'بدون محدودیت زمانی یا تعداد استفاده',
+                            ].join(' • ')),
+                          ),
+                        ),
+                      ],
+                      if (_requestPending) ...[
+                        const SizedBox(height: 8),
+                        Card(
+                          child: ListTile(
+                            leading: Icon(Icons.hourglass_top_rounded, color: scheme.primary),
+                            title: const Text('درخواست شما ثبت شده است'),
+                            subtitle: const Text('پس از بررسی مدیر، امکان ورود به گفتگو فعال می‌شود.'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+      bottomNavigationBar: _loading || _error != null
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: SizedBox(
+                  height: 52,
+                  child: FilledButton.icon(
+                    onPressed: _joining || _isBanned || _requestPending ? null : _joinOrOpen,
+                    icon: _joining
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        : Icon(_isMember ? Icons.chat_bubble_rounded : _isChannel ? Icons.notifications_active_outlined : Icons.group_add_rounded),
+                    label: Text(_joining ? 'در حال بررسی…' : actionLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w900)),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
 Future<void> openAradLink(BuildContext context, Uri uri) async {
   if (uri.scheme.toLowerCase() != 'arad') return;
   final host = uri.host.toLowerCase();
