@@ -91,10 +91,26 @@ class E2eeService {
   Future<SecretKey> conversationKey(String conversationId) async {
     final uid = supabase.auth.currentUser?.id;
     if (uid == null) throw Exception('جلسه کاربر منقضی شده است.');
+    final conversation = await supabase.from('conversations')
+        .select('type')
+        .eq('id', conversationId)
+        .maybeSingle();
+    if (conversation?['type'] != 'direct') {
+      throw Exception('گفتگوی محرمانه فقط برای چت دونفره فعال است.');
+    }
+    final members = List<Map<String,dynamic>>.from(
+      await supabase.from('conversation_members')
+          .select('user_id')
+          .eq('conversation_id', conversationId),
+    );
+    if (members.length != 2 ||
+        !members.any((member) => member['user_id']?.toString() == uid)) {
+      throw Exception('این گفتگو دقیقاً دو عضو معتبر ندارد.');
+    }
+    final peerId = members.map((m) => m['user_id'].toString())
+        .firstWhere((id) => id != uid, orElse: () => '');
+    if (peerId.isEmpty) throw Exception('طرف گفتگوی محرمانه پیدا نشد.');
     await ensureIdentity();
-    final members = List<Map<String,dynamic>>.from(await supabase.from('conversation_members').select('user_id').eq('conversation_id', conversationId));
-    final peerId = members.map((m) => m['user_id'].toString()).firstWhere((id) => id != uid, orElse: () => '');
-    if (peerId.isEmpty) throw Exception('Secret Chat فقط برای گفتگوی دونفره فعال است.');
     final row = await supabase.from('e2ee_identity_keys').select('public_key').eq('user_id', peerId).maybeSingle();
     final value = row?['public_key']?.toString();
     if (value == null || value.isEmpty) throw Exception('طرف مقابل هنوز Secret Chat را فعال نکرده است.');
@@ -145,11 +161,27 @@ class _SecretChatPageState extends State<SecretChatPage> {
 
   Future<void> start() async {
     try {
-      await e2ee.ensureIdentity();
       final uid = supabase.auth.currentUser!.id;
-      final members = List<Map<String,dynamic>>.from(await supabase.from('conversation_members').select('user_id').eq('conversation_id', widget.conversationId));
-      final peerId = members.map((m) => m['user_id'].toString()).firstWhere((id) => id != uid, orElse: () => '');
-      if (peerId.isEmpty) throw Exception('این گفتگو دونفره نیست.');
+      final conversation = await supabase.from('conversations')
+          .select('type')
+          .eq('id', widget.conversationId)
+          .maybeSingle();
+      if (conversation?['type'] != 'direct') {
+        throw Exception('گفتگوی محرمانه فقط برای چت دونفره فعال است.');
+      }
+      final members = List<Map<String,dynamic>>.from(
+        await supabase.from('conversation_members')
+            .select('user_id')
+            .eq('conversation_id', widget.conversationId),
+      );
+      if (members.length != 2 ||
+          !members.any((member) => member['user_id']?.toString() == uid)) {
+        throw Exception('این گفتگو دقیقاً دو عضو معتبر ندارد.');
+      }
+      final peerId = members.map((m) => m['user_id'].toString())
+          .firstWhere((id) => id != uid, orElse: () => '');
+      if (peerId.isEmpty) throw Exception('طرف گفتگوی محرمانه پیدا نشد.');
+      await e2ee.ensureIdentity();
       final peer = await supabase.from('e2ee_identity_keys').select('public_key').eq('user_id', peerId).maybeSingle();
       final publicKey = peer?['public_key']?.toString();
       if (publicKey == null || publicKey.isEmpty) throw Exception('طرف مقابل باید یک‌بار Secret Chat را باز کند.');
