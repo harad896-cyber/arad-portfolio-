@@ -612,47 +612,65 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> changeAvatar() async {
+    String? uploadedPath;
     try {
-      final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 88, maxWidth: 900, maxHeight: 900);
+      final x = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 88,
+        maxWidth: 900,
+        maxHeight: 900,
+      );
       if (x == null) return;
       final originalBytes = await x.readAsBytes();
       final bytes = _prepareAvatarBytes(originalBytes);
-      final uid = supabase.auth.currentUser!.id;
-      // A new object key prevents image-provider/CDN caches from returning the
-      // previous avatar after an overwrite.
+      final user = supabase.auth.currentUser;
+      if (user == null) throw StateError('برای تغییر عکس ابتدا وارد حساب شوید.');
+      final uid = user.id;
+      // A unique object key prevents stale CDN/image-provider cache hits.
       final path = '$uid/avatar_${DateTime.now().microsecondsSinceEpoch}.jpg';
+      uploadedPath = path;
       await supabase.storage.from('profile-avatars').uploadBinary(
         path,
         bytes,
         fileOptions: const FileOptions(upsert: false, contentType: 'image/jpeg'),
       );
-      // Keep the private Storage object path, never a public URL. Every
-      // profile renderer resolves this object through a short-lived signed URL.
       final privateAvatarPath = 'profile-avatars/$path';
-      var savedAvatar = await supabase.from('profiles')
+      final savedAvatar = await supabase.from('profiles')
           .update({'avatar_url': privateAvatarPath})
           .eq('id', uid)
           .select('id,avatar_url')
           .maybeSingle();
-      if (savedAvatar == null) {
-        savedAvatar = await supabase.from('profiles')
-            .insert({'id': uid, 'avatar_url': privateAvatarPath})
-            .select('id,avatar_url')
-            .single();
+      if (supabase.auth.currentUser?.id != uid) {
+        throw StateError('حساب هنگام ذخیره عکس تغییر کرد؛ دوباره تلاش کنید.');
       }
-      final savedRow = Map<String, dynamic>.from(savedAvatar);
-      if (savedRow['id']?.toString() != uid ||
-          (savedRow['avatar_url'] ?? '').toString() != privateAvatarPath) {
-        throw StateError('نشانی خصوصی عکس در پروفایل ذخیره نشد.');
+      if (savedAvatar == null ||
+          savedAvatar['id']?.toString() != uid ||
+          (savedAvatar['avatar_url'] ?? '').toString() != privateAvatarPath) {
+        throw StateError('سرور ذخیره عکس پروفایل را تأیید نکرد.');
       }
-      _applyRealtimeProfileUpdate(savedRow);
+      // Paint the selected image immediately on this device. Other devices
+      // receive the same versioned Storage path through profiles Realtime.
+      profile = <String, dynamic>{...profile, ...Map<String, dynamic>.from(savedAvatar)};
+      if (mounted) setState(() => avatarImage = MemoryImage(bytes));
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('arad_profile_cache_$uid', jsonEncode(profile));
       } catch (cacheError) {
         debugPrint('Profile avatar cache refresh failed: $cacheError');
       }
+      if (mounted) showMsg(context, 'عکس پروفایل ذخیره شد و برای نمایش در حساب‌ها به‌روزرسانی شد.');
     } catch (e) {
+      // If the database update fails after upload, remove the unreferenced
+      // object instead of leaving an invisible avatar behind.
+      final path = uploadedPath;
+      final uid = supabase.auth.currentUser?.id;
+      if (path != null && uid != null && path.startsWith('$uid/')) {
+        try {
+          await supabase.storage.from('profile-avatars').remove([path]);
+        } catch (cleanupError) {
+          debugPrint('Failed profile avatar upload cleanup: $cleanupError');
+        }
+      }
       if (mounted) showMsg(context, 'تغییر عکس ناموفق بود: $e');
     }
   }
