@@ -189,57 +189,212 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
 
   Future<void> _inviteContacts() async {
     final room = _room;
-    if (room == null || _busy) return;
-    final contactRows = await _db.from('contacts')
-      .select('contact_id').eq('user_id', _uid ?? '');
-    final contactIds = List<Map<String, dynamic>>.from(contactRows)
-      .map((row) => row['contact_id'].toString()).toList();
-    if (contactIds.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('هنوز مخاطبی برای دعوت نداری.')),
-      );
+    final uid = _uid;
+    if (room == null || _busy || uid == null) return;
+
+    // Start with the account's contacts for convenience, but do not restrict
+    // invitations to contacts: every discoverable GapResan account can be
+    // found by username or display name through the same server search used
+    // by the global user directory.
+    var rows = <Map<String, dynamic>>[];
+    var searching = false;
+    var searchError = '';
+    final query = TextEditingController();
+    final selected = <String>{};
+    try {
+      final contactRows = await _db.from('contacts')
+          .select('contact_id')
+          .eq('user_id', uid)
+          .timeout(const Duration(seconds: 8));
+      final contactIds = List<Map<String, dynamic>>.from(contactRows)
+          .map((row) => row['contact_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty && id != uid)
+          .toSet()
+          .toList();
+      if (contactIds.isNotEmpty) {
+        final profiles = await _db.from('profiles')
+            .select('id,display_name,username,avatar_url')
+            .inFilter('id', contactIds)
+            .order('display_name')
+            .limit(200)
+            .timeout(const Duration(seconds: 8));
+        rows = List<Map<String, dynamic>>.from(profiles);
+      }
+    } catch (error) {
+      // Contacts are only a convenience list. Keep the global search usable
+      // even if the contact table is unavailable for this account.
+      debugPrint('Ludo contact suggestions unavailable: $error');
+    }
+    if (!mounted) {
+      query.dispose();
       return;
     }
-    final profiles = await _db.from('profiles')
-      .select('id,display_name,username,avatar_url')
-      .inFilter('id', contactIds)
-      .order('display_name').limit(200);
-    if (!mounted) return;
-    final rows = List<Map<String, dynamic>>.from(profiles);
-    final selected = <String>{};
+
     final ids = await showModalBottomSheet<List<String>>(
-      context: context, isScrollControlled: true, showDragHandle: true,
-      builder: (sheetContext) => StatefulBuilder(builder: (context, refresh) => SafeArea(
-        child: SizedBox(height: MediaQuery.of(context).size.height * .75,
-          child: Column(children: [
-            const Padding(padding: EdgeInsets.all(12), child: Text('دعوت از مخاطبان', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18))),
-            Expanded(child: ListView.builder(itemCount: rows.length, itemBuilder: (_, i) {
-              final p = rows[i]; final id = p['id'].toString();
-              final name = (p['display_name'] ?? p['username'] ?? 'کاربر').toString();
-              return CheckboxListTile(
-                value: selected.contains(id),
-                onChanged: (v) => refresh(() { if (v == true) { selected.add(id); } else { selected.remove(id); } }),
-                title: Text(name), subtitle: Text('@${p['username'] ?? ''}'),
-                secondary: CircleAvatar(child: Text(name.isEmpty ? '?' : name.characters.first)),
-              );
-            })),
-            Padding(padding: const EdgeInsets.all(14), child: SizedBox(width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: selected.isEmpty ? null : () => Navigator.pop(sheetContext, selected.toList()),
-                icon: const Icon(Icons.send_rounded), label: Text('ارسال دعوت به ${selected.length} نفر'),
-              ))),
-          ]),
-        ),
-      )),
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, refresh) {
+          Future<void> searchUsers() async {
+            final value = query.text.trim();
+            if (value.length < 2) {
+              refresh(() => searchError = 'برای جستجو حداقل دو نویسه وارد کنید.');
+              return;
+            }
+            refresh(() {
+              searching = true;
+              searchError = '';
+            });
+            try {
+              final result = await _db.rpc(
+                'search_profiles',
+                params: {'search_text': value},
+              ).timeout(const Duration(seconds: 12));
+              final found = List<Map<String, dynamic>>.from(result as List)
+                  .where((profile) => profile['id']?.toString() != uid)
+                  .toList();
+              refresh(() {
+                rows = found;
+                searching = false;
+                searchError = '';
+              });
+            } catch (error) {
+              refresh(() {
+                searching = false;
+                searchError = 'جستجوی کاربران انجام نشد: $error';
+              });
+            }
+          }
+
+          return SafeArea(
+            child: SizedBox(
+              height: MediaQuery.of(context).size.height * .82,
+              child: Column(
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: Text(
+                      'دعوت کاربران به منچ',
+                      style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: TextField(
+                      controller: query,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (_) => searchUsers(),
+                      decoration: InputDecoration(
+                        hintText: 'جستجوی همه کاربران با نام یا شناسه',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: IconButton(
+                          onPressed: searching ? null : searchUsers,
+                          icon: const Icon(Icons.arrow_forward_rounded),
+                          tooltip: 'جستجو',
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (searching) const LinearProgressIndicator(),
+                  if (searchError.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Text(
+                        searchError,
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        query.text.trim().isEmpty ? 'مخاطبان شما' : 'نتیجه‌های جستجو',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: rows.isEmpty
+                        ? Center(
+                            child: Text(
+                              searching
+                                  ? 'در حال جستجو…'
+                                  : 'کاربری پیدا نشد؛ نام یا شناسه را جستجو کنید.',
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: rows.length,
+                            itemBuilder: (_, index) {
+                              final profile = rows[index];
+                              final id = profile['id']?.toString() ?? '';
+                              final name = (profile['display_name'] ??
+                                      profile['username'] ??
+                                      'کاربر')
+                                  .toString();
+                              final username = (profile['username'] ?? '').toString();
+                              final avatarUrl = (profile['avatar_url'] ?? '').toString();
+                              return CheckboxListTile(
+                                value: id.isNotEmpty && selected.contains(id),
+                                onChanged: id.isEmpty
+                                    ? null
+                                    : (value) => refresh(() {
+                                          if (value == true) {
+                                            selected.add(id);
+                                          } else {
+                                            selected.remove(id);
+                                          }
+                                        }),
+                                title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                subtitle: username.isEmpty ? null : Text('@$username'),
+                                secondary: CircleAvatar(
+                                  backgroundImage: avatarUrl.startsWith('http')
+                                      ? NetworkImage(avatarUrl)
+                                      : null,
+                                  child: avatarUrl.startsWith('http')
+                                      ? null
+                                      : Text(name.isEmpty ? '?' : name.characters.first),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: selected.isEmpty || searching
+                            ? null
+                            : () => Navigator.pop(sheetContext, selected.toList()),
+                        icon: const Icon(Icons.send_rounded),
+                        label: Text('ارسال دعوت به ${selected.length} نفر'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
     );
+    query.dispose();
     if (ids == null || ids.isEmpty || !mounted) return;
     await _run(() async {
       await _db.rpc('invite_ludo_players', params: {
-        'p_room_id': room['id'], 'p_user_ids': ids,
+        'p_room_id': room['id'],
+        'p_user_ids': ids,
       }).timeout(const Duration(seconds: 12));
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('دعوت برای ${ids.length} نفر ثبت شد.')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('دعوت برای ${ids.length} نفر ثبت شد.')),
+        );
+      }
     });
   }
 
@@ -430,7 +585,7 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
               Wrap(spacing:8,children:[
                 OutlinedButton.icon(onPressed:_copyInvite,icon:const Icon(Icons.link_rounded),label:const Text('کپی لینک')),
                 OutlinedButton.icon(onPressed:_shareInvite,icon:const Icon(Icons.share_rounded),label:const Text('اشتراک‌گذاری')),
-                FilledButton.icon(onPressed:_busy?null:_inviteContacts,icon:const Icon(Icons.person_add_alt_1_rounded),label:const Text('دعوت مخاطبان')),
+                FilledButton.icon(onPressed:_busy?null:_inviteContacts,icon:const Icon(Icons.person_add_alt_1_rounded),label:const Text('دعوت کاربران')),
               ]),
             ]),
           ),
