@@ -19553,10 +19553,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   ),
                   boxShadow: [
                     ...GapResanChatTheme.bubbleShadows(mine: mine, dark: dark, bubble: myBubble),
-                    if (neonBubble) BoxShadow(
-                      color: (mine ? const Color(0xFF39D9C1) : scheme.primary).withValues(alpha: dark ? .22 : .14),
-                      blurRadius: 13, spreadRadius: 0,
-                    ),
                     if (isReplyHighlighted || isSelectedMessage)
                       BoxShadow(
                         color: scheme.tertiary.withValues(alpha: isReplyHighlighted ? .30 : .16),
