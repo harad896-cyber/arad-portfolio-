@@ -27,6 +27,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Materialize launcher asset for Flutter tests
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+
+          source = Path("assets/app_icon.png.b64")
+          target = Path("assets/app_icon.png")
+          if not target.exists():
+              if not source.is_file():
+                  raise SystemExit("Missing assets/app_icon.png.b64")
+              target.write_bytes(base64.b64decode(source.read_text().strip(), validate=True))
+          if target.stat().st_size < 8:
+              raise SystemExit("Generated app icon PNG is empty or invalid")
+          print(f"Prepared {target} ({target.stat().st_size} bytes)")
+          PY
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
