@@ -21695,19 +21695,2367 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       onUsername: (username) async {
         final value = username.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
         if (value.isEmpty) return;
+        final isUuid = RegExp(
+          r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}
+        if (context.mounted) showMsg(context, 'این آیدی پیدا نشد.');
+      },
+    );
+  }
+
+  Future<void> _openUsernameProfile(String username) async {
+    final value = username.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
+    if (value.isEmpty) return;
+    try {
+      final row = await supabase.from('profiles')
+          .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+          .eq('username', value).maybeSingle();
+      if (row != null && mounted) {
+        await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(row)),
+        ));
+        return;
+      }
+      final conversation = await supabase.from('conversations')
+          .select('id,type,title,username').eq('username', value).maybeSingle();
+      if (conversation != null && mounted && conversation['type'] != 'direct') {
+        await openAradLink(context, Uri(scheme: 'arad', host: 'group', pathSegments: [value]));
+        return;
+      }
+      if (mounted) showMsg(context, 'این آیدی کاربر، گروه یا کانال پیدا نشد.');
+    } catch (e) {
+      if (mounted) showMsg(context, 'باز کردن لینک ناموفق بود: ${_friendlyError(e.toString())}');
+    }
+  }
+
+  Future<void> _openGroupMemberProfile(
+    String userId, {
+    Map<String, dynamic>? initialProfile,
+  }) async {
+    final id = userId.trim();
+    if (id.isEmpty) return;
+    Map<String, dynamic>? profile = initialProfile == null
+        ? null
+        : Map<String, dynamic>.from(initialProfile);
+    try {
+      final row = await supabase
+          .from('profiles')
+          .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+          .eq('id', id)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 5));
+      if (row != null) profile = Map<String, dynamic>.from(row);
+    } catch (e) {
+      debugPrint('Member profile refresh unavailable; using member snapshot: $e');
+    }
+    if (!mounted) return;
+    if (profile == null) {
+      showMsg(context, 'اطلاعات این عضو در دسترس نیست. دوباره تلاش کنید.');
+      return;
+    }
+    profile['id'] ??= id;
+    await Navigator.push(context, MaterialPageRoute(
+      builder: (_) => PublicUserProfilePage(profile: profile!),
+    ));
+  }
+
+  Future<void> _openChatProfile() async {
+    if (_chatType == 'group') {
+      if (mounted) {
+        await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => group_management.GroupProfilePage(
+            conversationId: widget.id,
+            title: widget.title,
+          ),
+        ));
+        if (mounted) await _loadChatType();
+      }
+      return;
+    }
+    if (_chatType == 'channel') {
+      if (mounted) {
+        await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => ConversationInfoPage(
+            conversationId: widget.id,
+            fallbackTitle: widget.title,
+          ),
+        ));
+        if (mounted) await _loadChatType();
+      }
+      return;
+    }
+    try {
+      final uid = supabase.auth.currentUser?.id;
+      if (uid == null) return;
+
+      // Open the locally cached peer snapshot first. This avoids making the
+      // profile tap wait for connectivity detection and multiple profile RPCs.
+      // The snapshot is refreshed whenever a live lookup is completed.
+      try {
+        final localPrefs = await SharedPreferences.getInstance().timeout(const Duration(milliseconds: 900));
+        final rawPeer = localPrefs.getString('arad_chat_peer_v1_${uid}_${widget.id}');
+        if (rawPeer != null && rawPeer.isNotEmpty) {
+          final decodedPeer = jsonDecode(rawPeer);
+          if (decodedPeer is Map && mounted) {
+            await Navigator.push(context, MaterialPageRoute(
+              builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(decodedPeer)),
+            ));
+            return;
+          }
+        }
+      } catch (cacheError) {
+        debugPrint('Cached peer profile unavailable: $cacheError');
+      }
+
+      // Resolve the other participant with the same membership-checked RPC used
+      // by the home chat list. Direct membership rows can be hidden by RLS, so
+      // querying conversation_members first incorrectly reported missing peers.
+      Map<String, dynamic>? peer;
+      try {
+        final rows = await supabase.rpc(
+          'get_home_chat_peers',
+          params: {'p_conversation_ids': [widget.id]},
+        ).timeout(const Duration(seconds: 6));
+        for (final item in List<Map<String, dynamic>>.from(rows as List)) {
+          if (item['conversation_id']?.toString() == widget.id &&
+              item['user_id']?.toString() != uid) {
+            peer = item;
+            break;
+          }
+        }
+      } catch (peerError) {
+        debugPrint('Secure direct-chat peer lookup unavailable: $peerError');
+      }
+
+      // Compatibility fallback for deployments without the peer RPC.
+      if (peer == null) {
+        final members = await supabase.from('conversation_members')
+            .select('user_id').eq('conversation_id', widget.id)
+            .timeout(const Duration(seconds: 5));
+        final peerId = (members as List)
+            .map((m) => m['user_id']?.toString() ?? '')
+            .firstWhere((id) => id.isNotEmpty && id != uid, orElse: () => '');
+        if (peerId.isNotEmpty) {
+          final fallback = await supabase.from('profiles')
+              .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+              .eq('id', peerId).maybeSingle()
+              .timeout(const Duration(seconds: 5));
+          if (fallback != null) peer = Map<String, dynamic>.from(fallback);
+        }
+      }
+      final peerId = (peer?['id'] ?? peer?['user_id'] ?? '').toString();
+      if (peerId.isEmpty) {
+        throw Exception('اطلاعات مخاطب از سرور دریافت نشد؛ اتصال یا دسترسی را بررسی کنید.');
+      }
+      // Some RPC deployments return user_id rather than profiles.id. Normalize
+      // the identity and hydrate missing public fields once before navigation.
+      Map<String, dynamic> row = <String, dynamic>{...?peer, 'id': peerId};
+      if ((row['display_name'] ?? row['username'] ?? row['avatar_url']) == null) {
+        final profileRow = await supabase.from('profiles')
+            .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+            .eq('id', peerId).maybeSingle()
+            .timeout(const Duration(seconds: 5));
+        if (profileRow != null) row = Map<String, dynamic>.from(profileRow);
+      }
+      if (!mounted) return;
+      try {
+        final localPrefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
+        await localPrefs.setString('arad_chat_peer_v1_${uid}_${widget.id}', jsonEncode(row));
+      } catch (cacheError) {
+        debugPrint('Peer profile cache save deferred: $cacheError');
+      }
+      await Navigator.push(context, MaterialPageRoute(
+        builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(row)),
+      ));
+      final prefs = await SharedPreferences.getInstance();
+      final alias = (prefs.getString('contact_alias_${uid}_${peerId}') ?? '').trim();
+      if (mounted) setState(() {
+        _hasLocalChatAlias = alias.isNotEmpty;
+        _localChatTitle = alias.isEmpty
+            ? (row['display_name'] ?? row['full_name'] ?? row['username'] ?? widget.title).toString()
+            : alias;
+      });
+    } catch (e) {
+      if (mounted) showMsg(context, trUi('باز کردن پروفایل ناموفق بود: ') + _friendlyError(e.toString()));
+    }
+  }
+
+  Future<void> _openAddMembers() async {
+    if (_chatType != 'group' || _conversationAccess?.can('add_members') != true) {
+      if (mounted) showMsg(context, 'مجوز افزودن عضو را ندارید.');
+      return;
+    }
+    final added = await Navigator.push<int>(context, MaterialPageRoute(
+      builder: (_) => ConversationAddMembersPage(conversationId: widget.id, title: widget.title),
+    ));
+    if (added != null && mounted) {
+      await load();
+      showMsg(context, added > 0 ? '$added عضو به گروه اضافه شد.' : 'عضو جدیدی اضافه نشد.');
+    }
+  }
+
+  Future<void> _openGroupManagement() async {
+    final canOpenManagement = _chatType == 'group'
+        ? _conversationAccess?.isManager == true
+        : (_canManageConversation || _canModerateConversation);
+    if (!canOpenManagement) {
+      if (mounted) showMsg(context, 'برای مدیریت اعضا یا تنظیمات این گفتگو مجوز لازم است.');
+      return;
+    }
+    if (!mounted) return;
+    final route = _chatType == 'channel'
+        ? ChannelManagementPage(conversationId: widget.id, title: widget.title)
+        : group_management.GroupManagementPage(conversationId: widget.id, title: widget.title);
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => route));
+    if (mounted) {
+      await load();
+      await _loadChatType();
+    }
+  }
+
+  Future<void> _openConversationInvite() async {
+    final canCreate = _conversationAccess?.can('create_invite_link') == true;
+    final canRevoke = _conversationAccess?.can('revoke_invite_link') == true;
+    if (!canCreate && !canRevoke) {
+      if (mounted) showMsg(context, 'مجوز مدیریت لینک دعوت را ندارید.');
+      return;
+    }
+    await Navigator.push(context, MaterialPageRoute(
+      builder: (_) => ConversationInvitePage(
+        conversationId: widget.id, title: widget.title, type: _chatType,
+      ),
+    ));
+  }
+
+  void _openConversationSearch() {
+    showSearch(context: context, delegate: MessageSearchDelegate(widget.id));
+  }
+
+  Future<void> _showConversationMembers() async {
+    if (_conversationAccess?.can('view_members') != true) {
+      if (mounted) showMsg(context, 'اجازه مشاهده فهرست اعضا را ندارید.');
+      return;
+    }
+    try {
+      final rows = await supabase
+          .from('conversation_members')
+          .select('user_id,role,joined_at')
+          .eq('conversation_id', widget.id)
+          .order('joined_at')
+          .timeout(const Duration(seconds: 8));
+      final members = List<Map<String, dynamic>>.from(rows as List);
+      final ids = members
+          .map((m) => m['user_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toList();
+      var byId = <String, Map<String, dynamic>>{};
+      if (ids.isNotEmpty) {
+        try {
+          final profiles = List<Map<String, dynamic>>.from(
+            await supabase
+                .from('profiles')
+                .select('id,display_name,username,avatar_url,is_verified')
+                .inFilter('id', ids)
+                .timeout(const Duration(seconds: 6)),
+          );
+          byId = {for (final p in profiles) p['id'].toString(): p};
+        } catch (profileError) {
+          // Profile RLS or a slow profile query must not hide the member list.
+          debugPrint('Member list profile enrichment unavailable: $profileError');
+        }
+      }
+      if (!mounted) return;
+      var searchText = '';
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (sheet) => StatefulBuilder(
+          builder: (sheet, setSheetState) {
+            final normalizedQuery = searchText.trim().toLowerCase();
+            final visibleMembers = members.where((member) {
+              final id = member['user_id']?.toString() ?? '';
+              final profile = byId[id] ?? <String, dynamic>{};
+              final name = (profile['display_name'] ?? '').toString().toLowerCase();
+              final username = (profile['username'] ?? '').toString().toLowerCase();
+              return normalizedQuery.isEmpty ||
+                  name.contains(normalizedQuery) ||
+                  username.contains(normalizedQuery) ||
+                  id.toLowerCase().contains(normalizedQuery);
+            }).toList(growable: false);
+            String roleLabel(String? role) {
+              switch (role) {
+                case 'owner': return 'مالک';
+                case 'admin': return 'مدیر';
+                case 'moderator': return 'ناظر';
+                default: return _chatType == 'channel' ? 'مشترک' : 'عضو';
+              }
+            }
+            return SizedBox(
+              height: MediaQuery.sizeOf(sheet).height * .92,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(18, 8, 18, 12),
+                    child: Row(children: [
+                      Expanded(child: Text(
+                        _chatType == 'channel'
+                            ? 'مشترکین کانال • ${members.length}'
+                            : 'اعضای گروه • ${members.length}',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                      )),
+                      if (_chatType == 'group' &&
+                          _conversationAccess?.can('add_members') == true)
+                        FilledButton.tonalIcon(
+                          onPressed: () {
+                            Navigator.pop(sheet);
+                            _openAddMembers();
+                          },
+                          icon: const Icon(Icons.person_add_alt_1_rounded),
+                          label: const Text('افزودن'),
+                        ),
+                    ]),
+                  ),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 10),
+                    child: TextField(
+                      onChanged: (value) => setSheetState(() => searchText = value),
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                        hintText: 'جستجوی نام، شناسه یا نام کاربری',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: searchText.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'پاک‌کردن جستجو',
+                                onPressed: () => setSheetState(() => searchText = ''),
+                                icon: const Icon(Icons.close_rounded),
+                              ),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: visibleMembers.isEmpty
+                        ? Center(
+                            child: Text(
+                              members.isEmpty
+                                  ? 'هنوز عضوی در این گفتگو نیست.'
+                                  : 'عضوی با این مشخصات پیدا نشد.',
+                            ),
+                          )
+                        : ListView.separated(
+                            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                            physics: const ClampingScrollPhysics(),
+                            padding: const EdgeInsets.only(bottom: 20),
+                            itemCount: visibleMembers.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1, indent: 76),
+                            itemBuilder: (_, index) {
+                              final member = visibleMembers[index];
+                              final id = member['user_id']?.toString() ?? '';
+                              final profile = byId[id] ?? <String, dynamic>{'id': id};
+                              final displayName = (profile['display_name'] ??
+                                      profile['username'] ??
+                                      'کاربر')
+                                  .toString();
+                              return ListTile(
+                                minVerticalPadding: 9,
+                                contentPadding: const EdgeInsetsDirectional.fromSTEB(18, 2, 18, 2),
+                                leading: avatar({...profile, 'id': id}, size: 46),
+                                title: Text(
+                                  displayName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                                subtitle: Text(
+                                  '@${profile['username'] ?? 'بدون نام کاربری'} • ${roleLabel(member['role']?.toString())}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: profile['is_verified'] == true
+                                    ? const AnimatedVerifiedBadge(size: 19)
+                                    : const Icon(Icons.chevron_left_rounded),
+                                onTap: () {
+                                  Navigator.pop(sheet);
+                                  _openGroupMemberProfile(id, initialProfile: profile);
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        showMsg(context, 'فهرست اعضا بارگذاری نشد: ${_friendlyError(e.toString())}');
+      }
+    }
+  }
+
+  Future<void> _shareConversation() async {
+    final canCreate = _conversationAccess?.can('create_invite_link') == true;
+    final canRevoke = _conversationAccess?.can('revoke_invite_link') == true;
+    if (!canCreate && !canRevoke) {
+      if (mounted) showMsg(context, 'برای اشتراک‌گذاری لینک خصوصی، مدیر کانال باید لینک دعوت بسازد.');
+      return;
+    }
+    await _openConversationInvite();
+  }
+
+  void _focusPostComposer() {
+    if (!_canSendText) return;
+    _captureComposerScrollAnchor();
+    _composerFocus.requestFocus();
+    _scrollToLatestForKeyboard();
+  }
+
+
+  Future<void> _showChatToolsSheet() async {
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: false,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheet) {
+        final scheme = Theme.of(sheet).colorScheme;
+        final entries = <Widget>[];
+        void heading(String title) {
+          entries.add(Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 2),
+            child: Text(title, style: TextStyle(
+              color: scheme.primary, fontSize: 12, fontWeight: FontWeight.w900,
+            )),
+          ));
+        }
+        void item(IconData icon, String title, VoidCallback onTap, {
+          String? subtitle, bool danger = false,
+        }) {
+          entries.add(ListTile(
+            dense: true,
+            visualDensity: const VisualDensity(vertical: -3, horizontal: -1),
+            minTileHeight: 42,
+            minLeadingWidth: 26,
+            leading: Icon(icon, color: danger ? scheme.error : scheme.onSurfaceVariant, size: 21),
+            title: Text(title, style: TextStyle(
+              fontSize: 14, fontWeight: FontWeight.w600,
+              color: danger ? scheme.error : scheme.onSurface,
+            )),
+            subtitle: subtitle == null ? null : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+            onTap: () { Navigator.pop(sheet); onTap(); },
+          ));
+        }
+
+        heading('گفتگو');
+        item(Icons.search_rounded, 'جستجوی پیام‌ها',
+          () => showSearch(context: context, delegate: MessageSearchDelegate(widget.id)));
+        item(Icons.photo_library_outlined, 'رسانه‌ها و فایل‌ها',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => SharedMediaPage(conversationId: widget.id, protectContent: _channelProtectContent))));
+        item(Icons.info_outline_rounded, 'اطلاعات گفتگو',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoPage(conversationId: widget.id, fallbackTitle: widget.title))));
+        item(_focusMode ? Icons.center_focus_strong_rounded : Icons.center_focus_weak_rounded,
+          _focusMode ? 'خروج از حالت تمرکز' : 'حالت تمرکز', () {
+            setState(() => _focusMode = !_focusMode);
+            HapticFeedback.selectionClick();
+          });
+
+        if (_chatType == 'group' || _chatType == 'channel') {
+          heading(_chatType == 'channel' ? 'مدیریت کانال' : 'مدیریت گروه');
+          if (_chatType == 'group'
+              ? _conversationAccess?.isManager == true
+              : (_canManageConversation || _canModerateConversation)) {
+            item(Icons.admin_panel_settings_rounded,
+              _chatType == 'channel' ? 'مدیریت کانال' : 'مدیریت گروه',
+              _openGroupManagement);
+          }
+          if (_conversationAccess?.isManager == true) {
+            item(Icons.tune_rounded, 'دسترسی‌ها و اختیارات',
+              () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPermissionMatrixPage(conversationId: widget.id, title: widget.title))));
+          }
+          if (_conversationAccess?.can('create_invite_link') == true ||
+              _conversationAccess?.can('revoke_invite_link') == true) {
+            item(Icons.link_rounded, 'لینک دعوت', _showSecureInviteDialog);
+          }
+          if (_conversationAccess?.can('view_members') == true) {
+            item(Icons.groups_outlined, 'فهرست اعضا', _showConversationMembers);
+          }
+        }
+
+        heading('ظاهر و اعلان‌ها');
+        item(Icons.palette_outlined, 'ظاهر و پس‌زمینه کلی',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatBackgroundPage())));
+        item(Icons.image_outlined, 'پس‌زمینه این گفتگو', _chooseConversationWallpaper);
+        if (_conversationWallpaperBytes != null) {
+          item(Icons.hide_image_outlined, 'حذف پس‌زمینه گفتگو', _clearConversationWallpaper);
+        }
+        item(Icons.format_color_fill_rounded, 'رنگ حباب پیام‌های من', _chooseOutgoingBubbleColor);
+        item(_chatNotificationsMuted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+          _chatNotificationsMuted ? 'فعال‌کردن اعلان‌ها' : 'بی‌صداکردن گفتگو', _toggleChatNotifications);
+
+        heading('ابزارهای پیام');
+        item(Icons.bookmark_border_rounded, 'پیام‌های ذخیره‌شده',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage())));
+        item(Icons.schedule_send_rounded, 'پیام‌های زمان‌بندی‌شده', _openScheduledMessages);
+        item(Icons.flag_outlined, 'گزارش گفتگو', _reportConversation, danger: true);
+
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .58),
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 6),
+            shrinkWrap: true,
+            children: entries,
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _refreshTimelineProjectionIfNeeded();
+    final displayItems = _cachedDisplayTimelineItems;
+    final timelineKeys = _cachedTimelineKeys;
+    final timelineIndexByKey = _cachedTimelineIndexByKey;
+    final shouldShowMessageComposer = _shouldShowMessageComposer;
+    final showGroupPostingClosedNotice = _shouldShowGroupPostingClosedNotice;
+    final showConversationQuickBar =
+        ConversationAccessPolicy.shouldShowConversationQuickBar(
+          type: _effectiveConversationType,
+          accessReady: _conversationAccess?.type == _effectiveConversationType,
+        );
+    Widget buildConversationQuickBar() => ConversationActionBar(
+          type: _chatType,
+          muted: _chatNotificationsMuted,
+          canManageInvite:
+              (_conversationAccess?.can('create_invite_link') ?? false) ||
+              (_conversationAccess?.can('revoke_invite_link') ?? false),
+          canCopyInvite: _conversationAccess?.can('create_invite_link') ?? false,
+          canAddMembers: _chatType == 'group' &&
+              (_conversationAccess?.can('add_members') ?? false),
+          isAdmin: _conversationAccess?.isManager ?? false,
+          onToggleMute: _toggleChatNotifications,
+          onInvite: _openConversationInvite,
+          onAddMembers: _openAddConversationMembers,
+          onCopyLink: _copyConversationLink,
+          onReport: _reportConversation,
+          onLeave: _conversationAccess?.role == 'owner' ? null : _leaveConversation,
+          onSearch: _openConversationSearch,
+          onInfo: _chatType == 'channel' ? _openGroupManagement : _openChatProfile,
+          onMembers: _conversationAccess?.can('view_members') == true
+              ? _showConversationMembers
+              : null,
+          onShare: ((_conversationAccess?.can('create_invite_link') ?? false) ||
+                  (_conversationAccess?.can('revoke_invite_link') ?? false))
+              ? _shareConversation
+              : null,
+          onSendPost: _shouldShowMessageComposer ? _focusPostComposer : null,
+        );
+    return Scaffold(
+      // Let Scaffold resize the viewport with the platform IME. The inset
+      // observer below only preserves the reader's scroll anchor; it does not
+      // add a second keyboard-height padding.
+      resizeToAvoidBottomInset: true,
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        backgroundColor: GapResanChatTheme.headerSurface(scheme, dark, glass: appTheme.studioGlass),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        toolbarHeight: appTheme.studioCompactHeader ? 52 : 58,
+        flexibleSpace: ClipRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(
+              sigmaX: (1.5 + appTheme.studioGlass * 3).clamp(1.5, 5).toDouble(),
+              sigmaY: (1.5 + appTheme.studioGlass * 3).clamp(1.5, 5).toDouble(),
+            ),
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [
+                    scheme.surface.withValues(alpha: .94),
+                    scheme.primary.withValues(alpha: dark ? .13 : .075),
+                    scheme.surface.withValues(alpha: .88),
+                  ],
+                  stops: const [0, .48, 1],
+                ),
+                border: Border(
+                  bottom: BorderSide(
+                    color: scheme.primary.withValues(alpha: .22),
+                    width: 1,
+                  ),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: scheme.primary.withValues(alpha: dark ? .10 : .055),
+                    blurRadius: 12,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          if (_isSelectingMessages) ...[
+            if (!_channelProtectContent) ...[
+              IconButton(
+                tooltip: 'ذخیره در پیام‌های من',
+                onPressed: _saveSelectedMessages,
+                icon: const Icon(Icons.bookmark_add_rounded),
+              ),
+              IconButton(
+                tooltip: 'کپی',
+                onPressed: _copySelectedMessages,
+                icon: const Icon(Icons.copy_rounded),
+              ),
+              IconButton(
+                tooltip: 'اشتراک‌گذاری',
+                onPressed: _shareSelectedMessages,
+                icon: const Icon(Icons.share_rounded),
+              ),
+            ],
+            IconButton(
+              tooltip: 'حذف برای من',
+              onPressed: _deleteSelectedForMe,
+              icon: const Icon(Icons.delete_outline_rounded),
+            ),
+            if (_selectedMessages.every((m) => m['sender_id']?.toString() == supabase.auth.currentUser?.id))
+              IconButton(
+                tooltip: 'حذف برای همه',
+                onPressed: _deleteSelectedForEveryone,
+                icon: const Icon(Icons.delete_forever_rounded),
+              ),
+          ],
+          PopupMenuButton<String>(
+            tooltip: 'گزینه‌های گفتگو',
+            icon: const Icon(Icons.more_vert_rounded),
+            onSelected: (value) {
+              switch (value) {
+                case 'search':
+                  _openConversationSearch();
+                  break;
+                case 'media':
+                  Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => SharedMediaPage(conversationId: widget.id, protectContent: _channelProtectContent),
+                  ));
+                  break;
+                case 'info':
+                  _openChatProfile();
+                  break;
+                case 'voice_call':
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => CallSessionPage(
+                    conversationId: widget.id, title: widget.title, video: false,
+                  )));
+                  break;
+                case 'video_call':
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => CallSessionPage(
+                    conversationId: widget.id, title: widget.title, video: true,
+                  )));
+                  break;
+                case 'group_call':
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => CallSessionPage(
+                    conversationId: widget.id, title: widget.title, video: false,
+                  )));
+                  break;
+                case 'more':
+                  _showChatToolsSheet();
+                  break;
+              }
+            },
+            itemBuilder: (menuContext) => [
+              const PopupMenuItem(
+                value: 'search',
+                child: ListTile(
+                  dense: true, contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.search_rounded, size: 20),
+                  title: Text('جستجوی پیام‌ها'),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'media',
+                child: ListTile(
+                  dense: true, contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.photo_library_outlined, size: 20),
+                  title: Text('رسانه‌ها و فایل‌ها'),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'info',
+                child: ListTile(
+                  dense: true, contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.info_outline_rounded, size: 20),
+                  title: Text('اطلاعات گفتگو'),
+                ),
+              ),
+              if (_chatType == 'direct') ...[
+                const PopupMenuDivider(),
+                const PopupMenuItem(
+                  value: 'voice_call',
+                  child: ListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.call_rounded, size: 20),
+                    title: Text('تماس صوتی'),
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'video_call',
+                  child: ListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.videocam_rounded, size: 20),
+                    title: Text('تماس تصویری'),
+                  ),
+                ),
+              ],
+              if (_chatType == 'group' && _canManageConversation)
+                const PopupMenuItem(
+                  value: 'group_call',
+                  child: ListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.groups_rounded, size: 20),
+                    title: Text('شروع تماس گروهی'),
+                  ),
+                ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
+                value: 'more',
+                child: ListTile(
+                  dense: true, contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.tune_rounded, size: 20),
+                  title: Text('سایر ابزارها و تنظیمات'),
+                ),
+              ),
+            ],
+          ),
+        ],
+        titleSpacing: 6,
+        title: _isSelectingMessages
+            ? Row(
+                children: [
+                  Expanded(
+                    child: Text('${_selectedMessageIds.length} پیام انتخاب شد',
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                  ),
+                  IconButton(
+                    tooltip: 'لغو انتخاب',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _clearMessageSelection,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              )
+            : InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: _openChatProfile,
+          onLongPress: _copyChatUsername,
+          child: Row(
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: scheme.primaryContainer,
+                  foregroundColor: scheme.primary,
+                  child: ClipOval(
+                    child: (() {
+                      final avatarUrl = _chatType == 'direct'
+                          ? '${profiles[_directPeerId]?['avatar_url'] ?? ''}'.trim()
+                          : (_chatType == 'group' ? _groupAvatarUrl.trim() : '');
+                      if (_chatType == 'direct') {
+                        return Hero(
+                          tag: 'profile-avatar-${_directPeerId ?? 'unknown'}',
+                          child: avatar(profiles[_directPeerId] ?? <String, dynamic>{}, size: 38),
+                        );
+                      }
+                      if (avatarUrl.isEmpty) {
+                        return Icon(_chatType == 'group' ? Icons.groups_rounded : Icons.campaign_rounded, size: 18, color: scheme.primary);
+                      }
+                      return avatar({
+                        'id': widget.id,
+                        'display_name': _localChatTitle ?? widget.title,
+                        'avatar_url': avatarUrl,
+                      }, size: 38);
+                    })(),
+                  ),
+                ),
+
+              ],
+            ),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(_localChatTitle ?? widget.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 15.2, height: 1.15, fontWeight: FontWeight.w800, color: scheme.onSurface)),
+                      ),
+                      if (!_focusMode && appTheme.backgroundStyle.startsWith('photo_cat')) ...[
+                        const SizedBox(width: 5),
+                        const ChatCatCompanion(),
+                      ],
+                    ],
+                  ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: _peerTypingNotifier,
+                    builder: (context, peerTyping, _) {
+                      if (peerTyping && !_isSyncing && _chatType == 'direct') {
+                        return const AnimatedTypingIndicator();
+                      }
+                      if (_chatType == 'direct' && _directPeerIsOnline) {
+                        return Row(mainAxisSize: MainAxisSize.min, children: [
+                          Container(width: 7, height: 7, decoration: const BoxDecoration(
+                            color: Color(0xFF2EAD72), shape: BoxShape.circle)),
+                          const SizedBox(width: 5),
+                          Text('آنلاین', style: TextStyle(fontSize: 11, height: 1.15,
+                            color: const Color(0xFF2EAD72), fontWeight: FontWeight.w700)),
+                        ]);
+                      }
+                      return Text(
+                        _focusMode
+                            ? 'حالت تمرکز فعال'
+                            : (_isSyncing
+                                ? 'در حال اتصال…'
+                                : (_chatType == 'direct'
+                                    ? _directPeerPresenceLabel
+                                    : (_chatType == 'group'
+                                        ? '$_groupMemberCount عضو • $_groupOnlineCount فعال'
+                                        : 'کانال'))),
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.15,
+                          color: (_isSyncing || _focusMode) ? scheme.primary : scheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        ),
+      ),
+      floatingActionButton: _showJumpToLatest
+          ? AnimatedBuilder(
+              animation: _composerFocus,
+              builder: (context, child) => Padding(
+                // Only the floating control responds to composer focus.
+                padding: EdgeInsets.only(
+                  bottom: _composerFocus.hasFocus ? 84 : 104,
+                ),
+                child: child,
+              ),
+              child: FloatingActionButton.small(
+                heroTag: 'jump-to-latest-${widget.id}',
+                onPressed: _jumpToLatest,
+                tooltip: trUi('رفتن به آخرین پیام'),
+                backgroundColor: scheme.surface.withValues(alpha: .72),
+                foregroundColor: scheme.primary,
+                elevation: 2,
+                child: const Icon(Icons.keyboard_double_arrow_down_rounded),
+              ),
+            )
+          : null,
+      body: SafeArea(
+        top: false,
+        child: _KeyboardInsetPadding(
+        onChanged: _onKeyboardInsetChanged,
+        child: Container(
+        decoration: BoxDecoration(
+          // BoxDecoration forbids setting both color and gradient. The old
+          // combination asserted during chat rendering, hiding the wallpaper
+          // and its ambient effects on some builds.
+          color: appTheme.backgroundEffects ? null : Color.lerp(scheme.surface, Color(appTheme.backgroundSeed), dark ? .18 : .10),
+          image: _conversationWallpaperBytes != null || _resolvedChatBackgroundImage() == null ? null : DecorationImage(
+            image: _resolvedChatBackgroundImage()!,
+            fit: BoxFit.cover,
+          ),
+          gradient: chatWallpaperGradient(
+            seed: appTheme.backgroundSeed,
+            dark: dark,
+            primary: scheme.primary,
+            enabled: appTheme.backgroundEffects,
+          ),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Isolate ambient animation repaints from the scrollable message
+            // timeline so wallpaper motion cannot force message bubbles to repaint.
+            // ChatWallpaperGlow already isolates its animated painter
+            // internally and must remain a direct Stack child because it
+            // returns Positioned.fill.
+            if (_conversationWallpaperBytes != null)
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: ClipRect(
+                    child: Opacity(
+                      // Keep the user's selected wallpaper crisp and clearly
+                      // visible behind message bubbles; avoid an expensive blur.
+                      opacity: dark ? .52 : .76,
+                      child: Image.memory(
+                        _conversationWallpaperBytes!,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                        filterQuality: FilterQuality.medium,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ChatWallpaperGlow(
+              enabled: appTheme.backgroundEffects && !reduceMotion && _conversationWallpaperBytes == null,
+              primary: scheme.primary,
+            ),
+            if (appTheme.backgroundEffects && appTheme.backgroundImageBytes == null && _conversationWallpaperBytes == null)
+              RepaintBoundary(
+                // Reduced-motion mode keeps the selected design visible as a
+                // still wallpaper instead of falling back to a plain dark fill.
+                child: ChatWallpaperPattern(
+                  style: appTheme.backgroundStyle,
+                  accent: Color(appTheme.seed),
+                  animate: !reduceMotion,
+                ),
+              ),
+            Column(
+          children: [
+            if (_offlineMode) _offlineModeBanner(),
+            if (_offlineOutbox.isNotEmpty) _offlineQueueBanner(),
+            // Composer focus updates this region without rebuilding ChatPage.
+            ChatFocusVisibility(
+              focusNode: _composerFocus,
+              visible: showConversationQuickBar &&
+                  _showConversationQuickBar &&
+                  !_focusMode,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
+                child: buildConversationQuickBar(),
+              ),
+            ),
+            if (_chatType == 'channel' && _pinnedChannelMessageId != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
+                child: Material(
+                  color: scheme.primaryContainer.withValues(alpha: .72),
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => _scrollToMessage(_pinnedChannelMessageId!),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                      child: Row(children: [
+                        Icon(Icons.push_pin_rounded, color: scheme.primary, size: 19),
+                        const SizedBox(width: 8),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('پیام سنجاق‌شده', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: scheme.primary)),
+                          Text(_pinnedChannelMessagePreview, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: scheme.onSurface)),
+                        ])),
+                        if (_conversationAccess?.can('pin_messages') == true)
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: 'برداشتن سنجاق',
+                            onPressed: () async {
+                              try {
+                                await supabase.rpc('unpin_channel_message', params: {'p_conversation_id': widget.id});
+                                await _loadChatType();
+                              } catch (error) {
+                                if (mounted) showMsg(context, 'برداشتن سنجاق ناموفق بود: $error');
+                              }
+                            },
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                          ),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () {
+                  if (_composerFocus.hasFocus) FocusScope.of(context).unfocus();
+                },
+                child: loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : displayItems.isEmpty
+                      ? ListView(
+                          controller: _messagesScroll,
+                          physics: const BouncingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
+                          ),
+                          padding: EdgeInsets.fromLTRB(10, 8, 10, MediaQuery.viewInsetsOf(context).bottom > 0 ? 8 : 56),
+                          children: const [
+                            ChatEmptyState(),
+                          ],
+                        )
+                      : Opacity(
+                          opacity: _initialTimelineReady ? 1.0 : 0.0,
+                          child: IgnorePointer(
+                            ignoring: !_initialTimelineReady,
+                            child: Stack(
+                          children: [
+                            NotificationListener<UserScrollNotification>(
+                              onNotification: (notification) {
+                                if (notification.direction == ScrollDirection.reverse) {
+                                  _userPausedRealtimeFollow = true;
+                                  _realtimeFollowTimer?.cancel();
+                                  _realtimeFollowTimer = null;
+                                  // Stop a running auto-follow animation as soon
+                                  // as the reader moves back through history.
+                                  if (_realtimeFollowAnimationRunning &&
+                                      _messagesScroll.hasClients) {
+                                    final position = _messagesScroll.position;
+                                    if (position.hasContentDimensions) {
+                                      _messagesScroll.jumpTo(position.pixels);
+                                    }
+                                  }
+                                } else if (notification.direction == ScrollDirection.forward) {
+                                  _userPausedRealtimeFollow = false;
+                                }
+                                return false;
+                              },
+                              child: ListView.builder(
+                          controller: _messagesScroll,
+                          findChildIndexCallback: (key) => timelineIndexByKey[key],
+                          // Keep child identity stable when older messages are
+                          // prepended; otherwise Flutter may recycle visible rows.
+                          physics: const BouncingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
+                          ),
+                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+                          // Warm a modest viewport ahead so normal flings feel
+                          // continuous without eagerly building the full history.
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(360),
+                           // Rows below provide their own paint boundary.
+                           // Avoid a second automatic RepaintBoundary per message.
+                           addRepaintBoundaries: false,
+                          // Keep a real breathing zone below the last bubble.
+                          // It scales with the IME instead of using a fixed value,
+                          // so tall keyboards cannot cover the final message.
+                          // The body itself is lifted by the IME inset.
+                          // Keep only enough content space for the composer so
+                          // the final bubble can always scroll above it.
+                          padding: EdgeInsets.fromLTRB(10, 8, 10, MediaQuery.viewInsetsOf(context).bottom > 0 ? 8 : 56),
+                          reverse: false,
+                          itemCount: displayItems.length,
+                          itemBuilder: (context, i) {
+                            final item = displayItems[i];
+                            final child = item['__kind'] == 'date_separator'
+                                ? _dateSeparator((item['label'] ?? '').toString())
+                                : item['__kind'] == 'system'
+                                    ? _systemTimelineTile(item)
+                                    : item['__kind'] == 'call' ? _callHistoryTile(item) : _glassMessageBubble(item, previousTimelineItem: i > 0 ? displayItems[i - 1] : null);
+                            // Reuse the exact key instance used by the index map
+                            // so list reconciliation stays O(1) per row lookup.
+                            final Key itemKey = timelineKeys[i];
+                            // Isolate each timeline row's paint work so reactions,
+                            // media progress and bubble animations don't repaint siblings.
+                            final row = child;
+                            return KeyedSubtree(
+                              key: itemKey,
+                              child: RepaintBoundary(child: row),
+                            );
+                          },
+                              ),
+                            ),
+                            if (_loadingOlderMessages)
+                              Positioned(
+                                top: 8,
+                                left: 0,
+                                right: 0,
+                                child: Center(
+                                  child: Material(
+                                    color: scheme.surface.withValues(alpha: .94),
+                                    elevation: 3,
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                      child: SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                            ),
+                          ),
+                        ),
+              ),
+            ),
+            ValueListenableBuilder<List<Map<String, dynamic>>>(
+              valueListenable: _mentionSuggestions,
+              builder: (context, suggestions, _) {
+                if (!shouldShowMessageComposer || suggestions.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+                return Container(
+                  constraints: const BoxConstraints(maxHeight: 220),
+                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                  decoration: BoxDecoration(
+                    color: scheme.surface.withValues(alpha: .97),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: scheme.outline.withValues(alpha: .15)),
+                    boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .08), blurRadius: 14, offset: const Offset(0, -3))],
+                  ),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    itemCount: suggestions.length,
+                    separatorBuilder: (_, __) => Divider(height: 1, color: scheme.outline.withValues(alpha: .08)),
+                    itemBuilder: (context, index) {
+                      final profile = suggestions[index];
+                      return ListTile(
+                        dense: true,
+                        leading: avatar(profile, size: 34),
+                        title: Text('${profile['display_name'] ?? profile['username'] ?? 'کاربر'}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text('@${profile['username']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                        onTap: () => _insertMention(profile),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 190),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.bottomCenter,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => SlideTransition(
+                  position: Tween<Offset>(begin: const Offset(0, .35), end: Offset.zero).animate(animation),
+                  child: FadeTransition(opacity: animation, child: child),
+                ),
+                child: (shouldShowMessageComposer &&
+                        !recordingVoice &&
+                        replyToMessage != null)
+                  ? ClipRRect(key: const ValueKey('reply-preview'),
+                borderRadius: BorderRadius.circular(16),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(
+                    sigmaX: (1.5 + appTheme.studioGlass * 2.5).clamp(1.5, 4).toDouble(),
+                    sigmaY: (1.5 + appTheme.studioGlass * 2.5).clamp(1.5, 4).toDouble(),
+                  ),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
+                    decoration: BoxDecoration(
+                      color: dark
+                          ? Colors.black.withValues(alpha: .34)
+                          : scheme.surface.withValues(alpha: .48),
+                      border: Border(top: BorderSide(color: scheme.onSurface.withValues(alpha: .08))),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 3,
+                          height: 28,
+                          decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(3)),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${_senderName(replyToMessage!)}: ${_replyMessageLabel(replyToMessage!)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, height: 1.1, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                          padding: EdgeInsets.zero,
+                          tooltip: trUi('لغو پاسخ'),
+                          onPressed: () => setState(() => replyToMessage = null),
+                          icon: Icon(Icons.close, size: 18),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+                  : const SizedBox.shrink(key: ValueKey('no-reply-preview')),
+              ),
+            ),
+            ChatFocusVisibility(
+              focusNode: _composerFocus,
+              visible: shouldShowMessageComposer && !recordingVoice && _canSendText,
+              child: SizedBox(
+                height: 44,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  children: [
+                    for (final suggestion in _quickMessageSuggestions)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: Material(
+                          color: scheme.surfaceContainerHighest.withValues(alpha: .96),
+                          shape: const StadiumBorder(),
+                          child: InkWell(
+                            customBorder: const StadiumBorder(),
+                            onTap: () {
+                              if (sending) return;
+                              _composerFocus.unfocus();
+                              FocusManager.instance.primaryFocus?.unfocus();
+                              text.value = TextEditingValue(
+                                text: suggestion.message,
+                                selection: TextSelection.collapsed(offset: suggestion.message.length),
+                              );
+                              sendText(keepKeyboardOpen: false);
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                              child: Text(
+                                suggestion.label,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (recordingVoice)
+              SafeArea(
+                top: false,
+                // Keep voice controls above Android's gesture/navigation area,
+                // including edge-to-edge devices where padding.bottom is zero.
+                minimum: EdgeInsets.only(
+                  bottom: MediaQuery.viewPaddingOf(context).bottom + 8,
+                ),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(12, 3, 12, 6),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(
+                        sigmaX: (1.5 + appTheme.studioGlass * 3).clamp(1.5, 5).toDouble(),
+                        sigmaY: (1.5 + appTheme.studioGlass * 3).clamp(1.5, 5).toDouble(),
+                      ),
+                      child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: scheme.errorContainer.withValues(alpha: .96),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: scheme.error.withValues(alpha: .72), width: 1.2),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        scheme.errorContainer.withValues(alpha: .98),
+                        scheme.error.withValues(alpha: dark ? .24 : .12),
+                      ],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: scheme.error.withValues(alpha: .20),
+                        blurRadius: 12,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: scheme.error,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(color: scheme.error.withValues(alpha: .28), blurRadius: 10),
+                          ],
+                        ),
+                        child: Icon(Icons.mic_rounded, color: scheme.onError, size: 19),
+                      ),
+                      const SizedBox(width: 7),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'در حال ضبط',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: scheme.onErrorContainer.withValues(alpha: .78),
+                            ),
+                          ),
+                          ValueListenableBuilder<int>(
+                            valueListenable: _voiceSecondsNotifier,
+                            builder: (context, seconds, _) => Text(
+                              '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                color: scheme.onErrorContainer,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ValueListenableBuilder<List<double>>(
+                          valueListenable: _voiceWaveformNotifier,
+                          builder: (context, waveform, _) {
+                            const fallback = <double>[
+                              .08, .12, .08, .18, .1, .14, .08,
+                            ];
+                            final levels =
+                                waveform.isEmpty ? fallback : waveform;
+                            final start =
+                                levels.length > 12 ? levels.length - 12 : 0;
+                            return SizedBox(
+                              height: 26,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  for (var i = start; i < levels.length; i++)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 1.2,
+                                      ),
+                                      child: AnimatedContainer(
+                                        duration: (!appTheme.studioMotion ||
+                                                MediaQuery.disableAnimationsOf(
+                                                  context,
+                                                ))
+                                            ? Duration.zero
+                                            : const Duration(milliseconds: 100),
+                                        width: 3,
+                                        height: 5 +
+                                            levels[i]
+                                                    .clamp(.06, 1.0)
+                                                    .toDouble() *
+                                                20,
+                                        decoration: BoxDecoration(
+                                          color: scheme.error.withValues(
+                                            alpha: .55 +
+                                                levels[i]
+                                                        .clamp(.06, 1.0)
+                                                        .toDouble() *
+                                                    .45,
+                                          ),
+                                          borderRadius: BorderRadius.circular(4),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: trUi('لغو ضبط'),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: sending || _voiceFinishing ? null : () => _finishVoiceRecording(cancel: true),
+                        icon: Icon(Icons.delete_outline_rounded),
+                        color: scheme.error,
+                      ),
+                      IconButton(
+                        tooltip: voiceLocked ? trUi('باز کردن کنترل ضبط') : trUi('قفل ضبط'),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => voiceLocked = !voiceLocked),
+                        icon: Icon(voiceLocked ? Icons.lock_rounded : Icons.lock_open_rounded),
+                        color: voiceLocked ? scheme.primary : scheme.onSurfaceVariant,
+                      ),
+                      IconButton.filled(
+                        tooltip: trUi('پایان ضبط و پیش‌نمایش ویس'),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: sending || _voiceFinishing ? null : () => _finishVoiceRecording(),
+                        icon: Icon(Icons.send_rounded, size: 19),
+                      ),
+                    ],
+                  ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (!recordingVoice)
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.bottomCenter,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, .28),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: FadeTransition(opacity: animation, child: child),
+                  ),
+                  child: _pendingVoicePreviewBytes != null
+                      ? VoiceRecordingPreview(
+                          key: const ValueKey('voice-recording-preview'),
+                          bytes: _pendingVoicePreviewBytes!,
+                          durationMs: _pendingVoicePreviewDurationMs,
+                          waveform: _pendingVoicePreviewWaveform,
+                          mimeType: kIsWeb ? 'audio/webm' : 'audio/mp4',
+                          busy: sending || _voicePreviewSending,
+                          onDelete: _discardPendingVoicePreview,
+                          onSend: _sendPendingVoicePreview,
+                        )
+                      : const SizedBox.shrink(
+                          key: ValueKey('no-voice-recording-preview'),
+                        ),
+                ),
+              ),
+            // Keep the composer/gesture subtree mounted while recording. Removing
+            // it on recordingVoice=true fires LongPressCancel and truncates audio.
+            if (shouldShowMessageComposer &&
+                _pendingVoicePreviewBytes == null &&
+                _chatTypeReady)
+              showGroupPostingClosedNotice
+                  ? _groupPostingClosedNotice()
+                  : AnimatedPadding(
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                // Scaffold already resizes this chat for the IME. Animate only
+                // the navigation-safe spacing here; applying the full
+                // viewInsets again would count the keyboard twice.
+                padding: EdgeInsets.zero,
+                child: SafeArea(
+                  top: false,
+                  minimum: EdgeInsets.zero,
+                  child: Padding(
+                  padding: EdgeInsets.zero,
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: 12,
+                      sigmaY: 12,
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            dark
+                                ? Colors.black.withValues(alpha: .40)
+                                : scheme.surface.withValues(alpha: .58),
+                            scheme.primary.withValues(alpha: dark ? .10 : .08),
+                            dark
+                                ? Colors.black.withValues(alpha: .48)
+                                : scheme.surface.withValues(alpha: .66),
+                          ],
+                        ),
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                        border: Border(
+                          top: BorderSide(color: GapResanChatTheme.composerBorder(scheme, dark), width: 1.1),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: scheme.primary.withValues(alpha: dark ? .12 : .07),
+                            blurRadius: 14,
+                            spreadRadius: -5,
+                            offset: Offset(0, 3),
+                          ),
+                          BoxShadow(
+                            color: Colors.white.withValues(alpha: dark ? .035 : .62),
+                            blurRadius: 2,
+                            offset: Offset(0, -1),
+                          ),
+                        ],
+                      ),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          ValueListenableBuilder<int>(
+                            valueListenable: _slowModeRemainingNotifier,
+                            builder: (context, slowModeRemaining, _) => Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          IconButton(
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              foregroundColor: scheme.onSurfaceVariant,
+                              shape: CircleBorder(),
+                              padding: const EdgeInsets.all(10),
+                            ),
+                            onPressed: _canSendText ? _showChatEmojiPicker : null,
+                            tooltip: trUi('باز کردن پنل ایموجی و استیکرها'),
+                            icon: Icon(Icons.emoji_emotions_rounded, color: scheme.primary),
+                          ),
+                          Expanded(
+                            child: TextField(
+                              controller: text,
+                              focusNode: _composerFocus,
+                              onTap: _onComposerTapped,
+                              readOnly: !_canSendText,
+                              contextMenuBuilder: (context, editableTextState) {
+                                final selection = text.selection;
+                                final hasSelection = selection.isValid &&
+                                    !selection.isCollapsed &&
+                                    selection.start >= 0 &&
+                                    selection.end <= text.text.length;
+                                if (!hasSelection) {
+                                  return AdaptiveTextSelectionToolbar.buttonItems(
+                                    anchors: editableTextState.contextMenuAnchors,
+                                    buttonItems: editableTextState.contextMenuButtonItems,
+                                  );
+                                }
+                                String transform(String value, String action) {
+                                  var result = value.trim().replaceAll(RegExp(r'\s+'), ' ');
+                                  if (action == 'formal') {
+                                    result = result
+                                        .replaceAll('سلام', 'سلام و احترام')
+                                        .replaceAll('مرسی', 'تشکر')
+                                        .replaceAll('ممنون', 'سپاسگزارم')
+                                        .replaceAll('hey ', 'Hello ')
+                                        .replaceAll('thanks', 'Thank you');
+                                  } else if (action == 'friendly') {
+                                    if (result.isNotEmpty && !RegExp(r'[😊🙂😄❤️🙏👍]$').hasMatch(result)) {
+                                      result = '$result 😊';
+                                    }
+                                  } else if (action == 'short') {
+                                    final parts = result.split(RegExp(r'(?<=[.!?،؛])\s+|،\s+'));
+                                    if (parts.length > 1) result = parts.first.trim();
+                                  } else {
+                                    result = result
+                                        .replaceAll(RegExp(r'\s+([،؛:!?.,])'), r'$1')
+                                        .replaceAll(RegExp(r'([،؛:!?.,])(?=\S)'), r'$1 ')
+                                        .trim();
+                                    if (aradLanguageController.locale.languageCode == 'en' && result.isNotEmpty) {
+                                      result = result[0].toUpperCase() + result.substring(1);
+                                    }
+                                  }
+                                  return result;
+                                }
+                                void applyEdit(String action) {
+                                  final current = text.value;
+                                  final start = current.selection.start;
+                                  final end = current.selection.end;
+                                  if (start < 0 || end <= start || end > current.text.length) return;
+                                  final selected = current.text.substring(start, end);
+                                  final replacement = transform(selected, action);
+                                  text.value = current.copyWith(
+                                    text: current.text.replaceRange(start, end, replacement),
+                                    selection: TextSelection.collapsed(offset: start + replacement.length),
+                                    composing: TextRange.empty,
+                                  );
+                                  _composerFocus.requestFocus();
+                                  if (mounted) setState(() {});
+                                }
+                                final items = <ContextMenuButtonItem>[
+                                  ...editableTextState.contextMenuButtonItems,
+                                  ContextMenuButtonItem(
+                                    label: trUi('بهبود نگارش'),
+                                    onPressed: () {
+                                      editableTextState.hideToolbar();
+                                      applyEdit('improve');
+                                    },
+                                  ),
+                                  ContextMenuButtonItem(
+                                    label: trUi('رسمی‌تر'),
+                                    onPressed: () {
+                                      editableTextState.hideToolbar();
+                                      applyEdit('formal');
+                                    },
+                                  ),
+                                  ContextMenuButtonItem(
+                                    label: trUi('صمیمی‌تر'),
+                                    onPressed: () {
+                                      editableTextState.hideToolbar();
+                                      applyEdit('friendly');
+                                    },
+                                  ),
+                                  ContextMenuButtonItem(
+                                    label: trUi('کوتاه‌تر'),
+                                    onPressed: () {
+                                      editableTextState.hideToolbar();
+                                      applyEdit('short');
+                                    },
+                                  ),
+                                ];
+                                return AdaptiveTextSelectionToolbar.buttonItems(
+                                  anchors: editableTextState.contextMenuAnchors,
+                                  buttonItems: items,
+                                );
+                              },
+                              onSubmitted: (_) {
+                                if (_enterToSend && !sending && _canSendText && slowModeRemaining == 0) {
+                                  unawaited(sendText());
+                                }
+                              },
+                              onChanged: (value) {
+                                _broadcastTyping(value);
+                                _updateMentionSuggestions(value);
+                                // The composer can grow to multiple lines and
+                                // mention suggestions can change its available
+                                // viewport while the IME is already open.
+                                // Reconcile after those widgets complete layout.
+                                if (_lastKeyboardInset > 0 &&
+                                    _keepLatestVisibleOnKeyboard) {
+                                  _scrollLatestAfterKeyboardLayout();
+                                  _scheduleKeyboardScroll();
+                                }
+                              },
+                              // Send-button taps must not unfocus the composer or dismiss the keyboard.
+                              onTapOutside: (_) {},
+                              minLines: 1,
+                              maxLines: 6,
+                              textInputAction: _enterToSend
+                                  ? TextInputAction.send
+                                  : TextInputAction.newline,
+                              decoration: InputDecoration(
+                                hintText: slowModeRemaining > 0 ? 'ارسال مجدد تا $slowModeRemaining ثانیه دیگر' : ((_chatType == 'group' && _groupOnlyAdminsCanPost && !_isConversationManager) ? 'گروه بسته است؛ فقط مالک و مدیران می‌توانند پیام بدهند' : (_canSendText ? trUi('پیام خود را بنویسید…') : (_canPostToConversation ? 'ارسال پیام متنی برای اعضا غیرفعال است' : 'ارسال در این گفتگو مجاز نیست'))),
+                                filled: true,
+                                fillColor: Colors.transparent,
+                                hintStyle: TextStyle(
+                                  color: scheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(19),
+                                  borderSide: BorderSide.none,
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: 3),
+                          IconButton(
+                            style: IconButton.styleFrom(
+                              backgroundColor: scheme.surface.withValues(alpha: dark ? .20 : .28),
+                              foregroundColor: scheme.primary,
+                              shape: CircleBorder(),
+                              padding: const EdgeInsets.all(10),
+                            ),
+                            onPressed: () => _handleMediaAction(),
+                            tooltip: trUi('پیوست‌ها'),
+                            icon: Icon(Icons.attach_file_rounded, color: scheme.primary, size: 27),
+                          ),
+                          // Telegram-style single action at the far right:
+                          // send replaces the microphone as soon as text is entered.
+                          ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: text,
+                            builder: (context, value, _) {
+                              if (value.text.trim().isNotEmpty) {
+                                return Material(
+                                  color: scheme.primary,
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: sending || !_canSendText || slowModeRemaining > 0 ? null : sendText,
+                                    child: SizedBox(
+                                      width: 48,
+                                      height: 48,
+                                      child: Center(
+                                        child: sending
+                                            ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                            : const Icon(Icons.send_rounded, size: 24, color: Colors.white),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+                              return GestureDetector(
+                                onLongPressStart: _voiceStarting || _pendingVoicePreviewBytes != null
+                                    ? null
+                                    : (_) {
+                                        if (slowModeRemaining > 0 || !_canSendMedia) {
+                                          _handleMediaAction(voice: true);
+                                          return;
+                                        }
+                                        _voiceHoldGestureActive = true;
+                                        unawaited(_startVoiceRecording());
+                                      },
+                                onLongPressMoveUpdate: (details) {
+                                  if (!_voiceHoldGestureActive || !recordingVoice) return;
+                                  final offset = details.localOffsetFromOrigin;
+                                  final dy = offset.dy;
+                                  if (offset.dx < -88) {
+                                    _voiceHoldGestureActive = false;
+                                    unawaited(_finishVoiceRecording(cancel: true));
+                                    return;
+                                  }
+                                  if (dy < -72 && !voiceLocked) {
+                                    _voiceHoldGestureActive = false;
+                                    setState(() => voiceLocked = true);
+                                    unawaited(HapticFeedback.mediumImpact());
+                                  }
+                                  if (dy > 90 && voiceLocked) {
+                                    unawaited(_finishVoiceRecording(cancel: true));
+                                  }
+                                },
+                                onLongPressEnd: (_) {
+                                  if (!_voiceHoldGestureActive) return;
+                                  _voiceHoldGestureActive = false;
+                                  // The finger can be released while the native recorder is
+                                  // still starting. _finishVoiceRecording queues the stop and
+                                  // the start completion drains it, instead of leaving capture
+                                  // running until the platform finalizes a short silent clip.
+                                  if (!voiceLocked) unawaited(_finishVoiceRecording());
+                                },
+                                onLongPressCancel: () {
+                                  if (!_voiceHoldGestureActive) return;
+                                  _voiceHoldGestureActive = false;
+                                  // Also cancel a pending start, not only an already-live UI.
+                                  unawaited(_finishVoiceRecording(cancel: true));
+                                },
+                                child: IconButton(
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: recordingVoice ? scheme.error : scheme.primary,
+                                    foregroundColor: Colors.white,
+                                    shape: const CircleBorder(),
+                                    minimumSize: const Size(48, 48),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.all(11),
+                                  ),
+                                  onPressed: _voiceStarting || _voiceHoldGestureActive
+                                      ? null
+                                      : (recordingVoice
+                                          ? (sending || _voiceFinishing || voiceLocked ? null : () => _finishVoiceRecording())
+                                          : () => _handleMediaAction(voice: true)),
+                                  tooltip: _voiceStarting
+                                      ? 'در حال آماده‌سازی میکروفون'
+                                      : (recordingVoice
+                                          ? (voiceLocked ? 'ضبط قفل است؛ از دکمه ارسال استفاده کنید' : 'پایان ضبط و ارسال ویس')
+                                          : 'برای ضبط نگه دارید'),
+                                  icon: _voiceStarting
+                                      ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                      : Icon(recordingVoice ? Icons.send_rounded : Icons.mic_rounded, color: Colors.white, size: 27),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                          ),
+                          if (_mediaUploadInProgress)
+                            Positioned(
+                              left: 10,
+                              right: 10,
+                              bottom: 0,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: scheme.surface.withValues(alpha: .96),
+                                  borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+                                  border: Border.all(color: scheme.primary.withValues(alpha: .18)),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Row(children: [
+                                      Icon(Icons.cloud_upload_rounded, size: 16, color: scheme.primary),
+                                      const SizedBox(width: 7),
+                                      Expanded(child: Text(_mediaUploadLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: scheme.onSurface))),
+                                      Text('${(_mediaUploadProgress * 100).round()}٪',
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: scheme.primary)),
+                                    ]),
+                                    const SizedBox(height: 6),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: LinearProgressIndicator(value: _mediaUploadProgress, minHeight: 4),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+              ),
+
+            ],
+            ),
+          ],
+        ),
+        ),
+        ),
+      ),
+    );
+  }}
+class _ChatVideoAttachment extends StatefulWidget {
+  final String storagePath;
+  const _ChatVideoAttachment({required this.storagePath});
+
+  @override
+  State<_ChatVideoAttachment> createState() => _ChatVideoAttachmentState();
+}
+
+class _ChatVideoAttachmentState extends State<_ChatVideoAttachment> {
+  VideoPlayerController? _controller;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final uri = Uri.tryParse(widget.storagePath);
+      final url = uri != null && (uri.scheme == 'https' || uri.scheme == 'http')
+          ? widget.storagePath
+          : await supabase.storage.from('chat-media').createSignedUrl(widget.storagePath, 3600);
+      final controller = VideoPlayerController.networkUrl(Uri.parse(url));
+      await controller.initialize();
+      await controller.setLooping(false);
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+      setState(() => _controller = controller);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'پخش ویدئو ناموفق بود');
+    }
+  }
+
+  Future<void> _togglePlayback(VideoPlayerController controller) async {
+    if (controller.value.isPlaying) {
+      await controller.pause();
+    } else {
+      await controller.play();
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openFullscreen(VideoPlayerController controller) async {
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black,
+      builder: (dialogContext) => Dialog.fullscreen(
+        backgroundColor: Colors.black,
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: controller.value.aspectRatio,
+                    child: GestureDetector(
+                      onTap: () async {
+                        if (controller.value.isPlaying) {
+                          await controller.pause();
+                        } else {
+                          await controller.play();
+                        }
+                        if (mounted) setState(() {});
+                      },
+                      child: VideoPlayer(controller),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 4,
+                right: 8,
+                child: IconButton(
+                  color: Colors.white,
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ),
+              Positioned(
+                left: 18,
+                right: 18,
+                bottom: 14,
+                child: VideoProgressIndicator(
+                  controller,
+                  allowScrubbing: true,
+                  colors: const VideoProgressColors(
+                    playedColor: Colors.white,
+                    bufferedColor: Colors.white38,
+                    backgroundColor: Colors.white24,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    if (_error != null) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.video_file_rounded),
+          const SizedBox(width: 8),
+          Text(_error!),
+        ],
+      );
+    }
+    if (controller == null || !controller.value.isInitialized) {
+      return const SizedBox(
+        width: 250,
+        height: 150,
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: .18),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: SizedBox(
+          width: 280,
+          child: AspectRatio(
+            aspectRatio: controller.value.aspectRatio,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                GestureDetector(
+                  onTap: () => _openFullscreen(controller),
+                  child: VideoPlayer(controller),
+                ),
+                if (!controller.value.isPlaying) ...[
+                  Positioned.fill(
+                    child: ColoredBox(
+                      color: Colors.black.withValues(alpha: .28),
+                    ),
+                  ),
+                  Center(
+                    child: Material(
+                      color: Colors.black.withValues(alpha: .66),
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        tooltip: 'پخش ویدئو',
+                        onPressed: () => _togglePlayback(controller),
+                        iconSize: 42,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 82,
+                          height: 82,
+                        ),
+                        color: Colors.white,
+                        icon: const Icon(Icons.play_arrow_rounded),
+                      ),
+                    ),
+                  ),
+                ],
+                Positioned(
+                  left: 8,
+                  right: 8,
+                  bottom: 4,
+                  child: VideoProgressIndicator(
+                    controller,
+                    allowScrubbing: true,
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+}
+
+class _SearchSectionHeader extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  const _SearchSectionHeader({required this.title, required this.icon});
+  @override Widget build(BuildContext context) => Padding(padding: const EdgeInsets.fromLTRB(8, 14, 8, 6), child: Row(children: [Icon(icon, size: 18), SizedBox(width: 8), Text(title, style: TextStyle(fontWeight: FontWeight.w900))]));
+}
+
+class MessageSearchDelegate extends SearchDelegate<Map<String,dynamic>?> {
+  final String conversationId;
+
+  String contentType = 'all';
+  String? senderId;
+  DateTime? fromDate;
+  DateTime? toDate;
+
+  late final Future<List<Map<String,dynamic>>> _sendersFuture = _loadSenders();
+
+  MessageSearchDelegate(this.conversationId);
+
+  Future<List<Map<String,dynamic>>> _loadSenders() async {
+    final members = await supabase.from('conversation_members').select('user_id').eq('conversation_id', conversationId);
+    final ids = (members as List).map((e) => e['user_id'].toString()).toSet().toList();
+    if (ids.isEmpty) return [];
+    final rows = await supabase.from('profiles').select('id,display_name,username,avatar_url').inFilter('id', ids);
+    final result = List<Map<String,dynamic>>.from(rows);
+    result.sort((a,b) => '${a['display_name'] ?? a['username'] ?? ''}'.compareTo('${b['display_name'] ?? b['username'] ?? ''}'));
+    return result;
+  }
+
+  @override
+  List<Widget>? buildActions(BuildContext context) => [
+    if (_hasFilters)
+      IconButton(
+        tooltip: 'حذف فیلترها',
+        onPressed: () {
+          contentType = 'all';
+          senderId = null;
+          fromDate = null;
+          toDate = null;
+          showSuggestions(context);
+        },
+        icon: Icon(Icons.filter_alt_off_rounded),
+      ),
+    IconButton(
+      tooltip: 'فیلتر جستجو',
+      onPressed: () => _openFilters(context),
+      icon: Badge(isLabelVisible: _hasFilters, smallSize: 7, child: Icon(Icons.tune_rounded)),
+    ),
+    if (query.isNotEmpty)
+      IconButton(tooltip: 'پاک کردن متن', onPressed: () => query = '', icon: Icon(Icons.clear)),
+  ];
+
+  bool get _hasFilters => contentType != 'all' || senderId != null || fromDate != null || toDate != null;
+
+  String _typeLabel(String type) {
+    switch (type) {
+      case 'image': return 'تصویر';
+      case 'video': return 'ویدئو';
+      case 'audio': return 'صوت';
+      case 'file': return 'فایل';
+      default: return 'متن';
+    }
+  }
+
+  String _dateValue(DateTime value) =>
+      '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
+
+  Future<List<Map<String,dynamic>>> _search() async {
+    final term = query.trim();
+    dynamic request = supabase.from('messages').select('id,body,message_type,created_at,sender_id').eq('conversation_id', conversationId).isFilter('deleted_at', null);
+    if (term.isNotEmpty) request = request.ilike('body', '%$term%');
+    if (contentType != 'all') request = request.eq('message_type', contentType);
+    if (senderId != null) request = request.eq('sender_id', senderId!);
+    if (fromDate != null) {
+      request = request.gte('created_at', DateTime(fromDate!.year, fromDate!.month, fromDate!.day).toUtc().toIso8601String());
+    }
+    if (toDate != null) {
+      request = request.lt('created_at', DateTime(toDate!.year, toDate!.month, toDate!.day + 1).toUtc().toIso8601String());
+    }
+    final results = List<Map<String,dynamic>>.from(
+      await request.order('created_at', ascending: false).limit(100),
+    );
+    // Search must honor "delete for me" too; otherwise an old message can
+    // reappear when the user finds it through search after removing it.
+    final uid = supabase.auth.currentUser?.id;
+    if (uid != null && results.isNotEmpty) {
+      try {
+        final hiddenRows = await supabase
+            .from('message_user_deletions')
+            .select('message_id')
+            .eq('user_id', uid)
+            .inFilter('message_id', results.map((m) => '${m['id']}').toList())
+            .timeout(Duration(seconds: 5));
+        final hiddenIds = {
+          for (final row in List<Map<String, dynamic>>.from(hiddenRows))
+            '${row['message_id']}'
+        };
+        results.removeWhere((m) => hiddenIds.contains('${m['id']}'));
+      } catch (_) {
+        // Keep search available if deletion metadata is temporarily offline.
+      }
+    }
+    return results;
+  }
+
+  Future<void> _openFilters(BuildContext context) async {
+    var nextType = contentType;
+    var nextSender = senderId;
+    var nextFrom = fromDate;
+    var nextTo = toDate;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final scheme = Theme.of(context).colorScheme;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Expanded(child: Text(trUi('فیلتر پیشرفته جستجو'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900))),
+                      TextButton(onPressed: () => setSheetState(() { nextType='all'; nextSender=null; nextFrom=null; nextTo=null; }), child: Text(trUi('پاک کردن'))),
+                    ]),
+                    SizedBox(height: 12),
+                    Text(trUi('نوع محتوا'), style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onSurfaceVariant)),
+                    SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      ['all','همه',Icons.all_inclusive_rounded],['text','متن',Icons.chat_bubble_outline_rounded],
+                      ['image','عکس',Icons.image_outlined],['video','ویدئو',Icons.videocam_outlined],
+                      ['audio','صوت',Icons.mic_none_rounded],['file','فایل',Icons.attach_file_rounded],
+                    ].map((item) {
+                      final selected=nextType==item[0];
+                      return ChoiceChip(selected:selected,avatar:Icon(item[2] as IconData,size:17),label:Text(item[1] as String),
+                        onSelected:(_)=>setSheetState(()=>nextType=item[0] as String));
+                    }).toList()),
+                    SizedBox(height:18),
+                    Text(trUi('فرستنده'),style:TextStyle(fontWeight:FontWeight.w800,color:scheme.onSurfaceVariant)),
+                    SizedBox(height:8),
+                    FutureBuilder<List<Map<String,dynamic>>>(
+                      future:_sendersFuture,
+                      builder:(context,snapshot) {
+                        if(snapshot.connectionState==ConnectionState.waiting)return LinearProgressIndicator();
+                        final people=snapshot.data??[];
+                        return DropdownButtonFormField<String?>(
+                          value:nextSender,isExpanded:true,
+                          decoration:InputDecoration(prefixIcon:Icon(Icons.person_search_rounded),hintText:'همه فرستنده‌ها'),
+                          items:[
+                            DropdownMenuItem<String?>(value:null,child:Text(trUi('همه فرستنده‌ها'))),
+                            ...people.map((p)=>DropdownMenuItem<String?>(value:p['id'].toString(),
+                              child:Text('${p['display_name'] ?? p['username'] ?? 'کاربر'}',overflow:TextOverflow.ellipsis))),
+                          ],
+                          onChanged:(v)=>setSheetState(()=>nextSender=v),
+                        );
+                      },
+                    ),
+                    SizedBox(height:14),
+                    ListTile(leading:Icon(Icons.date_range_rounded),
+                      title:Text(nextFrom==null?'از تاریخ':'از ${nextFrom!.year}/${nextFrom!.month}/${nextFrom!.day}'),
+                      onTap:() async { final d=await showDatePicker(context:context,firstDate:DateTime(2020),lastDate:DateTime.now().add(Duration(days:365)),initialDate:nextFrom??DateTime.now()); if(d!=null)setSheetState(()=>nextFrom=d); }),
+                    ListTile(leading:Icon(Icons.event_rounded),
+                      title:Text(nextTo==null?'تا تاریخ':'تا ${nextTo!.year}/${nextTo!.month}/${nextTo!.day}'),
+                      onTap:() async { final d=await showDatePicker(context:context,firstDate:DateTime(2020),lastDate:DateTime.now().add(Duration(days:365)),initialDate:nextTo??DateTime.now()); if(d!=null)setSheetState(()=>nextTo=d); }),
+                    SizedBox(height:8),
+                    FilledButton.icon(onPressed:() {
+                      contentType=nextType; senderId=nextSender; fromDate=nextFrom; toDate=nextTo;
+                      Navigator.pop(sheetContext); showSuggestions(context);
+                    },icon:Icon(Icons.check_rounded),label:Text(trUi('اعمال فیلتر'))),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget buildResults(BuildContext context) => _messageResults(context);
+
+  @override
+  Widget buildSuggestions(BuildContext context) => _messageResults(context);
+
+  Widget _messageResults(BuildContext context) => FutureBuilder<List<Map<String,dynamic>>>(
+    future: _search(),
+    builder: (context, snapshot) {
+      if (snapshot.connectionState == ConnectionState.waiting) return Center(child: CircularProgressIndicator());
+      if (snapshot.hasError) return Center(child: Text('جستجو ناموفق بود: ' + _friendlyError('${snapshot.error}')));
+      final rows = snapshot.data ?? const <Map<String,dynamic>>[];
+      if (rows.isEmpty) return Center(child: Text(trUi('نتیجه‌ای پیدا نشد.')));
+      return ListView.builder(
+        itemCount: rows.length,
+        itemBuilder: (context, index) {
+          final m = rows[index];
+          return ListTile(
+            leading: CircleAvatar(child: Icon(Icons.message_rounded)),
+            title: Text((m['body'] ?? 'پیام').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${m['message_type'] ?? 'text'} • ${_gapresanJalaliDateTime(m['created_at'])}'),
+            onTap: () => close(context, m),
+          );
+        },
+      );
+    },
+  );
+
+  @override
+  Widget? buildLeading(BuildContext context) => IconButton(
+    icon: Icon(Icons.arrow_back),
+    onPressed: () => close(context, null),
+  );
+}
+
+class AppLockGate extends StatefulWidget {
+  final Widget child;
+  const AppLockGate({super.key, required this.child});
+
+  @override
+  State<AppLockGate> createState() => _AppLockGateState();
+}
+
+class _AppLockGateState extends State<AppLockGate> {
+  @override
+  void initState() {
+    super.initState();
+    _disableLocalAppLock();
+  }
+
+  Future<void> _disableLocalAppLock() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('app_lock_enabled', false);
+      await prefs.setBool('app_lock_biometric', false);
+      await const FlutterSecureStorage().delete(key: 'app_lock_pin');
+    } catch (error) {
+      debugPrint('Could not clear disabled app PIN settings: $error');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// Lightweight typing feedback: a short label with three animated dots.
+/// It is kept in the app bar only, so the message list does not rebuild per frame.
+class AnimatedTypingIndicator extends StatefulWidget {
+  const AnimatedTypingIndicator({super.key});
+
+  @override
+  State<AnimatedTypingIndicator> createState() => _AnimatedTypingIndicatorState();
+}
+
+class _AnimatedTypingIndicatorState extends State<AnimatedTypingIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 720),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.primary;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return Text('در حال تایپ…', style: TextStyle(fontSize: 11, height: 1.15, color: color, fontWeight: FontWeight.w600));
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('در حال تایپ', style: TextStyle(fontSize: 11, height: 1.15, color: color, fontWeight: FontWeight.w600)),
+        const SizedBox(width: 4),
+        AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: List.generate(3, (index) {
+              final phase = (_controller.value * 3 - index).clamp(0.0, 1.0).toDouble();
+              final opacity = (.28 + .72 * (1 - (phase - .5).abs() * 2).clamp(0.0, 1.0)).toDouble();
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 1),
+                child: Opacity(
+                  opacity: opacity,
+                  child: Container(
+                    width: 3.5,
+                    height: 3.5,
+                    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+,
+        ).hasMatch(value);
         final userRow = await supabase.from('profiles')
             .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
-            .eq('username', value).maybeSingle();
+            .eq(isUuid ? 'id' : 'username', value)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 8));
         if (userRow != null && context.mounted) {
           await Navigator.push(context, MaterialPageRoute(
             builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(userRow))));
           return;
         }
         final conversation = await supabase.from('conversations')
-            .select('id,type,title,username').eq('username', value).maybeSingle();
-        if (conversation != null && conversation['type'] != 'direct' && context.mounted) {
-          await openAradLink(context, Uri(scheme: 'arad', host: 'group',
-            pathSegments: [value]));
+            .select('id,type,title,username')
+            .eq(isUuid ? 'id' : 'username', value)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 8));
+        if (conversation != null &&
+            (conversation['type'] == 'group' || conversation['type'] == 'channel') &&
+            context.mounted) {
+          await openAradLink(context, Uri(
+            scheme: 'arad',
+            host: conversation['type'] == 'channel' ? 'channel' : 'group',
+            pathSegments: [isUuid ? value : (conversation['username'] ?? value).toString()],
+          ));
           return;
         }
         if (context.mounted) showMsg(context, 'این آیدی پیدا نشد.');
