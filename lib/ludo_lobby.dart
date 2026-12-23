@@ -497,28 +497,37 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
       var deliveryFailures = 0;
       final inviteCard =
           '[[GAPRESAN_LUDO_INVITE]]${room['invite_token']}|${room['room_code']}';
-      for (final targetId in ids.toSet()) {
-        if (targetId.isEmpty || targetId == uid) continue;
-        try {
-          final directId = await _db.rpc('create_direct_conversation', params: {
-            'p_peer_id': targetId,
-          }).timeout(const Duration(seconds: 10));
-          final directConversationId = directId?.toString() ?? '';
-          if (directConversationId.isEmpty || directConversationId == 'null') {
-            throw StateError('گفتگوی خصوصی مقصد ساخته نشد.');
-          }
-          final inviteMessage = await _db.from('messages').insert({
-            'conversation_id': directConversationId,
-            'sender_id': uid,
-            'body': inviteCard,
-            'message_type': 'text',
-          }).select('id').single().timeout(const Duration(seconds: 12));
-          unawaited(_notifyLudoInviteRecipient(inviteMessage['id'].toString()));
-          deliveredCount++;
-        } catch (error) {
-          deliveryFailures++;
-          debugPrint('Ludo invite DM delivery failed for $targetId: $error');
-        }
+      final targets = ids.toSet()
+          .where((targetId) => targetId.isNotEmpty && targetId != uid)
+          .toList(growable: false);
+      for (var start = 0; start < targets.length; start += 4) {
+        final end = start + 4 < targets.length ? start + 4 : targets.length;
+        final results = await Future.wait(
+          targets.sublist(start, end).map((targetId) async {
+            try {
+              final directId = await _db.rpc('create_direct_conversation', params: {
+                'p_peer_id': targetId,
+              }).timeout(const Duration(seconds: 10));
+              final directConversationId = directId?.toString() ?? '';
+              if (directConversationId.isEmpty || directConversationId == 'null') {
+                throw StateError('گفتگوی خصوصی مقصد ساخته نشد.');
+              }
+              final inviteMessage = await _db.from('messages').insert({
+                'conversation_id': directConversationId,
+                'sender_id': uid,
+                'body': inviteCard,
+                'message_type': 'text',
+              }).select('id').single().timeout(const Duration(seconds: 12));
+              unawaited(_notifyLudoInviteRecipient(inviteMessage['id'].toString()));
+              return true;
+            } catch (error) {
+              debugPrint('Ludo invite DM delivery failed for $targetId: $error');
+              return false;
+            }
+          }),
+        );
+        deliveredCount += results.where((sent) => sent).length;
+        deliveryFailures += results.length - results.where((sent) => sent).length;
       }
       if (mounted) {
         final suffix = deliveryFailures == 0
