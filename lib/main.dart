@@ -10183,7 +10183,7 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
               ),
               FilledButton.icon(
                 onPressed: () async {
-                  await Share.share('دعوت به گروه ${title.text.trim()} در گپ‌رسان:\\n$groupInviteLink');
+                  await Share.share('دعوت به گروه ${title.text.trim()} در گپ‌رسان:\n$groupInviteLink');
                   if (dialogContext.mounted) Navigator.pop(dialogContext);
                 },
                 icon: const Icon(Icons.share_rounded),
