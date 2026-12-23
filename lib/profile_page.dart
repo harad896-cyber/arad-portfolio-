@@ -106,8 +106,8 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   /// Resolve profile avatar values saved as a URL or a legacy Storage object path.
-  /// The avatars bucket is public in the current Supabase project; if it is made
-  /// private later, create a short-lived signed URL instead.
+  /// Profile avatars live in a private bucket and must be loaded with a
+  /// short-lived signed URL; legacy public/OAuth URLs remain unchanged.
   Future<String> _resolveProfileAvatarUrl(String rawValue, String userId) async {
     final raw = rawValue.trim();
     if (raw.isEmpty || raw.startsWith('emoji:')) return '';
