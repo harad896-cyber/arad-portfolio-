@@ -14,11 +14,11 @@ class ChatMessagePatterns {
   // Keep the fast-path recognizer aligned with the richer in-chat link parser.
   // Include channel/profile/conversation routes and both supported app schemes.
   static final RegExp _internalLink = RegExp(
-    r'(?:arad|gapresan)://(?:invite(?:\\?[^\\s]*)?|group/[^\\s]+|channel/[^\\s]+|chat/[^\\s]+|conversation/[^\\s]+|user/[^\\s]+|profile/[^\\s]+)',
+    r'(?:arad|gapresan)://(?:invite(?:\?[^\s]*)?|group/[^\s]+|channel/[^\s]+|chat/[^\s]+|conversation/[^\s]+|user/[^\s]+|profile/[^\s]+)',
     caseSensitive: false,
   );
   static final RegExp _httpLink =
-      RegExp(r'(?:https?://|www\\.)\\S+', caseSensitive: false);
+      RegExp(r'(?:https?://|www\.)\S+', caseSensitive: false);
   static final RegExp _ludoInvite =
       RegExp(r'^\[\[GAPRESAN_LUDO_INVITE\]\]([0-9a-fA-F-]+)\|(\d{6})$');
   static final RegExp _sticker =
