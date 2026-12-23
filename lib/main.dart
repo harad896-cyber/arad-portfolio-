@@ -17809,12 +17809,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> copyMessageLink(Map<String, dynamic> message) async {
+    if (_channelProtectContent) {
+      if (mounted) showMsg(context, 'کپی پیوند پیام در این گروه محافظت‌شده غیرفعال است.');
+      return;
+    }
     final link = "arad://chat/${widget.id}/message/${message['id']}";
     await Clipboard.setData(ClipboardData(text: link));
     if (mounted) showMsg(context, 'لینک پیام کپی شد.');
   }
 
   Future<void> forwardMessage(Map<String, dynamic> message) async {
+    if (_channelProtectContent) {
+      if (mounted) showMsg(context, 'فوروارد پیام‌های این گروه محافظت‌شده غیرفعال است.');
+      return;
+    }
     final rawBody = message['body']?.toString() ?? '';
     String? sourceOriginalSenderId;
     String? sourceOriginalSender;
