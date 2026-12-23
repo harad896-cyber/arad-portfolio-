@@ -86,6 +86,21 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
     _watchRoom(room['id'].toString());
   }
 
+  Future<void> _notifyLudoInviteRecipient(String messageId) async {
+    try {
+      final response = await _db.functions.invoke(
+        'send-message-push',
+        body: {'message_id': messageId},
+      ).timeout(const Duration(seconds: 8));
+      debugPrint(
+        'Ludo invite push response: status=${response.status} data=${response.data}',
+      );
+    } catch (error) {
+      // A saved invite remains usable even if push delivery is temporarily down.
+      debugPrint('Ludo invite push delivery failed: $error');
+    }
+  }
+
   void _watchRoom(String roomId) {
     _roomSubscription?.cancel();
     _roomSubscription = _db
@@ -141,12 +156,13 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
             if (directConversationId.isEmpty || directConversationId == 'null') {
               throw StateError('گفتگوی خصوصی برای ارسال اعلان دعوت ساخته نشد.');
             }
-            await _db.from('messages').insert({
+            final inviteMessage = await _db.from('messages').insert({
               'conversation_id': directConversationId,
               'sender_id': _uid,
               'body': '[[GAPRESAN_LUDO_INVITE]]${created['invite_token']}|${created['room_code']}',
               'message_type': 'text',
-            }).timeout(const Duration(seconds: 12));
+            }).select('id').single().timeout(const Duration(seconds: 12));
+            unawaited(_notifyLudoInviteRecipient(inviteMessage['id'].toString()));
             _notice = 'دعوت منچ برای $targetName ثبت شد و پیام دعوت هم در گفتگوی خصوصی فرستاده شد.';
           } catch (deliveryError) {
             _notice = 'دعوت منچ برای $targetName در فهرست دعوت‌های دریافتی ثبت شد؛ پیام خصوصی ارسال نشد.';
@@ -490,12 +506,13 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
           if (directConversationId.isEmpty || directConversationId == 'null') {
             throw StateError('گفتگوی خصوصی مقصد ساخته نشد.');
           }
-          await _db.from('messages').insert({
+          final inviteMessage = await _db.from('messages').insert({
             'conversation_id': directConversationId,
             'sender_id': uid,
             'body': inviteCard,
             'message_type': 'text',
-          }).timeout(const Duration(seconds: 12));
+          }).select('id').single().timeout(const Duration(seconds: 12));
+          unawaited(_notifyLudoInviteRecipient(inviteMessage['id'].toString()));
           deliveredCount++;
         } catch (error) {
           deliveryFailures++;
