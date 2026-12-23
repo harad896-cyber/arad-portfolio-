@@ -447,6 +447,30 @@ jobs:
           flutter build apk --release --target-platform android-arm,android-arm64 --build-number="$ANDROID_VERSION_CODE" --dart-define="APP_VERSION=$APP_VERSION" --dart-define="GOOGLE_SERVER_CLIENT_ID=1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com"
           flutter build appbundle --release --build-number="$ANDROID_VERSION_CODE" --dart-define="APP_VERSION=$APP_VERSION" --dart-define="GOOGLE_SERVER_CLIENT_ID=1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com"
 
+      - name: Generate Cafe Bazaar bundle signature
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BUNDLE_SIGNER="$RUNNER_TEMP/bundlesigner-0.1.14.jar"
+          curl --fail --location --retry 3 --retry-all-errors \
+            https://github.com/cafebazaar/bundle-signer/releases/download/v0.1.14/bundlesigner-0.1.14.jar \
+            --output "$BUNDLE_SIGNER"
+          mkdir -p build/cafebazaar
+          java -jar "$BUNDLE_SIGNER" genbin --verbose \
+            --bundle build/app/outputs/bundle/release/app-release.aab \
+            --bin build/cafebazaar/ \
+            --v2-signing-enabled true \
+            --v3-signing-enabled false \
+            --ks android/app/gapresan-release.jks \
+            --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --key-pass "pass:$ANDROID_KEY_PASSWORD"
+          test -s build/cafebazaar/app-release.bin
+
       - name: Verify APK package and stable signature
         shell: bash
         env:
@@ -481,7 +505,8 @@ jobs:
           AAB_SHA1="$(sed -n -E 's/^SHA1: //p' aab-signing-certificate.txt | tr -d ':' | tr '[:lower:]' '[:upper:]' | head -n 1)"
           echo "AAB signing SHA-1: $AAB_SHA1"
           test "$AAB_SHA1" = "$EXPECTED_SHA1"
-          sha256sum "$APK" "$AAB"
+          test -s build/cafebazaar/app-release.bin
+          sha256sum "$APK" "$AAB" build/cafebazaar/app-release.bin
 
       - name: Write verified release build identity
         shell: bash
@@ -499,6 +524,7 @@ jobs:
           path: |
             build/app/outputs/flutter-apk/app-release.apk
             build/app/outputs/bundle/release/app-release.aab
+            build/cafebazaar/app-release.bin
             build/app/outputs/flutter-apk/GapResan-build-info.txt
           if-no-files-found: error
           retention-days: 14
