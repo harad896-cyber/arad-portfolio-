@@ -42,7 +42,12 @@ Deno.serve(async (req: Request) => {
     const type=String(message.message_type??"text").toLowerCase(), isMedia=!["text","system"].includes(type);
     const messageBody=String(message.body??"");
     const isLudoInvite=messageBody.startsWith("[[GAPRESAN_LUDO_INVITE]]");
-    const preview=isLudoInvite?"دعوت به بازی منچ گپ‌رسان":isMedia?(type.includes("audio")?"پیام صوتی":"یک رسانه فرستاد"):messageBody;
+    const isConversationInvite=messageBody.includes("/functions/v1/invite-redirect?code=");
+    const preview=isLudoInvite
+      ?"دعوت به بازی منچ گپ‌رسان"
+      :isConversationInvite
+        ?"دعوت به گروه یا کانال گپ‌رسان"
+        :isMedia?(type.includes("audio")?"پیام صوتی":"یک رسانه فرستاد"):messageBody;
     const title=String(conversation.title||(isGroup?"گروه گپ‌رسان":isChannel?"کانال گپ‌رسان":"پیام جدید"));
     const [{data:prefs},{data:mutes},{data:devices,error:deviceError}]=await Promise.all([
       admin.from("notification_preferences").select("user_id,messages_enabled,groups_enabled,channels_enabled,preview_enabled,sound_enabled").in("user_id",recipients),
