@@ -701,7 +701,15 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> showProfileQr() async {
     final un='${profile['username'] ?? ''}'.trim();
     if(un.isEmpty){showMsg(context,'ابتدا یک آیدی برای پروفایل تنظیم کنید.');return;}
-    final link='https://arad-messenger.app/u/$un';
+    final userId = supabase.auth.currentUser?.id ?? '';
+    if (userId.isEmpty || userId != (profile['id'] ?? '').toString()) {
+      showMsg(context, 'شناسه حساب برای ساخت QR معتبر نیست؛ دوباره پروفایل را بارگذاری کنید.');
+      return;
+    }
+    // Use the deployed public profile landing function shared by the invite
+    // page. The old arad-messenger.app domain was not configured in this app.
+    final link = 'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/user-profile-invite?user_id=' +
+        Uri.encodeComponent(userId);
     await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
       title:const Text('QR پروفایل'),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
