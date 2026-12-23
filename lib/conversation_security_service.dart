@@ -123,7 +123,7 @@ class ConversationSecurityService {
 
   Future<Map<String, dynamic>?> previewInvite(String token) async {
     final raw = await client.rpc('preview_conversation_invite', params: {
-      'p_token': token.trim().toLowerCase(),
+      'p_token': token.trim(),
     }).timeout(const Duration(seconds: 10));
     if (raw == null) return null;
     if (raw is! Map) {
