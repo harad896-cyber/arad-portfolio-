@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../call_session.dart';
 import '../ludo_lobby.dart';
-import '../main.dart' show supabase, showMsg, avatar, trUi, friendlyError, ensureDirectConversationForUser, ChatPage, openAvatarPreview, SharedMediaPage;
+import '../main.dart' show supabase, showMsg, avatar, trUi, friendlyError, ensureDirectConversationForUser, ChatPage, openAvatarPreview, SharedMediaPage, buildGapresanRichLinks, openAradLink;
 import '../polish_widgets.dart';
 import 'profile_realtime_sync.dart';
 import 'profile_shared_media_tabs.dart';
@@ -36,6 +36,33 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
     return 'کاربر';
   }
   String get username => '${profile['username'] ?? ''}'.trim();
+
+  Future<void> _openBioLinkUsername(String rawUsername) async {
+    final value = rawUsername.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
+    if (value.isEmpty) return;
+    try {
+      final user = await supabase.from('profiles')
+          .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+          .eq('username', value).maybeSingle();
+      if (user != null && mounted) {
+        await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => PublicUserProfilePage(profile: Map<String, dynamic>.from(user)),
+        ));
+        return;
+      }
+      final conversation = await supabase.from('conversations')
+          .select('id,type,title,username').eq('username', value).maybeSingle();
+      if (conversation != null && conversation['type'] != 'direct' && mounted) {
+        await openAradLink(context, Uri(
+          scheme: 'arad', host: 'group', pathSegments: [value],
+        ));
+        return;
+      }
+      if (mounted) showMsg(context, 'این آیدی کاربر، گروه یا کانال پیدا نشد.');
+    } catch (error) {
+      if (mounted) showMsg(context, 'باز کردن پیوند ناموفق بود: ${friendlyError(error.toString())}');
+    }
+  }
 
   @override
   void initState() {
@@ -461,8 +488,14 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                         ? Text('این کاربر هنوز توضیحی درباره خودش ننوشته است.',
                             textAlign: TextAlign.start,
                             style: TextStyle(color: s.onSurfaceVariant, fontSize: 12, height: 1.7))
-                        : SelectableText(bio, textAlign: TextAlign.start,
-                            style: TextStyle(color: s.onSurface, fontSize: 13, height: 1.75)),
+                        : buildGapresanRichLinks(
+                            context,
+                            bio,
+                            textColor: s.onSurface,
+                            linkColor: s.primary,
+                            style: TextStyle(color: s.onSurface, fontSize: 13, height: 1.75),
+                            onUsername: _openBioLinkUsername,
+                          ),
                     ),
                   ]),
                 ]),
