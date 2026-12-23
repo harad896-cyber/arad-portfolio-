@@ -19,6 +19,7 @@ import 'chat_core/conversation_list_snapshot.dart';
 import 'chat_core/coalesced_async_task.dart';
 import 'chat_core/read_receipt_change_batch.dart';
 import 'chat_core/chat_message_navigator.dart';
+import 'chat_core/chat_message_presentation.dart';
 import 'chat_core/reply_quote.dart';
 import 'chat_core/voice_recording_preview.dart';
 import 'chat_core/offline_message_queue.dart';
@@ -19877,7 +19878,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // account that submitted it. Keep a single broadcast-style presentation
     // for every viewer and do not expose an admin identity in the timeline.
     final isChannel = _chatType == 'channel';
-    final mine = isChannel || m['sender_id'] == supabase.auth.currentUser?.id;
+    final mine = ChatMessagePresentation.isOutgoingBubble(
+      conversationType: _chatType,
+      senderId: m['sender_id']?.toString(),
+      currentUserId: supabase.auth.currentUser?.id,
+    );
     final timestampLabels = _messageTimestampLabels(m);
     final isReplyHighlighted = _highlightedMessageId == '${m['id']}';
     final isSelectedMessage = _selectedMessageIds.contains('${m['id']}');
@@ -20174,7 +20179,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ),
               SizedBox(width: 6),
             ] else if (!mine && isGroup) SizedBox(width: 38)
-            else if (!isChannel && !mine && !isGroup && !groupedWithPrevious) ...[
+            else if (ChatMessagePresentation.shouldShowPersonalSender(
+              conversationType: _chatType,
+              mine: mine,
+              groupedWithPrevious: groupedWithPrevious,
+            ) && !isGroup) ...[
               GestureDetector(
                 onTap: () => _openGroupMemberProfile('${m['sender_id']}'),
                 child: avatar(senderProfile, size: 28),
@@ -20253,7 +20262,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (!isChannel && !mine && !isGroup && !groupedWithPrevious)
+                    if (ChatMessagePresentation.shouldShowPersonalSender(
+                      conversationType: _chatType,
+                      mine: mine,
+                      groupedWithPrevious: groupedWithPrevious,
+                    ) && !isGroup)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 3),
                         child: InkWell(
