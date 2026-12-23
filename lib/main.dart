@@ -3525,12 +3525,56 @@ class _AppAppearancePageState extends State<AppAppearancePage> {
           shrinkWrap: true,
           children: [
             Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 12), child: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
-            ...options.map((option) => RadioListTile<String>(
-              value: option,
-              groupValue: current,
-              title: Text(option),
-              onChanged: (value) => Navigator.pop(sheetContext, value),
-            )),
+            ...options.map((option) {
+              final isBubblePreset = title == 'شکل حباب پیام';
+              final previewColor = switch (option) {
+                'نئونی' => const Color(0xFF176B65),
+                'کاغذی' => const Color(0xFFEDE6D8),
+                'تخت' => const Color(0xFF64748B),
+                'شیشه‌ای' => const Color(0xFF287C78).withValues(alpha: .78),
+                'گرد' => const Color(0xFF7856B8),
+                'مستطیل' => const Color(0xFF526477),
+                'کپسولی' => const Color(0xFF277E9B),
+                'مینیمال' => const Color(0xFF477E6B),
+                'کلاسیک' => const Color(0xFF8A694B),
+                'تلگرامی' => const Color(0xFF2788B8),
+                _ => const Color(0xFF168C87),
+              };
+              return RadioListTile<String>(
+                dense: true,
+                visualDensity: VisualDensity.compact,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                value: option,
+                groupValue: current,
+                title: Text(option, style: const TextStyle(fontWeight: FontWeight.w700)),
+                secondary: isBubblePreset
+                    ? Container(
+                        width: 58,
+                        height: 30,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: previewColor,
+                          borderRadius: GapResanChatTheme.bubbleRadius(true, style: option),
+                          border: Border.all(
+                            color: option == 'نئونی'
+                                ? const Color(0xFF54DCC8)
+                                : Theme.of(sheetContext).colorScheme.outlineVariant,
+                            width: option == 'نئونی' ? 1.4 : .7,
+                          ),
+                          boxShadow: option == 'نئونی'
+                              ? [BoxShadow(color: previewColor.withValues(alpha: .28), blurRadius: 9)]
+                              : const [],
+                        ),
+                        child: Text('سلام', style: TextStyle(
+                          color: option == 'کاغذی' ? const Color(0xFF3D3830) : Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                        )),
+                      )
+                    : null,
+                onChanged: (value) => Navigator.pop(sheetContext, value),
+              );
+            }),
           ],
         ),
       ),
