@@ -6697,8 +6697,10 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
         'display_name': displayName,
         'username': userName.isEmpty ? null : userName,
         'bio': bio.text.trim(),
-        'is_online': true,
-        'last_seen': DateTime.now().toUtc().toIso8601String(),
+        // Presence is maintained by the presence service. The least-privilege
+        // profile INSERT grant intentionally excludes is_online/last_seen;
+        // including them in this upsert made first-time profile setup fail
+        // for accounts whose profiles row did not yet exist.
       };
       if (avatarImage != null) {
         final bytes = avatarBytes ?? await avatarImage!.readAsBytes();
