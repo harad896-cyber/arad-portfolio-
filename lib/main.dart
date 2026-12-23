@@ -10469,9 +10469,52 @@ class _ChannelCreatePageState extends State<ChannelCreatePage> {
         },
       );
       if (!mounted) return;
-      Navigator.pushReplacement(context, MaterialPageRoute(
-        builder: (_) => ChatPage(id: conversationId.toString(), title: channelTitle),
-      ));
+
+      // Create a private token scoped to this channel immediately after creation.
+      String? channelInviteLink;
+      try {
+        final invite = await ConversationSecurityService(supabase)
+            .createInvite(conversationId.toString());
+        final token = invite['token']?.toString() ?? '';
+        if (token.isEmpty) throw StateError('توکن لینک دعوت از سرور دریافت نشد.');
+        channelInviteLink = 'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(token)}';
+      } catch (inviteError) {
+        if (mounted) showMsg(context, 'کانال ساخته شد، اما ساخت لینک دعوت انجام نشد. از بخش لینک دعوت دوباره تلاش کنید. ${_friendlyError(inviteError.toString())}');
+      }
+
+      if (channelInviteLink != null && mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('لینک اختصاصی کانال آماده شد'),
+            content: SelectableText(channelInviteLink!),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: channelInviteLink!));
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                  if (mounted) showMsg(context, 'لینک دعوت کانال کپی شد.');
+                },
+                child: const Text('کپی لینک'),
+              ),
+              FilledButton.icon(
+                onPressed: () async {
+                  await Share.share('دعوت به کانال ${channelTitle} در گپ‌رسان:\n$channelInviteLink');
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                },
+                icon: const Icon(Icons.share_rounded),
+                label: const Text('اشتراک‌گذاری'),
+              ),
+            ],
+          ),
+        );
+      }
+
+      if (mounted) {
+        Navigator.pushReplacement(context, MaterialPageRoute(
+          builder: (_) => ChatPage(id: conversationId.toString(), title: channelTitle),
+        ));
+      }
     } catch (error) {
       if (mounted) showMsg(context, 'ساخت کانال ناموفق بود: \${_friendlyError(error.toString())}');
     } finally {
