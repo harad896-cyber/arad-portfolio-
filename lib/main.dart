@@ -5212,7 +5212,7 @@ Widget _signedAvatarFallback(
   final objectPath = location.$2;
   return FutureBuilder<String>(
     future: _signedAvatarUrlCache.resolve(
-      '${supabase.auth.currentUser?.id ?? 'guest'}:$bucket:$objectPath',
+      '${supabase.auth.currentUser?.id ?? 'guest'}:$bucket:$objectPath:${(profile['avatar_url'] ?? '').toString().split('?').skip(1).join('?')}',
       () => supabase.storage
           .from(bucket)
           .createSignedUrl(objectPath, 3600)
@@ -6881,7 +6881,7 @@ Widget buildGapresanRichLinks(
   final pattern = RegExp(
     r'(?<![@A-Za-z0-9_])(?:https?://|www\.|arad://|gapresan://|tg://|mailto:|tel:)[^\s<>]+'
     r'|(?<![@A-Za-z0-9_])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::\d{2,5})?(?:/[^\s<>]*)?(?:\?[^\s<>]*)?(?:#[^\s<>]*)?'
-    r'|@[A-Za-z0-9_]{2,32}',
+    r'|@(?:[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}|[A-Za-z0-9_]{2,32})',
     caseSensitive: false,
   );
   final matches = pattern.allMatches(body).toList();
@@ -7115,10 +7115,13 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
     if (host == 'group') {
       if (uri.pathSegments.isEmpty) return;
       final key = Uri.decodeComponent(uri.pathSegments.first).trim();
-      Map<String, dynamic>? c = await supabase.from('conversations')
+      Map<String, dynamic>? c;
+      // Handles may identify either a public username or a copied conversation
+      // UUID. Resolve both so @id opens the exact same group/channel.
+      c = await supabase.from('conversations')
           .select('id,type,title,username,is_public').eq('username', key).maybeSingle();
-      c ??= await supabase.from('conversations').select('id,type,title,username,is_public')
-          .eq('id', key).maybeSingle();
+      c ??= await supabase.from('conversations')
+          .select('id,type,title,username,is_public').eq('id', key).maybeSingle();
       if (c == null || c['type'] == 'direct') {
         showMsg(context, 'لینک گروه معتبر نیست یا گروه در دسترس نیست.');
         return;
@@ -7138,6 +7141,32 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
         return;
       }
       await openChat(id, (c['title'] ?? c['username'] ?? 'گروه').toString());
+      return;
+    }
+    if (host == 'conversation' && uri.pathSegments.isNotEmpty) {
+      final conversationId = Uri.decodeComponent(uri.pathSegments.first).trim();
+      final c = await supabase.from('conversations')
+          .select('id,type,title,username,is_public').eq('id', conversationId).maybeSingle();
+      if (c == null) {
+        showMsg(context, 'این گفتگو پیدا نشد یا شناسه آن معتبر نیست.');
+        return;
+      }
+      var member = await supabase.from('conversation_members').select('user_id')
+          .eq('conversation_id', conversationId).eq('user_id', uid).maybeSingle();
+      if (member == null && c['type'] != 'direct' && c['is_public'] == true &&
+          (c['username'] ?? '').toString().isNotEmpty) {
+        await supabase.rpc('join_public_conversation', params: {'p_username': c['username']});
+        member = await supabase.from('conversation_members').select('user_id')
+            .eq('conversation_id', conversationId).eq('user_id', uid).maybeSingle();
+      }
+      if (member == null) {
+        showMsg(context, c['type'] == 'direct'
+            ? 'این گفتگوی شخصی در فهرست گفتگوهای شما نیست.'
+            : 'برای ورود به این گروه یا کانال باید عضو شوید یا لینک دعوت داشته باشید.');
+        return;
+      }
+      await openChat(conversationId,
+          (c['title'] ?? c['username'] ?? 'گفتگو').toString());
       return;
     }
     if (host == 'chat' && uri.pathSegments.length >= 3 && uri.pathSegments[1] == 'message') {
