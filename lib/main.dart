@@ -6681,9 +6681,14 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       };
       if (avatarImage != null) {
         final bytes = avatarBytes ?? await avatarImage!.readAsBytes();
-        final path = '$uid/avatar.jpg';
-        await supabase.storage.from('profile-avatars').uploadBinary(path, bytes, fileOptions: FileOptions(upsert: true, contentType: 'image/jpeg'));
-        data['avatar_url'] = '${supabase.storage.from('profile-avatars').getPublicUrl(path)}?v=${DateTime.now().millisecondsSinceEpoch}';
+        // Versioned object paths prevent other users' signed-URL and image
+        // caches from keeping the previous profile photo after an update.
+        final path = '$uid/avatar_${DateTime.now().microsecondsSinceEpoch}.jpg';
+        await supabase.storage.from('profile-avatars').uploadBinary(
+          path, bytes,
+          fileOptions: const FileOptions(upsert: false, contentType: 'image/jpeg'),
+        );
+        data['avatar_url'] = supabase.storage.from('profile-avatars').getPublicUrl(path);
       } else if (selectedCharacter != null) {
         data['avatar_url'] = 'emoji:$selectedCharacter';
       }
