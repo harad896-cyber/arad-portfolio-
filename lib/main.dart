@@ -7019,6 +7019,23 @@ Widget buildGapresanRichLinks(
             return;
           }
 
+          // Profile invite links are issued by the user-profile-invite
+          // Edge Function. Resolve them in-app just like arad://user/<id>;
+          // otherwise the link falls through to an external browser and never
+          // reaches the profile page from a chat message or bio.
+          final profileInviteId = (uri.queryParameters['user_id'] ??
+                  uri.queryParameters['id'] ?? '')
+              .trim();
+          if (uri.path.toLowerCase().contains('user-profile-invite') &&
+              profileInviteId.isNotEmpty) {
+            await openAradLink(context, Uri(
+              scheme: 'arad',
+              host: 'user',
+              pathSegments: [profileInviteId],
+            ));
+            return;
+          }
+
           final inviteCode = uri.queryParameters['code'];
           if ((uri.path.contains('invite-redirect') ||
                   uri.path.contains('conversation-invite')) &&
