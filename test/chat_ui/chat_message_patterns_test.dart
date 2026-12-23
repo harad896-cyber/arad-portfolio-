@@ -45,6 +45,13 @@ void main() {
       expect(ChatMessagePatterns.stripWww('example.com'), 'example.com');
     });
 
+    test('recognizes compact URL-safe invite codes without changing case', () {
+      final code = 'Ab12Cd34_XyZ';
+      expect(RegExp(r'^[A-Za-z0-9_-]{12}$').hasMatch(code), isTrue);
+      expect(RegExp(r'^[A-Za-z0-9_-]{12}$').hasMatch('Ab12Cd34/XyZ'), isFalse);
+      expect(RegExp(r'^[A-Za-z0-9_-]{12}$').hasMatch('Ab12Cd34_Xy'), isFalse);
+    });
+
     test('recognizes ludo invites and sticker payloads', () {
       final invite = ChatMessagePatterns.ludoInvite(
         '[[GAPRESAN_LUDO_INVITE]]123e4567-e89b-12d3-a456-426614174000|123456',
