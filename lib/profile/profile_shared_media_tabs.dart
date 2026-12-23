@@ -486,34 +486,97 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
     ]));
     final data = items(index);
     if (data.isEmpty) return RefreshIndicator(onRefresh: () => load(reset: true), child: empty(index, s));
-    if (index == 0) return RefreshIndicator(onRefresh: () => load(reset: true),
-      child: GridView.builder(padding: const EdgeInsets.all(12),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 8, mainAxisSpacing: 8, childAspectRatio: .96),
-        itemCount: data.length + (hasMore ? 1 : 0), itemBuilder: (ctx, i) {
-          if (i == data.length) return IconButton(onPressed: loadingMore ? null : () => load(reset: false),
-            icon: loadingMore ? const CircularProgressIndicator() : const Icon(Icons.more_horiz_rounded));
-          final m = data[i];
-          final attachment = attachments[m['id'].toString()];
-          final mime = (attachment?['mime_type'] ?? '').toString().toLowerCase();
-          final type = (m['message_type'] ?? '').toString().toLowerCase();
-          final isVideo = type == 'video' || mime.startsWith('video/');
-          return FutureBuilder<String?>(future: signedUrl(m), builder: (ctx, snap) => ClipRRect(
-            borderRadius: BorderRadius.circular(15),
-            child: Material(
-              color: s.surfaceContainerHighest,
-              child: InkWell(
-                onTap: isVideo ? () => showVideo(m) : () => showImage(m),
-                child: Stack(fit: StackFit.expand, children: [
-                  if (snap.data != null) CachedNetworkImage(imageUrl: snap.data!, fit: BoxFit.cover,
-                    placeholder: (_, __) => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                    errorWidget: (_, __, ___) => const Icon(Icons.broken_image_outlined))
-                  else const Icon(Icons.image_outlined),
-                  if (isVideo) const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 38)),
-                ]),
+    if (index == 0) return RefreshIndicator(
+      onRefresh: () => load(reset: true),
+      child: LayoutBuilder(builder: (context, constraints) {
+        final columns = (constraints.maxWidth / 112).floor().clamp(2, 4);
+        final spacing = constraints.maxWidth < 360 ? 6.0 : 9.0;
+        return GridView.builder(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            crossAxisSpacing: spacing,
+            mainAxisSpacing: spacing,
+            childAspectRatio: .88,
+          ),
+          itemCount: data.length + (hasMore ? 1 : 0),
+          itemBuilder: (ctx, i) {
+            if (i == data.length) return Center(
+              child: IconButton(
+                tooltip: 'بارگذاری رسانه‌های بیشتر',
+                onPressed: loadingMore ? null : () => load(reset: false),
+                icon: loadingMore
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.more_horiz_rounded),
               ),
-            ),
-          ));
-        }));
+            );
+            final m = data[i];
+            final attachment = attachments[m['id'].toString()];
+            final mime = (attachment?['mime_type'] ?? '').toString().toLowerCase();
+            final type = (m['message_type'] ?? '').toString().toLowerCase();
+            final isVideo = type == 'video' || mime.startsWith('video/');
+            return RepaintBoundary(
+              child: FutureBuilder<String?>(
+                future: signedUrl(m),
+                builder: (ctx, snap) => ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: Material(
+                    color: s.surfaceContainerHighest,
+                    child: InkWell(
+                      onTap: isVideo ? () => showVideo(m) : () => showImage(m),
+                      child: Stack(fit: StackFit.expand, children: [
+                        if (snap.data != null)
+                          CachedNetworkImage(
+                            imageUrl: snap.data!,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 360,
+                            memCacheHeight: 420,
+                            maxWidthDiskCache: 540,
+                            maxHeightDiskCache: 630,
+                            fadeInDuration: const Duration(milliseconds: 150),
+                            placeholder: (_, __) => DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [s.surfaceContainerHighest, s.surfaceContainerHigh],
+                                ),
+                              ),
+                              child: Center(child: Icon(Icons.photo_outlined, color: s.onSurfaceVariant.withValues(alpha: .5))),
+                            ),
+                            errorWidget: (_, __, ___) => Center(
+                              child: Icon(Icons.broken_image_outlined, color: s.onSurfaceVariant),
+                            ),
+                          )
+                        else
+                          Center(child: Icon(Icons.image_outlined, color: s.onSurfaceVariant)),
+                        if (isVideo) ...[
+                          const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [Colors.transparent, Color(0x55000000)],
+                              ),
+                            ),
+                          ),
+                          const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 40)),
+                          const Positioned(
+                            right: 9,
+                            bottom: 8,
+                            child: Icon(Icons.videocam_rounded, color: Colors.white, size: 17),
+                          ),
+                        ],
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      }),
+    );
     return RefreshIndicator(onRefresh: () => load(reset: true), child: ListView.separated(
       padding: const EdgeInsets.all(10), itemCount: data.length + (hasMore ? 1 : 0),
       separatorBuilder: (_, __) => const SizedBox(height: 6), itemBuilder: (ctx, i) {
