@@ -309,6 +309,21 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
     }
   }
 
+  Future<void> _notifyMessageRecipients(String messageId) async {
+    try {
+      final response = await supabase.functions.invoke(
+        'send-message-push',
+        body: {'message_id': messageId},
+      ).timeout(const Duration(seconds: 8));
+      debugPrint(
+        'Group invitation push response: status=${response.status} data=${response.data}',
+      );
+    } catch (error) {
+      // The group invitation remains valid even when push delivery is offline.
+      debugPrint('Group invitation push delivery failed: $error');
+    }
+  }
+
   Future<void> _inviteToGroup() async {
     final uid = supabase.auth.currentUser?.id;
     final targetId = profile['id']?.toString().trim() ?? '';
@@ -444,12 +459,13 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
         }
         try {
           final groupTitle = (selectedGroup['title'] ?? 'گروه').toString();
-          await supabase.from('messages').insert({
+          final notificationMessage = await supabase.from('messages').insert({
             'conversation_id': directId,
             'sender_id': uid,
             'body': 'به گروه «' + groupTitle + '» اضافه شدی. حالا می‌توانی گفتگو را باز کنی.',
             'message_type': 'text',
-          }).timeout(const Duration(seconds: 12));
+          }).select('id').single().timeout(const Duration(seconds: 12));
+          unawaited(_notifyMessageRecipients(notificationMessage['id'].toString()));
           if (mounted) showMsg(context, displayName + ' با مجوز گروه به گروه اضافه شد.');
         } catch (sendError) {
           if (mounted) showMsg(context, displayName + ' به گروه اضافه شد، اما پیام اطلاع‌رسانی ارسال نشد.');
@@ -476,12 +492,13 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
           'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(token)}';
       final groupTitle = (selectedGroup['title'] ?? 'گروه').toString();
       try {
-        await supabase.from('messages').insert({
+        final notificationMessage = await supabase.from('messages').insert({
           'conversation_id': directId,
           'sender_id': uid,
           'body': 'به گروه «$groupTitle» دعوتت کردم.\nبرای پیوستن روی لینک زیر بزن:\n$inviteUrl',
           'message_type': 'text',
-        }).timeout(const Duration(seconds: 12));
+        }).select('id').single().timeout(const Duration(seconds: 12));
+        unawaited(_notifyMessageRecipients(notificationMessage['id'].toString()));
         if (mounted) showMsg(context, 'دعوت گروه برای $displayName در گفتگوی خصوصی فرستاده شد.');
       } catch (sendError) {
         await Clipboard.setData(ClipboardData(text: inviteUrl));
