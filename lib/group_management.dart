@@ -149,8 +149,8 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         loadError = null;
         onlineCount = 0;
         profiles = {};
-        owner = access.role == 'owner';
-        admin = access.isManager;
+        owner = (g['created_by']?.toString() == db.auth.currentUser?.id) || access.role == 'owner';
+        admin = owner || access.isManager;
         canAddMembers = owner || access.can('add_members');
         canRemoveMembers = owner || access.can('remove_members');
         canEditGroup = admin;
@@ -1317,8 +1317,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
         canDeleteMessages = owner || access.can('delete_messages');
         canEditGroup = admin;
         canChangeGroupRules = admin;
-        canMuteMembers = access.can('mute_members');
-        canApproveJoin = access.can('approve_join');
+        canMuteMembers = owner || access.can('mute_members');
+        canApproveJoin = owner || access.can('approve_join');
         canCreateInvite = owner || access.can('create_invite_link');
         canRevokeInvite = owner || access.can('revoke_invite_link');
         memberRestrictions = {};
