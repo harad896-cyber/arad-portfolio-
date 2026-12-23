@@ -5804,9 +5804,15 @@ class _LoginPageState extends State<LoginPage>{
         );
       } catch (nativeError, nativeStack) {
         final reason = nativeError.toString().toLowerCase();
-        if (reason.contains('cancel') || reason.contains('canceled')) {
-          rethrow;
-        }
+        // Google Sign-In may report an internal account re-authentication
+        // failure as `canceled` with status [16]. This is not a user pressing
+        // Cancel: allow the secure Supabase browser OAuth flow to recover.
+        final accountReauthFailed = reason.contains('account reauth failed') ||
+            (reason.contains('[16]') && reason.contains('reauth'));
+        final userCancelled =
+            (reason.contains('cancel') || reason.contains('canceled')) &&
+            !accountReauthFailed;
+        if (userCancelled) rethrow;
         debugPrint('Gapresan native Google sign-in failed; starting browser OAuth fallback: $nativeError');
         debugPrintStack(stackTrace: nativeStack);
         final launched = await supabase.auth.signInWithOAuth(
