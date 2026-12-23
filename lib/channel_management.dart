@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'polish_widgets.dart';
 import 'conversation_security_service.dart';
@@ -24,7 +23,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
   int maxUses=0,activeInviteCount=0;
   DateTime? expiresAt;
   bool get channel=>widget.type=='channel';
-  String get link=>code==null?'':'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(code!)}';
+  String get link=>code==null?'':'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/i?c=${Uri.encodeComponent(code!)}';
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
 
   Future<void> load({bool ensureInvite = false}) async {
@@ -275,18 +274,30 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
             ),
           ),
         if(code!=null)...[
-          Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[
-            QrImageView(data:link,size:190,backgroundColor:Colors.white),const SizedBox(height:8),
-            Text(
-              activeLinkName?.trim().isNotEmpty == true
-                  ? activeLinkName!.trim()
-                  : 'این لینک را فقط با افراد موردنظر به اشتراک بگذارید.',
-              textAlign:TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.w800),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  Icon(Icons.link_rounded, size: 38,
+                    color: Theme.of(context).colorScheme.primary),
+                  const SizedBox(height: 8),
+                  Text(
+                    activeLinkName?.trim().isNotEmpty == true
+                        ? activeLinkName!.trim()
+                        : 'لینک کوتاه دعوت آماده است',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 5),
+                  const Text(
+                    'این پیوند متنی است؛ با باز کردن آن، پیش‌نمایش همین گروه یا کانال نمایش داده می‌شود.',
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 5),
-            const Text('باز کردن لینک، پیش‌نمایش را نشان می‌دهد؛ عضویت فقط با انتخاب خود کاربر انجام می‌شود.', textAlign: TextAlign.center),
-          ]))),
+          ),
           Card(child:ListTile(leading:const Icon(Icons.link),title:const Text('لینک دعوت'),subtitle:SelectableText(link),
             trailing:IconButton(onPressed:()=>copy(link),icon:const Icon(Icons.copy)))),
           FilledButton.icon(onPressed:busy?null:share,icon:const Icon(Icons.share),label:const Text('اشتراک‌گذاری لینک')),
