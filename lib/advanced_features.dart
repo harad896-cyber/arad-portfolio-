@@ -825,7 +825,10 @@ class _AppLockSettingsPageState extends State<AppLockSettingsPage> {
   Future<void> _createPin() async {
     final first = await _askPin(title: 'ساخت رمز قفل برنامه');
     if (first == null || !mounted) return;
-    if (!RegExp(r'^[0-9]{4,8}      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('رمز باید بین ۴ تا ۸ رقم باشد.')));
+    if (first.length < 4 ||
+        first.length > 8 ||
+        first.codeUnits.any((unit) => unit < 48 || unit > 57)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('رمز باید بین ۴ تا ۸ رقم باشد.')));
       return;
     }
     final second = await _askPin(title: 'تکرار رمز قفل برنامه', hint: 'همان رمز را دوباره وارد کنید');
