@@ -12986,6 +12986,45 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     return access.can('send_messages');
   }
 
+  void _showMediaPermissionNotice({bool voice = false}) {
+    final label = voice ? 'ضبط و ارسال ویس' : 'ارسال رسانه';
+    if (!_chatTypeReady || _conversationAccess == null) {
+      showMsg(context, 'لطفاً چند لحظه صبر کنید تا مجوزهای گروه بررسی شود.');
+      return;
+    }
+    if (_chatType == 'group') {
+      if (_groupOnlyAdminsCanPost && !_isConversationManager) {
+        showMsg(context, voice
+            ? 'این گروه بسته است؛ فقط مالک و مدیران می‌توانند ویس ضبط و ارسال کنند.'
+            : 'این گروه بسته است؛ فقط مالک و مدیران می‌توانند رسانه ارسال کنند.');
+      } else {
+        showMsg(context, '$label در این گروه توسط مدیران غیرفعال شده است.');
+      }
+      return;
+    }
+    if (_chatType == 'channel') {
+      showMsg(context, 'ارسال رسانه در کانال فقط برای مالک و مدیران مجاز است.');
+      return;
+    }
+    showMsg(context, 'مجوز $label در این گفتگو فعال نیست.');
+  }
+
+  void _handleMediaAction({bool voice = false}) {
+    if (_chatType == 'group' && _slowModeRemainingSeconds > 0) {
+      showMsg(context, 'برای ارسال پیام بعدی $_slowModeRemainingSeconds ثانیه صبر کنید.');
+      return;
+    }
+    if (!_canSendMedia) {
+      _showMediaPermissionNotice(voice: voice);
+      return;
+    }
+    if (voice) {
+      unawaited(toggleVoiceRecording());
+    } else {
+      unawaited(_showAttachmentPanel());
+    }
+  }
+
   bool get _canSendMedia {
     if (!_chatTypeReady) return false;
     final type = _effectiveConversationType;
@@ -22314,7 +22353,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                               shape: CircleBorder(),
                               padding: const EdgeInsets.all(10),
                             ),
-                            onPressed: _canSendMedia && slowModeRemaining == 0 ? _showAttachmentPanel : null,
+                            onPressed: () => _handleMediaAction(),
                             tooltip: trUi('پیوست‌ها'),
                             icon: Icon(Icons.attach_file_rounded, color: scheme.primary, size: 27),
                           ),
@@ -22343,9 +22382,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 );
                               }
                               return GestureDetector(
-                                onLongPressStart: !_canSendMedia || _voiceStarting || _pendingVoicePreviewBytes != null || slowModeRemaining > 0
+                                onLongPressStart: _voiceStarting || _pendingVoicePreviewBytes != null
                                     ? null
                                     : (_) {
+                                        if (slowModeRemaining > 0 || !_canSendMedia) {
+                                          _handleMediaAction(voice: true);
+                                          return;
+                                        }
                                         _voiceHoldGestureActive = true;
                                         unawaited(_startVoiceRecording());
                                       },
@@ -22392,11 +22435,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                     visualDensity: VisualDensity.compact,
                                     padding: const EdgeInsets.all(11),
                                   ),
-                                  onPressed: !_canSendMedia || _voiceStarting || _voiceHoldGestureActive || slowModeRemaining > 0
+                                  onPressed: _voiceStarting || _voiceHoldGestureActive
                                       ? null
                                       : (recordingVoice
                                           ? (sending || _voiceFinishing || voiceLocked ? null : () => _finishVoiceRecording())
-                                          : toggleVoiceRecording),
+                                          : () => _handleMediaAction(voice: true)),
                                   tooltip: _voiceStarting
                                       ? 'در حال آماده‌سازی میکروفون'
                                       : (recordingVoice
