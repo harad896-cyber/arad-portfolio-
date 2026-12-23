@@ -875,7 +875,6 @@ class _AppLockSettingsPageState extends State<AppLockSettingsPage> {
     );
   }
 }
-}
 
 class AdvancedFeaturesPage extends StatelessWidget {
   const AdvancedFeaturesPage({super.key});
