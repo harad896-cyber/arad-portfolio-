@@ -6993,7 +6993,7 @@ Widget buildGapresanRichLinks(
           }
           final profileIndex = segments.indexWhere((value) {
             final route = value.toLowerCase();
-            return route == 'user' || route == 'profile';
+            return route == 'user' || route == 'profile' || route == 'u';
           });
           if (profileIndex >= 0 && profileIndex + 1 < segments.length) {
             await onUsername(
