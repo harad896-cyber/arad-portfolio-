@@ -456,39 +456,106 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
     );
   }
 
+  Widget _savedMessagesMark(ColorScheme scheme, {double size = 56}) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  scheme.primary,
+                  Color.lerp(scheme.primary, scheme.tertiary, .48)!,
+                ],
+              ),
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: scheme.primary.withValues(alpha: .22),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: Center(
+              child: Icon(
+                Icons.bookmark_rounded,
+                size: size * .52,
+                color: scheme.onPrimary,
+              ),
+            ),
+          ),
+          Positioned(
+            right: -1,
+            bottom: -1,
+            child: Container(
+              width: size * .36,
+              height: size * .36,
+              decoration: BoxDecoration(
+                color: scheme.surface,
+                shape: BoxShape.circle,
+                border: Border.all(color: scheme.primary.withValues(alpha: .28), width: 1.5),
+              ),
+              child: Icon(
+                Icons.lock_rounded,
+                size: size * .21,
+                color: scheme.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _privacyHeader(ColorScheme scheme) => Padding(
     padding: const EdgeInsets.fromLTRB(14, 7, 14, 7),
     child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
       decoration: BoxDecoration(
-        color: scheme.primaryContainer.withValues(alpha: .48),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: scheme.primary.withValues(alpha: .12)),
+        gradient: LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [
+            scheme.primaryContainer.withValues(alpha: .82),
+            scheme.surfaceContainerHigh,
+          ],
+        ),
+        borderRadius: BorderRadius.circular(23),
+        border: Border.all(color: scheme.primary.withValues(alpha: .18)),
       ),
       child: Row(children: [
-        Container(
-          width: 46, height: 46,
-          decoration: BoxDecoration(
-            color: scheme.primary.withValues(alpha: .12),
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: Icon(Icons.bookmarks_rounded, color: scheme.primary, size: 25),
-        ),
-        const SizedBox(width: 12),
+        _savedMessagesMark(scheme, size: 62),
+        const SizedBox(width: 13),
         Expanded(child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('فضای شخصی شما',
-              style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onSurface)),
-            const SizedBox(height: 3),
-            Text('فقط همین حساب به پیام‌ها و فایل‌های ذخیره‌شده دسترسی دارد.',
+            Text('پیام‌های ذخیره‌شده من',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: scheme.onSurface)),
+            const SizedBox(height: 4),
+            Text('آرشیو شخصی این حساب؛ جدا از پروفایل و گفتگوهای عمومی.',
               maxLines: 2, overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11.5, height: 1.35,
                 color: scheme.onSurfaceVariant)),
+            const SizedBox(height: 7),
+            Row(children: [
+              Icon(Icons.shield_rounded, size: 14, color: scheme.primary),
+              const SizedBox(width: 4),
+              Text('خصوصی', style: TextStyle(
+                fontSize: 11, fontWeight: FontWeight.w800, color: scheme.primary)),
+              const SizedBox(width: 10),
+              Icon(Icons.bookmarks_outlined, size: 14, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 4),
+              Text('${_items.length} پیام',
+                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+            ]),
           ],
         )),
-        const SizedBox(width: 8),
-        Icon(Icons.lock_rounded, color: scheme.primary, size: 19),
       ]),
     ),
   );
@@ -518,6 +585,11 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
     final visible = _visible;
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: 62,
+        leading: Padding(
+          padding: const EdgeInsetsDirectional.only(start: 10),
+          child: Center(child: _savedMessagesMark(scheme, size: 40)),
+        ),
         title: Text(trUi('پیام‌های ذخیره‌شده')),
         actions: [
           IconButton(tooltip: 'تازه‌سازی', onPressed: _loading ? null : _load,
