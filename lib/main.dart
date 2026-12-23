@@ -15952,6 +15952,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   String _messageWriteErrorText(Object error) {
     if (error is PostgrestException) {
+      final message = error.message.toLowerCase();
+      if (error.code == '54000' || message.contains('slow_mode_active')) {
+        final seconds = int.tryParse(error.details?.toString().trim() ?? '');
+        return seconds != null && seconds > 0
+            ? 'محدودیت سرعت گروه فعال است؛ $seconds ثانیه دیگر دوباره پیام بفرستید.'
+            : 'محدودیت سرعت گروه فعال است؛ کمی صبر کنید و دوباره بفرستید.';
+      }
+      if (message.contains('group_send_permission_denied')) {
+        return 'مجوز ارسال این نوع پیام در تنظیمات گروه بسته است؛ از مدیر گروه بخواهید آن را بررسی کند.';
+      }
+      if (message.contains('group_message_not_permitted')) {
+        return 'نقش حساب شما در این گروه اجازه ارسال پیام ندارد.';
+      }
       return '[${error.code}] ${error.message}';
     }
     return error.toString();
