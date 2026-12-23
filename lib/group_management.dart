@@ -1705,8 +1705,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     );
     final addedByMe = member['added_by']?.toString() == db.auth.currentUser?.id;
     final canChangeRole = owner && !isOwner;
-    final canRemoveThisMember = !isOwner &&
-        (owner || (role == 'member' && addedByMe));
+    final canRemoveThisMember = !isOwner && canRemoveMembers;
     final canOpenAdminPermissions = owner && role == 'admin' && !isOwner;
     if (!canChangeRole && !canRemoveThisMember &&
         !canMuteMembers && !canOpenAdminPermissions) return;
@@ -1735,10 +1734,14 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             ListTile(leading: Icon(isMuted ? Icons.volume_up_rounded : Icons.volume_off_rounded),
               title: Text(isMuted ? 'رفع محدودیت ارسال' : 'محدودکردن ارسال'),
               onTap: () => Navigator.pop(sheet, isMuted ? 'unmute' : 'mute')),
-          if (canRemoveThisMember)
+          if (canRemoveThisMember) ...[
             ListTile(leading: Icon(Icons.person_remove_alt_1_rounded, color: Theme.of(sheet).colorScheme.error),
               title: Text('حذف از گروه', style: TextStyle(color: Theme.of(sheet).colorScheme.error)),
               onTap: () => Navigator.pop(sheet, 'remove')),
+            ListTile(leading: Icon(Icons.block_rounded, color: Theme.of(sheet).colorScheme.error),
+              title: Text('محروم‌کردن از گروه', style: TextStyle(color: Theme.of(sheet).colorScheme.error)),
+              onTap: () => Navigator.pop(sheet, 'ban')),
+          ],
         ],
       )),
     );
@@ -1754,6 +1757,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     if (action == 'mute') await setMemberMute(id, true);
     if (action == 'unmute') await setMemberMute(id, false);
     if (action == 'remove') await removeMember(id);
+    if (action == 'ban') await banMember(id);
   }
 
   Future<void> setRole(String id, String role) async {
@@ -2208,8 +2212,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                   final isMuted = memberRestrictions[id]?['muted'] == true;
                   final avatar = avatarOf(id);
                   final addedByMe = m['added_by']?.toString() == db.auth.currentUser?.id;
-                  final canRemoveThisMember = !isOwner &&
-                      (owner || (role == 'member' && addedByMe));
+                  final canRemoveThisMember = !isOwner && canRemoveMembers;
                   return ListTile(
                     dense: true,
                     onLongPress: busy ? null : () => showMemberActions(id, role, isMuted, isOwner),
@@ -2252,7 +2255,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                                 PopupMenuItem(value: isMuted ? 'unmute' : 'mute', child: Text(isMuted ? 'رفع محدودیت ارسال' : 'محدودکردن ارسال')),
                               if (canRemoveThisMember)
                                 const PopupMenuItem(value: 'remove', child: Text('حذف از گروه')),
-                              if (owner)
+                              if (canRemoveMembers && !isOwner)
                                 const PopupMenuItem(value: 'ban', child: Text('محروم‌کردن')),
                             ],
                           ),
