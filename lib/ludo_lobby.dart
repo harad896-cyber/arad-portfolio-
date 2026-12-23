@@ -37,6 +37,8 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
   String _mode = 'standard';
   final Map<String, Future<Map<String, dynamic>?>> _profileCache = {};
   StreamSubscription<List<Map<String, dynamic>>>? _roomSubscription;
+  StreamSubscription<List<Map<String, dynamic>>>? _inviteSubscription;
+  Future<List<dynamic>>? _invitesFuture;
   bool _gameOpened = false;
   String? _notice;
   String? get _uid => _db.auth.currentUser?.id;
@@ -45,16 +47,41 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
   void initState() {
     super.initState();
     _code.text = widget.initialRoomCode ?? '';
+    _invitesFuture = _loadMyInvites();
+    _watchMyInvites();
+  }
+
+  Future<List<dynamic>> _loadMyInvites() async {
+    final raw = await _db.rpc('get_my_ludo_invites')
+        .timeout(const Duration(seconds: 10));
+    return List<dynamic>.from(raw as List);
+  }
+
+  void _watchMyInvites() {
+    final uid = _uid;
+    if (uid == null) return;
+    _inviteSubscription = _db
+        .from('ludo_room_invites')
+        .stream(primaryKey: ['id'])
+        .eq('invited_user_id', uid)
+        .listen((_) {
+          if (!mounted) return;
+          setState(() => _invitesFuture = _loadMyInvites());
+        }, onError: (Object error) {
+          debugPrint('Ludo invite inbox realtime subscription failed: $error');
+        });
   }
 
   @override
   void dispose() {
     _roomSubscription?.cancel();
+    _inviteSubscription?.cancel();
     _code.dispose();
     super.dispose();
   }
 
   void _setRoom(Map<String, dynamic> room) {
+    _invitesFuture = _loadMyInvites();
     setState(() => _room = room);
     _watchRoom(room['id'].toString());
   }
@@ -117,7 +144,7 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
             await _db.from('messages').insert({
               'conversation_id': directConversationId,
               'sender_id': _uid,
-              'body': 'به بازی منچ گپ‌رسان دعوتت کردم. کد اتاق: ${created['room_code']}\nبرای پیوستن، بخش «دعوت‌های دریافتی منچ» را باز کن.',
+              'body': '[[GAPRESAN_LUDO_INVITE]]${created['invite_token']}|${created['room_code']}',
               'message_type': 'text',
             }).timeout(const Duration(seconds: 12));
             _notice = 'دعوت منچ برای $targetName ثبت شد و پیام دعوت هم در گفتگوی خصوصی فرستاده شد.';
@@ -446,9 +473,45 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
         }).timeout(const Duration(seconds: 12));
         invitedCount += (rawCount as num).toInt();
       }
+
+      // Deliver a tappable invite card to each selected user's direct chat.
+      // The room RPC remains authoritative for access to private rooms.
+      var deliveredCount = 0;
+      var deliveryFailures = 0;
+      final inviteCard =
+          '[[GAPRESAN_LUDO_INVITE]]${room['invite_token']}|${room['room_code']}';
+      for (final targetId in ids.toSet()) {
+        if (targetId.isEmpty || targetId == uid) continue;
+        try {
+          final directId = await _db.rpc('create_direct_conversation', params: {
+            'p_peer_id': targetId,
+          }).timeout(const Duration(seconds: 10));
+          final directConversationId = directId?.toString() ?? '';
+          if (directConversationId.isEmpty || directConversationId == 'null') {
+            throw StateError('گفتگوی خصوصی مقصد ساخته نشد.');
+          }
+          await _db.from('messages').insert({
+            'conversation_id': directConversationId,
+            'sender_id': uid,
+            'body': inviteCard,
+            'message_type': 'text',
+          }).timeout(const Duration(seconds: 12));
+          deliveredCount++;
+        } catch (error) {
+          deliveryFailures++;
+          debugPrint('Ludo invite DM delivery failed for $targetId: $error');
+        }
+      }
       if (mounted) {
+        final suffix = deliveryFailures == 0
+            ? ''
+            : '؛ ارسال پیام به $deliveryFailures نفر ناموفق بود';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('دعوت برای $invitedCount نفر ثبت شد.')),
+          SnackBar(
+            content: Text(
+              'دعوت برای $invitedCount نفر ثبت شد؛ پیام دعوت برای $deliveredCount نفر ارسال شد$suffix.',
+            ),
+          ),
         );
       }
     });
@@ -620,7 +683,7 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
       const Text('دعوت‌های دریافتی',style:TextStyle(fontWeight:FontWeight.w900)),
       const SizedBox(height:8),
       FutureBuilder<List<dynamic>>(
-        future:_db.rpc('get_my_ludo_invites'),
+        future: _invitesFuture ?? _loadMyInvites(),
         builder:(context,snapshot){
           if(snapshot.hasError)return const Text('دعوت‌ها فعلاً بارگذاری نشدند.');
           if(!snapshot.hasData)return const Center(child:CircularProgressIndicator());
