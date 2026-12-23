@@ -546,10 +546,10 @@ class _ProfileSharedMediaTabsState extends State<ProfileSharedMediaTabs>
   Widget build(BuildContext context) {
     super.build(context);
     final s = Theme.of(context).colorScheme;
-    return DefaultTabController(length: 4, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return DefaultTabController(length: 3, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Material(color: s.surfaceContainerLow, borderRadius: BorderRadius.circular(16), child: TabBar(isScrollable: true, tabAlignment: TabAlignment.start,
-        tabs: const [Tab(text: 'رسانه'), Tab(text: 'فایل‌ها'), Tab(text: 'صداها'), Tab(text: 'لینک‌ها')])),
-      SizedBox(height: 390, child: TabBarView(children: List.generate(4, (i) => tab(i, s)))),
+        tabs: const [Tab(text: 'رسانه'), Tab(text: 'صداها'), Tab(text: 'لینک‌ها')])),
+      SizedBox(height: 390, child: TabBarView(children: [tab(0, s), tab(2, s), tab(3, s)])),
     ]));
   }
 }
