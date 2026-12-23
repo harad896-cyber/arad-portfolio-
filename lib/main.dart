@@ -17705,15 +17705,50 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  String _savedMessageExtension(String fileName, String mimeType) {
+    final match = RegExp(r'\.([A-Za-z0-9]{1,8})$').firstMatch(fileName.trim());
+    if (match != null) return '.${match.group(1)!.toLowerCase()}';
+    switch (mimeType.split(';').first.trim().toLowerCase()) {
+      case 'image/jpeg':
+        return '.jpg';
+      case 'image/png':
+        return '.png';
+      case 'image/webp':
+        return '.webp';
+      case 'image/gif':
+        return '.gif';
+      case 'video/mp4':
+        return '.mp4';
+      case 'audio/mp4':
+      case 'audio/m4a':
+        return '.m4a';
+      case 'audio/aac':
+        return '.aac';
+      case 'audio/ogg':
+        return '.ogg';
+      case 'application/pdf':
+        return '.pdf';
+      default:
+        return '.bin';
+    }
+  }
+
   Future<void> saveMessage(Map<String, dynamic> message) async {
     if (_channelProtectContent) {
       if (mounted) showMsg(context, 'ذخیره پیام‌های این گفت‌وگوی محافظت‌شده غیرفعال است.');
       return;
     }
+    // The owner is always the authenticated account performing this action,
+    // never the original sender or the conversation owner.
     final uid = supabase.auth.currentUser?.id;
     final sourceId = message['id']?.toString();
     if (uid == null || sourceId == null || sourceId.startsWith('pending-')) {
       if (mounted) showMsg(context, 'این پیام هنوز در سرور ثبت نشده است؛ کمی بعد دوباره امتحان کنید.');
+      return;
+    }
+    final conversationId = (message['conversation_id'] ?? widget.id).toString();
+    if (conversationId.isEmpty) {
+      if (mounted) showMsg(context, 'گفتگوی اصلی پیام مشخص نیست؛ ذخیره انجام نشد.');
       return;
     }
     try {
@@ -17725,10 +17760,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               .select('storage_path,bucket_id,file_name,mime_type,file_size,duration_ms')
               .eq('message_id', sourceId)
               .maybeSingle()
-              .timeout(const Duration(seconds: 6));
+              .timeout(const Duration(seconds: 8));
         } catch (attachmentError) {
-          // Saving the text snapshot remains possible when optional media
-          // metadata is temporarily unavailable.
           debugPrint('Saved message attachment metadata unavailable: $attachmentError');
         }
       }
@@ -17736,7 +17769,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final payload = <String, dynamic>{
         'user_id': uid,
         'source_message_id': sourceId,
-        'conversation_id': message['conversation_id'] ?? widget.id,
+        'conversation_id': conversationId,
         if (message['sender_id'] != null) 'sender_id': message['sender_id'],
         if (message['created_at'] != null) 'source_created_at': message['created_at'],
         'body': body.isNotEmpty
@@ -17749,22 +17782,50 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 'file': 'فایل',
               }[messageType] ?? 'پیام'),
         'message_type': messageType,
-        if (attachment != null) ...{
-          'storage_path': attachment['storage_path'],
-          'bucket_id': attachment['bucket_id'] ?? 'chat-media',
-          'file_name': attachment['file_name'],
-          'mime_type': attachment['mime_type'],
-          'file_size': attachment['file_size'],
-          'duration_ms': attachment['duration_ms'],
-        },
       };
-      // One idempotent upsert stores both the original message reference and
-      // its attachment snapshot, so the saved card does not need a history scan.
+      if (attachment != null) {
+        final originalPath = (attachment['storage_path'] ?? '').toString().trim();
+        if (originalPath.isNotEmpty) {
+          final originalBucket = (attachment['bucket_id'] ?? 'chat-media').toString();
+          final mimeType = (attachment['mime_type'] ?? 'application/octet-stream').toString();
+          final fileName = (attachment['file_name'] ?? '').toString();
+          final extension = _savedMessageExtension(fileName, mimeType);
+          final privatePath = '$uid/$sourceId/media$extension';
+
+          // Saved media gets its own private object. It no longer depends on
+          // the original chat's membership or the original attachment lifetime.
+          final bytes = await supabase.storage.from(originalBucket)
+              .download(originalPath)
+              .timeout(const Duration(seconds: 45));
+          if (bytes.isEmpty) throw StateError('فایل پیام خالی است و ذخیره نشد.');
+          await supabase.storage.from('saved-messages')
+              .uploadBinary(
+                privatePath,
+                bytes,
+                fileOptions: FileOptions(
+                  contentType: mimeType,
+                  upsert: true,
+                ),
+              )
+              .timeout(const Duration(seconds: 45));
+          payload.addAll({
+            'storage_path': privatePath,
+            'bucket_id': 'saved-messages',
+            'file_name': fileName,
+            'mime_type': mimeType,
+            'file_size': attachment['file_size'] ?? bytes.length,
+            'duration_ms': attachment['duration_ms'],
+          });
+        }
+      }
+
+      // The composite unique key is account + source message. Two users may
+      // save the same message independently without overwriting each other.
       await supabase.from('saved_messages').upsert(
         payload,
         onConflict: 'user_id,source_message_id',
-      ).timeout(const Duration(seconds: 10));
-      if (mounted) showMsg(context, 'پیام در پیام‌های ذخیره‌شده ثبت شد.');
+      ).timeout(const Duration(seconds: 12));
+      if (mounted) showMsg(context, 'پیام فقط در پیام‌های ذخیره‌شده حساب شما ثبت شد.');
     } catch (e) {
       if (mounted) showMsg(context, 'ذخیره پیام انجام نشد: ${_friendlyError(e.toString())}');
     }
