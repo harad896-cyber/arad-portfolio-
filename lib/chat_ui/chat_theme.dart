@@ -6,6 +6,18 @@ import 'package:flutter/material.dart';
 class GapResanChatTheme {
   GapResanChatTheme._();
 
+  // Shared message-layout tokens keep every chat style consistent.
+  static const double messageMaxWidthFactor = .78;
+  static const Duration bubbleTransitionDuration = Duration(milliseconds: 160);
+  static const double messageFontSize = 15.5;
+  static const double messageLineHeight = 1.38;
+
+  static TextStyle messageTextStyle(Color color) => TextStyle(
+        fontSize: messageFontSize,
+        height: messageLineHeight,
+        color: color,
+      );
+
   static const Color _teal = Color(0xFF168C87);
   static const Color _darkOutgoing = Color(0xFF176B65);
   static const Color _lightOutgoing = Color(0xFFD9F3EC);
