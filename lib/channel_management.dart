@@ -206,7 +206,7 @@ class _ConversationInvitePageState extends State<ConversationInvitePage> {
                   textDirection: TextDirection.rtl,
                   decoration: const InputDecoration(
                     hintText: 'مثلاً دعوت اعضای تیم یا دوستان',
-                    prefixIcon: Icon(Icons.edit_link_rounded),
+                    prefixIcon: Icon(Icons.link_rounded),
                     counterText: '',
                     border: OutlineInputBorder(),
                   ),
