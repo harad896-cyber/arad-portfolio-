@@ -21736,7 +21736,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
                           // Warm a modest viewport ahead so normal flings feel
                           // continuous without eagerly building the full history.
-                          cacheExtent: 360,
+                          scrollCacheExtent: 360,
                            // Rows below provide their own paint boundary.
                            // Avoid a second automatic RepaintBoundary per message.
                            addRepaintBoundaries: false,
