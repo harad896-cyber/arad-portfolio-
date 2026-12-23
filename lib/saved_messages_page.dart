@@ -86,6 +86,8 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
   static const _filters = ['همه', 'متن', 'رسانه', 'صدا', 'فایل', 'پیوند'];
   static const int _pageSize = 60;
   final _search = TextEditingController();
+  final _noteController = TextEditingController();
+  bool _sendingNote = false;
   final _listScroll = ScrollController();
   final Map<String, Future<String?>> _urlCache = {};
   List<Map<String, dynamic>> _items = [];
@@ -138,7 +140,77 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
     _listScroll.removeListener(_onListScroll);
     _listScroll.dispose();
     _search.dispose();
+    _noteController.dispose();
     super.dispose();
+  }
+
+
+  Future<void> _sendNote() async {
+    final uid = _ownerUserId;
+    final body = _noteController.text.trim();
+    if (uid == null || body.isEmpty || _sendingNote) return;
+    if (supabase.auth.currentUser?.id != uid) {
+      showMsg(context, 'برای نوشتن یادداشت ابتدا وارد حساب خود شوید.');
+      return;
+    }
+    setState(() => _sendingNote = true);
+    try {
+      await supabase.from('saved_messages').insert({
+        'user_id': uid,
+        'body': body,
+        'message_type': 'text',
+      }).select('id').single().timeout(const Duration(seconds: 10));
+      if (!mounted) return;
+      _noteController.clear();
+      await _load();
+    } catch (error) {
+      if (mounted) showMsg(context, 'ثبت یادداشت انجام نشد: ${error.toString()}');
+    } finally {
+      if (mounted) setState(() => _sendingNote = false);
+    }
+  }
+
+  Future<void> _editNote(Map<String, dynamic> note) async {
+    final uid = _ownerUserId;
+    final id = note['id']?.toString() ?? '';
+    if (uid == null || id.isEmpty || supabase.auth.currentUser?.id != uid) return;
+    final controller = TextEditingController(text: (note['body'] ?? '').toString());
+    final edited = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('ویرایش یادداشت'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 3,
+          maxLines: 8,
+          textDirection: ui.TextDirection.rtl,
+          decoration: const InputDecoration(
+            hintText: 'یادداشت شخصی خودت را بنویس...',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('ذخیره')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (edited == null || edited.trim().isEmpty || !mounted) return;
+    try {
+      final updated = await supabase.from('saved_messages')
+          .update({'body': edited.trim(), 'message_type': 'text'})
+          .eq('id', id).eq('user_id', uid)
+          .select('id').maybeSingle()
+          .timeout(const Duration(seconds: 8));
+      if (updated == null) throw StateError('یادداشت پیدا نشد یا اجازه ویرایش ندارید.');
+      await _load();
+    } catch (error) {
+      if (mounted) showMsg(context, 'ویرایش یادداشت انجام نشد: $error');
+    }
   }
 
   void _onListScroll() {
@@ -382,7 +454,11 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
     if (!mounted) return;
     final conversationId = m['conversation_id']?.toString() ?? '';
     if (conversationId.isEmpty) {
-      showMsg(context, 'گفتگوی اصلی در دسترس نیست؛ متن ذخیره‌شده باقی مانده است.');
+      if ((m['source_message_id'] ?? '').toString().isEmpty) {
+        await _editNote(m);
+      } else {
+        showMsg(context, 'یادداشت شخصی را می‌توانید همین‌جا ویرایش کنید.');
+      }
       return;
     }
     final sourceId = m['source_message_id']?.toString() ?? '';
@@ -466,7 +542,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
         : '${duration.inMinutes}:${(duration.inSeconds % 60).toString().padLeft(2, '0')}';
     final conversationId = m['conversation_id']?.toString() ?? '';
     final details = [
-      _titles[conversationId] ?? 'پیام ذخیره‌شده',
+      conversationId.isEmpty ? 'دفتر شخصی' : (_titles[conversationId] ?? 'پیام ذخیره‌شده'),
       _date(m),
       if (_size(m['file_size']).isNotEmpty) _size(m['file_size']),
       if (durationLabel.isNotEmpty) durationLabel,
@@ -507,12 +583,20 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
             )),
             const SizedBox(width: 3),
             Column(mainAxisSize: MainAxisSize.min, children: [
-              IconButton(
-                tooltip: 'باز کردن پیام اصلی',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _open(m),
-                icon: const Icon(Icons.open_in_new_rounded, size: 19),
-              ),
+              if ((m['source_message_id'] ?? '').toString().isEmpty)
+                IconButton(
+                  tooltip: 'ویرایش یادداشت',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _editNote(m),
+                  icon: const Icon(Icons.edit_outlined, size: 19),
+                )
+              else
+                IconButton(
+                  tooltip: 'باز کردن پیام اصلی',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _open(m),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 19),
+                ),
               IconButton(
                 tooltip: 'حذف از ذخیره‌شده‌ها',
                 visualDensity: VisualDensity.compact,
@@ -608,7 +692,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
             Text('پیام‌های ذخیره‌شده من',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: scheme.onSurface)),
             const SizedBox(height: 4),
-            Text('آرشیو شخصی این حساب؛ جدا از پروفایل و گفتگوهای عمومی.',
+            Text('مثل گفتگوی خصوصی با خودت؛ یادداشت بنویس و پیام‌ها و فایل‌های مهم را همین‌جا نگه دار.',
               maxLines: 2, overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11.5, height: 1.35,
                 color: scheme.onSurfaceVariant)),
@@ -643,7 +727,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
       )),
       const SizedBox(height: 8),
       Center(child: Text(
-        noResults ? 'عبارت یا دسته‌بندی را تغییر دهید.' : 'از منوی هر پیام، گزینه ذخیره را بزنید.',
+        noResults ? 'عبارت جستجو را تغییر دهید.' : 'از کادر پایین یک یادداشت تازه بنویس.',
         style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
       )),
     ],
@@ -680,7 +764,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
           },
             textDirection: ui.TextDirection.rtl,
             decoration: InputDecoration(
-              hintText: 'جستجو در متن، فایل و گفتگو...',
+              hintText: 'جستجو در دفتر شخصی...',
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: _query.isEmpty ? null : IconButton(
                 tooltip: 'پاک کردن جستجو',
@@ -693,17 +777,6 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
             ),
           ),
         ),
-        SizedBox(height: 45, child: ListView.separated(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-          scrollDirection: Axis.horizontal,
-          itemCount: _filters.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 7),
-          itemBuilder: (context, i) => ChoiceChip(
-            label: Text(_filters[i]), selected: _filter == _filters[i],
-            onSelected: (_) => setState(() => _filter = _filters[i]),
-            visualDensity: VisualDensity.compact, showCheckmark: false,
-          ),
-        )),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 3, 16, 8),
           child: Row(children: [
@@ -755,6 +828,54 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
                   ),
                 )),
       ]),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 7, 12, 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _noteController,
+                  minLines: 1,
+                  maxLines: 5,
+                  textDirection: ui.TextDirection.rtl,
+                  textCapitalization: TextCapitalization.sentences,
+                  onSubmitted: (_) => _sendNote(),
+                  decoration: InputDecoration(
+                    hintText: 'برای خودت یادداشت بنویس...',
+                    filled: true,
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.edit_note_rounded),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(24),
+                      borderSide: BorderSide.none,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 48,
+                width: 48,
+                child: FilledButton(
+                  onPressed: _sendingNote ? null : _sendNote,
+                  style: FilledButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    shape: const CircleBorder(),
+                  ),
+                  child: _sendingNote
+                      ? const SizedBox(width: 18, height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.send_rounded),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
