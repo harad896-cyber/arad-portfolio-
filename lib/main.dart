@@ -12004,7 +12004,7 @@ class SecurityPage extends StatelessWidget {
       Card(child: ListTile(
         leading: const Icon(Icons.lock_open_rounded),
         title: Text(trUi('قفل برنامه')),
-        subtitle: Text(trUi('قفل PIN برنامه غیرفعال است.')),
+        subtitle: Text(trUi('برای محافظت از برنامه، رمز قفل محلی تنظیم کنید.')),
         trailing: const Icon(Icons.chevron_left_rounded),
         onTap: () => Navigator.push(context,
           MaterialPageRoute(builder: (_) => const AppLockSettingsPage())),
