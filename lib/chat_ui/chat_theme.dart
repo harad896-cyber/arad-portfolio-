@@ -7,10 +7,10 @@ class GapResanChatTheme {
   GapResanChatTheme._();
 
   // Shared message-layout tokens keep every chat style consistent.
-  static const double messageMaxWidthFactor = .76;
+  static const double messageMaxWidthFactor = .70;
   static const Duration bubbleTransitionDuration = Duration(milliseconds: 140);
   static const double messageFontSize = 15.5;
-  static const double messageLineHeight = 1.42;
+  static const double messageLineHeight = 1.46;
 
   static TextStyle messageTextStyle(Color color) => TextStyle(
         fontSize: messageFontSize,
