@@ -4987,13 +4987,37 @@ String _avatarImageUrl(Map<String, dynamic> profile) {
   return supabase.storage.from('avatars').getPublicUrl(path);
 }
 
-String _avatarFallbackUrl(Map<String, dynamic> profile, String currentUrl) {
+(String, String)? _avatarStorageLocation(Map<String, dynamic> profile) {
+  final raw = (profile['avatar_url'] ?? '').toString().trim();
+  final uri = Uri.tryParse(raw);
+  if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
+    final segments = uri.pathSegments;
+    for (final bucket in const ['profile-avatars', 'avatars']) {
+      final index = segments.indexOf(bucket);
+      if (index >= 0 && index + 1 < segments.length) {
+        final objectPath = segments.skip(index + 1).join('/');
+        if (objectPath.isNotEmpty) return (bucket, objectPath);
+      }
+    }
+  }
+  for (final bucket in const ['profile-avatars', 'avatars']) {
+    final prefix = '$bucket/';
+    if (raw.startsWith(prefix)) {
+      final objectPath = raw.substring(prefix.length).replaceFirst(RegExp(r'^/+'), '');
+      if (objectPath.isNotEmpty) return (bucket, objectPath);
+    }
+  }
   final id = (profile['id'] ?? '').toString().trim();
-  final raw = (profile['avatar_url'] ?? '').toString();
-  if (raw.contains('profile-avatars/')) return '';
+  if (id.isNotEmpty && raw.isEmpty) return ('profile-avatars', '$id/avatar.jpg');
+  return null;
+}
+
+String _avatarFallbackUrl(Map<String, dynamic> profile, String currentUrl) {
+  final location = _avatarStorageLocation(profile);
+  if (location != null && location.$1 == 'profile-avatars') return '';
+  final id = (profile['id'] ?? '').toString().trim();
   if (id.isEmpty) return currentUrl;
-  // Older profile rows can contain stale/cached URLs. Rebuild the canonical
-  // public object URL from the stable user id as a second attempt.
+  // Legacy public avatars may still use the stable avatar.jpg object.
   return supabase.storage.from('avatars').getPublicUrl('$id/avatar.jpg');
 }
 
@@ -5003,9 +5027,13 @@ Future<void> _openAvatarPreview(BuildContext context, Map<String, dynamic> profi
   final isCharacter = url.startsWith('emoji:');
   var previewUrl = url.isNotEmpty && !isCharacter ? url : fallbackUrl;
   final id = (profile['id'] ?? '').toString().trim();
-  if (!isCharacter && id.isNotEmpty && (url.contains('/profile-avatars/') || url.isEmpty)) {
+  final storageLocation = _avatarStorageLocation(profile);
+  if (!isCharacter && storageLocation != null &&
+      storageLocation.$1 == 'profile-avatars') {
     try {
-      previewUrl = await supabase.storage.from('profile-avatars').createSignedUrl('$id/avatar.jpg', 3600);
+      previewUrl = await supabase.storage.from(storageLocation.$1)
+          .createSignedUrl(storageLocation.$2, 3600)
+          .timeout(const Duration(seconds: 10));
       fallbackUrl = previewUrl;
     } catch (error) {
       debugPrint('Private profile avatar preview failed: $error');
@@ -5114,6 +5142,12 @@ Widget avatar(Map<String, dynamic> profile, {double size = 44}) {
         : Text(initial, style: TextStyle(fontSize: size * .48, fontWeight: FontWeight.w900, color: Colors.white)),
   );
   if (url.isEmpty || isCharacter) return fallback;
+  final storageLocation = _avatarStorageLocation(profile);
+  // profile-avatars is private. Do not first request its public URL (which
+  // always fails); resolve the exact versioned object path with a signed URL.
+  if (storageLocation != null && storageLocation.$1 == 'profile-avatars') {
+    return _signedAvatarFallback(profile, size, fallback);
+  }
 
   Widget cachedAvatar(
     String imageUrl, {
@@ -5171,14 +5205,18 @@ Widget _signedAvatarFallback(
 ) {
   final id = (profile['id'] ?? '').toString().trim();
   if (id.isEmpty) return fallback;
-  final raw = (profile['avatar_url'] ?? '').toString();
-  final bucket = raw.contains('profile-avatars/') ? 'profile-avatars' : 'avatars';
+  final location = _avatarStorageLocation(profile) ??
+      ((profile['avatar_url'] ?? '').toString().contains('profile-avatars/')
+          ? ('profile-avatars', '$id/avatar.jpg')
+          : ('avatars', '$id/avatar.jpg'));
+  final bucket = location.$1;
+  final objectPath = location.$2;
   return FutureBuilder<String>(
     future: _signedAvatarUrlCache.resolve(
-      '${supabase.auth.currentUser?.id ?? 'guest'}:$bucket:$id/avatar.jpg',
+      '${supabase.auth.currentUser?.id ?? 'guest'}:$bucket:$objectPath',
       () => supabase.storage
           .from(bucket)
-          .createSignedUrl('$id/avatar.jpg', 3600)
+          .createSignedUrl(objectPath, 3600)
           .timeout(const Duration(seconds: 12)),
     ),
     builder: (context, snapshot) {
