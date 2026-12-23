@@ -7,10 +7,10 @@ class GapResanChatTheme {
   GapResanChatTheme._();
 
   // Shared message-layout tokens keep every chat style consistent.
-  static const double messageMaxWidthFactor = .78;
-  static const Duration bubbleTransitionDuration = Duration(milliseconds: 160);
+  static const double messageMaxWidthFactor = .76;
+  static const Duration bubbleTransitionDuration = Duration(milliseconds: 140);
   static const double messageFontSize = 15.5;
-  static const double messageLineHeight = 1.38;
+  static const double messageLineHeight = 1.42;
 
   static TextStyle messageTextStyle(Color color) => TextStyle(
         fontSize: messageFontSize,
@@ -94,15 +94,7 @@ class GapResanChatTheme {
     required bool mine,
     required bool dark,
     required Color bubble,
-  }) => [
-        BoxShadow(
-          color: (mine ? bubble : Colors.black)
-              .withValues(alpha: dark ? .10 : .035),
-          blurRadius: 4,
-          spreadRadius: -3,
-          offset: const Offset(0, 2),
-        ),
-      ];
+  }) => const <BoxShadow>[];
 }
 
 /// A tiny animated companion shown when one of the cat chat skins is active.
