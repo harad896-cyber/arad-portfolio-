@@ -2198,7 +2198,7 @@ class StartupLoadingApp extends StatelessWidget {
                       color: Color(0xFF00C2A8).withValues(alpha: .14),
                       borderRadius: BorderRadius.circular(24),
                     ),
-                    child: ClipRRect(borderRadius: BorderRadius.circular(22), child: Image.asset('assets/app_icon.jpg', width: 76, height: 76, fit: BoxFit.cover)),
+                    child: ClipRRect(borderRadius: BorderRadius.circular(22), child: Image.asset('assets/app_icon.png', width: 76, height: 76, fit: BoxFit.cover)),
                   ),
                   SizedBox(height: 18),
                   Text(trUi('پیام رسان'), style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
@@ -2233,7 +2233,7 @@ class StartupFailureApp extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  ClipRRect(borderRadius: BorderRadius.circular(24), child: Image.asset('assets/app_icon.jpg', width: 88, height: 88, fit: BoxFit.cover)),
+                  ClipRRect(borderRadius: BorderRadius.circular(24), child: Image.asset('assets/app_icon.png', width: 88, height: 88, fit: BoxFit.cover)),
                   SizedBox(height: 16),
                   Text(
                     'پیام رسان',
@@ -5920,7 +5920,7 @@ class _LoginPageState extends State<LoginPage>{
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(22),
                               child: Image.asset(
-                                'assets/app_icon.jpg',
+                                'assets/app_icon.png',
                                 fit: BoxFit.contain,
                                 errorBuilder: (_, __, ___) => const Icon(Icons.forum_rounded, size: 48, color: Colors.white),
                               ),
