@@ -19873,7 +19873,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     Map<String, dynamic> m, {
     Map<String, dynamic>? previousTimelineItem,
   }) {
-    final mine = m['sender_id'] == supabase.auth.currentUser?.id;
+    // A channel post is authored by the channel itself, never by the staff
+    // account that submitted it. Keep a single broadcast-style presentation
+    // for every viewer and do not expose an admin identity in the timeline.
+    final isChannel = _chatType == 'channel';
+    final mine = isChannel || m['sender_id'] == supabase.auth.currentUser?.id;
     final timestampLabels = _messageTimestampLabels(m);
     final isReplyHighlighted = _highlightedMessageId == '${m['id']}';
     final isSelectedMessage = _selectedMessageIds.contains('${m['id']}');
@@ -20170,7 +20174,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ),
               SizedBox(width: 6),
             ] else if (!mine && isGroup) SizedBox(width: 38)
-            else if (!mine && !isGroup && !groupedWithPrevious) ...[
+            else if (!isChannel && !mine && !isGroup && !groupedWithPrevious) ...[
               GestureDetector(
                 onTap: () => _openGroupMemberProfile('${m['sender_id']}'),
                 child: avatar(senderProfile, size: 28),
@@ -20249,7 +20253,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (!mine && !isGroup && !groupedWithPrevious)
+                    if (!isChannel && !mine && !isGroup && !groupedWithPrevious)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 3),
                         child: InkWell(
@@ -20305,7 +20309,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       ),
                     _replyPreview(m),
                     content,
-                    if (_chatType == 'channel' && _channelSignatureEnabled)
+                    if (!isChannel && _channelSignatureEnabled)
                       Padding(
                         padding: const EdgeInsets.only(top: 3),
                         child: Text(
@@ -20338,7 +20342,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           SizedBox(width: 4),
                           Text(trUi('ویرایش‌شده'), style: TextStyle(fontSize: 9, color: mine ? textColor.withValues(alpha: .75) : scheme.onSurfaceVariant, fontStyle: FontStyle.italic)),
                         ],
-                        if (mine) ...[
+                        if (mine && !isChannel) ...[
                           SizedBox(width: 4),
                           if (m['__pending'] == true && m['__queued'] == true)
                             InkWell(
