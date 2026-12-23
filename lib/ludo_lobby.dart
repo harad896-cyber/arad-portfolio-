@@ -103,7 +103,28 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
           if (count < 1) {
             throw StateError('دعوت کاربر در سرور ثبت نشد؛ شاید قبلاً عضو اتاق باشد.');
           }
-          _notice = 'دعوت منچ برای ${widget.initialInviteUserName?.trim().isNotEmpty == true ? widget.initialInviteUserName!.trim() : 'این کاربر'} ثبت شد. دعوت در بخش «دعوت‌های دریافتی منچ» او نمایش داده می‌شود.';
+          final targetName = widget.initialInviteUserName?.trim().isNotEmpty == true
+              ? widget.initialInviteUserName!.trim()
+              : 'این کاربر';
+          try {
+            final directId = await _db.rpc('create_direct_conversation', params: {
+              'p_peer_id': targetUserId,
+            }).timeout(const Duration(seconds: 10));
+            final directConversationId = directId?.toString() ?? '';
+            if (directConversationId.isEmpty || directConversationId == 'null') {
+              throw StateError('گفتگوی خصوصی برای ارسال اعلان دعوت ساخته نشد.');
+            }
+            await _db.from('messages').insert({
+              'conversation_id': directConversationId,
+              'sender_id': _uid,
+              'body': 'به بازی منچ گپ‌رسان دعوتت کردم. کد اتاق: ${created['room_code']}\\nبرای پیوستن، بخش «دعوت‌های دریافتی منچ» را باز کن.',
+              'message_type': 'text',
+            }).timeout(const Duration(seconds: 12));
+            _notice = 'دعوت منچ برای $targetName ثبت شد و پیام دعوت هم در گفتگوی خصوصی فرستاده شد.';
+          } catch (deliveryError) {
+            _notice = 'دعوت منچ برای $targetName در فهرست دعوت‌های دریافتی ثبت شد؛ پیام خصوصی ارسال نشد.';
+            debugPrint('Ludo invitation DM delivery failed: $deliveryError');
+          }
         } catch (inviteError) {
           _error = 'اتاق ساخته شد، اما دعوت این کاربر ثبت نشد: ${_friendly(inviteError)}';
         }
