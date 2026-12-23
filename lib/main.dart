@@ -5683,6 +5683,22 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage>{
   final email=TextEditingController(),password=TextEditingController(),first=TextEditingController(),last=TextEditingController();
   bool signup=false,busy=false,obscure=true; String? emailError,passwordError;
+  Future<T> _retryAuthRequest<T>(
+    Future<T> Function() request, {
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await request().timeout(timeout);
+      } catch (error) {
+        final transient = error is TimeoutException || _isNetworkFailure(error);
+        if (!transient || attempt >= 1) rethrow;
+        debugPrint('Auth request network retry: $error');
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+      }
+    }
+  }
+
   bool validEmail(String v) => RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v.trim());
   String? passwordMessage(String v){if(v.isEmpty)return 'رمز عبور را وارد کنید';if(v.length<8)return 'حداقل ۸ کاراکتر';if(!RegExp(r'[A-Z]').hasMatch(v))return 'حداقل یک حرف بزرگ';if(!RegExp(r'[0-9]').hasMatch(v))return 'حداقل یک عدد';return null;}
   Future<void> submit() async {
