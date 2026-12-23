@@ -104,7 +104,7 @@ class InvitePage extends StatelessWidget {
               leading: const Icon(Icons.link_rounded),
               title: const Text('لینک معرفی پروفایل شما'),
               subtitle: Text(inviteLink, maxLines: 3, overflow: TextOverflow.ellipsis),
-              trailing: IconButton(icon: const Icon(Icons.copy), onPressed: () => copyLink(context)),
+              trailing: IconButton(icon: const Icon(Icons.copy), onPressed: inviteLink.isEmpty ? null : () => copyLink(context)),
             ),
           ),
           const SizedBox(height: 12),
