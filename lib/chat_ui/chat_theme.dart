@@ -10,7 +10,7 @@ class GapResanChatTheme {
   static const double messageMaxWidthFactor = .70;
   /// Keeps bubbles slim on phones and prevents oversized bubbles on tablets.
   static double messageMaxWidth(double screenWidth) =>
-      (screenWidth * messageMaxWidthFactor).clamp(0.0, 560.0).toDouble();
+      (screenWidth * messageMaxWidthFactor).clamp(0.0, 560.0).roundToDouble();
   static const Duration bubbleTransitionDuration = Duration(milliseconds: 140);
   static const double messageFontSize = 15.5;
   static const double messageLineHeight = 1.46;
