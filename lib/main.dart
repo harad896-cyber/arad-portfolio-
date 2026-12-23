@@ -20362,20 +20362,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       ),
                     _replyPreview(m),
                     content,
-                    if (!isChannel && _channelSignatureEnabled)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 3),
-                        child: Text(
-                          sender,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: mine ? textColor.withValues(alpha: .78) : scheme.primary,
-                          ),
-                        ),
-                      ),
                     SizedBox(height: 3),
                     GestureDetector(
                       onTap: mine && m['__queued'] == true
