@@ -435,13 +435,38 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                   child: Container(
                     padding: const EdgeInsets.all(3),
                     decoration: BoxDecoration(shape: BoxShape.circle, color: s.surface),
-                    child: SizedBox(
-                      width: 104,
-                      height: 104,
-                      child: Hero(
-                        tag: 'profile-avatar-${profile['id'] ?? 'unknown'}',
-                        child: avatar(profile, size: 104),
-                      ),
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        SizedBox(
+                          width: 112,
+                          height: 112,
+                          child: Hero(
+                            tag: 'profile-avatar-${profile['id'] ?? 'unknown'}',
+                            child: avatar(profile, size: 112),
+                          ),
+                        ),
+                        if (profile['is_online'] == true)
+                          Positioned(
+                            right: 3,
+                            bottom: 3,
+                            child: Container(
+                              width: 21,
+                              height: 21,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF22C982),
+                                shape: BoxShape.circle,
+                                border: Border.all(color: s.surface, width: 3),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFF22C982).withValues(alpha: .28),
+                                    blurRadius: 8,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
