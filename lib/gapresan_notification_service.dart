@@ -111,8 +111,17 @@ class GapresanNotificationService {
             '')
         .toString()
         .trim();
-    if (stableId.isNotEmpty && !_dispatchedNotificationKeys.add(stableId)) {
-      debugPrint('Duplicate notification tap ignored: $stableId');
+    final conversationId = (data['conversation_id'] ?? '').toString().trim();
+    // Scope deduplication to the destination as well as the message. This
+    // avoids suppressing a legitimate tap if two notification sources reuse
+    // the same short ID in different conversations.
+    final dispatchKey = stableId.isEmpty
+        ? ''
+        : conversationId.isEmpty
+            ? stableId
+            : '$conversationId:$stableId';
+    if (dispatchKey.isNotEmpty && !_dispatchedNotificationKeys.add(dispatchKey)) {
+      debugPrint('Duplicate notification tap ignored: $dispatchKey');
       return;
     }
     if (_dispatchedNotificationKeys.length > 512) {
@@ -122,7 +131,7 @@ class GapresanNotificationService {
       await _onTap?.call(data);
     } catch (error, stack) {
       // Allow retry after a failed navigation attempt.
-      if (stableId.isNotEmpty) _dispatchedNotificationKeys.remove(stableId);
+      if (dispatchKey.isNotEmpty) _dispatchedNotificationKeys.remove(dispatchKey);
       debugPrint('Gapresan notification navigation failed: $error');
       debugPrintStack(stackTrace: stack);
     }
