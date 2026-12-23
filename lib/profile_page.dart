@@ -181,12 +181,15 @@ class _ProfilePageState extends State<ProfilePage> {
           final cachedUrl = '${profile['avatar_url'] ?? ''}'.trim();
           if (cachedUrl.startsWith('emoji:')) {
             avatarImage = null;
-          } else if (cachedUrl.isNotEmpty && (cachedUrl.startsWith('https://') || cachedUrl.startsWith('http://'))) {
-            // Reuse the stable URL immediately; CachedNetworkImage can serve its disk cache offline.
+          } else if (cachedUrl.isNotEmpty &&
+              (cachedUrl.startsWith('https://') || cachedUrl.startsWith('http://')) &&
+              !cachedUrl.contains('/profile-avatars/')) {
             avatarImage = CachedNetworkImageProvider(cachedUrl);
           }
           if (mounted) setState(() => loading = false);
-          if (cachedUrl.isNotEmpty && !cachedUrl.startsWith('emoji:') && !(cachedUrl.startsWith('https://') || cachedUrl.startsWith('http://'))) {
+          if (cachedUrl.isNotEmpty && !cachedUrl.startsWith('emoji:') &&
+              (cachedUrl.contains('/profile-avatars/') ||
+               !(cachedUrl.startsWith('https://') || cachedUrl.startsWith('http://')))) {
             unawaited(() async {
               final resolved = await _resolveProfileAvatarUrl(cachedUrl, user!.id);
               if (!mounted || '${profile['avatar_url'] ?? ''}'.trim() != cachedUrl) return;
@@ -272,10 +275,12 @@ class _ProfilePageState extends State<ProfilePage> {
       final url = '${profile['avatar_url'] ?? ''}'.trim();
       if (url.startsWith('emoji:') || url.isEmpty) {
         avatarImage = null;
-      } else if (url.startsWith('https://') || url.startsWith('http://')) {
+      } else if ((url.startsWith('https://') || url.startsWith('http://')) &&
+          !url.contains('/profile-avatars/')) {
         avatarImage = CachedNetworkImageProvider(url);
       } else {
-        // Profile text and controls are rendered before the network-only signed URL lookup.
+        // Private profile-avatars objects must be rendered through a signed URL,
+        // never through their public-object URL (the bucket is intentionally private).
         if (mounted) setState(() => loading = false);
         unawaited(() async {
           final resolved = await _resolveProfileAvatarUrl(url, user!.id);
