@@ -31,17 +31,40 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
   bool _loadingMore = false;
   bool _failed = false;
   final Set<String> _deleting = {};
+  String? _ownerUserId;
+  StreamSubscription<dynamic>? _authSubscription;
 
   @override
   void initState() {
     super.initState();
+    _ownerUserId = supabase.auth.currentUser?.id;
     _listScroll.addListener(_onListScroll);
+    _authSubscription = supabase.auth.onAuthStateChange.listen((event) {
+      final nextUserId = event.session?.user.id;
+      if (nextUserId == _ownerUserId) return;
+      _ownerUserId = nextUserId;
+      _requestGeneration++;
+      _urlCache.clear();
+      _titles.clear();
+      if (!mounted) return;
+      setState(() {
+        _items = [];
+        _nextOffset = 0;
+        _hasMore = true;
+        _loading = nextUserId != null;
+        _refreshing = false;
+        _loadingMore = false;
+        _failed = nextUserId == null;
+      });
+      if (nextUserId != null) unawaited(_load());
+    });
     _load();
   }
 
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _authSubscription?.cancel();
     _listScroll.removeListener(_onListScroll);
     _listScroll.dispose();
     _search.dispose();
@@ -76,8 +99,8 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
 
   Future<void> _load() async {
     if (_loading && _items.isNotEmpty) return;
-    final uid = supabase.auth.currentUser?.id;
-    if (uid == null) {
+    final uid = _ownerUserId;
+    if (uid == null || supabase.auth.currentUser?.id != uid) {
       if (mounted) setState(() { _loading = false; _failed = true; });
       return;
     }
@@ -121,8 +144,9 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
   }
 
   Future<void> _loadMore() async {
-    final uid = supabase.auth.currentUser?.id;
-    if (uid == null || _loading || _refreshing || _loadingMore || _deleting.isNotEmpty || !_hasMore) return;
+    final uid = _ownerUserId;
+    if (uid == null || supabase.auth.currentUser?.id != uid ||
+        _loading || _refreshing || _loadingMore || _deleting.isNotEmpty || !_hasMore) return;
     final generation = _requestGeneration;
     setState(() => _loadingMore = true);
     try {
@@ -301,8 +325,8 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
   }
 
   Future<void> _remove(String id) async {
-    final uid = supabase.auth.currentUser?.id;
-    if (uid == null || _deleting.contains(id)) return;
+    final uid = _ownerUserId;
+    if (uid == null || supabase.auth.currentUser?.id != uid || _deleting.contains(id)) return;
     final index = _items.indexWhere((m) => m['id']?.toString() == id);
     if (index < 0) return;
     final removed = _items[index];
@@ -319,6 +343,18 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
       // Offset pagination counts server rows, not the locally visible list.
       // Compensate for a successful deletion so the next page has no gap.
       if (_nextOffset > 0) _nextOffset -= 1;
+      final bucket = (removed['bucket_id'] ?? '').toString();
+      final path = _path(removed);
+      if (bucket == 'saved-messages' && path.startsWith('$uid/')) {
+        try {
+          await supabase.storage.from('saved-messages').remove([path])
+              .timeout(const Duration(seconds: 8));
+        } catch (storageError) {
+          // The database row is already gone; leave cleanup recoverable and
+          // never roll back a successful private-row deletion.
+          debugPrint('Saved media cleanup deferred: $storageError');
+        }
+      }
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -420,6 +456,43 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
     );
   }
 
+  Widget _privacyHeader(ColorScheme scheme) => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 7, 14, 7),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer.withValues(alpha: .48),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: scheme.primary.withValues(alpha: .12)),
+      ),
+      child: Row(children: [
+        Container(
+          width: 46, height: 46,
+          decoration: BoxDecoration(
+            color: scheme.primary.withValues(alpha: .12),
+            borderRadius: BorderRadius.circular(15),
+          ),
+          child: Icon(Icons.bookmarks_rounded, color: scheme.primary, size: 25),
+        ),
+        const SizedBox(width: 12),
+        Expanded(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('فضای شخصی شما',
+              style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onSurface)),
+            const SizedBox(height: 3),
+            Text('فقط همین حساب به پیام‌ها و فایل‌های ذخیره‌شده دسترسی دارد.',
+              maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11.5, height: 1.35,
+                color: scheme.onSurfaceVariant)),
+          ],
+        )),
+        const SizedBox(width: 8),
+        Icon(Icons.lock_rounded, color: scheme.primary, size: 19),
+      ]),
+    ),
+  );
+
   Widget _empty(ColorScheme scheme, {required bool noResults}) => ListView(
     physics: const AlwaysScrollableScrollPhysics(),
     children: [
@@ -452,8 +525,9 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
         ],
       ),
       body: Column(children: [
+        _privacyHeader(scheme),
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 7),
+          padding: const EdgeInsets.fromLTRB(14, 5, 14, 7),
           child: TextField(
             controller: _search,
             onChanged: (value) {
