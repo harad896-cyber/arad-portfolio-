@@ -387,6 +387,10 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
     if (!admin || busy || group == null) return;
     final current = group!;
     final nextProtect = protectContent ?? current['group_protect_content'] == true;
+    if (nextProtect && current['is_public'] == true) {
+      toast('محافظت از محتوا فقط برای گروه خصوصی فعال می‌شود.');
+      return;
+    }
     final nextHide = hideMembers ?? current['group_hide_members'] == true;
     setState(() => busy = true);
     try {
@@ -1221,6 +1225,10 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
     if (!admin || busy || group == null) return;
     final current = group!;
     final nextProtect = protectContent ?? current['group_protect_content'] == true;
+    if (nextProtect && current['is_public'] == true) {
+      toast('محافظت از محتوا فقط برای گروه خصوصی فعال می‌شود.');
+      return;
+    }
     final nextHide = hideMembers ?? current['group_hide_members'] == true;
     setState(() => busy = true);
     try {
@@ -2359,7 +2367,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
             title: 'حریم خصوصی و نمایش',
             subtitle: 'کنترل دیده‌شدن اعضا و رفتار محتوای گروه',
           ),
-          if (admin) ...[
+          if (admin && g['is_public'] != true) ...[
             const SizedBox(height: 8),
             Card(
               clipBehavior: Clip.antiAlias,
@@ -2367,8 +2375,8 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 children: [
                   SwitchListTile(
                     secondary: const Icon(Icons.pan_tool_alt_rounded, color: Colors.redAccent),
-                    title: const Text('محافظت از محتوای گروه'),
-                    subtitle: const Text('جلوگیری از کپی، فوروارد، اشتراک‌گذاری و ذخیره پیام‌ها و پیوندها؛ در اندروید اسکرین‌شات و ضبط صفحه نیز مسدود می‌شود.'),
+                    title: const Text('محافظت از محتوای گروه خصوصی'),
+                    subtitle: const Text('کپی، فوروارد و اشتراک‌گذاری از داخل برنامه غیرفعال می‌شود؛ در اندروید اسکرین‌شات و ضبط صفحه نیز تا حد پشتیبانی دستگاه مسدود می‌شود.'),
                     value: g['group_protect_content'] == true,
                     onChanged: busy ? null : (v) => updateGroupDisplaySettings(protectContent: v),
                   ),
