@@ -5780,7 +5780,6 @@ class _LoginPageState extends State<LoginPage>{
     setState(() => busy = true);
     try {
       if (kIsWeb) {
-        // Web OAuth returns to this site's origin after Google verifies the user.
         await supabase.auth.signInWithOAuth(
           OAuthProvider.google,
           redirectTo: authRedirectUrl(),
@@ -5788,33 +5787,44 @@ class _LoginPageState extends State<LoginPage>{
         return;
       }
 
-      // Native Android/iOS Google sign-in needs the Web OAuth client ID.
-      // The APK workflow passes it through GOOGLE_SERVER_CLIENT_ID.
       if (googleServerClientId.isEmpty) {
         throw AuthException(
           'تنظیم ورود گوگل کامل نیست: شناسه Web Client در ساخت APK تنظیم نشده است.',
         );
       }
-      debugPrint('Gapresan Google Login: initializing native Google client; serverClientId=${googleServerClientId.isNotEmpty}');
-      await _ensureGoogleSignInInitialized();
-      debugPrint('Gapresan Google Login: opening account chooser');
-      final account = await googleSignIn.authenticate();
-      debugPrint('Gapresan Google Login: account selected');
-      final idToken = account.authentication.idToken;
-      if (idToken == null || idToken.isEmpty) {
-        throw AuthException(
-          'از گوگل ID token دریافت نشد. شناسه Web OAuth و تنظیمات OAuth اندروید را بررسی کنید.',
+
+      // Prefer native Google sign-in. If the Android OAuth client or signing
+      // certificate is not registered correctly, fall back to Supabase OAuth.
+      try {
+        await _ensureGoogleSignInInitialized();
+        final account = await googleSignIn.authenticate();
+        final idToken = account.authentication.idToken;
+        if (idToken == null || idToken.isEmpty) {
+          throw AuthException('از گوگل شناسه ورود دریافت نشد.');
+        }
+        await supabase.auth.signInWithIdToken(
+          provider: OAuthProvider.google,
+          idToken: idToken,
         );
+      } catch (nativeError, nativeStack) {
+        final reason = nativeError.toString().toLowerCase();
+        if (reason.contains('cancel') || reason.contains('canceled')) {
+          rethrow;
+        }
+        debugPrint('Gapresan native Google sign-in failed; starting browser OAuth fallback: $nativeError');
+        debugPrintStack(stackTrace: nativeStack);
+        final launched = await supabase.auth.signInWithOAuth(
+          OAuthProvider.google,
+          redirectTo: 'arad://auth-callback',
+          authScreenLaunchMode: LaunchMode.externalApplication,
+        );
+        if (!launched) {
+          throw AuthException('ورود گوگل از مرورگر آغاز نشد؛ تنظیمات OAuth را بررسی کنید.');
+        }
+        // Supabase Flutter completes the session on arad://auth-callback.
+        return;
       }
-      // Supabase accepts Google's ID token for native sign-in. Do not force
-      // an additional OAuth-scope authorization round-trip here: on Android
-      // it can fail with DEVELOPER_ERROR even when the account and ID token
-      // are valid, preventing an otherwise successful login.
-      debugPrint('Gapresan Google Login: exchanging Google ID token with Supabase');
-      await supabase.auth.signInWithIdToken(
-        provider: OAuthProvider.google,
-        idToken: idToken,
-      );
+
       await rememberCurrentSession();
       await appTheme.loadForUser();
       if (mounted) {
@@ -18419,7 +18429,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _copyGroupLink() async {
-    if (_conversationAccess?.can('create_invite_link') != true) {
+    if (!(_conversationAccess?.isManager == true ||
+        _conversationAccess?.can('create_invite_link') == true)) {
       if (mounted) showMsg(context, 'برای ساخت لینک دعوت، مجوز مدیر لازم است.');
       return;
     }
@@ -18442,7 +18453,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void> _showSecureInviteDialog() async {
     final access = _conversationAccess;
-    final canCreateInvite = access?.can('create_invite_link') == true;
+    final canCreateInvite =
+        access?.isManager == true || access?.can('create_invite_link') == true;
     final canRevokeInvite = access?.can('revoke_invite_link') == true;
     if (!canCreateInvite && !canRevokeInvite) {
       if (mounted) showMsg(context, 'مجوز مدیریت لینک دعوت را ندارید.');
@@ -18637,7 +18649,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _copyConversationLink() async {
-    if (_conversationAccess?.can('create_invite_link') != true) {
+    if (!(_conversationAccess?.isManager == true ||
+        _conversationAccess?.can('create_invite_link') == true)) {
       if (mounted) showMsg(context, 'مجوز ساخت یا کپی لینک دعوت را ندارید.');
       return;
     }
@@ -21820,7 +21833,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openAddMembers() async {
-    if (_chatType != 'group' || _conversationAccess?.can('add_members') != true) {
+    if (_chatType != 'group' ||
+        !(_conversationAccess?.isManager == true ||
+          _conversationAccess?.can('add_members') == true)) {
       if (mounted) showMsg(context, 'مجوز افزودن عضو را ندارید.');
       return;
     }
@@ -22178,11 +22193,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           type: _chatType,
           muted: _chatNotificationsMuted,
           canManageInvite:
+              (_conversationAccess?.isManager ?? false) ||
               (_conversationAccess?.can('create_invite_link') ?? false) ||
               (_conversationAccess?.can('revoke_invite_link') ?? false),
-          canCopyInvite: _conversationAccess?.can('create_invite_link') ?? false,
+          canCopyInvite: (_conversationAccess?.isManager ?? false) ||
+              (_conversationAccess?.can('create_invite_link') ?? false),
           canAddMembers: _chatType == 'group' &&
-              (_conversationAccess?.can('add_members') ?? false),
+              ((_conversationAccess?.isManager ?? false) ||
+               (_conversationAccess?.can('add_members') ?? false)),
           isAdmin: _conversationAccess?.isManager ?? false,
           onToggleMute: _toggleChatNotifications,
           onInvite: _openConversationInvite,
@@ -22195,7 +22213,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           onMembers: _conversationAccess?.can('view_members') == true
               ? _showConversationMembers
               : null,
-          onShare: ((_conversationAccess?.can('create_invite_link') ?? false) ||
+          onShare: ((_conversationAccess?.isManager ?? false) ||
+                  (_conversationAccess?.can('create_invite_link') ?? false) ||
                   (_conversationAccess?.can('revoke_invite_link') ?? false))
               ? _shareConversation
               : null,
