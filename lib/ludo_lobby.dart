@@ -386,13 +386,20 @@ class _LudoLobbyPageState extends State<LudoLobbyPage> {
     query.dispose();
     if (ids == null || ids.isEmpty || !mounted) return;
     await _run(() async {
-      await _db.rpc('invite_ludo_players', params: {
-        'p_room_id': room['id'],
-        'p_user_ids': ids,
-      }).timeout(const Duration(seconds: 12));
+      var invitedCount = 0;
+      // The server intentionally caps one RPC at 20 recipients. Batch larger
+      // selections so inviting an entire searchable result set remains safe.
+      for (var start = 0; start < ids.length; start += 20) {
+        final end = (start + 20 < ids.length) ? start + 20 : ids.length;
+        final rawCount = await _db.rpc('invite_ludo_players', params: {
+          'p_room_id': room['id'],
+          'p_user_ids': ids.sublist(start, end),
+        }).timeout(const Duration(seconds: 12));
+        invitedCount += (rawCount as num).toInt();
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('دعوت برای ${ids.length} نفر ثبت شد.')),
+          SnackBar(content: Text('دعوت برای $invitedCount نفر ثبت شد.')),
         );
       }
     });
