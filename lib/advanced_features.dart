@@ -20,6 +20,7 @@ class AppLockService {
   static const _enabledKey = 'app_lock_enabled';
   static const _hashKey = 'app_lock_pin_hash';
   static const _saltKey = 'app_lock_pin_salt';
+  static final ValueNotifier<bool> enabledNotifier = ValueNotifier<bool>(false);
   static final _kdf = Pbkdf2(
     macAlgorithm: Hmac.sha256(),
     iterations: 120000,
@@ -28,9 +29,11 @@ class AppLockService {
 
   static Future<bool> isEnabled() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_enabledKey) == true &&
+    final enabled = prefs.getBool(_enabledKey) == true &&
         await _storage.read(key: _hashKey) != null &&
         await _storage.read(key: _saltKey) != null;
+    enabledNotifier.value = enabled;
+    return enabled;
   }
 
   static Future<bool> hasPin() async =>
@@ -43,6 +46,7 @@ class AppLockService {
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_enabledKey, value);
+    enabledNotifier.value = value;
   }
 
   static Future<void> setPin(String pin) async {
