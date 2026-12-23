@@ -7117,7 +7117,7 @@ Future<void> openAradLink(BuildContext context, Uri uri) async {
       ));
       return;
     }
-    if (host == 'group') {
+    if (host == 'group' || host == 'channel') {
       if (uri.pathSegments.isEmpty) return;
       final key = Uri.decodeComponent(uri.pathSegments.first).trim();
       Map<String, dynamic>? c;
