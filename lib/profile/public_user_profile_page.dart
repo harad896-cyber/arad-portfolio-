@@ -383,20 +383,22 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                   ),
                 ),
               ),
-              SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              const SizedBox(height: 14),
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 7,
+                runSpacing: 4,
                 children: [
-                  Flexible(
-                    child: SelectableText(displayName, textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, height: 1.2)),
-                  ),
-                  if ('${profile['name_emoji'] ?? ''}'.trim().isNotEmpty) ...[
-                    const SizedBox(width: 5),
-                    Text('${profile['name_emoji']}', style: const TextStyle(fontSize: 19)),
-                  ],
+                  Text(displayName, textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, height: 1.2, letterSpacing: -.3)),
+                  if ('${profile['name_emoji'] ?? ''}'.trim().isNotEmpty)
+                    Text('${profile['name_emoji']}', style: const TextStyle(fontSize: 20)),
                 ],
               ),
+              const SizedBox(height: 3),
+              Text('حساب کاربری در گپ‌رسان',
+                style: TextStyle(fontSize: 11, color: s.onSurfaceVariant, letterSpacing: .15)),
               if (verified) ...[const SizedBox(height: 5), AnimatedVerifiedBadge(size: 19)],
               if ('${profile['profile_status'] ?? ''}'.trim().isNotEmpty) ...[
                 const SizedBox(height: 7),
@@ -435,19 +437,38 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
                   ),
                 ]),
               ),
-              Padding(
-                padding: const EdgeInsets.only(top: 5, left: 18, right: 18),
-                child: bio.trim().isEmpty
-                    ? Text('بیوی خود را وارد نکرده است', textAlign: TextAlign.center,
-                        style: TextStyle(color: s.onSurfaceVariant, fontSize: 13))
-                    : SelectableText(
-                        bio,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: s.onSurfaceVariant, fontSize: 13, height: 1.45),
-                      ),
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
+                decoration: BoxDecoration(
+                  color: s.surfaceContainerHighest.withValues(alpha: .48),
+                  borderRadius: BorderRadius.circular(19),
+                  border: Border.all(color: s.outlineVariant.withValues(alpha: .55)),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    Icon(Icons.auto_awesome_rounded, size: 17, color: s.primary),
+                    const SizedBox(width: 7),
+                    const Text('درباره من', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
+                  ]),
+                  const SizedBox(height: 9),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Icon(Icons.format_quote_rounded, size: 22, color: s.primary.withValues(alpha: .72)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: bio.isEmpty
+                        ? Text('این کاربر هنوز توضیحی درباره خودش ننوشته است.',
+                            textAlign: TextAlign.start,
+                            style: TextStyle(color: s.onSurfaceVariant, fontSize: 12, height: 1.7))
+                        : SelectableText(bio, textAlign: TextAlign.start,
+                            style: TextStyle(color: s.onSurface, fontSize: 13, height: 1.75)),
+                    ),
+                  ]),
+                ]),
               ),
-              SizedBox(height: 4),
-              Text(isSelf ? 'پروفایل شما' : (isContact ? 'در فهرست مخاطبین شما' : 'پروفایل کاربر'), style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
+              const SizedBox(height: 8),
+              Text(isSelf ? 'پروفایل شما' : (isContact ? 'در فهرست مخاطبین شما' : 'پروفایل کاربر'), style: TextStyle(color: s.onSurfaceVariant, fontSize: 11)),
             ]),
           ),
           if (!isSelf) ...[
