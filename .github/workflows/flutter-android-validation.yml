@@ -7,8 +7,8 @@ on:
     branches: [feature/gapresan-dice-prototype, feature/gapresan-fun-zone, feature/gapresan-fun-zone-polish, feature/gapresan-mafia-engine]
 
 concurrency:
-  group: gapresan-flutter-validation-${{ github.ref }}
-  cancel-in-progress: true
+  group: gapresan-android-build-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -29,6 +29,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            **/*.gradle*
+            **/gradle-wrapper.properties
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -227,7 +231,27 @@ jobs:
       - name: Build universal release APK
         # Give every test release a strictly increasing Android versionCode so
         # phones do not reject it as an attempted downgrade.
-        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=GAPRESAN_CHAT_SEQUENCE_V1=true
+        shell: bash
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3 4; do
+            set +e
+            flutter build apk --release --build-number=${{ github.run_number }} --dart-define=GAPRESAN_CHAT_SEQUENCE_V1=true 2>&1 | tee /tmp/gapresan-gradle-build.log
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if ! grep -Eqi '429|Too Many Requests|HTTP 50[0234]|Could not GET|Could not HEAD|temporary.*network|Connection reset|timed out' /tmp/gapresan-gradle-build.log; then
+              echo "Build failed for a non-transient reason; not retrying."
+              exit "$status"
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "Gradle dependency resolution still failing after four attempts."
+              exit "$status"
+            fi
+            delay=$((attempt * 30))
+            echo "Transient Gradle repository failure; retrying in ${delay}s (attempt $((attempt + 1))/4)."
+            sleep "$delay"
+          done
       - name: Verify APK archive, package ID, and signing certificate
         shell: bash
         run: |
