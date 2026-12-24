@@ -2,6 +2,7 @@
 name: GapResan Verified Android Installer
 # Keep the release Android manifest microphone permission in sync with voice capture.
 # Serialize Flutter APK and validation jobs to avoid Maven Central rate limits.
+# Single Android release build; Flutter validation only compiles the web target.
 # Rebuild after the media rollback and collapsible group profile fixes.
 
 on:
