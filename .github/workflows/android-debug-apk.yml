@@ -28,7 +28,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: gapresan-android-build-${{ github.ref }}
+  group: gapresan-android-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
