@@ -25,8 +25,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: gapresan-android-${{ github.ref }}
-  cancel-in-progress: true
+  group: gapresan-android-build-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-verify-release:
@@ -41,6 +41,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            **/*.gradle*
+            **/gradle-wrapper.properties
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -268,7 +272,27 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: flutter build apk --release --build-number=$((1000000 + ${{ github.run_number }}))
+        shell: bash
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3 4; do
+            set +e
+            flutter build apk --release --build-number=$((1000000 + ${{ github.run_number }})) 2>&1 | tee /tmp/gapresan-gradle-build.log
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if ! grep -Eqi '429|Too Many Requests|HTTP 50[0234]|Could not GET|Could not HEAD|temporary.*network|Connection reset|timed out' /tmp/gapresan-gradle-build.log; then
+              echo "Build failed for a non-transient reason; not retrying."
+              exit "$status"
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "Gradle dependency resolution still failing after four attempts."
+              exit "$status"
+            fi
+            delay=$((attempt * 30))
+            echo "Transient Gradle repository failure; retrying in ${delay}s (attempt $((attempt + 1))/4)."
+            sleep "$delay"
+          done
 
       - name: Verify APK, signing and phone architectures
         shell: bash
