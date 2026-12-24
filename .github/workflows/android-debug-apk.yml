@@ -1,6 +1,7 @@
 # Rebuild after unified message links and shared Saved Messages identity mark.
 name: GapResan Verified Android Installer
 # Keep the release Android manifest microphone permission in sync with voice capture.
+# Serialize Flutter APK and validation jobs to avoid Maven Central rate limits.
 # Rebuild after the media rollback and collapsible group profile fixes.
 
 on:
