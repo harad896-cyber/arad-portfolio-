@@ -5825,26 +5825,12 @@ class _LoginPageState extends State<LoginPage>{
       // Google Play Services and a valid ID token is exchanged directly with
       // Supabase. Do not send users to a broken external OAuth webpage.
       await _ensureGoogleSignInInitialized();
-      GoogleSignInAccount account;
-      try {
-        account = await googleSignIn.authenticate();
-      } catch (nativeError) {
-        final reason = nativeError.toString().toLowerCase();
-        final accountReauthFailed =
-            reason.contains('account reauth failed') ||
-            (reason.contains('[16]') && reason.contains('reauth'));
-        if (!accountReauthFailed) rethrow;
 
-        // Recover once from a stale Google account re-authentication state.
-        // This remains entirely within the native Google sign-in flow.
-        debugPrint('Gapresan Google account re-authentication failed; resetting native sign-in state once: $nativeError');
-        try {
-          await googleSignIn.signOut();
-        } catch (resetError) {
-          debugPrint('Google native sign-out reset failed: $resetError');
-        }
-        account = await googleSignIn.authenticate();
-      }
+      // Show the native account chooser exactly once per tap. Retrying
+      // authenticate() after an account re-authentication error opens a
+      // second chooser and can turn the first selection into a false
+      // "cancelled" result. Let the original exception reach the handler.
+      final GoogleSignInAccount account = await googleSignIn.authenticate();
 
       final idToken = account.authentication.idToken;
       if (idToken == null || idToken.isEmpty) {
@@ -5895,13 +5881,14 @@ class _LoginPageState extends State<LoginPage>{
             reason.contains('account reauth failed') ||
             (reason.contains('[16]') && reason.contains('reauth'));
         final cancelled = reason.contains('canceled') ||
-            reason.contains('cancelled');
+            reason.contains('cancelled') ||
+            reason.contains('sign_in_canceled');
         showMsg(
           context,
-          cancelled
-              ? 'ورود گوگل لغو شد. برای ادامه، دوباره حساب گوگل را انتخاب کنید.'
-              : accountReauthFailed
-                  ? 'تأیید حساب گوگل توسط سرویس اندروید انجام نشد. اتصال اینترنت و همگام‌سازی حساب گوگل را بررسی کنید؛ برنامه به مرورگر منتقل نمی‌شود.'
+          accountReauthFailed
+              ? 'سرویس گوگل انتخاب حساب را تأیید نکرد. یک‌بار حساب گوگل را از تنظیمات گوشی همگام‌سازی کنید و دوباره تلاش کنید.'
+              : cancelled
+                  ? 'انتخاب حساب گوگل کامل نشد. برای ورود، دوباره دکمه ورود با گوگل را بزنید.'
                   : 'ورود امن گوگل انجام نشد: ${_friendlyError(e.toString())}',
         );
       }
