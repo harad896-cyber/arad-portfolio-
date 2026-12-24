@@ -17,6 +17,7 @@ on:
       - 'android/app/google-services.json'
       - 'lib/gapresan_push_service.dart'
       - 'pubspec.lock'
+      - 'supabase/migrations/**'
       - 'analysis_options.yaml'
       - '.github/workflows/android-debug-apk.yml'
       - '.github/scripts/android-smoke-test.sh'
