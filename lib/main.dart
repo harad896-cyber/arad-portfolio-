@@ -13944,7 +13944,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   bool get _canReactInConversation =>
       _effectiveConversationType == 'direct' ||
-      _effectiveConversationType == 'saved' ||
       _conversationAccess?.can('react') == true;
 
   bool get _isConversationManager =>
