@@ -104,7 +104,7 @@ jobs:
               settings.write_text(s)
           b = root_build.read_text()
           if mirror not in b:
-              b, count = re.subn(r'(allprojects\s*\{[\s\S]*?repositories\s*\{)', r'\\1\\n        ' + mirror, b, count=1)
+              b, count = re.subn(r'(allprojects\s*\{[\s\S]*?repositories\s*\{)', r'\1\n        ' + mirror, b, count=1)
               if count != 1:
                   raise SystemExit("Could not add Maven mirror to project repositories")
               root_build.write_text(b)
