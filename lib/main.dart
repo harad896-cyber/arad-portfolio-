@@ -14302,7 +14302,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         await supabase.from('messages').insert(payload).select().single()
             .timeout(const Duration(seconds: 15)),
       );
-      unawaited(_notifyMessageRecipients(inserted['id'].toString()));
+      if (_effectiveConversationType != 'saved') {
+        unawaited(_notifyMessageRecipients(inserted['id'].toString()));
+      }
       if (targetConversationId == widget.id && mounted) {
         unawaited(GapresanSounds.play(messageType.toLowerCase().contains('voice') || messageType.toLowerCase().contains('audio') ? GapSound.voiceSent : GapSound.sent));
       }
@@ -22845,6 +22847,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       final avatarUrl = _chatType == 'direct'
                           ? '${profiles[_directPeerId]?['avatar_url'] ?? ''}'.trim()
                           : (_chatType == 'group' ? _groupAvatarUrl.trim() : '');
+                      if (_chatType == 'saved') {
+                        return const SavedMessagesIdentityMark(size: 38);
+                      }
                       if (_chatType == 'direct') {
                         return Hero(
                           tag: 'profile-avatar-${_directPeerId ?? 'unknown'}',
