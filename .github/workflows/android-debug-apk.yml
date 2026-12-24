@@ -309,7 +309,7 @@ jobs:
           grep -q '^lib/armeabi-v7a/libflutter.so$' /tmp/gapresan-files.txt
           grep -q '^lib/armeabi-v7a/libapp.so$' /tmp/gapresan-files.txt
           "$TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/gapresan-signature.txt
-          grep -qi 'a330f9633932337ccbc6f0cbdb58e0181b9ebc94' /tmp/gapresan-signature.txt
+          grep -qi 'a330f9633932337ccbc6f0cbdb58e0181be9bc94' /tmp/gapresan-signature.txt
           cp "$APK" build/app/outputs/flutter-apk/GapResan.apk
           (cd build/app/outputs/flutter-apk && sha256sum GapResan.apk > GapResan.apk.sha256)
 
