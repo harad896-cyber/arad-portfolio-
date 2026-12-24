@@ -363,6 +363,31 @@ jobs:
 
       - name: Generate Gapresan launcher icon
         run: dart run flutter_launcher_icons
+      - name: Verify and bind Gapresan launcher icon
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          android = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", android)
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          tree = ET.parse(manifest)
+          application = tree.getroot().find("application")
+          if application is None:
+              raise SystemExit("Android application element is missing")
+          application.set(f"{{{android}}}icon", "@mipmap/ic_launcher")
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+
+          resource_root = Path("android/app/src/main/res")
+          densities = ("mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi")
+          missing = [str(resource_root / density / "ic_launcher.png")
+                     for density in densities
+                     if not (resource_root / density / "ic_launcher.png").is_file()]
+          if missing:
+              raise SystemExit("Launcher icon generation incomplete: " + ", ".join(missing))
+          print("Verified Gapresan app icon in all Android launcher densities and set manifest icon.")
+          PY
 
       - name: Configure stable Android release signing
         id: android_signing
