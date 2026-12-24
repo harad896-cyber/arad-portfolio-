@@ -12146,7 +12146,7 @@ class _SharedMediaPageState extends State<SharedMediaPage> {
       if (ids.isNotEmpty) {
         final attachmentRows = await supabase
             .from('message_attachments')
-            .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms')
+            .select('message_id,storage_path,bucket_id,file_name,mime_type,file_size,duration_ms')
             .inFilter('message_id', ids);
         final typedAttachments = List<Map<String, dynamic>>.from(attachmentRows);
         attachmentRowCount = typedAttachments.length;
@@ -14612,7 +14612,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             .where((id) => id.isNotEmpty).toSet().toList();
         final metadata = await Future.wait<dynamic>([
           supabase.from('message_attachments')
-              .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms')
+              .select('message_id,storage_path,bucket_id,file_name,mime_type,file_size,duration_ms')
               .inFilter('message_id', ids).timeout(const Duration(seconds: 5))
               .then<dynamic>((value) => value).catchError((_) => <Map<String, dynamic>>[]),
           supabase.from('message_reactions')
@@ -14935,35 +14935,36 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<String?> _attachmentUrl(String path) {
+  Future<String?> _attachmentUrl(
+    String path, {
+    String bucketId = 'chat-media',
+  }) {
     if (path.isEmpty) return Future<String?>.value(null);
     final directUri = Uri.tryParse(path);
     if (directUri != null && (directUri.scheme == 'https' || directUri.scheme == 'http')) {
       return Future<String?>.value(path);
     }
+    final cacheKey = '$bucketId:$path';
     final now = DateTime.now();
-    final cached = _attachmentUrlCache[path];
+    final cached = _attachmentUrlCache[cacheKey];
     if (cached != null && cached.expiresAt.isAfter(now)) return cached.future;
 
     late final Future<String?> future;
     future = () async {
       try {
-        return await supabase.storage.from('chat-media')
+        return await supabase.storage.from(bucketId)
             .createSignedUrl(path, 3600)
             .timeout(const Duration(seconds: 12));
       } catch (error) {
         debugPrint('Chat attachment URL failed: $error');
-        _attachmentUrlCache.remove(path);
+        _attachmentUrlCache.remove(cacheKey);
         return null;
       }
     }();
-    // Keep the per-chat signed URL cache bounded when older pages are
-    // browsed; a long media-heavy conversation must not retain every path.
     if (_attachmentUrlCache.length >= 64) {
       _attachmentUrlCache.remove(_attachmentUrlCache.keys.first);
     }
-    // Refresh before the signed URL's one-hour expiry.
-    _attachmentUrlCache[path] = (
+    _attachmentUrlCache[cacheKey] = (
       future: future,
       expiresAt: now.add(const Duration(minutes: 50)),
     );
@@ -14975,7 +14976,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final a = attachments[messageId];
       final path = a?['storage_path']?.toString() ?? '';
       if (path.isEmpty) throw Exception('مسیر فایل صوتی خالی است');
-      final bytes = await supabase.storage.from('chat-media').download(path);
+      final bytes = await supabase.storage.from((a?['bucket_id'] ?? 'chat-media').toString()).download(path);
       if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
       await _voicePlayer.stop();
       final message = messages.cast<Map<String, dynamic>?>().firstWhere(
@@ -15013,7 +15014,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         final uri = Uri.tryParse(path);
         bytes = uri != null && (uri.scheme == 'https' || uri.scheme == 'http')
             ? (await NetworkAssetBundle(uri).load('')).buffer.asUint8List()
-            : await supabase.storage.from('chat-media').download(path);
+            : await supabase.storage.from((attachment?['bucket_id'] ?? 'chat-media').toString()).download(path);
       } catch (error) {
         if (mounted) {
           showMsg(context, 'بارگذاری تصویر ناموفق بود: ${_friendlyError(error.toString())}');
@@ -15142,7 +15143,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       mimeType: (a?['mime_type'] ?? 'audio/mp4').toString(),
       loadAudio: () async {
         if (localBytes is Uint8List && localBytes.isNotEmpty) return localBytes;
-        final bytes = await supabase.storage.from('chat-media').download(path);
+        final bytes = await supabase.storage.from((a?['bucket_id'] ?? 'chat-media').toString()).download(path);
         if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
         return bytes;
       },
@@ -16209,7 +16210,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   .then<dynamic>((value) => value)
                   .catchError((_) => <Map<String, dynamic>>[]),
               supabase.from('message_attachments')
-                  .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms').inFilter('message_id', ids)
+                  .select('message_id,storage_path,bucket_id,file_name,mime_type,file_size,duration_ms').inFilter('message_id', ids)
                   .timeout(const Duration(seconds: 5))
                   .then<dynamic>((value) => value)
                   .catchError((_) => <Map<String, dynamic>>[]),
@@ -17131,14 +17132,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     final fileName = (item['file_name'] ?? 'attachment').toString();
     final safeName = fileName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-    final storagePath = '${widget.id}/${clientId}_${safeName.isEmpty ? 'attachment' : safeName}';
     final mime = (item['mime_type'] ?? 'application/octet-stream').toString();
+    final currentUid = supabase.auth.currentUser?.id;
+    if (currentUid == null) throw StateError('نشست کاربری پایان یافته است.');
+    final isSavedChat = _effectiveConversationType == 'saved';
+    final storageBucket = isSavedChat ? 'saved-messages' : 'chat-media';
+    final storagePath = isSavedChat
+        ? '$currentUid/${widget.id}/${clientId}_${safeName.isEmpty ? 'attachment' : safeName}'
+        : '${widget.id}/${clientId}_${safeName.isEmpty ? 'attachment' : safeName}';
     var storageUploaded = false;
     String? insertedMessageId;
     late Map<String, dynamic> saved;
     late Map<String, dynamic> attachmentRow;
     try {
-      await supabase.storage.from('chat-media').uploadBinary(
+      await supabase.storage.from(storageBucket).uploadBinary(
         storagePath,
         rawBytes,
         fileOptions: FileOptions(contentType: mime, upsert: true),
@@ -17160,6 +17167,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       attachmentRow = <String, dynamic>{
       'message_id': saved['id'],
       'storage_path': storagePath,
+      'bucket_id': storageBucket,
       'file_name': fileName,
       'mime_type': mime,
       'file_size': item['file_size'] ?? rawBytes.length,
@@ -17197,7 +17205,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       }
       if (storageUploaded) {
         try {
-          await supabase.storage.from('chat-media').remove([storagePath]);
+          await supabase.storage.from(storageBucket).remove([storagePath]);
         } catch (cleanupError) {
           debugPrint('Media rollback storage cleanup deferred: $cleanupError');
         }
@@ -20016,7 +20024,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       );
     } else if (path.isNotEmpty) {
       image = FutureBuilder<String?>(
-        future: _attachmentUrl(path),
+        future: _attachmentUrl(path, bucketId: (attachment?['bucket_id'] ?? 'chat-media').toString()),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const SizedBox(
@@ -20204,7 +20212,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final storedUri = Uri.tryParse(storagePath);
       final signedUrl = storedUri != null && (storedUri.scheme == 'https' || storedUri.scheme == 'http')
           ? storagePath
-          : await supabase.storage.from('chat-media').createSignedUrl(storagePath, 60 * 60);
+          : await supabase.storage.from((attachment?['bucket_id'] ?? 'chat-media').toString()).createSignedUrl(storagePath, 60 * 60);
       final uri = Uri.tryParse(signedUrl);
       if (uri == null || !uri.hasScheme) {
         throw StateError('پیوند امن فایل معتبر نیست.');
@@ -20255,7 +20263,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           final uri = Uri.tryParse(path!);
           final bytes = uri != null && (uri.scheme == 'https' || uri.scheme == 'http')
               ? (await NetworkAssetBundle(uri).load('')).buffer.asUint8List()
-              : await supabase.storage.from('chat-media').download(path);
+              : await supabase.storage.from((a?['bucket_id'] ?? 'chat-media').toString()).download(path);
           if (bytes.isEmpty) throw Exception('فایل صوتی خالی است');
           return bytes;
         },
@@ -21513,7 +21521,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           } else {
             final rows = List<Map<String, dynamic>>.from(
               await supabase.from('message_attachments')
-                .select('message_id,storage_path,file_name,mime_type,file_size,duration_ms')
+                .select('message_id,storage_path,bucket_id,file_name,mime_type,file_size,duration_ms')
                 .eq('message_id', messageId)
                 .timeout(Duration(seconds: 5)),
             );
