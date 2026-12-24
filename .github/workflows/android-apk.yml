@@ -10,7 +10,7 @@ name: Build Gapresan Android APK
 on:
   push:
     branches:
-      - feature/gapresan-dice-prototype
+      - main
     paths:
       - 'lib/**'
       - 'assets/**'
