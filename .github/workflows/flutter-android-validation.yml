@@ -29,10 +29,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: gradle
-          cache-dependency-path: |
-            **/*.gradle*
-            **/gradle-wrapper.properties
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
