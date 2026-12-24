@@ -7,8 +7,8 @@ set public = false,
     file_size_limit = 52428800,
     allowed_mime_types = null;
 
-drop policy if exists "saved_messages_storage_read_own" on storage.objects;
-create policy "saved_messages_storage_read_own"
+drop policy if exists "saved_messages_storage_select_own" on storage.objects;
+create policy "saved_messages_storage_select_own"
 on storage.objects for select to authenticated
 using (
   bucket_id = 'saved-messages'
