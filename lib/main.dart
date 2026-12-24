@@ -2665,7 +2665,7 @@ class _ProfessionalSettingsPageState extends State<ProfessionalSettingsPage>{
       case 'زبان': _showLanguageSheet(); break;
       case 'تنظیمات گفتگو': Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatSettingsPage())); break;
       case 'پوشه‌های گفتگو': Navigator.push(context,MaterialPageRoute(builder:(_)=>ChatFoldersPage())); break;
-      case 'پیام‌های ذخیره‌شده': Navigator.push(context,MaterialPageRoute(builder:(_)=>SavedMessagesPage())); break;
+      case 'پیام‌های ذخیره‌شده': unawaited(openSavedMessagesChat(context)); break;
       case 'پیام‌رسانی پیشرفته': Navigator.push(context,MaterialPageRoute(builder:(_)=>const AdvancedFeaturesPage())); break;
       case 'درباره برنامه': Navigator.push(context,MaterialPageRoute(builder:(_)=>AboutAppPage())); break;
     }
@@ -10162,12 +10162,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           borderRadius: BorderRadius.circular(15),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(15),
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const SavedMessagesPage(),
-                              ),
-                            ),
+                            onTap: () => unawaited(openSavedMessagesChat(context)),
                             child: Padding(
                               padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
                               child: Row(children: [
@@ -10478,7 +10473,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         child: Row(children: [
           Expanded(child: _glassAction(Icons.campaign_rounded, 'ایجاد کانال', () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelCreatePage())).then((_) => load()))),
           SizedBox(width: 8),
-          Expanded(child: _glassSavedMessagesAction('پیام‌های ذخیره‌شده', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SavedMessagesPage())))),
+          Expanded(child: _glassSavedMessagesAction('پیام‌های ذخیره‌شده', () => unawaited(openSavedMessagesChat(context)))),
         ]),
       ),
       Padding(
@@ -13547,6 +13542,54 @@ class _KeyboardInsetPaddingState extends State<_KeyboardInsetPadding> {
   }
 }
 
+Future<void> openSavedMessagesChat(BuildContext context) async {
+  final uid = supabase.auth.currentUser?.id;
+  if (uid == null) {
+    showMsg(context, 'برای بازکردن پیام‌های ذخیره‌شده ابتدا وارد حساب شوید.');
+    return;
+  }
+  try {
+    final rawId = await supabase.rpc('get_or_create_saved_messages')
+        .timeout(const Duration(seconds: 12));
+    final conversationId = (rawId ?? '').toString().trim();
+    if (conversationId.isEmpty || conversationId == 'null') {
+      throw StateError('گفت‌وگوی خصوصی پیام‌های ذخیره‌شده ساخته نشد.');
+    }
+    final rows = await Future.wait<dynamic>([
+      supabase.from('conversations')
+          .select('id,type,title,created_by,is_public')
+          .eq('id', conversationId).maybeSingle()
+          .timeout(const Duration(seconds: 8)),
+      supabase.from('conversation_members')
+          .select('user_id')
+          .eq('conversation_id', conversationId)
+          .eq('user_id', uid).maybeSingle()
+          .timeout(const Duration(seconds: 8)),
+    ]);
+    final conversation = rows[0] as Map<String, dynamic>?;
+    if (conversation == null ||
+        conversation['type'] != 'saved' ||
+        conversation['created_by']?.toString() != uid ||
+        conversation['is_public'] != false ||
+        rows[1] == null) {
+      throw StateError('این گفت‌وگو به حساب فعلی تعلق ندارد یا خصوصی نیست.');
+    }
+    if (!context.mounted) return;
+    await Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute(
+        builder: (_) => ChatPage(
+          id: conversationId,
+          title: 'پیام‌های ذخیره‌شده',
+        ),
+      ),
+    );
+  } catch (error) {
+    if (context.mounted) {
+      showMsg(context, 'بازکردن پیام‌های ذخیره‌شده ناموفق بود: ${friendlyError(error.toString())}');
+    }
+  }
+}
+
 class ChatPage extends StatefulWidget {
   final String id;
   final String title;
@@ -13901,6 +13944,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   bool get _canReactInConversation =>
       _effectiveConversationType == 'direct' ||
+      _effectiveConversationType == 'saved' ||
       _conversationAccess?.can('react') == true;
 
   bool get _isConversationManager =>
@@ -14001,6 +14045,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!_chatTypeReady) return false;
     final type = _effectiveConversationType;
     final access = _conversationAccess;
+    if (type == 'saved') return true;
     if (type == 'channel') {
       // Channel timeline is a publishing surface only for the owner/admin.
       // Require a matching server snapshot AND an explicit publish grant;
@@ -18681,13 +18726,81 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         }
       }
 
-      // The composite unique key is account + source message. Two users may
-      // save the same message independently without overwriting each other.
+      // Copy the item into the account's one-member "saved" conversation.
+      // ChatPage then renders it with the same composer, keyboard, media,
+      // reactions and message actions as an ordinary private chat.
+      final rawSavedConversationId = await supabase.rpc('get_or_create_saved_messages')
+          .timeout(const Duration(seconds: 12));
+      final savedConversationId = (rawSavedConversationId ?? '').toString().trim();
+      if (savedConversationId.isEmpty || savedConversationId == 'null') {
+        throw StateError('گفت‌وگوی پیام‌های ذخیره‌شده در دسترس نیست.');
+      }
+      final existingCopy = await supabase.from('messages')
+          .select('id')
+          .eq('conversation_id', savedConversationId)
+          .eq('saved_source_message_id', sourceId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
+      String savedChatMessageId;
+      if (existingCopy != null) {
+        savedChatMessageId = existingCopy['id'].toString();
+      } else {
+        try {
+          final insertedCopy = await supabase.from('messages').insert({
+            'conversation_id': savedConversationId,
+            'sender_id': uid,
+            'body': payload['body'],
+            'message_type': messageType,
+            'saved_source_message_id': sourceId,
+          }).select('id').single().timeout(const Duration(seconds: 12));
+          savedChatMessageId = insertedCopy['id'].toString();
+        } catch (insertError) {
+          // A second device may have saved the same source at the same time.
+          final racedCopy = await supabase.from('messages')
+              .select('id')
+              .eq('conversation_id', savedConversationId)
+              .eq('saved_source_message_id', sourceId)
+              .maybeSingle()
+              .timeout(const Duration(seconds: 8));
+          if (racedCopy == null) rethrow;
+          savedChatMessageId = racedCopy['id'].toString();
+        }
+      }
+
+      if (attachment != null && payload['storage_path'] != null) {
+        final attachmentPayload = <String, dynamic>{
+          'storage_path': payload['storage_path'],
+          'bucket_id': payload['bucket_id'] ?? 'saved-messages',
+          'file_name': payload['file_name'],
+          'mime_type': payload['mime_type'],
+          'file_size': payload['file_size'],
+          'duration_ms': payload['duration_ms'],
+        };
+        final existingAttachment = await supabase.from('message_attachments')
+            .select('id')
+            .eq('message_id', savedChatMessageId)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 8));
+        if (existingAttachment == null) {
+          await supabase.from('message_attachments').insert({
+            'message_id': savedChatMessageId,
+            ...attachmentPayload,
+          }).timeout(const Duration(seconds: 12));
+        } else {
+          await supabase.from('message_attachments')
+              .update(attachmentPayload)
+              .eq('id', existingAttachment['id'])
+              .timeout(const Duration(seconds: 12));
+        }
+      }
+
+      // Keep the legacy snapshot row for profile/search compatibility; the
+      // visible source of truth is now the private ChatPage conversation.
       await supabase.from('saved_messages').upsert(
         payload,
         onConflict: 'user_id,source_message_id',
       ).timeout(const Duration(seconds: 12));
-      if (showResult && mounted) showMsg(context, 'پیام فقط در پیام‌های ذخیره‌شده حساب شما ثبت شد.');
+      if (showResult && mounted) showMsg(context, 'پیام به گفت‌وگوی پیام‌های ذخیره‌شده شما اضافه شد.');
       return true;
     } catch (e) {
       if (showResult && mounted) showMsg(context, 'ذخیره پیام انجام نشد: ${_friendlyError(e.toString())}');
@@ -22448,7 +22561,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
         heading('ابزارهای پیام');
         item(Icons.bookmark_added_rounded, 'پیام‌های ذخیره‌شده',
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage())));
+          () => unawaited(openSavedMessagesChat(context)));
         item(Icons.schedule_send_rounded, 'پیام‌های زمان‌بندی‌شده', _openScheduledMessages);
         item(Icons.flag_outlined, 'گزارش گفتگو', _reportConversation, danger: true);
 
