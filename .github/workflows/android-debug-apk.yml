@@ -84,6 +84,33 @@ jobs:
           print("Firebase Google Services plugin configured.")
           PY
 
+      - name: Add resilient Maven Central mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          settings = Path("android/settings.gradle.kts")
+          root_build = Path("android/build.gradle.kts")
+          mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }'
+          if not settings.is_file() or not root_build.is_file():
+              raise SystemExit("Generated Gradle settings/build files are missing")
+          s = settings.read_text()
+          if mirror not in s:
+              s, count = re.subn(r'(pluginManagement\\s*\\{[\\s\\S]*?repositories\\s*\\{)', r'\\1\\n        ' + mirror, s, count=1)
+              if count != 1:
+                  raise SystemExit("Could not add Maven mirror to pluginManagement repositories")
+              settings.write_text(s)
+          b = root_build.read_text()
+          if mirror not in b:
+              b, count = re.subn(r'(allprojects\\s*\\{[\\s\\S]*?repositories\\s*\\{)', r'\\1\\n        ' + mirror, b, count=1)
+              if count != 1:
+                  raise SystemExit("Could not add Maven mirror to project repositories")
+              root_build.write_text(b)
+          print("Google-hosted Maven Central mirror added before Maven Central fallback.")
+          PY
+
       - name: Register app label and deep links
         run: |
           python3 - <<'PY'
