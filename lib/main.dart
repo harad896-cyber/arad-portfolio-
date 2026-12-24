@@ -20138,7 +20138,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final path = storedPath.isNotEmpty ? storedPath :
         (bodyUri != null && (bodyUri.scheme == 'https' || bodyUri.scheme == 'http') ? body : '');
     if (path.isNotEmpty) {
-      return _ChatVideoAttachment(storagePath: path);
+      return _ChatVideoAttachment(
+        storagePath: path,
+        bucketId: (attachment?['bucket_id'] ?? 'chat-media').toString(),
+      );
     }
     final uploading = message['__uploading'] == true;
     final queued = message['__queued'] == true;
@@ -23901,7 +23904,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }}
 class _ChatVideoAttachment extends StatefulWidget {
   final String storagePath;
-  const _ChatVideoAttachment({required this.storagePath});
+  final String bucketId;
+  const _ChatVideoAttachment({
+    required this.storagePath,
+    this.bucketId = 'chat-media',
+  });
 
   @override
   State<_ChatVideoAttachment> createState() => _ChatVideoAttachmentState();
@@ -23922,7 +23929,7 @@ class _ChatVideoAttachmentState extends State<_ChatVideoAttachment> {
       final uri = Uri.tryParse(widget.storagePath);
       final url = uri != null && (uri.scheme == 'https' || uri.scheme == 'http')
           ? widget.storagePath
-          : await supabase.storage.from('chat-media').createSignedUrl(widget.storagePath, 3600);
+          : await supabase.storage.from(widget.bucketId).createSignedUrl(widget.storagePath, 3600);
       final controller = VideoPlayerController.networkUrl(Uri.parse(url));
       await controller.initialize();
       await controller.setLooping(false);
