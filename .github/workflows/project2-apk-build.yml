@@ -8,7 +8,7 @@ concurrency:
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/gapresan-dice-prototype]
+    branches: [main]
 
 permissions:
   contents: write
