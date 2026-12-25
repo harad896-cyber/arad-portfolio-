@@ -9396,11 +9396,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     next[index] = updated;
-    next.sort((a, b) {
-      final at = (a['_last']?['created_at'] ?? a['created_at'] ?? '').toString();
-      final bt = (b['_last']?['created_at'] ?? b['created_at'] ?? '').toString();
-      return bt.compareTo(at);
-    });
+    // Keep the current row order during live updates. Reordering the entire
+    // conversation list on every incoming message moves the row under the
+    // user's finger and makes the scroll viewport appear to jump.
     if (mounted) setState(() => chats = next);
 
     final cacheUid = supabase.auth.currentUser?.id;
@@ -14644,11 +14642,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (show != _showJumpToLatest) setState(() => _showJumpToLatest = show);
     // A deliberate upward gesture means the reader is catching up. Do not
     // pull the viewport back to the live edge while new group messages arrive.
-    if (distance > 320 && !_realtimeFollowAnimationRunning) {
+    if (distance > 48 && !_realtimeFollowAnimationRunning) {
       _userPausedRealtimeFollow = true;
       _realtimeFollowTimer?.cancel();
       _realtimeFollowTimer = null;
-    } else if (distance <= 80 && !_isSelectingMessages) {
+    } else if (distance <= 24 && !_isSelectingMessages) {
       // Selection mode owns the viewport: passive layout/scroll notifications
       // must not silently re-enable realtime auto-follow.
       _userPausedRealtimeFollow = false;
@@ -21404,9 +21402,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (messageId.isEmpty || !mounted) return;
 
     if (_pendingRealtimeMessageInserts.isEmpty) {
+      // Auto-follow only when the reader is truly at the live edge.
+      // A wider threshold can pull the viewport while the user is still reading.
       _realtimeInsertBatchWasAtLatest = !_messagesScroll.hasClients ||
           _messagesScroll.position.maxScrollExtent -
-              _messagesScroll.position.pixels < 100;
+              _messagesScroll.position.pixels <= 24;
     }
     // A duplicate INSERT for the same row replaces the queued copy instead of
     // causing a second list rebuild. PostgreSQL message IDs are unique.
@@ -21459,10 +21459,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     ]..sort(_compareTimelineItems);
 
     final shouldFollowLatest = wasAtLatest &&
+        !_userPausedRealtimeFollow &&
         (!_messagesScroll.hasClients ||
             _messagesScroll.position.maxScrollExtent -
-                    _messagesScroll.position.pixels <
-                180);
+                    _messagesScroll.position.pixels <=
+                36);
 
     setState(() {
       messages = nextMessages;
@@ -21493,7 +21494,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final position = _messagesScroll.position;
       if (!position.hasContentDimensions) return;
       final distance = position.maxScrollExtent - position.pixels;
-      if (distance <= 2 || distance > 220) return;
+      // Never animate the reader's viewport unless they are effectively
+      // already at the bottom. This avoids surprise movement during reading.
+      if (distance <= 2 || distance > 48) return;
       _realtimeFollowAnimationRunning = true;
       _messagesScroll.animateTo(
         position.maxScrollExtent,
