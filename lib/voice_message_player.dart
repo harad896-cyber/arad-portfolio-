@@ -5,6 +5,23 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+class VoiceMessagePlaybackRegistry {
+  static final Set<AudioPlayer> _players = <AudioPlayer>{};
+
+  static void register(AudioPlayer player) => _players.add(player);
+  static void unregister(AudioPlayer player) => _players.remove(player);
+
+  static Future<void> stopAll() async {
+    for (final player in List<AudioPlayer>.from(_players)) {
+      try {
+        await player.stop();
+      } catch (error) {
+        debugPrint('Voice message playback stop failed before recording: $error');
+      }
+    }
+  }
+}
+
 class VoiceMessagePlayer extends StatefulWidget {
   final Future<Uint8List> Function() loadAudio;
   final int initialDurationMs;
@@ -41,6 +58,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
   @override
   void initState() {
     super.initState();
+    VoiceMessagePlaybackRegistry.register(player);
     duration = Duration(milliseconds: widget.initialDurationMs);
     _positionSubscription = player.onPositionChanged.listen((value) {
       if (mounted) setState(() => position = value);
@@ -304,6 +322,7 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
   @override
   void dispose() {
     _disposed = true;
+    VoiceMessagePlaybackRegistry.unregister(player);
     unawaited(_positionSubscription?.cancel());
     unawaited(_durationSubscription?.cancel());
     unawaited(_stateSubscription?.cancel());
