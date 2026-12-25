@@ -17662,6 +17662,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // UI sound playing during capture can mute input on some Android builds.
       try { await _voicePlayer.stop(); } catch (error) { debugPrint('Voice player stop before capture failed: $error'); }
       await GapresanSounds.stopForVoiceRecording();
+      await VoiceMessagePlaybackRegistry.stopAll();
       final tempDirectory = kIsWeb ? null : await getTemporaryDirectory();
       if (_chatDisposed || !mounted) return;
       final voicePath = kIsWeb
