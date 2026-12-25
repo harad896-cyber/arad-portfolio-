@@ -16054,6 +16054,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> load() async {
+    // Never issue profile/member/RPC requests as the anon role while the
+    // persisted Supabase session is still being restored.
+    if (supabase.auth.currentUser == null && supabase.auth.currentSession != null) {
+      try {
+        await supabase.auth.getUser().timeout(const Duration(seconds: 6));
+      } catch (error) {
+        debugPrint('Chat session refresh before loading failed: $error');
+      }
+    }
+    if (supabase.auth.currentUser == null) {
+      debugPrint('Chat load blocked: no authenticated Supabase session for ${widget.id}.');
+      if (mounted) {
+        setState(() {
+          loading = false;
+          _isSyncing = false;
+          _initialTimelineReady = true;
+        });
+        showMsg(context, 'نشست ورود در دسترس نیست؛ دوباره وارد حساب شوید.');
+      }
+      return;
+    }
     final previouslyLoadedMessages = List<Map<String, dynamic>>.from(messages);
     // Serialize refreshes triggered by sends, Realtime and screen lifecycle.
     // A burst queues at most one follow-up refresh instead of racing state writes.
