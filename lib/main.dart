@@ -10430,13 +10430,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       if (showSavedMessagesShortcut && i == 0) {
                         return TweenAnimationBuilder<double>(
                           key: const ValueKey<String>('gapresan-saved-messages-entrance'),
-                          duration: const Duration(milliseconds: 420),
+                          duration: const Duration(milliseconds: 180),
                           curve: Curves.easeOutCubic,
                           tween: Tween<double>(begin: 0, end: 1),
                           builder: (context, value, child) => Opacity(
                             opacity: value,
                             child: Transform.translate(
-                              offset: Offset(0, (1 - value) * 10),
+                              offset: Offset(0, (1 - value) * 4),
                               child: child,
                             ),
                           ),
@@ -10496,9 +10496,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
                       return TweenAnimationBuilder<double>(
                         key: ValueKey<String>('conversation-entrance-$id'),
-                        duration: const Duration(milliseconds: 520),
+                        duration: const Duration(milliseconds: 220),
                         curve: Interval(
-                          (chatIndex * .035).clamp(0.0, 0.62),
+                          (chatIndex * .012).clamp(0.0, 0.18),
                           1.0,
                           curve: Curves.easeOutCubic,
                         ),
@@ -10506,7 +10506,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         builder: (context, value, child) => Opacity(
                           opacity: value,
                           child: Transform.translate(
-                            offset: Offset(0, (1 - value) * 13),
+                            offset: Offset(0, (1 - value) * 6),
                             child: child,
                           ),
                         ),
