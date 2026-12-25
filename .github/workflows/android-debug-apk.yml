@@ -293,6 +293,19 @@ jobs:
           path.write_text(src)
           print(f"Core library desugaring enabled in {path}")
           PY
+      - name: Reduce Gradle download pressure
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.gradle"
+          cat > "$HOME/.gradle/gradle.properties" <<'PROPERTIES'
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          org.gradle.caching=true
+          org.gradle.daemon=false
+          PROPERTIES
+          echo "Gradle parallel downloads limited to two workers to reduce Maven Central 429 responses."
+
       - name: Build universal release APK
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -315,7 +328,7 @@ jobs:
               echo "Gradle dependency resolution still failing after four attempts."
               exit "$status"
             fi
-            delay=$((attempt * 30))
+            delay=$((attempt * 90))
             echo "Transient Gradle repository failure; retrying in ${delay}s (attempt $((attempt + 1))/4)."
             sleep "$delay"
           done
