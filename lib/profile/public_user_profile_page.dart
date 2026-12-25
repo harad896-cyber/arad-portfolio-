@@ -137,6 +137,10 @@ class _PublicUserProfilePageState extends State<PublicUserProfilePage> {
 
   Future<void> _loadLatestPublicProfile(String targetId) async {
     if (targetId.isEmpty) return;
+    if (supabase.auth.currentSession == null || supabase.auth.currentUser == null) {
+      debugPrint('Public profile refresh skipped: no authenticated Supabase session; cached/profile snapshot retained.');
+      return;
+    }
     try {
       Map<String, dynamic>? row;
       try {
