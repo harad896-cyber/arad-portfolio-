@@ -20805,9 +20805,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             : scheme.surface,
                         border: Border.all(color: scheme.primary, width: 1.6),
                       ),
-                      child: _selectedMessageIds.contains('${m['id']}')
-                          ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
-                          : null,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 150),
+                        switchInCurve: Curves.easeOutBack,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, animation) => ScaleTransition(
+                          scale: animation,
+                          child: FadeTransition(opacity: animation, child: child),
+                        ),
+                        child: _selectedMessageIds.contains('${m['id']}')
+                            ? const Icon(
+                                Icons.check_rounded,
+                                key: ValueKey('selected-check'),
+                                size: 16,
+                                color: Colors.white,
+                              )
+                            : const SizedBox(
+                                key: ValueKey('unselected-empty'),
+                                width: 16,
+                                height: 16,
+                              ),
+                      ),
                     ),
                   ),
                 ),
@@ -23095,8 +23113,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ? Row(
                 children: [
                   Expanded(
-                    child: Text('${_selectedMessageIds.length} پیام انتخاب شد',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 170),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, .18),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      ),
+                      child: Text(
+                        '${_selectedMessageIds.length} پیام انتخاب شد',
+                        key: ValueKey(_selectedMessageIds.length),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                      ),
+                    ),
                   ),
                   IconButton(
                     tooltip: 'لغو انتخاب',
