@@ -5391,8 +5391,14 @@ class AuthGate extends StatelessWidget {
         final privileged = role == 'owner' || role == 'admin' ||
             meta['owner'] == true ||
             meta['owner']?.toString().toLowerCase() == 'true';
+        // Supabase marks a successful Google OAuth identity as a verified
+        // provider login. Do not send OAuth users into the email OTP screen:
+        // that screen is only for email/password registration and recovery.
+        final authProvider = meta['provider']?.toString().toLowerCase();
+        final googleVerified = authProvider == 'google' &&
+            (user?.email?.contains('@') ?? false);
         final verified = user?.emailConfirmedAt != null ||
-            (user?.phone?.isNotEmpty ?? false) || privileged;
+            (user?.phone?.isNotEmpty ?? false) || privileged || googleVerified;
         if (!verified) {
           return EmailVerificationPage(
             email: user?.email ?? '',
