@@ -8008,6 +8008,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _homeChromeVisible = true;
   final Set<String> _selectedConversationIds = <String>{};
   final Set<String> _selectedContactIds = <String>{};
+  bool _contactDeleteInProgress = false;
+  final Set<String> _clearingHistoryConversationIds = <String>{};
   final ConversationListProjection _visibleChatProjection =
       ConversationListProjection();
   final CoalescedAsyncTask _chatPreferencesLoadGate = CoalescedAsyncTask();
@@ -8024,18 +8026,162 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Future<void> _deleteSelectedContacts() async {
     final uid = supabase.auth.currentUser?.id;
-    if (uid == null || _selectedContactIds.isEmpty) return;
+    if (uid == null || _selectedContactIds.isEmpty || _contactDeleteInProgress) return;
     final ids = _selectedContactIds.toList(growable: false);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف مخاطبین'),
+        content: Text('${ids.length} مخاطب از فهرست شما حذف شوند؟ این کار پیام‌ها و حساب آن‌ها را حذف نمی‌کند.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حذف مخاطب'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _contactDeleteInProgress = true);
     try {
-      await supabase.from('contacts').delete().eq('user_id', uid).inFilter('contact_id', ids);
-      if (!mounted) return;
+      await supabase
+          .from('contacts')
+          .delete()
+          .eq('user_id', uid)
+          .inFilter('contact_id', ids)
+          .timeout(const Duration(seconds: 12));
+
+      // The contacts screen is cache-first. Invalidate that exact account cache
+      // before rebuilding, otherwise deleted rows can reappear from disk.
+      Future<List<Map<String, dynamic>>> refreshedContacts;
+      try {
+        final prefs = await SharedPreferences.getInstance()
+            .timeout(const Duration(seconds: 3));
+        final cacheKey = 'arad_contacts_cache_$uid';
+        await prefs.remove(cacheKey);
+        refreshedContacts = _refreshContactsCache(uid, cacheKey, prefs);
+      } catch (cacheError) {
+        debugPrint('Contact cache invalidation unavailable; refreshing from server: $cacheError');
+        refreshedContacts = _refreshContactsWithoutCache(uid);
+      }
+
+      if (!mounted || supabase.auth.currentUser?.id != uid) return;
       setState(() {
         _selectedContactIds.clear();
-        _contactsFuture = null;
+        _contactsFuture = refreshedContacts;
+        _contactDeleteInProgress = false;
       });
-      showMsg(context, '${ids.length} مخاطب از فهرست حذف شد.');
+      showMsg(context, '${ids.length} مخاطب از فهرست شما حذف شد.');
     } catch (error) {
-      if (mounted) showMsg(context, 'حذف مخاطبین ناموفق بود: ${_friendlyError(error.toString())}');
+      if (mounted) {
+        setState(() => _contactDeleteInProgress = false);
+        showMsg(context, 'حذف مخاطبین ناموفق بود: ${_friendlyError(error.toString())}');
+      }
+    }
+  }
+
+  Future<void> _clearConversationHistory(Map<String, dynamic> chat) async {
+    final uid = supabase.auth.currentUser?.id;
+    final conversationId = chat['id']?.toString() ?? '';
+    if (uid == null || conversationId.isEmpty ||
+        _clearingHistoryConversationIds.contains(conversationId)) {
+      return;
+    }
+    final title = (chat['title'] ?? 'این گفتگو').toString();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('پاک‌کردن تاریخچه گفتگو'),
+        content: Text(
+          'همه پیام‌های «$title» فقط از حساب شما پنهان می‌شوند. '
+          'برای طرف مقابل یا اعضای دیگر حذف نمی‌شوند و بعداً قابل بازگردانی نیستند. ادامه می‌دهید؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('پاک‌کردن تاریخچه'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    _clearingHistoryConversationIds.add(conversationId);
+    try {
+      final result = await supabase.rpc(
+        'clear_conversation_history_for_me',
+        params: {'p_conversation_id': conversationId},
+      ).timeout(const Duration(seconds: 20));
+      final hiddenCount = int.tryParse(result?.toString() ?? '') ?? 0;
+
+      final chatCacheKey = 'arad_chat_cache_v1_${uid}_$conversationId';
+      try {
+        final prefs = await SharedPreferences.getInstance()
+            .timeout(const Duration(seconds: 3));
+        await prefs.remove(chatCacheKey);
+        await prefs.remove('arad_hidden_messages_v1_${uid}_$conversationId');
+      } catch (cacheError) {
+        debugPrint('Cleared-chat local cache cleanup deferred: $cacheError');
+      }
+      _ChatPageState._inMemoryChatPages.remove(chatCacheKey);
+
+      if (!mounted || supabase.auth.currentUser?.id != uid) return;
+      setState(() {
+        final index = chats.indexWhere(
+          (item) => item['id']?.toString() == conversationId,
+        );
+        if (index >= 0) {
+          chats[index] = <String, dynamic>{
+            ...chats[index],
+            '_last': null,
+            '_preview': 'هنوز پیامی ارسال نشده',
+            'unread_count': 0,
+            'unread': false,
+          };
+        }
+        manuallyUnreadChatIds.remove(conversationId);
+        _visibleChatProjection.invalidate();
+      });
+
+      try {
+        final prefs = await SharedPreferences.getInstance()
+            .timeout(const Duration(seconds: 2));
+        await prefs.setString(_homeCacheKey, jsonEncode(chats))
+            .timeout(const Duration(seconds: 2));
+      } catch (cacheError) {
+        debugPrint('Home chat cache refresh after history clear failed: $cacheError');
+      }
+
+      showMsg(
+        context,
+        hiddenCount > 0
+            ? 'تاریخچه برای شما پاک شد؛ $hiddenCount پیام پنهان شد.'
+            : 'تاریخچه این گفتگو برای شما پاک شد.',
+      );
+    } catch (error) {
+      if (mounted) {
+        showMsg(
+          context,
+          'پاک‌کردن تاریخچه ناموفق بود: ${_friendlyError(error.toString())}',
+        );
+      }
+    } finally {
+      _clearingHistoryConversationIds.remove(conversationId);
     }
   }
 
@@ -10356,6 +10502,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   }
                                   if (action == 'info') Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoPage(conversationId: id, fallbackTitle: title)));
                                   if (action == 'archive') _toggleArchive(c);
+                                  if (action == 'clear_history') _clearConversationHistory(c);
                                   if (action == 'unread') _toggleManualUnread(c);
                                   if (action == 'pin') _togglePin(c);
                                   if (action == 'mute') _toggleMute(c);
@@ -10368,6 +10515,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   PopupMenuItem(value: 'pin', child: Text(isPinned ? 'برداشتن سنجاق' : 'سنجاق کردن گفتگو')),
                                   PopupMenuItem(value: 'mute', child: Text(muted ? 'فعال کردن اعلان‌ها' : 'بی‌صدا کردن اعلان‌ها')),
                                   PopupMenuItem(value: 'archive', child: Text(archived ? 'خارج کردن از آرشیو' : 'آرشیو گفتگو')),
+                                  const PopupMenuItem(value: 'clear_history', child: Text('پاک‌کردن تاریخچه برای من')),
                                   if (type == 'group' &&
                                       (c['created_by']?.toString() ?? '').isNotEmpty &&
                                       c['created_by']?.toString() != supabase.auth.currentUser?.id)
@@ -10455,7 +10603,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         child: Row(children: [
           Expanded(child: Text(_isSelectingContacts ? '${_selectedContactIds.length} مخاطب انتخاب شد' : trUi('مخاطبین'), style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800))),
           if (_isSelectingContacts) ...[
-            IconButton(tooltip: 'حذف مخاطبین انتخاب‌شده', onPressed: _deleteSelectedContacts, icon: Icon(Icons.delete_outline_rounded, color: scheme.error)),
+            IconButton(tooltip: 'حذف مخاطبین انتخاب‌شده', onPressed: _contactDeleteInProgress ? null : _deleteSelectedContacts, icon: Icon(Icons.delete_outline_rounded, color: scheme.error)),
             IconButton(tooltip: 'لغو انتخاب', onPressed: () => setState(_selectedContactIds.clear), icon: const Icon(Icons.close_rounded)),
           ],
         ]),
