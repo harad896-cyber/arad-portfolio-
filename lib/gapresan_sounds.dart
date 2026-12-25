@@ -92,6 +92,23 @@ class GapresanSounds {
     _initialized = true;
   }
 
+  /// Releases app-owned audio players before a voice note starts.
+  /// Keeping ringtone, incoming and UI players alive can retain Android audio focus.
+  static Future<void> stopForVoiceRecording() async {
+    await initialize();
+    for (final player in [_player, _receivePlayer, _ringPlayer]) {
+      try {
+        await player.stop();
+      } catch (error) {
+        debugPrint('Gapresan audio focus release failed: $error');
+      }
+    }
+    _ringTimer?.cancel();
+    _ringTimer = null;
+    _ringing = false;
+    debugPrint('Gapresan audio players stopped before microphone capture.');
+  }
+
   static Future<void> play(GapSound sound) async {
     try {
       await initialize();
