@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -66,6 +67,9 @@ class _CallSessionPageState extends State<CallSessionPage> {
   final Set<String> _seenSignalFingerprints = <String>{};
   DateTime _signalCursor = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
   bool _remoteDescriptionSet = false;
+  bool _browserMediaReady = false;
+  String? _browserMediaError;
+  MediaStream? _preacquiredStream;
 
   @override
   void initState() {
@@ -73,6 +77,13 @@ class _CallSessionPageState extends State<CallSessionPage> {
     if (widget.video) {
       _localRenderer = RTCVideoRenderer();
       _remoteRenderer = RTCVideoRenderer();
+    }
+    if (kIsWeb) {
+      // Browsers may reject camera/microphone prompts started automatically
+      // after navigation or network awaits. Ask from an explicit user tap.
+      _starting = false;
+      _status = 'برای شروع تماس، دسترسی دوربین و میکروفن را فعال کنید.';
+    } else if (widget.video) {
       unawaited(_prepareAndStart());
     } else {
       unawaited(_startCallFlow());
@@ -85,6 +96,66 @@ class _CallSessionPageState extends State<CallSessionPage> {
     } catch (_) {}
     if (_cleanedUp) return;
     await _startCallFlow();
+  }
+
+  Future<void> _requestBrowserMediaAndStart() async {
+    if (!kIsWeb || _browserMediaReady || _starting || _ending) return;
+    setState(() {
+      _starting = true;
+      _browserMediaError = null;
+      _status = 'در حال درخواست دسترسی دوربین و میکروفن...';
+    });
+    try {
+      // Invoke getUserMedia immediately in the tap handler, before any
+      // Supabase, renderer, or peer-connection await can consume user activation.
+      final request = navigator.mediaDevices.getUserMedia({
+        'audio': {
+          'echoCancellation': _echoCancellation,
+          'noiseSuppression': _noiseSuppression,
+          'autoGainControl': _autoGainControl,
+        },
+        'video': widget.video ? {
+          'width': {'ideal': 960, 'max': 960},
+          'height': {'ideal': 540, 'max': 540},
+          'frameRate': {'ideal': 24, 'max': 24},
+          'facingMode': 'user',
+        } : false,
+      });
+      _preacquiredStream = await request;
+      await _initRenderers();
+      if (_ending || !mounted) {
+        for (final track in _preacquiredStream?.getTracks() ?? <MediaStreamTrack>[]) {
+          try { await track.stop(); } catch (_) {}
+        }
+        await _preacquiredStream?.dispose();
+        _preacquiredStream = null;
+        return;
+      }
+      if (widget.video && _localRenderer != null) {
+        _localRenderer!.srcObject = _preacquiredStream;
+      }
+      setState(() {
+        _browserMediaReady = true;
+        _status = 'دسترسی آماده شد؛ در حال اتصال...';
+      });
+      await _startCallFlow();
+    } catch (error) {
+      final raw = error.toString().toLowerCase();
+      final denied = raw.contains('notallowederror') ||
+          raw.contains('permissiondenied') ||
+          raw.contains('permission denied') ||
+          raw.contains('not allowed');
+      final message = denied
+          ? 'دسترسی دوربین یا میکروفن مسدود است. مجوز این سایت را در تنظیمات مرورگر روی «مجاز» بگذارید و دوباره تلاش کنید.'
+          : 'دوربین یا میکروفن در دسترس نیست. اتصال دستگاه و مجوزها را بررسی کنید.';
+      if (mounted) {
+        setState(() {
+          _starting = false;
+          _browserMediaError = message;
+          _status = message;
+        });
+      }
+    }
   }
 
   Future<void> _playCallFeedback() async {
@@ -445,7 +516,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
       }
     };
 
-    final localStream = await navigator.mediaDevices.getUserMedia({
+    final localStream = _preacquiredStream ?? await navigator.mediaDevices.getUserMedia({
       'audio': {
         'echoCancellation': _echoCancellation,
         'noiseSuppression': _noiseSuppression,
@@ -458,6 +529,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
         'facingMode': 'user',
       } : false,
     });
+    _preacquiredStream = null;
     if (_ending || !mounted) {
       for (final track in localStream.getTracks()) {
         try { await track.stop(); } catch (_) {}
@@ -908,6 +980,13 @@ class _CallSessionPageState extends State<CallSessionPage> {
     _pendingSignals.clear();
     _seenSignalFingerprints.clear();
     try {
+      for (final track in _preacquiredStream?.getTracks() ?? <MediaStreamTrack>[]) {
+        await track.stop();
+      }
+      await _preacquiredStream?.dispose();
+    } catch (_) {}
+    _preacquiredStream = null;
+    try {
       for (final track in _localStream?.getTracks() ?? <MediaStreamTrack>[]) {
         await track.stop();
       }
@@ -969,9 +1048,11 @@ class _CallSessionPageState extends State<CallSessionPage> {
             ),
           ],
         ),
-        body: _minimized
-            ? _buildMinimizedCall(scheme)
-            : Stack(
+        body: kIsWeb && !_browserMediaReady
+            ? _buildBrowserPermissionGate(scheme)
+            : _minimized
+                ? _buildMinimizedCall(scheme)
+                : Stack(
           fit: StackFit.expand,
           children: [
             if (widget.video && _remoteRenderer != null)
@@ -1052,9 +1133,15 @@ class _CallSessionPageState extends State<CallSessionPage> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          _connected ? 'متصل • ${_formatDuration(_duration)}' : _status,
-                          style: TextStyle(color: scheme.onSurface, fontWeight: FontWeight.w700),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 280),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          child: Text(
+                            _connected ? 'متصل • ${_formatDuration(_duration)}' : _status,
+                            key: ValueKey<String>(_connected ? 'connected-${_formatDuration(_duration)}' : _status),
+                            style: TextStyle(color: scheme.onSurface, fontWeight: FontWeight.w700),
+                          ),
                         ),
                       ],
                     ),
@@ -1130,6 +1217,89 @@ class _CallSessionPageState extends State<CallSessionPage> {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBrowserPermissionGate(ColorScheme scheme) {
+    final denied = _browserMediaError != null;
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            const Color(0xFF071B16),
+            const Color(0xFF102B27),
+            scheme.surface,
+          ],
+        ),
+      ),
+      child: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(begin: .72, end: 1),
+                    duration: const Duration(milliseconds: 650),
+                    curve: Curves.elasticOut,
+                    builder: (context, value, child) => Transform.scale(scale: value, child: child),
+                    child: Container(
+                      width: 116,
+                      height: 116,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: const Color(0xFF19B978).withValues(alpha: .14),
+                        border: Border.all(color: const Color(0xFF42D99A).withValues(alpha: .65), width: 1.5),
+                        boxShadow: [BoxShadow(color: const Color(0xFF20C987).withValues(alpha: .20), blurRadius: 34, spreadRadius: 5)],
+                      ),
+                      child: Icon(denied ? Icons.no_photography_rounded : Icons.video_call_rounded, size: 54, color: const Color(0xFF55E6A7)),
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  Text(widget.video ? 'آماده‌سازی تماس تصویری' : 'آماده‌سازی تماس صوتی',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 12),
+                  Text(
+                    denied
+                      ? _browserMediaError!
+                      : 'برای برقراری تماس، اجازه استفاده از ${widget.video ? 'دوربین و میکروفن' : 'میکروفن'} را بدهید. این درخواست فقط با لمس دکمه انجام می‌شود.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Color(0xFFD4E9E1), height: 1.7, fontSize: 14),
+                  ),
+                  const SizedBox(height: 26),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _starting ? null : _requestBrowserMediaAndStart,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF18B978),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 17),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                      ),
+                      icon: _starting
+                        ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : Icon(denied ? Icons.refresh_rounded : Icons.lock_open_rounded),
+                      label: Text(_starting ? 'در حال بررسی مجوز...' : denied ? 'تلاش دوباره' : 'فعال‌کردن و شروع تماس',
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text('اگر قبلاً مجوز را رد کرده‌اید، از تنظیمات سایت در مرورگر آن را فعال کنید.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white.withValues(alpha: .62), fontSize: 11, height: 1.5)),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -1232,15 +1402,26 @@ class _CallSessionPageState extends State<CallSessionPage> {
 
   Widget _control(IconData icon, bool active, VoidCallback onTap) {
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: active ? scheme.primary.withValues(alpha: .14) : scheme.surfaceContainerHighest.withValues(alpha: .78),
-      shape: const CircleBorder(),
-      child: InkWell(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        color: active ? scheme.primary.withValues(alpha: .18) : scheme.surfaceContainerHighest.withValues(alpha: .82),
+        shape: BoxShape.circle,
+        boxShadow: active ? [BoxShadow(color: scheme.primary.withValues(alpha: .20), blurRadius: 16, spreadRadius: 1)] : const [],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(17),
-          child: Icon(icon, color: active ? scheme.primary : scheme.onSurface, size: 25),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            child: Icon(icon, key: ValueKey<IconData>(icon), color: active ? scheme.primary : scheme.onSurface, size: 25),
+          ),
         ),
       ),
     );
