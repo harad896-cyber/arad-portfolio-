@@ -1,0 +1,210 @@
+name: Flutter Android and Web validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/gapresan-dice-prototype, feature/gapresan-fun-zone, feature/gapresan-fun-zone-polish, feature/gapresan-mafia-engine]
+
+concurrency:
+  group: gapresan-flutter-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  analyze-test-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test server/mafia/mafia-engine.test.mjs server/games/*.test.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter --version
+      # Flutter's generated Android host requires this exact NDK. Install it
+      # before Gradle starts and retry transient/corrupt SDK mirror downloads.
+      - name: Install Android NDK with retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/cmdline-tools/latest/bin/sdkmanager"
+          NDK_VERSION="28.2.13676358"
+          for attempt in 1 2 3; do
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            if "$SDKMANAGER" --install "ndk;$NDK_VERSION"; then
+              test -d "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/ndk/$NDK_VERSION"
+              exit 0
+            fi
+            echo "NDK install attempt $attempt failed; clearing partial package before retry."
+            rm -rf "${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/ndk/$NDK_VERSION"
+            sleep $((attempt * 10))
+          done
+          echo "Unable to install Android NDK $NDK_VERSION after 3 attempts."
+          exit 1
+
+      # This repository currently generates its Android host on CI. Keep the
+      # same TEST signing certificate across builds so Android can update an
+      # installed GapResan test build instead of rejecting it as a signature mismatch.
+      # This key is intentionally test-only; never use it for Play Store releases.
+      - name: Generate Android platform files when missing
+        run: |
+          SECURE_ACTIVITY="$(mktemp)"
+          cp android/app/src/main/kotlin/com/gapresan/arad_messenger/MainActivity.kt "$SECURE_ACTIVITY"
+          if [ ! -f android/app/src/main/AndroidManifest.xml ] || { [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; }; then
+            flutter create --platforms=android --org com.gapresan .
+          fi
+          mkdir -p android/app/src/main/kotlin/com/gapresan/arad_messenger
+          cp "$SECURE_ACTIVITY" android/app/src/main/kotlin/com/gapresan/arad_messenger/MainActivity.kt
+          rm -f "$SECURE_ACTIVITY"
+      # Flutter's generated Kotlin settings must resolve Android/Kotlin plugins
+      # from Google's and Maven Central's repositories, not Plugin Portal alone.
+      - name: Ensure Android Gradle plugin repositories
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/settings.gradle.kts")
+          if not path.exists():
+              raise SystemExit("Generated Android settings.gradle.kts is missing")
+          source = path.read_text()
+          match = re.search(r"(pluginManagement\s*\{[\s\S]*?repositories\s*\{)([\s\S]*?)(\n\s*\})", source)
+          if not match:
+              raise SystemExit("Could not locate pluginManagement.repositories in Android settings")
+          body = match.group(2)
+          required = ("google()", "mavenCentral()", "gradlePluginPortal()")
+          additions = [repo for repo in required if not re.search(r"(?m)^\s*" + re.escape(repo) + r"\s*$", body)]
+          if additions:
+              body = body.rstrip() + "\n        " + "\n        ".join(additions) + "\n      "
+              source = source[:match.start(2)] + body + source[match.end(2):]
+              path.write_text(source)
+          print("Android plugin repositories:", ", ".join(required))
+          PY
+
+      - name: Register GapResan deep links in Android manifest
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          android = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", android)
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          for permission in (
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.RECORD_AUDIO",
+          ):
+              if not any(node.get(f"{{{android}}}name") == permission
+                         for node in root.findall("uses-permission")):
+                  ET.SubElement(root, "uses-permission", {f"{{{android}}}name": permission})
+          activity = next(
+              (node for node in root.iter("activity")
+               if node.get(f"{{{android}}}name", "").endswith("MainActivity")),
+              None,
+          )
+          if activity is None:
+              raise SystemExit("Flutter MainActivity not found in Android manifest")
+
+          intent_filter = next(
+              (node for node in activity.findall("intent-filter")
+               if any(a.get(f"{{{android}}}name") == "android.intent.action.VIEW"
+                      for a in node.findall("action"))),
+              None,
+          )
+          if intent_filter is None:
+              intent_filter = ET.SubElement(activity, "intent-filter")
+              ET.SubElement(intent_filter, "action", {f"{{{android}}}name": "android.intent.action.VIEW"})
+              ET.SubElement(intent_filter, "category", {f"{{{android}}}name": "android.intent.category.DEFAULT"})
+              ET.SubElement(intent_filter, "category", {f"{{{android}}}name": "android.intent.category.BROWSABLE"})
+
+          existing = {
+              node.get(f"{{{android}}}host")
+              for node in intent_filter.findall("data")
+              if node.get(f"{{{android}}}scheme") == "arad"
+          }
+          for host in ("invite", "group", "channel", "conversation", "chat", "story", "ludo", "auth-callback"):
+              if host not in existing:
+                  ET.SubElement(intent_filter, "data", {
+                      f"{{{android}}}scheme": "arad",
+                      f"{{{android}}}host": host,
+                  })
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          print("Registered arad:// deep links: invite, group, channel, conversation, chat, story, ludo")
+          PY
+      - name: Install persistent GapResan test signing key
+        run: |
+          mkdir -p "$HOME/.android"
+          base64 --decode .github/keys/gapresan-test-debug.keystore.b64 > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
+      - name: Apply GapResan green branding and app name
+        run: |
+          python3 -m pip install --quiet pillow cairosvg
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import cairosvg
+          root = Path("android/app/src/main")
+          manifest = root / "AndroidManifest.xml"
+          source = manifest.read_text()
+          source = re.sub(r'android:label="[^"]+"', 'android:label="گپ‌رسان"', source, count=1)
+          manifest.write_text(source)
+          values = root / "res/values"
+          values.mkdir(parents=True, exist_ok=True)
+          strings = values / "strings.xml"
+          import xml.etree.ElementTree as ET
+          try:
+              tree = ET.parse(strings)
+              resources = tree.getroot()
+              if resources.tag != "resources":
+                  raise ET.ParseError("Unexpected Android values root")
+          except (ET.ParseError, OSError):
+              resources = ET.Element("resources")
+              tree = ET.ElementTree(resources)
+          app_name = resources.find("./string[@name='app_name']")
+          if app_name is None:
+              app_name = ET.SubElement(resources, "string", {"name": "app_name"})
+          app_name.text = "گپ‌رسان"
+          ET.indent(tree, space="    ")
+          tree.write(strings, encoding="utf-8", xml_declaration=True)
+          ET.parse(strings)
+          cairosvg.svg2png(url="assets/app_icon.svg", write_to="assets/app_icon.png", output_width=1024, output_height=1024)
+          print("GapResan icon and launcher name configured")
+          PY
+      - run: flutter pub get
+      - run: dart format lib/chat_core/chat_message_presentation.dart lib/secret_chat.dart lib/invite.dart test/chat_core/chat_message_presentation_test.dart test/secret_chat_account_isolation_test.dart lib/chat_core/rtc_ice_config.dart test/rtc_ice_config_test.dart lib/call_session.dart lib/chat_core/chat_message_ordering.dart test/chat_message_ordering_test.dart test/chat_message_identity_test.dart lib/main.dart lib/saved_messages_page.dart lib/notification_permission_gate.dart lib/gapresan_sounds.dart lib/fun_zone.dart lib/fun_game_engine.dart lib/fun_game_room_chat.dart lib/fun_game_voice_call.dart lib/chess_game.dart lib/chess_engine/chess.dart lib/chess_room_chat.dart lib/fun_zone_theme.dart lib/fun_game_leaderboard.dart lib/gap_coin_wallet.dart lib/ludo_game.dart lib/ludo_engine.dart lib/ludo_lobby.dart lib/ludo_customization.dart lib/ludo_character_editor.dart lib/ludo_xp_service.dart test/ludo_character_editor_test.dart test/ludo_xp_service_test.dart test/widget_test.dart test/ludo_engine_test.dart test/ludo_customization_test.dart test/chess_rules_test.dart test/fun_zone_theme_test.dart test/ludo_rules_test.dart
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+      # Build one universal APK. The same test key is reused on every CI run.
+      # Android release compilation, signing and device smoke tests are owned by
+      # GapResan Verified Android Installer. This workflow validates Dart and web
+      # without starting a second Gradle build against Maven Central.
+      - name: Configure GitHub Pages
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/gapresan-fun-zone' || github.ref == 'refs/heads/feature/gapresan-dice-prototype')
+        uses: actions/configure-pages@v5
+      - name: Build GapResan browser preview
+        run: flutter build web --release --base-href /arad-portfolio-/ --dart-define=GAPRESAN_CHAT_SEQUENCE_V1=true
+      - name: Upload web preview artifact
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/gapresan-fun-zone' || github.ref == 'refs/heads/feature/gapresan-dice-prototype')
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web/
+      - name: Publish GapResan browser preview
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/gapresan-fun-zone' || github.ref == 'refs/heads/feature/gapresan-dice-prototype')
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -9,8 +9,9 @@ class GroupAdvancedAdminPage extends StatefulWidget {
 }
 class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
   final db=Supabase.instance.client; bool loading=true,busy=false,owner=false;
-  List<Map<String,dynamic>> requests=[],banned=[],pinned=[],messages=[],admins=[];
+  List<Map<String,dynamic>> requests=[],banned=[],removedMembers=[],pinned=[],messages=[],admins=[];
   Map<String,Map<String,dynamic>> profiles={};
+  bool removedHistoryAvailable=true;
   String nameOf(String id)=>(profiles[id]?['display_name']??profiles[id]?['username']??'کاربر').toString();
   String avatarOf(String id)=>(profiles[id]?['avatar_url']??'').toString();
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
@@ -19,17 +20,104 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
       final group=Map<String,dynamic>.from(await db.from('conversations').select('created_by,type').eq('id',widget.conversationId).single());
       final isOwner=db.auth.currentUser?.id!=null && group['created_by']?.toString()==db.auth.currentUser!.id && group['type']=='group';
       if(!isOwner){if(mounted)setState(() { owner=false; loading=false; });return;}
-      final rs=List<Map<String,dynamic>>.from(await db.from('group_join_requests').select('id,user_id,created_at,status').eq('conversation_id',widget.conversationId).eq('status','pending').order('created_at',ascending:false));
-      final adminRows=List<Map<String,dynamic>>.from(await db.from('conversation_members').select('user_id,role').eq('conversation_id',widget.conversationId).eq('role','admin').order('joined_at'));
+      final legacyRequests=List<Map<String,dynamic>>.from(await db.from('group_join_requests').select('id,user_id,created_at,status').eq('conversation_id',widget.conversationId).eq('status','pending').order('created_at',ascending:false))
+          .map((r)=>{...r,'request_source':'legacy'}).toList();
+      final unifiedRequests=List<Map<String,dynamic>>.from(await db.rpc('list_conversation_join_requests',params:{'p_conversation_id':widget.conversationId}) as List)
+          .map((r)=>{...r,'request_source':'unified'}).toList();
+      final rs=<Map<String,dynamic>>[...legacyRequests,...unifiedRequests]
+        ..sort((a,b)=>(DateTime.tryParse('${b['created_at']??''}')??DateTime(1970))
+            .compareTo(DateTime.tryParse('${a['created_at']??''}')??DateTime(1970)));
+      final adminRows=List<Map<String,dynamic>>.from(await db.from('conversation_admins').select('user_id,role').eq('conversation_id',widget.conversationId).order('role'));
       final bs=List<Map<String,dynamic>>.from(await db.from('group_banned_members').select('user_id,reason,created_at').eq('conversation_id',widget.conversationId).order('created_at',ascending:false));
+      var removedRows=<Map<String,dynamic>>[];
+      var removedAvailable=true;
+      try{
+        removedRows=List<Map<String,dynamic>>.from(
+          await db.rpc('list_group_removed_members',params:{'p_conversation_id':widget.conversationId}) as List,
+        );
+      }catch(error){
+        removedAvailable=false;
+        debugPrint('Removed-member history RPC unavailable: $error');
+      }
       final ps=List<Map<String,dynamic>>.from(await db.from('group_pinned_messages').select('message_id,pinned_by,pinned_at').eq('conversation_id',widget.conversationId).order('pinned_at',ascending:false));
       final ms=List<Map<String,dynamic>>.from(await db.from('messages').select('id,sender_id,body,message_type,created_at').eq('conversation_id',widget.conversationId).order('created_at',ascending:false).limit(60));
-      final ids=<String>{...rs.map((x)=>x['user_id'].toString()),...adminRows.map((x)=>x['user_id'].toString()),...bs.map((x)=>x['user_id'].toString()),...ms.map((x)=>x['sender_id'].toString())};
+      final ids=<String>{
+        ...rs.map((x)=>x['user_id'].toString()),
+        ...adminRows.map((x)=>x['user_id'].toString()),
+        ...bs.map((x)=>x['user_id'].toString()),
+        ...removedRows.map((x)=>x['user_id'].toString()),
+        ...removedRows.where((x)=>x['removed_by']!=null).map((x)=>x['removed_by'].toString()),
+        ...ms.map((x)=>x['sender_id'].toString()),
+      };
       final prof=ids.isEmpty?<Map<String,dynamic>>[]:List<Map<String,dynamic>>.from(await db.from('profiles').select('id,display_name,username,avatar_url,is_verified').inFilter('id',ids.toList()));
-      if(!mounted)return; setState(() { owner=true; requests=rs; admins=adminRows; banned=bs; pinned=ps; messages=ms; profiles={for(final p in prof)p['id'].toString():p}; loading=false; });
+      if(!mounted)return; setState(() {
+        owner=true;
+        requests=rs;
+        admins=adminRows;
+        banned=bs;
+        removedMembers=removedRows;
+        removedHistoryAvailable=removedAvailable;
+        pinned=ps;
+        messages=ms;
+        profiles={for(final p in prof)p['id'].toString():p};
+        loading=false;
+      });
     }catch(e){if(mounted){setState(()=>loading=false);toast('مدیریت پیشرفته بارگذاری نشد: $e');}}
   }
-  Future<void> review(String id,bool approve)async{if(!owner||busy)return;setState(()=>busy=true);try{await db.rpc('review_group_join_request',params:{'p_request_id':id,'p_approve':approve});toast(approve?'درخواست پذیرفته شد.':'درخواست رد شد.');await load();}catch(e){toast('عملیات ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
+  Future<void> review(String id,bool approve,{required bool legacy})async{
+    if(!owner||busy)return;
+    setState(()=>busy=true);
+    try{
+      if(legacy){
+        await db.rpc('review_group_join_request',params:{'p_request_id':id,'p_approve':approve});
+      }else{
+        await db.rpc('review_conversation_join_request',params:{'p_request_id':id,'p_approve':approve});
+      }
+      toast(approve?'درخواست پذیرفته شد.':'درخواست رد شد.');
+      await load();
+    }catch(e){toast('عملیات ناموفق بود: $e');}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> restoreRemoved(String id)async{
+    if(!owner||busy)return;
+    final confirmed=await showDialog<bool>(
+      context:context,
+      builder:(dialog)=>AlertDialog(
+        title:const Text('بازگرداندن عضو'),
+        content:Text('${nameOf(id)} دوباره به گروه اضافه شود؟ دسترسی او با نقش عضو عادی فعال می‌شود و نقش مدیریتی قبلی بازنمی‌گردد.'),
+        actions:[
+          TextButton(
+            onPressed:()=>Navigator.pop(dialog,false),
+            child:const Text('انصراف'),
+          ),
+          FilledButton.icon(
+            onPressed:()=>Navigator.pop(dialog,true),
+            icon:const Icon(Icons.person_add_alt_1_rounded),
+            label:const Text('بازگرداندن'),
+          ),
+        ],
+      ),
+    )??false;
+    if(!confirmed||!mounted)return;
+    setState(()=>busy=true);
+    try{
+      final restored=await db.rpc('restore_group_member',params:{
+        'p_conversation_id':widget.conversationId,
+        'p_user_id':id,
+      });
+      if(restored!=true){
+        toast('این عضو قبلاً بازگردانده شده است.');
+      }else{
+        toast('عضو با نقش عادی به گروه بازگردانده شد.');
+      }
+      await load();
+    }catch(error){
+      toast('بازگردانی عضو ناموفق بود: $error');
+    }finally{
+      if(mounted)setState(()=>busy=false);
+    }
+  }
+
   Future<void> unban(String id)async{if(!owner||busy)return;setState(()=>busy=true);try{await db.rpc('unban_group_member',params:{'p_conversation_id':widget.conversationId,'p_user_id':id});toast('محرومیت برداشته شد.');await load();}catch(e){toast('رفع محرومیت ناموفق بود: $e');}finally{if(mounted)setState(()=>busy=false);}}
   Future<void> restrict(String id)async{
     if(!owner||busy)return;
@@ -111,31 +199,6 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
       if (mounted) setState(() => busy = false);
     }
   }
-  Future<void> permissions(String id)async{
-    if(!owner||busy)return;
-    try {
-      final raw=await db.from('group_admin_permissions').select().eq('conversation_id',widget.conversationId).eq('user_id',id).maybeSingle();
-      final current=Map<String,dynamic>.from(raw??{});
-      bool add=current['can_add_members']??true,remove=current['can_remove_members']??false,del=current['can_delete_messages']??false,edit=current['can_edit_group']??false,pinx=current['can_pin_messages']??false;
-      final ok=await showDialog<bool>(context:context,builder:(d)=>StatefulBuilder(builder:(d,setD)=>AlertDialog(
-        title:Text('اختیارات '+nameOf(id)),
-        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-          const Text('فقط دسترسی‌های لازم را فعال کنید. مالک گروه همیشه اختیار کامل دارد.'),
-          const SizedBox(height:8),
-          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('افزودن عضو'),subtitle:const Text('دعوت یا افزودن کاربران به گروه'),value:add,onChanged:(v)=>setD(()=>add=v)),
-          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('حذف عضو'),subtitle:const Text('اخراج اعضا از گروه'),value:remove,onChanged:(v)=>setD(()=>remove=v)),
-          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('حذف پیام‌ها'),subtitle:const Text('مدیریت و حذف پیام‌های گروه'),value:del,onChanged:(v)=>setD(()=>del=v)),
-          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('ویرایش گروه'),subtitle:const Text('تغییر نام، توضیحات، عکس و تنظیمات'),value:edit,onChanged:(v)=>setD(()=>edit=v)),
-          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('سنجاق پیام'),subtitle:const Text('سنجاق یا برداشتن سنجاق پیام‌ها'),value:pinx,onChanged:(v)=>setD(()=>pinx=v)),
-        ])),
-        actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:const Text('لغو')),FilledButton(onPressed:()=>Navigator.pop(d,true),child:const Text('ذخیره اختیارات'))])));
-      if(ok!=true)return;
-      setState(()=>busy=true);
-      await db.rpc('set_group_admin_permissions',params:{'p_conversation_id':widget.conversationId,'p_user_id':id,'p_can_add_members':add,'p_can_remove_members':remove,'p_can_delete_messages':del,'p_can_edit_group':edit,'p_can_pin_messages':pinx});
-      toast('اختیارات مدیر ذخیره شد.');
-    }catch(e){toast('خواندن یا ذخیره اختیارات ناموفق بود: $e');}
-    finally{if(mounted)setState(()=>busy=false);}
-  }
   @override void initState(){super.initState();load();}
   @override
   Widget build(BuildContext context) {
@@ -196,7 +259,7 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
                   const Text('مدیران و اختیارات', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 3),
                   Text(
-                    'اختیارات هر مدیر را جداگانه تنظیم کنید.',
+                    'اختیارات نقش‌ها در «ماتریس دسترسی» تنظیم می‌شود تا یک مرجع واحد و هماهنگ وجود داشته باشد.',
                     style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant),
                   ),
                   if (admins.isEmpty)
@@ -219,11 +282,8 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
                         child: a.isEmpty ? const Icon(Icons.person, size: 19) : null,
                       ),
                       title: Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: const Text('مدیر گروه'),
-                      trailing: IconButton(
-                        tooltip: 'تنظیم اختیارات',
-                        onPressed: busy ? null : () => permissions(id),
-                        icon: const Icon(Icons.tune_rounded),
+                      subtitle: Text(
+                        id == db.auth.currentUser?.id ? 'مالک گروه' : (m['role'] == 'moderator' ? 'ناظر گروه' : (m['role'] == 'owner' ? 'مالک گروه' : 'مدیر گروه')),
                       ),
                     );
                   }),
@@ -250,24 +310,71 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
                           child: a.isEmpty ? const Icon(Icons.person, size: 19) : null,
                         ),
                         title: Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: const Text('درخواست عضویت'),
+                        subtitle: Text(r['request_source']=='legacy' ? 'درخواست قدیمی عضویت' : 'درخواست عضویت از لینک امن'),
                         trailing: Wrap(
                           spacing: 0,
                           children: [
                             IconButton(
                               tooltip: 'رد درخواست',
-                              onPressed: busy ? null : () => review(r['id'].toString(), false),
+                              onPressed: busy ? null : () => review(r['id'].toString(), false, legacy: r['request_source']=='legacy'),
                               icon: const Icon(Icons.close_rounded),
                             ),
                             IconButton(
                               tooltip: 'پذیرش درخواست',
-                              onPressed: busy ? null : () => review(r['id'].toString(), true),
+                              onPressed: busy ? null : () => review(r['id'].toString(), true, legacy: r['request_source']=='legacy'),
                               icon: const Icon(Icons.check_rounded),
                             ),
                           ],
                         ),
                       );
                     }).toList(),
+            ),
+          ),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              leading: const Icon(Icons.person_add_alt_1_rounded),
+              title: const Text('اعضای حذف‌شده', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text(removedHistoryAvailable ? '${removedMembers.length} نفر' : 'تاریخچه نیاز به به‌روزرسانی پایگاه داده دارد'),
+              children: !removedHistoryAvailable
+                  ? [const ListTile(
+                      dense: true,
+                      title: Text('برای فعال‌شدن فهرست حذف‌شده‌ها، مهاجرت پایگاه داده باید اجرا شود.'),
+                    )]
+                  : removedMembers.isEmpty
+                      ? [const ListTile(dense: true, title: Text('عضو حذف‌شده‌ای برای بازگردانی وجود ندارد.'))]
+                      : removedMembers.map((r) {
+                          final id = r['user_id'].toString();
+                          final removedAt = DateTime.tryParse('${r['removed_at'] ?? ''}')?.toLocal();
+                          final removedAtLabel = removedAt == null
+                              ? 'زمان حذف نامشخص'
+                              : 'حذف در ${removedAt.year}/${removedAt.month.toString().padLeft(2,'0')}/${removedAt.day.toString().padLeft(2,'0')}';
+                          final actorId = r['removed_by']?.toString() ?? '';
+                          final actorLabel = actorId.isEmpty ? '' : ' • توسط ${nameOf(actorId)}';
+                          final previousRole = (r['previous_role'] ?? 'member').toString();
+                          final roleLabel = previousRole == 'admin'
+                              ? 'مدیر'
+                              : previousRole == 'moderator'
+                                  ? 'ناظر'
+                                  : 'عضو';
+                          final avatar = avatarOf(id);
+                          return ListTile(
+                            dense: true,
+                            leading: CircleAvatar(
+                              radius: 19,
+                              backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null,
+                              child: avatar.isEmpty ? const Icon(Icons.person, size: 19) : null,
+                            ),
+                            title: Text(nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text('$removedAtLabel • نقش قبلی: $roleLabel$actorLabel',
+                              maxLines: 2, overflow: TextOverflow.ellipsis),
+                            trailing: TextButton.icon(
+                              onPressed: busy ? null : () => restoreRemoved(id),
+                              icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
+                              label: const Text('بازگردانی'),
+                            ),
+                          );
+                        }).toList(),
             ),
           ),
           Card(
@@ -309,49 +416,7 @@ class _GroupAdvancedAdminPageState extends State<GroupAdvancedAdminPage>{
                     }).toList(),
             ),
           ),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: ExpansionTile(
-              leading: const Icon(Icons.push_pin_rounded),
-              title: const Text('سنجاق پیام‌ها', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: Text('${pinned.length} پیام سنجاق‌شده • ${messages.length} پیام اخیر'),
-              children: [
-                if (pinned.isEmpty)
-                  const ListTile(dense: true, title: Text('هنوز پیامی سنجاق نشده است.')),
-                ...pinned.map((p) {
-                  final id = p['message_id'].toString();
-                  final m = messages.firstWhere((x) => x['id'].toString() == id, orElse: () => {});
-                  return ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.push_pin_rounded),
-                    title: Text((m['body'] ?? 'پیام رسانه‌ای').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(nameOf((m['sender_id'] ?? '').toString())),
-                    trailing: IconButton(
-                      tooltip: 'برداشتن سنجاق',
-                      onPressed: busy ? null : () => unpin(id),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  );
-                }),
-                const Divider(height: 1),
-                const ListTile(dense: true, title: Text('پیام‌های اخیر برای سنجاق', style: TextStyle(fontWeight: FontWeight.w700))),
-                ...messages.where((m) => !pinnedIds.contains(m['id'].toString())).take(12).map((m) {
-                  final id = m['id'].toString();
-                  return ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.chat_bubble_outline_rounded),
-                    title: Text((m['body'] ?? 'پیام رسانه‌ای').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(nameOf(m['sender_id'].toString())),
-                    trailing: IconButton(
-                      tooltip: 'سنجاق پیام',
-                      onPressed: busy ? null : () => pin(id),
-                      icon: const Icon(Icons.push_pin_outlined),
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
+
         ],
       ),
     );

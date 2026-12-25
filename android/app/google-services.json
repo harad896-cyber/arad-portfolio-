@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "1075094845483",
+    "project_id": "gapresan-f7dd0",
+    "storage_bucket": "gapresan-f7dd0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1075094845483:android:da75ab29aea65e176f126e",
+        "android_client_info": {
+          "package_name": "com.gapresan.arad_messenger"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1075094845483-pok548ioom8vopfkgjjed5ko9lq6f40u.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.gapresan.arad_messenger",
+            "certificate_hash": "a330f9633932337ccbc6f0cbdb58e0181b9ebc94"
+          }
+        },
+        {
+          "client_id": "1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD3D4u_SEEeFSnDLHntmI6auJzSWzfl01o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

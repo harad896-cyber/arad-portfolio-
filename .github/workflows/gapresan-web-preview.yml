@@ -1,0 +1,72 @@
+name: GapResan browser preview
+
+on:
+  push:
+    branches: [feature/gapresan-dice-prototype, feature/gapresan-fun-zone]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: gapresan-pages
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout Project 2
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Generate required app icon assets
+        run: |
+          python3 -m pip install --quiet pillow cairosvg
+          python3 - <<'PY'
+          import cairosvg
+          from PIL import Image
+          cairosvg.svg2png(url='assets/app_icon.svg', write_to='assets/app_icon.png', output_width=1024, output_height=1024)
+          Image.open('assets/app_icon.png').convert('RGB').save('assets/app_icon.jpg', quality=95)
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build web app
+        run: flutter build web --release --base-href /arad-portfolio-/
+
+      - name: Verify web output
+        run: |
+          test -s build/web/index.html
+          test -s build/web/flutter_bootstrap.js
+          find build/web -maxdepth 2 -type f | sort | head -80
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload web build
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web/
+
+      - name: Deploy browser preview
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Verify the independent GapResan public URL
+        env:
+          GAPRESAN_URL: https://harad896-cyber.github.io/arad-portfolio-/
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 12 --retry-all-errors --retry-delay 5 "$GAPRESAN_URL" -o /tmp/gapresan-index.html
+          grep -q '<title>گپ‌رسان</title>' /tmp/gapresan-index.html
+          grep -q 'flutter_bootstrap.js' /tmp/gapresan-index.html
+          echo "GapResan web app verified: $GAPRESAN_URL"

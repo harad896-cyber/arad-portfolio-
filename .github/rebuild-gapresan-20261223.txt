@@ -1,0 +1,1 @@
+Rebuild the current Flutter/Dart GapResan branch after the 2026-12-23 chat, profile, saved-messages and invite-link integration review.

@@ -20,15 +20,15 @@ class InviteDrawer extends StatelessWidget {
                 children: [
                   CircleAvatar(radius: 28, child: Icon(Icons.person_add_alt_1)),
                   SizedBox(height: 12),
-                  Text('آراد', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                  Text('گپ‌رسان', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                   SizedBox(height: 4),
-                  Text('دعوت از دوستان برای پیوستن به آراد'),
+                  Text('دعوت از دوستان برای پیوستن به گپ‌رسان'),
                 ],
               ),
             ),
             ListTile(
               leading: const Icon(Icons.person_add_alt_1),
-              title: const Text('دعوت به آراد'),
+              title: const Text('دعوت به گپ‌رسان'),
               subtitle: const Text('ارسال دعوت برای یک دوست'),
               onTap: () {
                 Navigator.pop(context);
@@ -45,22 +45,21 @@ class InviteDrawer extends StatelessWidget {
 class InvitePage extends StatelessWidget {
   const InvitePage({super.key});
 
-  String get referralCode {
-    final id = Supabase.instance.client.auth.currentUser?.id ?? '';
-    if (id.isEmpty) return 'ARAD';
-    final clean = id.replaceAll('-', '');
-    return 'ARAD-${clean.toUpperCase()}';
+  String get inviteLink {
+    final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
+    if (userId.isEmpty) return '';
+    // This public landing page resolves the account ID and opens its in-app profile.
+    return 'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/user-profile-invite?user_id=${Uri.encodeComponent(userId)}';
   }
 
-  String get inviteLink =>
-      'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/invite-redirect?code=${Uri.encodeComponent(referralCode)}';
-
-  String get inviteText =>
-      'سلام 👋\nمن در پیام‌رسان آراد هستم. خوشحال می‌شوم تو هم به آراد بپیوندی.\n\nلینک دعوت:\n$inviteLink\n\nکد دعوت: $referralCode\n\nآراد — پیام‌رسان ساده و امن';
+  String get inviteText {
+    if (inviteLink.isEmpty) return 'برای ساخت لینک معرفی، ابتدا وارد حساب کاربری شوید.';
+    return 'سلام 👋\nمن در گپ‌رسان هستم. خوشحال می‌شوم تو هم به گپ‌رسان بپیوندی.\n\nلینک نمایه من در گپ‌رسان:\n$inviteLink\n\nگپ‌رسان — پیام‌رسان ساده و امن';
+  }
 
   Future<void> shareInvite(BuildContext context) async {
     try {
-      await Share.share(inviteText, subject: 'دعوت به آراد');
+      await Share.share(inviteText, subject: 'دعوت به گپ‌رسان');
     } catch (e) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ارسال دعوت انجام نشد: $e')));
     }
@@ -79,7 +78,7 @@ class InvitePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('دعوت به آراد')),
+      appBar: AppBar(title: const Text('دعوت به گپ‌رسان')),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -91,9 +90,9 @@ class InvitePage extends StatelessWidget {
               children: [
                 CircleAvatar(radius: 34, child: Icon(Icons.person_add_alt_1, size: 34)),
                 SizedBox(height: 18),
-                Text('دوستت را به آراد دعوت کن', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                Text('دوستت را به گپ‌رسان دعوت کن', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                 SizedBox(height: 10),
-                Text('لینک دعوت را بفرست تا دوستت صفحه دعوت آراد را باز کند.', textAlign: TextAlign.center),
+                Text('این پیوند، نمایه حساب شما را در گپ‌رسان باز می‌کند تا دوستان بتوانند شما را پیدا کنند.', textAlign: TextAlign.center),
               ],
             ),
           ),
@@ -101,27 +100,16 @@ class InvitePage extends StatelessWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.link_rounded),
-              title: const Text('لینک دعوت شما'),
+              title: const Text('لینک نمایه شما در گپ‌رسان'),
               subtitle: Text(inviteLink, maxLines: 3, overflow: TextOverflow.ellipsis),
-              trailing: IconButton(icon: const Icon(Icons.copy), onPressed: () => copyLink(context)),
+              trailing: IconButton(icon: const Icon(Icons.copy), onPressed: inviteLink.isEmpty ? null : () => copyLink(context)),
             ),
           ),
           const SizedBox(height: 12),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.confirmation_number_outlined),
-              title: const Text('کد دعوت شما'),
-              subtitle: Text(referralCode, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-              trailing: IconButton(icon: const Icon(Icons.copy), onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: referralCode));
-                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کد دعوت کپی شد.')));
-              }),
-            ),
-          ),
           const SizedBox(height: 14),
-          FilledButton.icon(onPressed: () => shareInvite(context), icon: const Icon(Icons.share), label: const Text('ارسال دعوت برای دوست')),
+          FilledButton.icon(onPressed: inviteLink.isEmpty ? null : () => shareInvite(context), icon: const Icon(Icons.share), label: const Text('ارسال دعوت برای دوست')),
           const SizedBox(height: 10),
-          OutlinedButton.icon(onPressed: () => copyInvite(context), icon: const Icon(Icons.content_copy), label: const Text('کپی متن دعوت')),
+          OutlinedButton.icon(onPressed: inviteLink.isEmpty ? null : () => copyInvite(context), icon: const Icon(Icons.content_copy), label: const Text('کپی متن دعوت')),
         ],
       ),
     );

@@ -1,20 +1,43 @@
 import 'dart:async';
+import 'chat_core/profile_validation.dart';
 import 'dart:convert';
 import 'dart:ui';
+import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:image/image.dart' as img;
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'main.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'main.dart' show supabase, showMsg, appTheme, avatar, rememberedAccountEmails, rememberCurrentSession, LoginPage, ContactsToolsPage, ProfessionalSettingsPage;
+import 'saved_messages_page.dart' show SavedMessagesPage, SavedMessagesIdentityMark;
+import 'profile/public_user_profile_page.dart';
+import 'profile/profile_realtime_sync.dart';
+import 'profile/profile_shared_media_tabs.dart';
 import 'owner_admin_page.dart';
 import 'chat_background_page.dart';
 import 'polish_widgets.dart';
+import 'profile_live_background.dart';
 
 const _profileSecureAccounts = FlutterSecureStorage();
+
+class _ProfileAvatarResolutionEntry {
+  _ProfileAvatarResolutionEntry(this.future, this.expiresAt);
+
+  final Future<String> future;
+  DateTime expiresAt;
+}
+
+// Keep signed and denied avatar lookups per viewer. A private profile photo
+// that the viewer cannot access must not trigger a new Storage request every
+// time the profile rebuilds or receives a realtime update.
+final Map<String, _ProfileAvatarResolutionEntry> _profileAvatarResolutionCache =
+    <String, _ProfileAvatarResolutionEntry>{};
 
 class ProfilePage extends StatefulWidget {
   final VoidCallback? onOpenContacts;
@@ -30,95 +53,195 @@ class _ProfilePageState extends State<ProfilePage> {
   final name = TextEditingController();
   final username = TextEditingController();
   final bio = TextEditingController();
+  final profileStatus = TextEditingController();
+  final statusEmoji = TextEditingController();
+  final nameEmoji = TextEditingController();
   ImageProvider? avatarImage;
   StreamSubscription<AuthState>? _profileAuthSubscription;
+  final ProfileRealtimeSync _profileSync = ProfileRealtimeSync(supabase);
   String? _observedProfileUserId;
+  int _profileLoadGeneration = 0;
   bool _profileTopGlowVisible = true;
 
   @override
   void initState() {
     super.initState();
     _observedProfileUserId = supabase.auth.currentUser?.id;
+    final profileUserId = _observedProfileUserId;
+    if (profileUserId != null) {
+      _profileSync.bind(channelName: 'self-profile-$profileUserId', profileIds: [profileUserId], onUpdate: _applyRealtimeProfileUpdate);
+    }
     loadProfile();
     // If the auth session is restored or refreshed after the profile page
     // opens, retry profile loading for that authenticated account.
     _profileAuthSubscription = supabase.auth.onAuthStateChange.listen((state) {
       final nextUserId = state.session?.user.id;
-      if (nextUserId == null) return;
+      if (nextUserId == null) {
+        if (state.event == AuthChangeEvent.signedOut) {
+          _observedProfileUserId = null;
+          _profileSync.bind(
+            channelName: 'self-profile-signed-out',
+            profileIds: const [],
+            onUpdate: _applyRealtimeProfileUpdate,
+          );
+          _profileLoadGeneration++;
+          if (mounted) {
+            setState(() {
+              profile = {};
+              avatarImage = null;
+              loading = false;
+              saving = false;
+              name.clear();
+              username.clear();
+              bio.clear();
+              profileStatus.clear();
+              statusEmoji.clear();
+              nameEmoji.clear();
+            });
+          }
+        }
+        return;
+      }
       if (nextUserId != _observedProfileUserId ||
           state.event == AuthChangeEvent.signedIn ||
           state.event == AuthChangeEvent.tokenRefreshed) {
+        final accountChanged = nextUserId != _observedProfileUserId;
         _observedProfileUserId = nextUserId;
+        if (accountChanged && mounted) {
+          // Never let one account's cached name, bio or avatar flash in the
+          // next account's editor while its own profile is loading.
+          setState(() {
+            profile = {};
+            avatarImage = null;
+            loading = true;
+            saving = false;
+            name.clear();
+            username.clear();
+            bio.clear();
+            profileStatus.clear();
+            statusEmoji.clear();
+            nameEmoji.clear();
+          });
+        }
+        _profileSync.bind(
+          channelName: 'self-profile-$nextUserId',
+          profileIds: [nextUserId],
+          onUpdate: _applyRealtimeProfileUpdate,
+        );
         loadProfile();
       }
     });
   }
 
+  void _applyRealtimeProfileUpdate(Map<String, dynamic> row) {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null || row['id']?.toString() != uid || !mounted) return;
+    profile = <String, dynamic>{...profile, ...row};
+    name.text = '${profile['display_name'] ?? profile['full_name'] ?? ''}';
+    username.text = '${profile['username'] ?? ''}';
+    bio.text = '${profile['bio'] ?? ''}';
+    profileStatus.text = '${profile['profile_status'] ?? ''}';
+    statusEmoji.text = '${profile['status_emoji'] ?? ''}';
+    nameEmoji.text = '${profile['name_emoji'] ?? ''}';
+    final rawAvatar = '${profile['avatar_url'] ?? ''}'.trim();
+    setState(() { if (rawAvatar.isEmpty || rawAvatar.startsWith('emoji:')) avatarImage = null; });
+    if (rawAvatar.isNotEmpty && !rawAvatar.startsWith('emoji:')) {
+      unawaited(() async {
+        final resolved = await _resolveProfileAvatarUrl(rawAvatar, uid);
+        if (!mounted || '${profile['avatar_url'] ?? ''}'.trim() != rawAvatar) return;
+        setState(() => avatarImage = resolved.isEmpty ? null : CachedNetworkImageProvider(resolved));
+      }());
+    }
+  }
   @override
   void dispose() {
     _profileAuthSubscription?.cancel();
+    _profileSync.dispose();
     name.dispose();
     username.dispose();
     bio.dispose();
+    profileStatus.dispose();
+    statusEmoji.dispose();
+    nameEmoji.dispose();
     super.dispose();
   }
 
   /// Resolve profile avatar values saved as a URL or a legacy Storage object path.
-  /// The avatars bucket is public in the current Supabase project; if it is made
-  /// private later, create a short-lived signed URL instead.
+  /// Profile avatars live in a private bucket and must be loaded with a
+  /// short-lived signed URL; legacy public/OAuth URLs remain unchanged.
   Future<String> _resolveProfileAvatarUrl(String rawValue, String userId) async {
     final raw = rawValue.trim();
     if (raw.isEmpty || raw.startsWith('emoji:')) return '';
     final uri = Uri.tryParse(raw);
-    String? objectPath;
+    String objectPath = '';
+    const bucket = 'profile-avatars';
 
     if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
       final segments = uri.pathSegments;
-      final publicIndex = segments.indexOf('public');
-      final signIndex = segments.indexOf('sign');
-      if (segments.length >= 4 && publicIndex >= 0 &&
-          publicIndex + 1 < segments.length && segments[publicIndex + 1] == 'avatars') {
-        // Public Storage URLs are already canonical and cacheable. Return them
-        // directly instead of calling listBuckets() on every profile load.
-        return raw;
-      } else if (segments.length >= 4 && signIndex >= 0 &&
-          signIndex + 1 < segments.length && segments[signIndex + 1] == 'avatars') {
-        objectPath = segments.skip(signIndex + 2).join('/');
+      final privateIndex = segments.indexOf(bucket);
+      if (privateIndex >= 0 && privateIndex + 1 < segments.length) {
+        objectPath = segments.skip(privateIndex + 1).join('/');
       } else {
-        // OAuth/provider avatars and other external HTTPS URLs are already usable.
+        // عکس‌های قدیمی و عکس‌های OAuth همچنان از مسیر قبلی قابل نمایش‌اند.
         return raw;
       }
     } else {
-      objectPath = raw.replaceFirst(RegExp(r'^/?avatars/'), '');
+      objectPath = raw
+          .replaceFirst(RegExp(r'^/?profile-avatars/'), '')
+          .split('?')
+          .first
+          .trim();
     }
 
-    objectPath = (objectPath ?? '').split('?').first.trim();
     if (objectPath.isEmpty) objectPath = '$userId/avatar.jpg';
 
-    try {
-      final dynamic buckets = await supabase.storage.listBuckets()
-          .timeout(const Duration(seconds: 4));
-      dynamic avatarBucket;
-      for (final dynamic bucket in buckets) {
-        if (bucket.id.toString() == 'avatars') {
-          avatarBucket = bucket;
-          break;
-        }
-      }
-      if (avatarBucket != null && avatarBucket.public == false) {
-        return await supabase.storage.from('avatars')
-            .createSignedUrl(objectPath, 3600)
-            .timeout(const Duration(seconds: 5));
-      }
-    } catch (error) {
-      // Bucket listing may be restricted. The known project bucket is public,
-      // so continue with its canonical public URL.
-      debugPrint('Could not inspect avatars bucket visibility: $error');
+    // A signed URL is viewer-specific because Storage enforces each profile's
+    // photo-visibility setting. Never share this cache across accounts.
+    final viewerId = supabase.auth.currentUser?.id ?? 'guest';
+    final cacheKey = '$viewerId:$bucket:$objectPath';
+    final now = DateTime.now();
+    final cached = _profileAvatarResolutionCache[cacheKey];
+    if (cached != null && cached.expiresAt.isAfter(now)) {
+      return cached.future;
     }
-    return supabase.storage.from('avatars').getPublicUrl(objectPath);
+    if (cached != null) _profileAvatarResolutionCache.remove(cacheKey);
+
+    final future = () async {
+      try {
+        return await supabase.storage
+            .from(bucket)
+            .createSignedUrl(objectPath, 3600)
+            .timeout(const Duration(seconds: 6));
+      } catch (error) {
+        debugPrint('Private profile avatar signing failed: $error');
+        return '';
+      }
+    }();
+    final entry = _ProfileAvatarResolutionEntry(
+      future,
+      now.add(const Duration(seconds: 45)),
+    );
+    _profileAvatarResolutionCache[cacheKey] = entry;
+    while (_profileAvatarResolutionCache.length > 256) {
+      _profileAvatarResolutionCache.remove(
+        _profileAvatarResolutionCache.keys.first,
+      );
+    }
+    unawaited(future.then<void>((resolved) {
+      if (!identical(_profileAvatarResolutionCache[cacheKey], entry)) return;
+      // Successful signed URLs last one hour; denied/missing objects are
+      // cached briefly so a privacy denial does not become repeated traffic.
+      entry.expiresAt = DateTime.now().add(
+        resolved.isEmpty
+            ? const Duration(seconds: 45)
+            : const Duration(minutes: 50),
+      );
+    }));
+    return future;
   }
 
   Future<void> loadProfile() async {
+    final loadGeneration = ++_profileLoadGeneration;
     var user = supabase.auth.currentUser;
     // On some cold starts the auth SDK restores the token just after this page
     // is constructed. Ask Supabase to restore/validate it once instead of
@@ -137,8 +260,10 @@ class _ProfilePageState extends State<ProfilePage> {
       }
       return;
     }
+    if (!mounted || loadGeneration != _profileLoadGeneration ||
+        supabase.auth.currentUser?.id != user.id) return;
     final cacheKey = 'arad_profile_cache_${user.id}';
-    // Paint the last known profile immediately; refresh from Supabase in the background.
+    // Paint only this account's cache; never reuse the previous session's profile.
     try {
       final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
       final cached = prefs.getString(cacheKey);
@@ -146,28 +271,59 @@ class _ProfilePageState extends State<ProfilePage> {
         final decoded = jsonDecode(cached);
         if (decoded is Map) {
           profile = Map<String, dynamic>.from(decoded);
-          name.text = '${profile['display_name'] ?? user.userMetadata?['full_name'] ?? ''}';
+          name.text = '${profile['display_name'] ?? profile['full_name'] ?? user.userMetadata?['full_name'] ?? ''}';
           username.text = '${profile['username'] ?? ''}';
           bio.text = '${profile['bio'] ?? ''}';
+          profileStatus.text = '${profile['profile_status'] ?? ''}';
+          statusEmoji.text = '${profile['status_emoji'] ?? ''}';
+          nameEmoji.text = '${profile['name_emoji'] ?? ''}';
           final cachedUrl = '${profile['avatar_url'] ?? ''}'.trim();
           if (cachedUrl.startsWith('emoji:')) {
             avatarImage = null;
-          } else if (cachedUrl.isNotEmpty) {
-            final resolved = await _resolveProfileAvatarUrl(cachedUrl, user.id);
-            avatarImage = resolved.isEmpty ? null : NetworkImage(resolved);
+          } else if (cachedUrl.isNotEmpty &&
+              (cachedUrl.startsWith('https://') || cachedUrl.startsWith('http://')) &&
+              !cachedUrl.contains('/profile-avatars/')) {
+            avatarImage = CachedNetworkImageProvider(cachedUrl);
           }
           if (mounted) setState(() => loading = false);
+          if (cachedUrl.isNotEmpty && !cachedUrl.startsWith('emoji:') &&
+              (cachedUrl.contains('/profile-avatars/') ||
+               !(cachedUrl.startsWith('https://') || cachedUrl.startsWith('http://')))) {
+            unawaited(() async {
+              final resolved = await _resolveProfileAvatarUrl(cachedUrl, user!.id);
+              if (!mounted || '${profile['avatar_url'] ?? ''}'.trim() != cachedUrl) return;
+              setState(() => avatarImage = resolved.isEmpty ? null : CachedNetworkImageProvider(resolved));
+            }());
+          }
         }
       }
     } catch (_) {}
+    // Build a usable local profile from the persisted auth session immediately.
+    // The remote profile refresh below only enriches this snapshot.
+    if (profile.isEmpty) {
+      final metadata = user.userMetadata ?? <String, dynamic>{};
+      profile = <String, dynamic>{
+        'id': user.id,
+        'display_name': (metadata['full_name'] ?? metadata['name'] ?? user.email?.split('@').first ?? 'کاربر').toString(),
+        'username': (metadata['preferred_username'] ?? '').toString(),
+        'bio': '',
+        'avatar_url': (metadata['avatar_url'] ?? metadata['picture'] ?? '').toString(),
+      };
+      name.text = '${profile['display_name'] ?? ''}';
+      username.text = '${profile['username'] ?? ''}';
+      bio.text = '';
+      if (mounted) setState(() => loading = false);
+    }
     try {
+      if (!mounted || loadGeneration != _profileLoadGeneration ||
+          supabase.auth.currentUser?.id != user.id) return;
       Map<String, dynamic>? row;
       // Keep the profile screen compatible with databases where newer optional
       // columns have not been migrated yet. A missing joined_at/is_verified
       // column must not blank the entire account page.
       try {
         row = await supabase.from('profiles')
-            .select('id,username,display_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at')
+            .select('id,username,display_name,full_name,avatar_url,bio,is_online,last_seen,is_verified,created_at,joined_at,profile_status,status_emoji,name_emoji')
             .eq('id', user.id).maybeSingle()
             .timeout(const Duration(seconds: 6));
       } catch (schemaError) {
@@ -200,6 +356,8 @@ class _ProfilePageState extends State<ProfilePage> {
           'bio': '',
         };
       }
+      if (!mounted || loadGeneration != _profileLoadGeneration ||
+          supabase.auth.currentUser?.id != user.id) return;
       final fresh = Map<String, dynamic>.from(row);
       if ((fresh['display_name'] ?? '').toString().trim().isEmpty && metadataName.trim().isNotEmpty) {
         fresh['display_name'] = metadataName;
@@ -208,15 +366,30 @@ class _ProfilePageState extends State<ProfilePage> {
         fresh['avatar_url'] = metadataAvatar;
       }
       profile = fresh;
-      name.text = '${profile['display_name'] ?? metadataName}';
+      name.text = '${profile['display_name'] ?? profile['full_name'] ?? metadataName}';
       username.text = '${profile['username'] ?? ''}';
       bio.text = '${profile['bio'] ?? ''}';
+      // Keep every editor field in sync with the fresh server profile. Without
+      // this, opening the editor after a network refresh could save blank status
+      // values over the user's existing settings.
+      profileStatus.text = '${profile['profile_status'] ?? ''}';
+      statusEmoji.text = '${profile['status_emoji'] ?? ''}';
+      nameEmoji.text = '${profile['name_emoji'] ?? ''}';
       final url = '${profile['avatar_url'] ?? ''}'.trim();
-      if (url.startsWith('emoji:')) {
+      if (url.startsWith('emoji:') || url.isEmpty) {
         avatarImage = null;
+      } else if ((url.startsWith('https://') || url.startsWith('http://')) &&
+          !url.contains('/profile-avatars/')) {
+        avatarImage = CachedNetworkImageProvider(url);
       } else {
-        final resolved = await _resolveProfileAvatarUrl(url, user.id);
-        avatarImage = resolved.isEmpty ? null : NetworkImage(resolved);
+        // Private profile-avatars objects must be rendered through a signed URL,
+        // never through their public-object URL (the bucket is intentionally private).
+        if (mounted) setState(() => loading = false);
+        unawaited(() async {
+          final resolved = await _resolveProfileAvatarUrl(url, user!.id);
+          if (!mounted || '${profile['avatar_url'] ?? ''}'.trim() != url) return;
+          setState(() => avatarImage = resolved.isEmpty ? null : CachedNetworkImageProvider(resolved));
+        }());
       }
       try {
         final prefs = await SharedPreferences.getInstance();
@@ -247,16 +420,19 @@ class _ProfilePageState extends State<ProfilePage> {
           profile['avatar_url'] = metadataAvatar;
         }
       }
-      name.text = '${profile['display_name'] ?? metadataName}';
+      name.text = '${profile['display_name'] ?? profile['full_name'] ?? metadataName}';
       username.text = '${profile['username'] ?? ''}';
       bio.text = '${profile['bio'] ?? ''}';
+      profileStatus.text = '${profile['profile_status'] ?? ''}';
+      statusEmoji.text = '${profile['status_emoji'] ?? ''}';
+      nameEmoji.text = '${profile['name_emoji'] ?? ''}';
       final fallbackAvatar = '${profile['avatar_url'] ?? ''}'.trim();
       if (fallbackAvatar.startsWith('emoji:')) {
         avatarImage = null;
       } else {
         try {
           final resolved = await _resolveProfileAvatarUrl(fallbackAvatar, user.id);
-          avatarImage = resolved.isEmpty ? null : NetworkImage(resolved);
+          avatarImage = resolved.isEmpty ? null : CachedNetworkImageProvider(resolved);
         } catch (_) {
           avatarImage = null;
         }
@@ -269,54 +445,128 @@ class _ProfilePageState extends State<ProfilePage> {
         showMsg(context, 'نمایش پروفایل محلی؛ برای به‌روزرسانی اطلاعات اینترنت را بررسی کنید.');
       }
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted && loadGeneration == _profileLoadGeneration) {
+        setState(() => loading = false);
+      }
     }
   }
 
   Future<void> saveProfile([BuildContext? editorContext]) async {
     final user = supabase.auth.currentUser;
-    if (user == null) return;
+    if (user == null) {
+      if (mounted) showMsg(context, 'برای ویرایش پروفایل ابتدا وارد حساب شوید.');
+      return;
+    }
+    if ((profile['id'] ?? '').toString() != user.id) {
+      showMsg(context, 'اطلاعات این حساب هنوز بارگذاری نشده؛ دوباره تلاش کنید.');
+      return;
+    }
     final display = name.text.trim();
-    final cleanUsername = username.text.trim().replaceFirst('@', '').toLowerCase();
-    if (display.isEmpty) { showMsg(context, 'نام نمایشی را وارد کنید.'); return; }
-    if (cleanUsername.isNotEmpty && !RegExp(r'^[a-z0-9_]{3,32}$').hasMatch(cleanUsername)) {
-      showMsg(context, 'آیدی باید ۳ تا ۳۲ کاراکتر و فقط شامل حروف انگلیسی، عدد و _ باشد.');
+    final cleanUsername = ProfileValidation.normalizeUsername(username.text);
+    final currentUsername = (profile['username'] ?? '').toString().trim().toLowerCase();
+    final validationError = ProfileValidation.validate(
+      displayName: display,
+      username: cleanUsername,
+      currentUsername: currentUsername,
+      bio: bio.text.trim(),
+      profileStatus: profileStatus.text.trim(),
+      statusEmoji: statusEmoji.text.trim(),
+      nameEmoji: nameEmoji.text.trim(),
+    );
+    if (validationError != null) {
+      showMsg(context, validationError);
+      return;
+    }
+    if (cleanUsername.isNotEmpty && cleanUsername != currentUsername) {
+      try {
+        final duplicate = await supabase.from('profiles')
+            .select('id')
+            .eq('username', cleanUsername)
+            .neq('id', user.id)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 8));
+        if (duplicate != null) {
+          showMsg(context, 'این آیدی قبلاً انتخاب شده است؛ یک آیدی دیگر وارد کنید.');
+          return;
+        }
+      } catch (error) {
+        debugPrint('Username availability check failed: $error');
+        showMsg(context, 'بررسی آزادبودن آیدی انجام نشد؛ دوباره تلاش کنید.');
+        return;
+      }
+    }
+    if (supabase.auth.currentUser?.id != user.id) {
+      showMsg(context, 'حساب کاربری تغییر کرده است؛ دوباره صفحه را باز کنید.');
       return;
     }
     setState(() => saving = true);
     try {
       final data = <String, dynamic>{
-        'id': user.id,
+        // display_name is the canonical editable name. The database trigger
+        // synchronizes full_name; sending both aliases can revive stale values
+        // from older clients and make profile edits appear to revert.
         'display_name': display,
         'username': cleanUsername,
         'bio': bio.text.trim(),
-        'is_online': true,
-        'last_seen': DateTime.now().toIso8601String(),
+        'profile_status': profileStatus.text.trim(),
+        'status_emoji': statusEmoji.text.trim(),
+        'name_emoji': nameEmoji.text.trim(),
       };
-      await supabase.from('profiles').upsert(data);
-      profile.addAll(data);
-      // Keep the local profile snapshot in sync so the next open is instant and not stale.
+      const selectedProfileFields =
+          'id,display_name,full_name,username,bio,avatar_url,profile_status,status_emoji,name_emoji';
+      // Update only profile fields. Presence timestamps are maintained by the
+      // presence flow and must not be coupled to a name/bio edit.
+      var saved = await supabase.from('profiles')
+          .update(data)
+          .eq('id', user.id)
+          .select(selectedProfileFields)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 12));
+      if (saved == null) {
+        // A legacy account may not have a profiles row yet. The INSERT trigger
+        // fills full_name from display_name and the row is verified below.
+        saved = await supabase.from('profiles')
+            .insert({'id': user.id, ...data})
+            .select(selectedProfileFields)
+            .single()
+            .timeout(const Duration(seconds: 12));
+      }
+      if (supabase.auth.currentUser?.id != user.id) {
+        throw StateError('حساب کاربری هنگام ذخیره تغییر کرد؛ اطلاعات حساب جدید دست‌نخورده ماند.');
+      }
+      final savedRow = Map<String, dynamic>.from(saved);
+      if (savedRow['id']?.toString() != user.id ||
+          (savedRow['display_name'] ?? '').toString().trim() != display ||
+          (savedRow['bio'] ?? '').toString() != bio.text.trim()) {
+        throw StateError('سرور نام یا بیو را با مقدار جدید تأیید نکرد؛ تغییرات ذخیره نشد.');
+      }
+      // Apply the server-confirmed row immediately to this screen. Other
+      // screens/devices receive the same row through profiles Realtime.
+      _applyRealtimeProfileUpdate(savedRow);
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('arad_profile_cache_${user.id}', jsonEncode(profile));
-      } catch (_) {}
+      } catch (cacheError) {
+        debugPrint('Profile cache refresh failed: $cacheError');
+      }
       if (mounted) {
-        // Dismiss the editor sheet, not the profile page behind it.
         Navigator.of(editorContext ?? context).pop();
         showMsg(context, 'پروفایل ذخیره شد.');
         setState(() {});
       }
     } on PostgrestException catch (e) {
+      debugPrint('Profile save failed [${e.code}]: ${e.message} ${e.details}');
       if (mounted) {
         final message = e.message.toLowerCase();
         if (message.contains('username') && (message.contains('duplicate') || message.contains('unique'))) {
           showMsg(context, 'این آیدی قبلاً انتخاب شده است؛ یک آیدی دیگر امتحان کنید.');
         } else {
-          showMsg(context, 'ذخیره پروفایل ناموفق بود. اتصال و اطلاعات واردشده را بررسی کنید.');
+          showMsg(context, 'ذخیره پروفایل ناموفق بود: ${e.message}');
         }
       }
-    } catch (_) {
-      if (mounted) showMsg(context, 'ذخیره پروفایل ناموفق بود؛ اینترنت را بررسی و دوباره تلاش کنید.');
+    } catch (e) {
+      debugPrint('Profile save failed: $e');
+      if (mounted) showMsg(context, 'ذخیره پروفایل ناموفق بود: ${e.toString()}');
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -391,26 +641,86 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
+  // عکس را با حفظ نسبت ابعاد به ۵۱۲ پیکسل و حداکثر ۲۰۰ کیلوبایت فشرده می‌کند.
+  Uint8List _prepareAvatarBytes(Uint8List source) {
+    final decoded = img.decodeImage(source);
+    if (decoded == null) throw StateError('فرمت تصویر قابل خواندن نیست.');
+    final oriented = img.bakeOrientation(decoded);
+    final resized = img.copyResize(
+      oriented,
+      width: oriented.width >= oriented.height ? 512 : null,
+      height: oriented.height > oriented.width ? 512 : null,
+      interpolation: img.Interpolation.average,
+    );
+    for (var quality = 88; quality >= 32; quality -= 8) {
+      final encoded = Uint8List.fromList(img.encodeJpg(resized, quality: quality));
+      if (encoded.lengthInBytes <= 200 * 1024) return encoded;
+    }
+    throw StateError('حجم عکس پس از فشرده‌سازی هنوز بیشتر از ۲۰۰ کیلوبایت است.');
+  }
+
   Future<void> changeAvatar() async {
+    String? uploadedPath;
+    String? uploadedOwnerId;
     try {
-      final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 88, maxWidth: 900, maxHeight: 900);
+      final x = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 88,
+        maxWidth: 900,
+        maxHeight: 900,
+      );
       if (x == null) return;
-      final bytes = await x.readAsBytes();
-      final uid = supabase.auth.currentUser!.id;
-      final path = '$uid/avatar.jpg';
-      await supabase.storage.from('avatars').uploadBinary(path, bytes, fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
-      final canonicalUrl = supabase.storage.from('avatars').getPublicUrl(path);
-      // Store a stable Storage URL in profiles; resolve public/signed URL at read time
-      // so private bucket changes and cached signed URLs do not break the profile.
-      await supabase.from('profiles').upsert({'id': uid, 'avatar_url': canonicalUrl});
-      profile['avatar_url'] = canonicalUrl;
-      final resolvedUrl = await _resolveProfileAvatarUrl(canonicalUrl, uid);
+      final originalBytes = await x.readAsBytes();
+      final bytes = _prepareAvatarBytes(originalBytes);
+      final user = supabase.auth.currentUser;
+      if (user == null) throw StateError('برای تغییر عکس ابتدا وارد حساب شوید.');
+      final uid = user.id;
+      uploadedOwnerId = uid;
+      // A unique object key prevents stale CDN/image-provider cache hits.
+      final path = '$uid/avatar_${DateTime.now().microsecondsSinceEpoch}.jpg';
+      uploadedPath = path;
+      await supabase.storage.from('profile-avatars').uploadBinary(
+        path,
+        bytes,
+        fileOptions: const FileOptions(upsert: false, contentType: 'image/jpeg'),
+      );
+      final privateAvatarPath = 'profile-avatars/$path';
+      final savedAvatar = await supabase.from('profiles')
+          .update({'avatar_url': privateAvatarPath})
+          .eq('id', uid)
+          .select('id,avatar_url')
+          .maybeSingle();
+      if (supabase.auth.currentUser?.id != uid) {
+        throw StateError('حساب هنگام ذخیره عکس تغییر کرد؛ دوباره تلاش کنید.');
+      }
+      if (savedAvatar == null ||
+          savedAvatar['id']?.toString() != uid ||
+          (savedAvatar['avatar_url'] ?? '').toString() != privateAvatarPath) {
+        throw StateError('سرور ذخیره عکس پروفایل را تأیید نکرد.');
+      }
+      // Paint the selected image immediately on this device. Other devices
+      // receive the same versioned Storage path through profiles Realtime.
+      profile = <String, dynamic>{...profile, ...Map<String, dynamic>.from(savedAvatar)};
+      if (mounted) setState(() => avatarImage = MemoryImage(bytes));
       try {
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('arad_profile_cache_${uid}', jsonEncode(profile));
-      } catch (_) {}
-      if (mounted) setState(() { avatarImage = resolvedUrl.isEmpty ? null : NetworkImage(resolvedUrl); });
+        await prefs.setString('arad_profile_cache_$uid', jsonEncode(profile));
+      } catch (cacheError) {
+        debugPrint('Profile avatar cache refresh failed: $cacheError');
+      }
+      if (mounted) showMsg(context, 'عکس پروفایل ذخیره شد و برای نمایش در حساب‌ها به‌روزرسانی شد.');
     } catch (e) {
+      // If the database update fails after upload, remove the unreferenced
+      // object instead of leaving an invisible avatar behind.
+      final path = uploadedPath;
+      final uid = uploadedOwnerId;
+      if (path != null && uid != null && path.startsWith('$uid/')) {
+        try {
+          await supabase.storage.from('profile-avatars').remove([path]);
+        } catch (cleanupError) {
+          debugPrint('Failed profile avatar upload cleanup: $cleanupError');
+        }
+      }
       if (mounted) showMsg(context, 'تغییر عکس ناموفق بود: $e');
     }
   }
@@ -419,21 +729,37 @@ class _ProfilePageState extends State<ProfilePage> {
     final user = supabase.auth.currentUser;
     if (user == null) return;
     try {
-      await supabase.from('profiles').update({'avatar_url': null}).eq('id', user.id);
-      profile.remove('avatar_url');
+      final saved = await supabase.from('profiles')
+          .update({'avatar_url': null})
+          .eq('id', user.id)
+          .select('id,avatar_url')
+          .single();
+      final savedRow = Map<String, dynamic>.from(saved);
+      if (savedRow['id']?.toString() != user.id || savedRow['avatar_url'] != null) {
+        throw StateError('حذف عکس از پروفایل تأیید نشد.');
+      }
+      final oldAvatar = '${profile['avatar_url'] ?? ''}'.trim();
+      _applyRealtimeProfileUpdate(savedRow);
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('arad_profile_cache_${user.id}', jsonEncode(profile));
       } catch (_) {}
-      if (mounted) {
-        setState(() {
-          avatarImage = null;
-        });
-      }
-      // The profile is cleared even if storage cleanup is blocked by bucket policy.
+      // Remove only the previous object owned by this account.
       try {
-        await supabase.storage.from('avatars').remove(['${user.id}/avatar.jpg']);
-      } catch (_) {}
+        final uri = Uri.tryParse(oldAvatar);
+        final segments = uri?.pathSegments ?? const <String>[];
+        final bucketIndex = segments.indexOf('profile-avatars');
+        final oldPath = bucketIndex >= 0 && bucketIndex + 1 < segments.length
+            ? segments.skip(bucketIndex + 1).join('/')
+            : oldAvatar.startsWith('profile-avatars/')
+                ? oldAvatar.substring('profile-avatars/'.length)
+                : '';
+        if (oldPath.startsWith('${user.id}/')) {
+          await supabase.storage.from('profile-avatars').remove([oldPath]);
+        }
+      } catch (cleanupError) {
+        debugPrint('Old profile avatar cleanup skipped: $cleanupError');
+      }
       if (mounted) showMsg(context, 'عکس پروفایل حذف شد.');
     } catch (e) {
       if (mounted) showMsg(context, 'حذف عکس ناموفق بود: $e');
@@ -443,7 +769,15 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> showProfileQr() async {
     final un='${profile['username'] ?? ''}'.trim();
     if(un.isEmpty){showMsg(context,'ابتدا یک آیدی برای پروفایل تنظیم کنید.');return;}
-    final link='https://arad-messenger.app/u/$un';
+    final userId = supabase.auth.currentUser?.id ?? '';
+    if (userId.isEmpty || userId != (profile['id'] ?? '').toString()) {
+      showMsg(context, 'شناسه حساب برای ساخت QR معتبر نیست؛ دوباره پروفایل را بارگذاری کنید.');
+      return;
+    }
+    // Use the deployed public profile landing function shared by the invite
+    // page. The old arad-messenger.app domain was not configured in this app.
+    final link = 'https://bkbdcqequyvubjmrbpqo.supabase.co/functions/v1/user-profile-invite?user_id=' +
+        Uri.encodeComponent(userId);
     await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
       title:const Text('QR پروفایل'),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
@@ -576,9 +910,12 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> editProfile() async {
-    name.text = '${profile['display_name'] ?? ''}';
+    name.text = '${profile['display_name'] ?? profile['full_name'] ?? ''}';
     username.text = '${profile['username'] ?? ''}';
     bio.text = '${profile['bio'] ?? ''}';
+    profileStatus.text = '${profile['profile_status'] ?? ''}';
+    statusEmoji.text = '${profile['status_emoji'] ?? ''}';
+    nameEmoji.text = '${profile['name_emoji'] ?? ''}';
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -590,28 +927,138 @@ class _ProfilePageState extends State<ProfilePage> {
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
             child: Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(sheet).height * .92,
+              ),
               color: Theme.of(sheet).colorScheme.surface.withValues(alpha: .92),
               padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
               child: SafeArea(
                 top: false,
                 child: ListView(
-                  shrinkWrap: true,
+                  shrinkWrap: false,
                   children: [
                     Center(child: Container(width: 42, height: 4, decoration: BoxDecoration(color: Theme.of(sheet).colorScheme.onSurface.withValues(alpha: .22), borderRadius: BorderRadius.circular(4)))),
                     const SizedBox(height: 18),
                     const Text('ویرایش پروفایل', textAlign: TextAlign.center, style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: -.3)),
                     const SizedBox(height: 5),
                     Text('اطلاعاتت را مرتب و به‌روز نگه دار', textAlign: TextAlign.center, style: TextStyle(color: Theme.of(sheet).colorScheme.onSurfaceVariant, fontSize: 13)),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 18),
+                    Center(
+                      child: Column(
+                        children: [
+                          InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: saving ? null : changeAvatar,
+                            child: Stack(
+                              alignment: Alignment.bottomRight,
+                              children: [
+                                Hero(
+                                  tag: 'profile-avatar-${profile['id'] ?? 'unknown'}',
+                                  child: avatar(profile, size: 82),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(sheet).colorScheme.primary,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: Theme.of(sheet).colorScheme.surface, width: 2),
+                                  ),
+                                  child: const Icon(Icons.camera_alt_rounded, size: 16, color: Colors.white),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextButton.icon(
+                            onPressed: saving ? null : changeAvatar,
+                            icon: const Icon(Icons.photo_library_outlined, size: 17),
+                            label: const Text('تغییر عکس نمایه'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topRight,
+                          end: Alignment.bottomLeft,
+                          colors: [
+                            Theme.of(sheet).colorScheme.primary.withValues(alpha: .16),
+                            Theme.of(sheet).colorScheme.tertiary.withValues(alpha: .10),
+                            Theme.of(sheet).colorScheme.surfaceContainerHighest.withValues(alpha: .45),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(color: Theme.of(sheet).colorScheme.primary.withValues(alpha: .20)),
+                      ),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Row(children: [
+                          Icon(Icons.auto_awesome_rounded, size: 17, color: Theme.of(sheet).colorScheme.primary),
+                          const SizedBox(width: 7),
+                          Text('پیش‌نمایش نام و معرفی', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Theme.of(sheet).colorScheme.primary)),
+                          const Spacer(),
+                          const Icon(Icons.visibility_outlined, size: 17),
+                        ]),
+                        const SizedBox(height: 12),
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: name,
+                          builder: (context, nameValue, _) => ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: nameEmoji,
+                            builder: (context, emojiValue, _) {
+                              final shownName = nameValue.text.trim().isEmpty ? 'نام شما' : nameValue.text.trim();
+                              return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                Flexible(child: Text(shownName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900))),
+                                if (emojiValue.text.trim().isNotEmpty) ...[
+                                  const SizedBox(width: 6),
+                                  Text(emojiValue.text.trim(), style: const TextStyle(fontSize: 19)),
+                                ],
+                              ]);
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: bio,
+                          builder: (context, value, _) => Text(
+                            value.text.trim().isEmpty ? 'معرفی کوتاه شما اینجا نمایش داده می‌شود' : value.text.trim(),
+                            textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, height: 1.5, color: Theme.of(sheet).colorScheme.onSurfaceVariant),
+                          ),
+                        ),
+                      ]),
+                    ),
+                    const SizedBox(height: 18),
                     _profileFieldLabel(sheet, 'نام نمایشی', Icons.badge_outlined),
                     const SizedBox(height: 7),
                     TextField(controller: name, textDirection: TextDirection.rtl, textInputAction: TextInputAction.next, maxLength: 40, decoration: const InputDecoration(hintText: 'نامی که دیگران می‌بینند', counterText: '', prefixIcon: Icon(Icons.person_outline_rounded))),
+                    const SizedBox(height: 10),
+                    _profileFieldLabel(sheet, 'ایموجی کنار نام', Icons.emoji_emotions_outlined),
+                    const SizedBox(height: 7),
+                    TextField(controller: nameEmoji, textDirection: TextDirection.ltr, maxLength: 8, decoration: const InputDecoration(hintText: 'مثلاً ✨', counterText: '', prefixIcon: Icon(Icons.emoji_emotions_outlined))),
+                    const SizedBox(height: 12),
+                    _profileFieldLabel(sheet, 'وضعیت کوتاه', Icons.bubble_chart_outlined),
+                    const SizedBox(height: 7),
+                    Row(children: [
+                      SizedBox(width: 76, child: TextField(controller: statusEmoji, textAlign: TextAlign.center, textDirection: TextDirection.ltr, maxLength: 8, decoration: const InputDecoration(hintText: '🙂', counterText: ''))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: profileStatus, textDirection: TextDirection.rtl, maxLength: 70, decoration: const InputDecoration(hintText: 'مثلاً در حال کار یا پاسخ‌گو نیستم', counterText: ''))),
+                    ]),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 6, children: ['😊','🔥','💚','🎉','🌙','✨','🎧','⚡'].map((emoji) => ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(emoji, style: const TextStyle(fontSize: 17)),
+                      onPressed: () => statusEmoji.text = emoji,
+                    )).toList()),
                     const SizedBox(height: 14),
                     _profileFieldLabel(sheet, 'شناسه کاربری', Icons.alternate_email_rounded),
                     const SizedBox(height: 7),
                     TextField(controller: username, textDirection: TextDirection.ltr, textInputAction: TextInputAction.next, maxLength: 32, decoration: const InputDecoration(hintText: 'your_username', counterText: '', prefixText: '@', prefixIcon: Icon(Icons.alternate_email_rounded))),
                     const SizedBox(height: 4),
-                    Text('فقط حروف انگلیسی، عدد و زیرخط؛ حداقل ۳ کاراکتر', textDirection: TextDirection.rtl, style: TextStyle(color: Theme.of(sheet).colorScheme.onSurfaceVariant, fontSize: 11.5)),
+                    Text('فقط حروف انگلیسی، عدد و زیرخط؛ حداقل ۵ کاراکتر', textDirection: TextDirection.rtl, style: TextStyle(color: Theme.of(sheet).colorScheme.onSurfaceVariant, fontSize: 11.5)),
                     const SizedBox(height: 14),
                     _profileFieldLabel(sheet, 'بیوگرافی', Icons.notes_rounded),
                     const SizedBox(height: 7),
@@ -679,13 +1126,23 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     if (loading) return const AppSkeletonList(count: 5);
     final s = Theme.of(context).colorScheme;
-    final display = '${profile['display_name'] ?? 'کاربر'}';
+    final display = [
+      profile['display_name'],
+      profile['full_name'],
+      profile['username'],
+    ].map((value) => (value ?? '').toString().trim())
+      .firstWhere((value) => value.isNotEmpty, orElse: () => 'کاربر');
+    final displayInitial = display.trim().runes.isEmpty ? 'ک' : String.fromCharCode(display.trim().runes.first).toUpperCase();
+    final avatarIdentity = (profile['id'] ?? profile['username'] ?? display).toString();
+    var avatarHash = 0;
+    for (final rune in avatarIdentity.runes) { avatarHash = (avatarHash * 31 + rune) & 0x7fffffff; }
+    final profileAvatarColor = HSVColor.fromAHSV(1, (avatarHash % 360).toDouble(), .58, .70).toColor();
     final un = '${profile['username'] ?? ''}'.trim();
     final b = '${profile['bio'] ?? ''}'.trim();
     final verified = profile['is_verified'] == true;
     final owner = profile['is_owner'] == true || supabase.auth.currentUser?.email?.toLowerCase() == 'harad896@gmail.com';
     final profileAvatarUrl = '${profile['avatar_url'] ?? ''}'.trim();
-    final profileAvatarFallbackUrl = supabase.auth.currentUser?.id == null ? '' : supabase.storage.from('avatars').getPublicUrl('${supabase.auth.currentUser!.id}/avatar.jpg');
+    final profileAvatarFallbackUrl = supabase.auth.currentUser?.id == null ? '' : supabase.storage.from('profile-avatars').getPublicUrl('${supabase.auth.currentUser!.id}/avatar.jpg');
 
     final email = supabase.auth.currentUser?.email?.trim() ?? '';
     final phone = supabase.auth.currentUser?.phone?.trim() ?? '';
@@ -735,6 +1192,9 @@ class _ProfilePageState extends State<ProfilePage> {
             Container(width: 34, height: 3, decoration: BoxDecoration(color: s.primary.withValues(alpha: .55), borderRadius: BorderRadius.circular(4))),
           ]),
         ),
+        const SizedBox(height: 2),
+        ProfileLiveBackground(profileId: supabase.auth.currentUser?.id ?? 'local'),
+        const SizedBox(height: 12),
         glass(Padding(
           padding: const EdgeInsets.fromLTRB(18, 24, 18, 20),
           child: Column(children: [
@@ -767,14 +1227,15 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                   child: CircleAvatar(
                     radius: 52,
-                    backgroundColor: s.surfaceContainerHighest,
+                    backgroundColor: profileAvatarColor,
                     // Render the image as a child so a broken remote URL
                     // cannot leave a blank avatar with no recovery affordance.
                     backgroundImage: null,
                     child: profileAvatarUrl.startsWith('emoji:')
                         ? Text(profileAvatarUrl.substring(6), style: const TextStyle(fontSize: 52))
                         : avatarImage == null
-                            ? Icon(Icons.person_rounded, size: 52, color: s.onSurfaceVariant)
+                            ? Text(displayInitial.isEmpty ? '?' : displayInitial,
+                                style: const TextStyle(fontSize: 46, fontWeight: FontWeight.w900, color: Colors.white))
                             : ClipOval(
                                 child: SizedBox(
                                   width: 104,
@@ -782,23 +1243,39 @@ class _ProfilePageState extends State<ProfilePage> {
                                   child: Image(
                                     image: avatarImage!,
                                     fit: BoxFit.cover,
+                                    // Keep a visible loading state while the disk/network
+                                    // cache resolves; a slow avatar must never look blank.
+                                    loadingBuilder: (context, child, progress) {
+                                      if (progress == null) return child;
+                                      return Center(
+                                        child: SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            value: progress.expectedTotalBytes == null
+                                                ? null
+                                                : progress.cumulativeBytesLoaded /
+                                                    progress.expectedTotalBytes!,
+                                          ),
+                                        ),
+                                      );
+                                    },
                                     errorBuilder: (context, error, stackTrace) {
                                       if (profileAvatarFallbackUrl.isNotEmpty &&
                                           profileAvatarFallbackUrl != profileAvatarUrl) {
                                         return Image.network(
                                           profileAvatarFallbackUrl,
                                           fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => Icon(
-                                            Icons.person_rounded,
-                                            size: 52,
-                                             color: s.onSurfaceVariant,
+                                          errorBuilder: (_, __, ___) => Text(
+                                            displayInitial.isEmpty ? '?' : displayInitial,
+                                            style: TextStyle(fontSize: 46, fontWeight: FontWeight.w900, color: s.onSurfaceVariant),
                                           ),
                                         );
                                       }
-                                      return Icon(
-                                        Icons.person_rounded,
-                                        size: 52,
-                                             color: s.onSurfaceVariant,
+                                      return Text(
+                                        displayInitial.isEmpty ? '?' : displayInitial,
+                                        style: TextStyle(fontSize: 46, fontWeight: FontWeight.w900, color: s.onSurfaceVariant),
                                       );
                                     },
                                   ),
@@ -824,18 +1301,38 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               ]),
             ),
-            const SizedBox(height: 12),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Flexible(child: Text(display, textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900))),
-              if (verified) ...[const SizedBox(width: 6), Icon(Icons.verified_rounded, color: s.primary, size: 22)],
-            ]),
+            const SizedBox(height: 14),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 7,
+              runSpacing: 5,
+              children: [
+                Text(display, textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: -.35)),
+                if ('${profile['name_emoji'] ?? ''}'.trim().isNotEmpty)
+                  Text('${profile['name_emoji']}', style: const TextStyle(fontSize: 20)),
+                if (verified) Icon(Icons.verified_rounded, color: s.primary, size: 22),
+              ],
+            ),
+            const SizedBox(height: 5),
+            Text('نمایه شخصی گپ‌رسان', style: TextStyle(fontSize: 11, letterSpacing: .2, color: s.onSurfaceVariant)),
+            if ('${profile['profile_status'] ?? ''}'.trim().isNotEmpty) ...[
+              const SizedBox(height: 7),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                if ('${profile['status_emoji'] ?? ''}'.trim().isNotEmpty)
+                  Text('${profile['status_emoji']}', style: const TextStyle(fontSize: 16)),
+                const SizedBox(width: 5),
+                Flexible(child: Text('${profile['profile_status']}', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: s.onSurfaceVariant, height: 1.4))),
+              ]),
+            ],
             if (un.isNotEmpty) ...[
               const SizedBox(height: 4),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(color: s.surfaceContainerHighest.withValues(alpha: .65), borderRadius: BorderRadius.circular(30)),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('@$un', textDirection: TextDirection.ltr, style: TextStyle(color: s.primary, fontWeight: FontWeight.w800, letterSpacing: .2)),
+                  SelectableText('@$un', textDirection: TextDirection.ltr, style: TextStyle(color: s.primary, fontWeight: FontWeight.w800, letterSpacing: .2)),
                   const SizedBox(width: 7),
                   InkWell(
                     borderRadius: BorderRadius.circular(20),
@@ -848,42 +1345,68 @@ class _ProfilePageState extends State<ProfilePage> {
               const SizedBox(height: 6),
               Text('هنوز آیدی تنظیم نشده', style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
             ],
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(17),
               decoration: BoxDecoration(
-                color: s.primaryContainer.withValues(alpha: .42),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: s.primary.withValues(alpha: .18)),
+                gradient: LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [
+                    s.primaryContainer.withValues(alpha: .58),
+                    s.surfaceContainerHighest.withValues(alpha: .58),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(23),
+                border: Border.all(color: s.primary.withValues(alpha: .20)),
+                boxShadow: [BoxShadow(color: s.primary.withValues(alpha: .07), blurRadius: 22, offset: const Offset(0, 8))],
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(children: [
-                  Icon(Icons.auto_awesome_rounded, size: 19, color: s.primary),
-                  const SizedBox(width: 8),
-                  const Expanded(child: Text('درباره من', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900))),
+                  Container(
+                    width: 36, height: 36,
+                    decoration: BoxDecoration(color: s.primary.withValues(alpha: .13), borderRadius: BorderRadius.circular(12)),
+                    child: Icon(Icons.auto_awesome_rounded, size: 19, color: s.primary),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('درباره من', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+                    SizedBox(height: 2),
+                    Text('چند خط برای معرفی خودت', style: TextStyle(fontSize: 11)),
+                  ])),
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     tooltip: 'ویرایش بیو',
                     onPressed: editProfile,
-                    icon: Icon(Icons.edit_outlined, color: s.primary, size: 19),
+                    icon: Icon(Icons.edit_rounded, color: s.primary, size: 19),
                   ),
                 ]),
-                const SizedBox(height: 3),
-                Text(
-                  b.isEmpty ? 'چند کلمه درباره خودت بنویس تا دیگران بهتر بشناسنت.' : b,
-                  textAlign: TextAlign.start,
-                  textDirection: TextDirection.rtl,
-                  style: TextStyle(color: b.isEmpty ? s.onSurfaceVariant : s.onSurface, height: 1.65, fontSize: 14),
-                ),
+                const SizedBox(height: 13),
+                Container(height: 1, color: s.outlineVariant.withValues(alpha: .55)),
+                const SizedBox(height: 13),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(Icons.format_quote_rounded, size: 25, color: s.primary.withValues(alpha: .75)),
+                  const SizedBox(width: 7),
+                  Expanded(child: b.isEmpty
+                    ? Text('اینجا داستان کوتاه خودت را بنویس؛ علایق، کارها یا چیزی که دوست داری دیگران درباره‌ات بدانند.',
+                        textAlign: TextAlign.start,
+                        style: TextStyle(color: s.onSurfaceVariant, height: 1.75, fontSize: 13))
+                    : SelectableText(
+                        b,
+                        textAlign: TextAlign.start,
+                        style: TextStyle(color: s.onSurface, height: 1.8, fontSize: 14, fontWeight: FontWeight.w500),
+                      ),
+                  ),
+                ]),
                 if (b.isEmpty) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FilledButton.tonalIcon(
                       onPressed: editProfile,
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('نوشتن بیو'),
+                      icon: const Icon(Icons.edit_note_rounded, size: 18),
+                      label: const Text('نوشتن معرفی من'),
                     ),
                   ),
                 ],
@@ -1011,7 +1534,7 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           const Divider(height: 1),
           ListTile(
-            leading: CircleAvatar(backgroundColor: s.primaryContainer, child: Icon(Icons.bookmark_rounded, color: s.primary)),
+            leading: SavedMessagesIdentityMark(size: 42),
             title: const Text('پیام‌های ذخیره‌شده', style: TextStyle(fontWeight: FontWeight.w800)),
             subtitle: const Text('دسترسی سریع به پیام‌های مهم'),
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SavedMessagesPage())),

@@ -13,9 +13,19 @@ class E2eeService {
   final X25519 x25519 = X25519();
   final AesGcm aes = AesGcm.with256bits();
 
+  static String privateStorageKeyForUser(String userId) =>
+      '${privateName}_${userId.trim()}';
+  static String publicStorageKeyForUser(String userId) =>
+      '${publicName}_${userId.trim()}';
+
   Future<SimpleKeyPairData> identity() async {
-    final pr = await storage.read(key: privateName);
-    final pu = await storage.read(key: publicName);
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) throw StateError('برای ساخت کلید امنیتی ابتدا وارد حساب شوید.');
+
+    final privateKeyName = privateStorageKeyForUser(uid);
+    final publicKeyName = publicStorageKeyForUser(uid);
+    final pr = await storage.read(key: privateKeyName);
+    final pu = await storage.read(key: publicKeyName);
     if (pr != null && pu != null) {
       return SimpleKeyPairData(
         base64Url.decode(pr),
@@ -23,11 +33,40 @@ class E2eeService {
         type: KeyPairType.x25519,
       );
     }
+
+    // Older builds stored one device-global key. Reuse it only when the
+    // server's public key proves that it belongs to this exact account;
+    // otherwise create an isolated identity for the active account.
+    final legacyPrivate = await storage.read(key: privateName);
+    final legacyPublic = await storage.read(key: publicName);
+    if (legacyPrivate != null && legacyPublic != null) {
+      try {
+        final row = await supabase.from('e2ee_identity_keys')
+            .select('public_key')
+            .eq('user_id', uid)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 5));
+        if (row?['public_key']?.toString() == legacyPublic) {
+          await storage.write(key: privateKeyName, value: legacyPrivate);
+          await storage.write(key: publicKeyName, value: legacyPublic);
+          await storage.delete(key: privateName);
+          await storage.delete(key: publicName);
+          return SimpleKeyPairData(
+            base64Url.decode(legacyPrivate),
+            publicKey: SimplePublicKey(base64Url.decode(legacyPublic), type: KeyPairType.x25519),
+            type: KeyPairType.x25519,
+          );
+        }
+      } catch (error) {
+        debugPrint('Legacy E2EE key ownership check failed: $error');
+      }
+    }
+
     final pair = await x25519.newKeyPair();
     final data = await pair.extract();
     final pub = await pair.extractPublicKey();
-    await storage.write(key: privateName, value: base64UrlEncode(data.bytes));
-    await storage.write(key: publicName, value: base64UrlEncode(pub.bytes));
+    await storage.write(key: privateKeyName, value: base64UrlEncode(data.bytes));
+    await storage.write(key: publicKeyName, value: base64UrlEncode(pub.bytes));
     return data;
   }
 
@@ -52,10 +91,26 @@ class E2eeService {
   Future<SecretKey> conversationKey(String conversationId) async {
     final uid = supabase.auth.currentUser?.id;
     if (uid == null) throw Exception('جلسه کاربر منقضی شده است.');
+    final conversation = await supabase.from('conversations')
+        .select('type')
+        .eq('id', conversationId)
+        .maybeSingle();
+    if (conversation?['type'] != 'direct') {
+      throw Exception('گفتگوی محرمانه فقط برای چت دونفره فعال است.');
+    }
+    final members = List<Map<String,dynamic>>.from(
+      await supabase.from('conversation_members')
+          .select('user_id')
+          .eq('conversation_id', conversationId),
+    );
+    if (members.length != 2 ||
+        !members.any((member) => member['user_id']?.toString() == uid)) {
+      throw Exception('این گفتگو دقیقاً دو عضو معتبر ندارد.');
+    }
+    final peerId = members.map((m) => m['user_id'].toString())
+        .firstWhere((id) => id != uid, orElse: () => '');
+    if (peerId.isEmpty) throw Exception('طرف گفتگوی محرمانه پیدا نشد.');
     await ensureIdentity();
-    final members = List<Map<String,dynamic>>.from(await supabase.from('conversation_members').select('user_id').eq('conversation_id', conversationId));
-    final peerId = members.map((m) => m['user_id'].toString()).firstWhere((id) => id != uid, orElse: () => '');
-    if (peerId.isEmpty) throw Exception('Secret Chat فقط برای گفتگوی دونفره فعال است.');
     final row = await supabase.from('e2ee_identity_keys').select('public_key').eq('user_id', peerId).maybeSingle();
     final value = row?['public_key']?.toString();
     if (value == null || value.isEmpty) throw Exception('طرف مقابل هنوز Secret Chat را فعال نکرده است.');
@@ -106,11 +161,27 @@ class _SecretChatPageState extends State<SecretChatPage> {
 
   Future<void> start() async {
     try {
-      await e2ee.ensureIdentity();
       final uid = supabase.auth.currentUser!.id;
-      final members = List<Map<String,dynamic>>.from(await supabase.from('conversation_members').select('user_id').eq('conversation_id', widget.conversationId));
-      final peerId = members.map((m) => m['user_id'].toString()).firstWhere((id) => id != uid, orElse: () => '');
-      if (peerId.isEmpty) throw Exception('این گفتگو دونفره نیست.');
+      final conversation = await supabase.from('conversations')
+          .select('type')
+          .eq('id', widget.conversationId)
+          .maybeSingle();
+      if (conversation?['type'] != 'direct') {
+        throw Exception('گفتگوی محرمانه فقط برای چت دونفره فعال است.');
+      }
+      final members = List<Map<String,dynamic>>.from(
+        await supabase.from('conversation_members')
+            .select('user_id')
+            .eq('conversation_id', widget.conversationId),
+      );
+      if (members.length != 2 ||
+          !members.any((member) => member['user_id']?.toString() == uid)) {
+        throw Exception('این گفتگو دقیقاً دو عضو معتبر ندارد.');
+      }
+      final peerId = members.map((m) => m['user_id'].toString())
+          .firstWhere((id) => id != uid, orElse: () => '');
+      if (peerId.isEmpty) throw Exception('طرف گفتگوی محرمانه پیدا نشد.');
+      await e2ee.ensureIdentity();
       final peer = await supabase.from('e2ee_identity_keys').select('public_key').eq('user_id', peerId).maybeSingle();
       final publicKey = peer?['public_key']?.toString();
       if (publicKey == null || publicKey.isEmpty) throw Exception('طرف مقابل باید یک‌بار Secret Chat را باز کند.');

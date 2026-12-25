@@ -10,6 +10,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -52,7 +55,15 @@ jobs:
           p.write_text(chr(10).join(lines) + chr(10))
           print('Android plugin repositories verified; added:', ', '.join(additions) if additions else 'none needed')
           PY
+      - name: Prepare green Gapresan icon
+        run: base64 --decode assets/app_icon.png.b64 > assets/app_icon.png
       - run: flutter pub get
+      - name: Install persistent GapResan test signing key
+        run: |
+          mkdir -p "$HOME/.android"
+          base64 --decode .github/keys/gapresan-test-debug.keystore.b64 > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
       - name: Apply GapResan app branding and adaptive launcher icons
         run: |
           python3 -m pip install --quiet pillow cairosvg
@@ -72,13 +83,23 @@ jobs:
           manifest.write_text(s)
           values = root / 'res/values'
           values.mkdir(parents=True, exist_ok=True)
-          strings = values / 'strings.xml'
-          x = strings.read_text() if strings.exists() else '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n</resources>\n'
-          if re.search(r'<string name="app_name">.*?</string>', x, re.S):
-              x = re.sub(r'<string name="app_name">.*?</string>', '<string name="app_name">گپ‌رسان</string>', x, flags=re.S)
-          else:
-              x = x.replace('</resources>', '    <string name="app_name">گپ‌رسان</string>\n</resources>')
-          strings.write_text(x)
+          strings = values / "strings.xml"
+          import xml.etree.ElementTree as ET
+          try:
+              tree = ET.parse(strings)
+              resources = tree.getroot()
+              if resources.tag != "resources":
+                  raise ET.ParseError("Unexpected Android values root")
+          except (ET.ParseError, OSError):
+              resources = ET.Element("resources")
+              tree = ET.ElementTree(resources)
+          app_name = resources.find("./string[@name='app_name']")
+          if app_name is None:
+              app_name = ET.SubElement(resources, "string", {"name": "app_name"})
+          app_name.text = "گپ‌رسان"
+          ET.indent(tree, space="    ")
+          tree.write(strings, encoding="utf-8", xml_declaration=True)
+          ET.parse(strings)
           import cairosvg
           cairosvg.svg2png(url='assets/app_icon.svg', write_to='assets/app_icon.png', output_width=1024, output_height=1024)
           source = Image.open('assets/app_icon.png').convert('RGBA')
@@ -141,30 +162,113 @@ jobs:
               # Existing builds already register invite links; extend the same
               # activity filter so public group and message deep links launch the app.
               invite_data = '<data android:scheme="arad" android:host="invite" />'
-              extra_data = '\n                      <data android:scheme="arad" android:host="group" />\n                      <data android:scheme="arad" android:host="chat" />\n                      <data android:scheme="arad" android:host="story" />'
+              extra_data = '\n                      <data android:scheme="arad" android:host="group" />\n                      <data android:scheme="arad" android:host="channel" />\n                      <data android:scheme="arad" android:host="conversation" />\n                      <data android:scheme="arad" android:host="chat" />\n                      <data android:scheme="arad" android:host="story" />'
               if invite_data in s and 'android:host="group"' not in s:
                   s = s.replace(invite_data, invite_data + extra_data, 1)
           p.write_text(s)
           PY
+      - name: Enable Android core library desugaring
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          path = next((p for p in candidates if p.is_file()), None)
+          if path is None:
+              raise SystemExit("Android app Gradle file not found")
+          src = path.read_text()
+          if path.suffix == ".kts":
+              if "isCoreLibraryDesugaringEnabled" not in src:
+                  pattern = r"(?m)^(\s*)compileOptions\s*\{"
+                  if re.search(pattern, src):
+                      src = re.sub(pattern, r"\1compileOptions {\n\1    isCoreLibraryDesugaringEnabled = true", src, count=1)
+                  else:
+                      src = re.sub(r"(?m)^(\s*)android\s*\{", r"\1android {\n\1    compileOptions { isCoreLibraryDesugaringEnabled = true }", src, count=1)
+              if "coreLibraryDesugaring(" not in src:
+                  src += '\n\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+          else:
+              if "coreLibraryDesugaringEnabled" not in src:
+                  pattern = r"(?m)^(\s*)compileOptions\s*\{"
+                  if re.search(pattern, src):
+                      src = re.sub(pattern, r"\1compileOptions {\n\1    coreLibraryDesugaringEnabled true", src, count=1)
+                  else:
+                      src = re.sub(r"(?m)^(\s*)android\s*\{", r"\1android {\n\1    compileOptions { coreLibraryDesugaringEnabled true }", src, count=1)
+              if "coreLibraryDesugaring " not in src and "coreLibraryDesugaring(" not in src:
+                  src += "\n\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
+          path.write_text(src)
+          print(f"Core library desugaring enabled in {path}")
+          PY
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test --no-pub
-      - name: Confirm Google Web client ID configuration
-        run: echo "Google Web client ID configured for this APK build"
+      - name: Verify Google Web OAuth client configuration
+        run: |
+          GOOGLE_CLIENT_ID="1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path('android/app/google-services.json').read_text())
+          ids = [item.get('client_id') for client in data.get('client', []) for item in client.get('oauth_client', []) if item.get('client_type') == 3]
+          expected = '1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com'
+          if expected not in ids:
+              raise SystemExit('Google Web OAuth client ID does not match google-services.json')
+          print('Google Web OAuth client ID matches Firebase configuration.')
+          PY
       - name: Build release APK with the pubspec version
-        env:
-          GOOGLE_SERVER_CLIENT_ID: ${{ secrets.GOOGLE_SERVER_CLIENT_ID }}
         run: |
           APP_VERSION="$(awk '/^version:/ {print $2; exit}' pubspec.yaml | tr -d "'\"")"
-          GOOGLE_CLIENT_ID="${GOOGLE_SERVER_CLIENT_ID:-691342224287-dmh8p55v2oenfjqffg1upfoho4g5klml.apps.googleusercontent.com}"
+          GOOGLE_CLIENT_ID="1075094845483-4f71960ijtonrhj7f34ol8fn6slgrqus.apps.googleusercontent.com"
           test -n "$APP_VERSION"
-          flutter build apk --release --no-pub \
+          flutter build apk --release --no-pub --build-number=$((1000000 + ${{ github.run_number }})) \
             --dart-define="APP_VERSION=$APP_VERSION" \
             --dart-define="GOOGLE_SERVER_CLIENT_ID=$GOOGLE_CLIENT_ID"
-      - name: Verify release APK
+      - name: Sign and verify universal Samsung-compatible APK
+        shell: bash
         run: |
-          test -s build/app/outputs/flutter-apk/app-release.apk
-          sha256sum build/app/outputs/flutter-apk/app-release.apk | tee build/app/outputs/flutter-apk/app-release.apk.sha256
-
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          BUILD_TOOLS="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          "$BUILD_TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$APK.signed" "$APK"
+          mv "$APK.signed" "$APK"
+          unzip -t "$APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          unzip -Z1 "$APK" > /tmp/apk-files.txt
+          grep -q '^lib/arm64-v8a/libflutter.so$' /tmp/apk-files.txt
+          grep -q '^lib/arm64-v8a/libapp.so$' /tmp/apk-files.txt
+          grep -q '^lib/armeabi-v7a/libflutter.so$' /tmp/apk-files.txt
+          sha256sum "$APK" | tee "$APK.sha256"
+      - name: Install APK and launch on Android 15 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: |
+            APK_PATH=build/app/outputs/flutter-apk/app-release.apk bash .github/scripts/android-smoke-test.sh
+      - name: Publish verified Android APK
+        # This is a CI test-key build, not the stable user release signer.
+        if: false
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: gapresan-samsung-test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: GapResan Samsung Test ${{ github.run_number }}
+          body: |
+            Direct-install APK for Android phones.
+            Signed with the persistent GapResan test key; install directly, no ZIP extraction.
+            Published only after archive/signature/ARM ABI checks and Android 15 emulator install + launch smoke test.
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/app-release.apk.sha256
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
