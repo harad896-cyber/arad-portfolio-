@@ -129,6 +129,7 @@ String _friendlyError(String message) {
   }
   if (lower.contains('535') || lower.contains('badcredentials') || lower.contains('gsmtp')) return 'سرویس ارسال ایمیل سرور اجازه ارسال نداد. تنظیمات SMTP ایمیل پروژه باید توسط مدیر اصلاح شود.';
   if (lower.contains('refresh_token_not_found') || lower.contains('invalid refresh token')) return 'نشست ذخیره‌شده منقضی یا باطل شده است؛ دوباره با ایمیل و رمز عبور وارد شوید.';
+  if (lower.contains('over_email_send_rate_limit') || lower.contains('email rate limit') || lower.contains('for security purposes, you can only request this after')) return 'برای جلوگیری از ارسال پشت‌سرهم کد، کمی صبر کنید و سپس دوباره تلاش کنید.';
   if (lower.contains('invalid login credentials')) return 'ایمیل یا رمز عبور درست نیست. رمز را بررسی یا بازیابی کنید.';
   if (lower.contains('daily_new_message_recipient_limit')) return 'سهمیه امروز تکمیل شده است؛ روزانه فقط می‌توانید به ۵ کاربر جدید پیام اول بفرستید. فردا دوباره امکان ارسال دارید.';
   if (lower.contains('direct_message_blocked') || lower.contains('interaction_blocked')) return 'ارسال پیام ممکن نیست؛ یکی از دو طرف، دیگری را مسدود کرده است.';
