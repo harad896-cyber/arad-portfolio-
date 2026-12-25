@@ -9886,7 +9886,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // Read the active session only after the auth listener is ready.
     unawaited(load());
     unawaited(_initInviteLinks());
-    _bindHomeRealtimeChannel();
+    // Start home/profile realtime only after Flutter has painted the cached
+    // home snapshot. Network subscriptions must never sit on the first frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _bindHomeRealtimeChannel();
+    });
     // Bind only after a real authenticated user exists. A channel created as
     // "guest" before session restoration cannot receive that user's private calls.
     _bindIncomingCallChannel();
