@@ -22245,6 +22245,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // this, leaving a chat while recording can leave periodic callbacks alive.
     _voiceTimer?.cancel();
     _voiceTimer = null;
+    _voiceFileProbeTimer?.cancel();
+    _voiceFileProbeTimer = null;
+    _voiceRecordingPath = null;
     _voiceCaptureStopwatch
       ..stop()
       ..reset();
