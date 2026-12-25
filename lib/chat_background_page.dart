@@ -349,8 +349,8 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
           clipBehavior: Clip.antiAlias,
           child: ListTile(
             leading: const CircleAvatar(child: Icon(Icons.palette_rounded)),
-            title: const Text('GAPRESAN STUDIO', style: TextStyle(fontWeight: FontWeight.w900)),
-            subtitle: const Text('قالب‌های حرفه‌ای، حباب پیام، نوشته و افکت‌های ظاهری'),
+            title: const Text('استودیوی گپ‌رسان', style: TextStyle(fontWeight: FontWeight.w900)),
+            subtitle: const Text('قالب‌های حرفه‌ای گفتگو، حباب پیام و جلوه‌های ظاهری'),
             trailing: const Icon(Icons.chevron_left_rounded),
             onTap: () => Navigator.push(context, MaterialPageRoute(
               builder: (_) => const GapresanStudioPage(),
