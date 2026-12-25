@@ -8365,6 +8365,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
       // 1) Membership is the source of truth: never expose conversations
       // simply because the current user created them.
+      // Start the server request before reading local preferences: these two
+      // independent operations can overlap, reducing cold-start chat-list wait.
+      final membershipFuture = supabase
+          .from('conversation_members')
+          .select('conversation_id')
+          .eq('user_id', uid)
+          .timeout(const Duration(seconds: 10));
+
       // Restore the last known list first. A temporary RLS/network failure
       // must never make the user's chat history disappear from the UI.
       try {
@@ -8390,11 +8398,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         debugPrint('Cached chat restore failed: $cacheError');
       }
 
-      final membershipResponse = await supabase
-          .from('conversation_members')
-          .select('conversation_id')
-          .eq('user_id', uid)
-          .timeout(const Duration(seconds: 10));
+      final membershipResponse = await membershipFuture;
       final conversationIds = (membershipResponse as List)
           .map((row) => row['conversation_id']?.toString() ?? '')
           .where((id) => id.isNotEmpty && id != 'null')
