@@ -296,7 +296,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
     return ClipRRect(
       borderRadius: BorderRadius.circular(23),
       child: Container(
-        height: 236,
+        height: 252,
         decoration: BoxDecoration(
           color: const Color(0xFF101722),
           image: provider == null ? null : DecorationImage(image: provider, fit: BoxFit.cover),
@@ -373,7 +373,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
           shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
           itemCount: visiblePresets.length,
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2, mainAxisSpacing: 16, crossAxisSpacing: 16, childAspectRatio: 1.08,
+            crossAxisCount: 2, mainAxisSpacing: 14, crossAxisSpacing: 12, childAspectRatio: .76,
           ),
           itemBuilder: (context, index) {
             final p = visiblePresets[index];
@@ -382,7 +382,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
             return RepaintBoundary(
               child: Material(
                 color: scheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(20),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                 onTap: loadingId == null ? () => _previewPreset(p) : null,
@@ -398,7 +398,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                       ),
                     )
                   else
-                    Image.network(p.url, cacheWidth: 480, cacheHeight: 420,
+                    Image.network(p.url, cacheWidth: 480, cacheHeight: 640,
                       fit: BoxFit.cover, filterQuality: FilterQuality.medium, gaplessPlayback: true,
                       errorBuilder: (_, __, ___) => Container(
                         color: scheme.surfaceContainerHighest,
@@ -416,7 +416,7 @@ class _ChatBackgroundPageState extends State<ChatBackgroundPage> {
                     crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(p.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14)),
                       Text(p.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                        style: const TextStyle(color: Colors.white70, fontSize: 11)),
                     ],
                   )),
                   Positioned(top: 8, right: 8, child: CircleAvatar(
