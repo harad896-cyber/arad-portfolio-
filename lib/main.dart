@@ -5211,10 +5211,26 @@ Widget _signedAvatarFallback(
   return FutureBuilder<String>(
     future: _signedAvatarUrlCache.resolve(
       '${supabase.auth.currentUser?.id ?? 'guest'}:$bucket:$objectPath:${(profile['avatar_url'] ?? '').toString().split('?').skip(1).join('?')}',
-      () => supabase.storage
-          .from(bucket)
-          .createSignedUrl(objectPath, 3600)
-          .timeout(const Duration(seconds: 12)),
+      () async {
+        try {
+          return await supabase.storage
+              .from(bucket)
+              .createSignedUrl(objectPath, 3600)
+              .timeout(const Duration(seconds: 12));
+        } catch (error) {
+          final message = error.toString().toLowerCase();
+          // A stale avatar path is a normal missing-image case, not a reason
+          // to retry the same 404 for every row rebuild. Cache the empty result
+          // for the avatar URL TTL and keep the deterministic initials visible.
+          if (message.contains('not found') ||
+              message.contains('nosuchkey') ||
+              message.contains('404')) {
+            debugPrint('Avatar object missing; using initials fallback: $objectPath');
+            return '';
+          }
+          rethrow;
+        }
+      },
     ),
     builder: (context, snapshot) {
       final signedUrl = snapshot.data;
