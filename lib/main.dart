@@ -2086,15 +2086,6 @@ Future<void> main() async {
     return;
   }
 
-  // Register FCM background delivery before the authenticated app tree is
-  // launched. Keep startup resilient if Firebase is temporarily unavailable.
-  try {
-    await GapresanPushService.prepareBackgroundHandler();
-  } catch (pushStartupError, pushStartupStack) {
-    debugPrint('گپ‌رسان FCM background setup deferred: $pushStartupError');
-    debugPrintStack(stackTrace: pushStartupStack);
-  }
-
   // Render the first frame as soon as the backend client is ready. Preferences
   // are local-only and must not delay startup or prevent the APK from showing
   // its UI if Android storage temporarily fails.
@@ -2135,19 +2126,31 @@ Future<void> main() async {
       debugPrint('گپ‌رسان local settings restore delayed: $settingsError');
     }),
   );
-  // Create the high-importance Android channel before registering the device
-  // token or allowing the server to send notification payloads to this install.
-  await GapresanNotificationService.instance.initialize(
-    onNotificationTap: _openPushNotificationTarget,
-    onForegroundMessage: (data, title, body) => _showGapresanForegroundBanner(
-      data,
-      title: title,
-      body: body,
-    ),
-  );
-  // Register this device's FCM token only after its notification channel exists.
-  // Server-side membership and per-user preferences remain authoritative.
-  await GapresanPushService.instance.initialize();
+  // Push setup is not required to render the first usable screen. Start it
+  // after the first frame so Firebase initialization, permission checks and
+  // token registration never hold the messenger UI behind startup I/O.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(_initializePushServicesInBackground());
+  });
+}
+
+Future<void> _initializePushServicesInBackground() async {
+  try {
+    // Notification channel must exist before the FCM token is registered.
+    await GapresanNotificationService.instance.initialize(
+      onNotificationTap: _openPushNotificationTarget,
+      onForegroundMessage: (data, title, body) => _showGapresanForegroundBanner(
+        data,
+        title: title,
+        body: body,
+      ),
+    );
+    await GapresanPushService.instance.initialize();
+  } catch (error, stack) {
+    // Push is a secondary service: failures must not block chat or sign-in.
+    debugPrint('گپ‌رسان background push setup deferred: $error');
+    debugPrintStack(stackTrace: stack);
+  }
 }
 
 class StartupLoadingApp extends StatelessWidget {
