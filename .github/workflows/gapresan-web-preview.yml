@@ -60,3 +60,13 @@ jobs:
       - name: Deploy browser preview
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Verify the independent GapResan public URL
+        env:
+          GAPRESAN_URL: https://harad896-cyber.github.io/arad-portfolio-/
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 12 --retry-all-errors --retry-delay 5 "$GAPRESAN_URL" -o /tmp/gapresan-index.html
+          grep -q '<title>گپ‌رسان</title>' /tmp/gapresan-index.html
+          grep -q 'flutter_bootstrap.js' /tmp/gapresan-index.html
+          echo "GapResan web app verified: $GAPRESAN_URL"
