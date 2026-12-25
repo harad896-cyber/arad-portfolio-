@@ -113,6 +113,13 @@ class _NotificationPermissionSettingsTileState extends State<NotificationPermiss
       status = await Permission.notification.request();
       if (!status.isGranted && mounted) await openAppSettings();
     }
+    if (status.isGranted) {
+      // The push service may have tried registration before the user enabled
+      // notifications. Register immediately after permission is granted from
+      // Settings as well as from the first-run permission dialog.
+      await GapresanPushService.instance.initialize();
+      await GapresanPushService.instance.registerCurrentDevice();
+    }
     await _refresh();
   }
 
