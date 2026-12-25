@@ -27,6 +27,16 @@ jobs:
         with:
           channel: stable
 
+      - name: Generate required app icon assets
+        run: |
+          python3 -m pip install --quiet pillow cairosvg
+          python3 - <<'PY'
+          import cairosvg
+          from PIL import Image
+          cairosvg.svg2png(url='assets/app_icon.svg', write_to='assets/app_icon.png', output_width=1024, output_height=1024)
+          Image.open('assets/app_icon.png').convert('RGB').save('assets/app_icon.jpg', quality=95)
+          PY
+
       - name: Install dependencies
         run: flutter pub get
 
