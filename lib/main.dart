@@ -8500,45 +8500,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         } catch (memberError) {
           debugPrint('Secure peer RPC unavailable; trying membership/profile fallback: $memberError');
         }
-        try {
-          final memberships = await supabase.from('conversation_members')
-              .select('conversation_id,user_id')
-              .inFilter('conversation_id', visibleIds)
-              .timeout(const Duration(seconds: 8));
-          final byConversation = <String, List<String>>{};
-          for (final row in List<Map<String, dynamic>>.from(memberships as List)) {
-            final cid = row['conversation_id']?.toString() ?? '';
-            final memberId = row['user_id']?.toString() ?? '';
-            if (cid.isNotEmpty && memberId.isNotEmpty) {
-              (byConversation[cid] ??= <String>[]).add(memberId);
-            }
-          }
-          final peerByConversation = <String, String>{};
-          for (final entry in byConversation.entries) {
-            if (conversationsById[entry.key]?['type'] == 'direct' &&
-                entry.value.toSet().length == 2 && entry.value.contains(uid)) {
-              peerByConversation[entry.key] = entry.value.firstWhere((id) => id != uid);
-            }
-          }
-          final peerIds = peerByConversation.values.toSet().toList();
-          if (peerIds.isEmpty) return <Map<String, dynamic>>[];
-          final profilesResponse = await supabase.from('profiles')
-              .select('id,username,display_name,avatar_url,is_online')
-              .inFilter('id', peerIds)
-              .timeout(const Duration(seconds: 8));
-          final profilesById = {
-            for (final profile in List<Map<String, dynamic>>.from(profilesResponse as List))
-              profile['id'].toString(): profile,
-          };
-          return peerByConversation.entries.map((entry) => <String, dynamic>{
-            'conversation_id': entry.key,
-            'user_id': entry.value,
-            ...?profilesById[entry.value],
-          }).toList();
-        } catch (fallbackError) {
-          debugPrint('Direct-chat member/profile fallback failed: $fallbackError');
-          return <Map<String, dynamic>>[];
-        }
+        // Do not fall back to a direct profiles query here. Profile rows are
+        // intentionally least-privilege under RLS; only the membership-bound
+        // SECURITY DEFINER RPC may expose the peer's public chat identity.
+        debugPrint('Secure peer lookup returned no rows; keeping chat list available.');
+        return <Map<String, dynamic>>[];
       }();
 
       final rpcResults = await Future.wait<dynamic>([
