@@ -23405,9 +23405,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             parent: AlwaysScrollableScrollPhysics(),
                           ),
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
-                          // Warm a modest viewport ahead so normal flings feel
-                          // continuous without eagerly building the full history.
-                          scrollCacheExtent: const ScrollCacheExtent.pixels(360),
+                          // Keep the prefetched viewport deliberately small on mobile.
+                          // A large cache builds many off-screen message bubbles,
+                          // media previews and animations during every scroll.
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(180),
                            // Rows below provide their own paint boundary.
                            // Avoid a second automatic RepaintBoundary per message.
                            addRepaintBoundaries: false,
