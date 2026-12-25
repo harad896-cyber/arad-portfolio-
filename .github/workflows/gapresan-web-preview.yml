@@ -2,7 +2,7 @@ name: GapResan browser preview
 
 on:
   push:
-    branches: [feature/gapresan-fun-zone]
+    branches: [feature/gapresan-dice-prototype, feature/gapresan-fun-zone]
   workflow_dispatch:
 
 permissions:
