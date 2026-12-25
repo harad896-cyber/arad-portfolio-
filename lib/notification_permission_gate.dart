@@ -123,6 +123,19 @@ class _NotificationPermissionSettingsTileState extends State<NotificationPermiss
     await _refresh();
   }
 
+  Future<void> _handleTap() async {
+    final status = await Permission.notification.status;
+    if (!status.isGranted) {
+      await _enable();
+      return;
+    }
+    // A user can tap this tile to repair a missing/stale FCM registration even
+    // when Android permission is already granted.
+    await GapresanPushService.instance.initialize();
+    await GapresanPushService.instance.registerCurrentDevice();
+    await _refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
     final enabled = _status?.isGranted == true;
@@ -143,7 +156,7 @@ class _NotificationPermissionSettingsTileState extends State<NotificationPermiss
         trailing: enabled
             ? const Icon(Icons.check_circle_rounded, color: Colors.green)
             : const Icon(Icons.chevron_left_rounded),
-        onTap: enabled ? _refresh : _enable,
+        onTap: _handleTap,
       ),
     );
   }
