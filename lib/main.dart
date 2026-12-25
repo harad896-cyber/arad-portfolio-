@@ -8383,6 +8383,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       });
     }
 
+    var loadStage = 'session';
     try {
       if (initialUid == null) {
         // Home may mount while Supabase is restoring an older persisted
@@ -8417,6 +8418,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // simply because the current user created them.
       // Start the server request before reading local preferences: these two
       // independent operations can overlap, reducing cold-start chat-list wait.
+      loadStage = 'conversation membership';
       final membershipFuture = supabase
           .from('conversation_members')
           .select('conversation_id')
@@ -8476,6 +8478,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // 2) Fetch only conversations referenced by the signed-in user's
       // memberships. This also makes RLS failures visible instead of masking
       // them with an RPC or creator-based fallback.
+      loadStage = 'conversation records';
       final conversationResponse = await supabase
           .from('conversations')
           .select('id,type,title,username,avatar_url,description,is_public,created_by,created_at')
@@ -8557,6 +8560,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         return <Map<String, dynamic>>[];
       }();
 
+      loadStage = 'latest message, unread count and peer profile RPCs';
       final rpcResults = await Future.wait<dynamic>([
         previewFuture,
         unreadFuture,
@@ -8788,9 +8792,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(_loadChatListPreferences(uid));
     } catch (error) {
       if (error is PostgrestException) {
-        debugPrint('Chat list Supabase failure user=${uid == null ? 'none' : uid.substring(0, uid.length > 8 ? 8 : uid.length)} code=${error.code} message=${error.message} details=${error.details}');
+        debugPrint('Chat list Supabase failure stage=$loadStage user=${uid.substring(0, uid.length > 8 ? 8 : uid.length)} code=${error.code} message=${error.message} details=${error.details}');
       } else {
-        debugPrint('Chat list load failed: $error');
+        debugPrint('Chat list load failed at stage=$loadStage: $error');
       }
       if (mounted) {
         setState(() {
