@@ -1424,6 +1424,7 @@ class _CallSessionPageState extends State<CallSessionPage> {
           ),
         ),
       ),
+    ),
     );
   }
 }
