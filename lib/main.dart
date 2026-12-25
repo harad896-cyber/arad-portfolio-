@@ -8390,6 +8390,48 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     var loadStage = 'session';
+
+    // Retry only transient transport/rate-limit/server failures for the two
+    // queries that determine whether the home chat list can be shown. RLS and
+    // permission errors (including 42501) are deliberately not retried.
+    Future<T> retryTransient<T>(
+      String label,
+      Future<T> Function() request,
+    ) async {
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          return await request();
+        } catch (error) {
+          final message = error.toString().toLowerCase();
+          final transient = error is TimeoutException ||
+              message.contains('socketexception') ||
+              message.contains('handshakeexception') ||
+              message.contains('clientexception') ||
+              message.contains('connection reset') ||
+              message.contains('connection refused') ||
+              message.contains('failed host lookup') ||
+              message.contains('network is unreachable') ||
+              message.contains('temporarily unavailable') ||
+              message.contains('statuscode: 429') ||
+              message.contains('status code 429') ||
+              message.contains('statuscode: 502') ||
+              message.contains('statuscode: 503') ||
+              message.contains('statuscode: 504') ||
+              message.contains('http 429') ||
+              message.contains('http 502') ||
+              message.contains('http 503') ||
+              message.contains('http 504');
+          if (!transient || attempt == 2) {
+            debugPrint('Home $label request failed after ${attempt + 1} attempt(s): $error');
+            rethrow;
+          }
+          debugPrint('Home $label transient failure; retrying attempt ${attempt + 2}: $error');
+          await Future<void>.delayed(Duration(milliseconds: 350 * (attempt + 1)));
+        }
+      }
+      throw StateError('Home $label request exhausted retries.');
+    }
+
     try {
       if (initialUid == null) {
         // Home may mount while Supabase is restoring an older persisted
@@ -8425,11 +8467,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // Start the server request before reading local preferences: these two
       // independent operations can overlap, reducing cold-start chat-list wait.
       loadStage = 'conversation membership';
-      final membershipFuture = supabase
-          .from('conversation_members')
-          .select('conversation_id')
-          .eq('user_id', uid)
-          .timeout(const Duration(seconds: 10));
+      final membershipFuture = retryTransient(
+        'conversation membership',
+        () => supabase
+            .from('conversation_members')
+            .select('conversation_id')
+            .eq('user_id', uid)
+            .timeout(const Duration(seconds: 10)),
+      );
 
       // Restore the last known list first. A temporary RLS/network failure
       // must never make the user's chat history disappear from the UI.
@@ -8485,11 +8530,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // memberships. This also makes RLS failures visible instead of masking
       // them with an RPC or creator-based fallback.
       loadStage = 'conversation records';
-      final conversationResponse = await supabase
-          .from('conversations')
-          .select('id,type,title,username,avatar_url,description,is_public,created_by,created_at')
-          .inFilter('id', conversationIds)
-          .timeout(const Duration(seconds: 10));
+      final conversationResponse = await retryTransient(
+        'conversation records',
+        () => supabase
+            .from('conversations')
+            .select('id,type,title,username,avatar_url,description,is_public,created_by,created_at')
+            .inFilter('id', conversationIds)
+            .timeout(const Duration(seconds: 10)),
+      );
       final conversationRows = List<Map<String, dynamic>>.from(conversationResponse);
       final conversationsById = <String, Map<String, dynamic>>{
         for (final row in conversationRows)
@@ -8550,11 +8598,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // Direct membership rows are not necessarily visible to clients under RLS.
       final memberFuture = () async {
         try {
-          final response = await supabase.rpc(
-            'get_home_chat_peers',
-            params: {'p_conversation_ids': visibleIds},
-          ).timeout(const Duration(seconds: 8));
-          final peers = List<Map<String, dynamic>>.from(response as List);
+          Future<List<Map<String, dynamic>>> readPeers() async {
+            final response = await supabase.rpc(
+              'get_home_chat_peers',
+              params: {'p_conversation_ids': visibleIds},
+            ).timeout(const Duration(seconds: 8));
+            return List<Map<String, dynamic>>.from(response as List);
+          }
+
+          var peers = await readPeers();
+          // A successful but briefly empty RPC can occur while auth/RLS state
+          // is settling. Recheck once before falling back to the last-known
+          // per-account peer snapshots below.
+          if (peers.isEmpty) {
+            await Future<void>.delayed(const Duration(milliseconds: 300));
+            peers = await readPeers();
+          }
           if (peers.isNotEmpty) return peers;
         } catch (memberError) {
           debugPrint('Secure peer RPC unavailable; trying membership/profile fallback: $memberError');
