@@ -8354,8 +8354,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         mutedChatIds: mutedChatIds,
       );
 
+  // currentUser can briefly be null while Supabase finishes restoring a
+  // persisted session. The session itself already contains the authenticated
+  // user and is the safe fallback during that short initialization window.
+  String? get _activeHomeUserId =>
+      supabase.auth.currentUser?.id ?? supabase.auth.currentSession?.user.id;
+
   String get _homeCacheKey {
-    final uid = supabase.auth.currentUser?.id ?? 'guest';
+    final uid = _activeHomeUserId ?? 'guest';
     return 'arad_home_chats_cache_$uid';
   }
 
@@ -8365,7 +8371,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     _homeLoadInProgress = true;
-    final uid = supabase.auth.currentUser?.id;
+    final uid = _activeHomeUserId;
     if (mounted && (homeLoadError != null || (chats.isEmpty && !loading))) {
       // A background refresh is not a visual state change once cached chats
       // are already on screen. Avoid rebuilding the whole home page for it.
@@ -8395,7 +8401,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       try {
         final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 3));
         final cached = prefs.getString('arad_home_chats_cache_$uid');
-        if (supabase.auth.currentUser?.id != uid) return;
+        if (_activeHomeUserId != uid) return;
         if (chats.isEmpty && cached != null && cached.isNotEmpty) {
           final decoded = jsonDecode(cached);
           if (decoded is List) {
@@ -8702,7 +8708,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
       // A user can sign out or switch accounts while the network requests above
       // are still running. Never publish or cache one account's chats for another.
-      if (supabase.auth.currentUser?.id != uid) return;
+      if (_activeHomeUserId != uid) return;
       final chatListChanged =
           !ConversationListSnapshot.hasSameContent(chats, nextChats);
       if (mounted) {
@@ -8726,7 +8732,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (chatListChanged) {
         try {
           final prefs = await SharedPreferences.getInstance().timeout(const Duration(seconds: 2));
-          if (supabase.auth.currentUser?.id != uid) return;
+          if (_activeHomeUserId != uid) return;
           await prefs.setString('arad_home_chats_cache_$uid', jsonEncode(nextChats)).timeout(const Duration(seconds: 2));
           // Persist peer snapshots in parallel; never serialize independent
           // local preference writes one after another.
@@ -9682,12 +9688,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _observedAuthUserId = supabase.auth.currentUser?.id;
-    load();
-    // Auth restoration/refresh can finish after this page first builds. Reload
-    // the private conversation list when Supabase supplies a valid session.
+    _observedAuthUserId = _activeHomeUserId;
+    // Subscribe before the first load so an initial-session event cannot be
+    // missed between starting the query and attaching the auth listener.
     _homeAuthSubscription = supabase.auth.onAuthStateChange.listen((state) {
-      final nextUserId = state.session?.user.id;
+      final nextUserId = state.session?.user.id ?? _activeHomeUserId;
       if (nextUserId == null) {
         _homeRealtimeMessageIds.clear();
         _observedAuthUserId = null;
@@ -9741,6 +9746,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         unawaited(load());
       }
     });
+    // Read the active session only after the auth listener is ready.
+    unawaited(load());
     unawaited(_initInviteLinks());
     _bindHomeRealtimeChannel();
     // Bind only after a real authenticated user exists. A channel created as
