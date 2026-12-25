@@ -352,6 +352,11 @@ class _ChannelManagementPageState extends State<ChannelManagementPage>{
   int get _moderatorCount => subscribers.where((m) => _roleFor(m) == 'moderator').length;
   void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
   Future<void> load() async {
+    if (db.auth.currentSession == null || db.auth.currentUser == null) {
+      if (mounted) setState(() { loading = false; loadError = 'نشست ورود در دسترس نیست؛ دوباره وارد شوید.'; });
+      debugPrint('Channel management blocked: no authenticated Supabase session.');
+      return;
+    }
     if (mounted) setState(() { loading = true; loadError = null; });
     final conversationId = widget.conversationId;
     final uid = db.auth.currentUser?.id;
