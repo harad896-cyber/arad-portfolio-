@@ -2182,7 +2182,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                       Chip(
                         visualDensity: VisualDensity.compact,
                         avatar: const Icon(Icons.people_alt_outlined, size: 16),
-                        label: Text('${members.length} عضو'),
+                        label: Text('${memberCount} عضو'),
                       ),
                       Chip(
                         visualDensity: VisualDensity.compact,
@@ -2225,7 +2225,7 @@ class _GroupManagementPageState extends State<GroupManagementPage> {
                 ListTile(
                   leading: const Icon(Icons.people_alt_rounded),
                   title: const Text('اعضای گروه'),
-                  subtitle: Text('${members.length} عضو'),
+                  subtitle: Text('${memberCount} عضو'),
                   trailing: const Icon(Icons.people_alt_outlined),
                 ),
                 if (canAddMembers)
