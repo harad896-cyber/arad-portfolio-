@@ -5914,7 +5914,15 @@ class _LoginPageState extends State<LoginPage>{
           redirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
         ),
       );
-      if (mounted) showMsg(context, 'اگر این ایمیل ثبت شده باشد، لینک بازیابی ارسال می‌شود. پوشه هرزنامه را هم بررسی کنید.');
+      if (mounted) {
+        showMsg(context, 'اگر این ایمیل ثبت شده باشد، کد شش‌رقمی بازیابی ارسال می‌شود.');
+        Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => EmailVerificationPage(
+            email: mail,
+            verificationType: OtpType.recovery,
+          ),
+        ));
+      }
     } on AuthException catch (e) {
       if (mounted) showMsg(context, 'درخواست بازیابی ناموفق بود: ${_friendlyError(e.message)}');
     } catch (e) {
@@ -6512,7 +6520,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
     try {
       final response = await _retryEmailAuth(
         () => supabase.auth.verifyOTP(
-          type: OtpType.email,
+          type: widget.verificationType,
           email: widget.email.trim().toLowerCase(),
           token: token,
         ),
@@ -6539,7 +6547,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
         }
       }
 
-      if (widget.allowCreateUser) { if (!mounted) return; Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => PasswordSetupPage())); return; }
+      if (widget.allowCreateUser || widget.verificationType == OtpType.recovery) { if (!mounted) return; Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => PasswordSetupPage())); return; }
       try {
         await rememberCurrentSession().timeout(const Duration(seconds: 5));
       } catch (cacheError) {
@@ -6598,11 +6606,16 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
     setState(() => resending = true);
     try {
       await _retryEmailAuth(
-        () => supabase.auth.signInWithOtp(
-          email: widget.email.trim().toLowerCase(),
-          emailRedirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
-          shouldCreateUser: widget.allowCreateUser,
-        ),
+        () => widget.verificationType == OtpType.recovery
+            ? supabase.auth.resetPasswordForEmail(
+                widget.email.trim().toLowerCase(),
+                redirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
+              )
+            : supabase.auth.signInWithOtp(
+                email: widget.email.trim().toLowerCase(),
+                emailRedirectTo: kIsWeb ? authRedirectUrl() : 'arad://auth-callback',
+                shouldCreateUser: widget.allowCreateUser,
+              ),
       );
       if (!mounted) return;
       setState(() => resendCount++);
