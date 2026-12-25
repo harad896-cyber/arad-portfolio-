@@ -5743,7 +5743,7 @@ class _LoginPageState extends State<LoginPage>{
         if (mounted) showMsg(context,
           e is TimeoutException
             ? 'سرور در زمان تعیین‌شده پاسخ نداد. اینترنت را بررسی و دوباره تلاش کنید.'
-            : 'ارسال کد ثبت‌نام ناموفق بود. اتصال اینترنت را بررسی کنید.');
+            : 'ارسال کد ثبت‌نام ناموفق بود: ${_friendlyError(e.toString())}');
       } finally {
         if (mounted) setState(() => busy = false);
       }
@@ -5921,7 +5921,7 @@ class _LoginPageState extends State<LoginPage>{
       if (mounted) showMsg(context,
         e is TimeoutException
           ? 'پاسخی از سرور نرسید. اینترنت را بررسی و دوباره تلاش کنید.'
-          : 'درخواست بازیابی انجام نشد. اتصال اینترنت را بررسی کنید.');
+          : 'درخواست بازیابی انجام نشد: ${_friendlyError(e.toString())}');
     } finally {
       if (mounted) setState(() => busy = false);
     }
