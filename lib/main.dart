@@ -10428,7 +10428,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     separatorBuilder: (_, __) => const SizedBox(height: 3),
                     itemBuilder: (context, i) {
                       if (showSavedMessagesShortcut && i == 0) {
-                        return Material(
+                        return TweenAnimationBuilder<double>(
+                          key: const ValueKey<String>('gapresan-saved-messages-entrance'),
+                          duration: const Duration(milliseconds: 420),
+                          curve: Curves.easeOutCubic,
+                          tween: Tween<double>(begin: 0, end: 1),
+                          builder: (context, value, child) => Opacity(
+                            opacity: value,
+                            child: Transform.translate(
+                              offset: Offset(0, (1 - value) * 10),
+                              child: child,
+                            ),
+                          ),
+                          child: Material(
                           key: const ValueKey<String>('gapresan-saved-messages'),
                           color: scheme.surface.withValues(alpha: dark ? .90 : .96),
                           borderRadius: BorderRadius.circular(15),
@@ -10456,6 +10468,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                               ]),
                             ),
                           ),
+                          ),
                         );
                       }
                       final chatIndex = i - (showSavedMessagesShortcut ? 1 : 0);
@@ -10481,7 +10494,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       final muted = mutedChatIds.contains(id);
                       final selected = _selectedConversationIds.contains(id);
 
-                      return Material(
+                      return TweenAnimationBuilder<double>(
+                        key: ValueKey<String>('conversation-entrance-$id'),
+                        duration: const Duration(milliseconds: 520),
+                        curve: Interval(
+                          (chatIndex * .035).clamp(0.0, 0.62),
+                          1.0,
+                          curve: Curves.easeOutCubic,
+                        ),
+                        tween: Tween<double>(begin: 0, end: 1),
+                        builder: (context, value, child) => Opacity(
+                          opacity: value,
+                          child: Transform.translate(
+                            offset: Offset(0, (1 - value) * 13),
+                            child: child,
+                          ),
+                        ),
+                        child: Material(
                         key: ValueKey<String>('conversation-$id'),
                         color: selected
                             ? Color.alphaBlend(scheme.primary.withValues(alpha: dark ? .20 : .10), scheme.surface)
@@ -10658,6 +10687,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                               ),
                             ]),
                           ),
+                        ),
                         ),
                       );
                     },
