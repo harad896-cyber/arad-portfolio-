@@ -21705,6 +21705,89 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _clearHistoryForCurrentUser() async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('پاک‌کردن تاریخچه گفتگو'),
+        content: const Text(
+          'همه پیام‌های این گفتگو فقط از حساب شما پنهان می‌شوند. '
+          'برای طرف مقابل یا اعضای دیگر حذف نمی‌شوند. این کار قابل بازگردانی نیست. ادامه می‌دهید؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('پاک‌کردن تاریخچه'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final result = await supabase.rpc(
+        'clear_conversation_history_for_me',
+        params: {'p_conversation_id': widget.id},
+      ).timeout(const Duration(seconds: 20));
+      final hiddenCount = int.tryParse(result?.toString() ?? '') ?? 0;
+
+      _inMemoryChatPages.remove(_chatCacheKey);
+      try {
+        final prefs = await SharedPreferences.getInstance()
+            .timeout(const Duration(seconds: 3));
+        await prefs.remove(_chatCacheKey);
+        await prefs.remove(_hiddenMessageIdsKey);
+      } catch (cacheError) {
+        debugPrint('Chat history local cache cleanup deferred: $cacheError');
+      }
+
+      if (!mounted || supabase.auth.currentUser?.id != uid) return;
+      attachments.clear();
+      reactions.clear();
+      readReceipts.clear();
+      _attachmentUrlCache.clear();
+      _selectedMessageIds.clear();
+      _hasLoadedOlderPage = false;
+      _historyExhausted = true;
+      _olderCursorCreatedAt = null;
+      _olderCursorId = null;
+      _olderCursorSeq = null;
+      setState(() {
+        messages = <Map<String, dynamic>>[];
+        timelineItems = <Map<String, dynamic>>[];
+        loading = false;
+        _isSyncing = false;
+        _initialTimelineReady = true;
+      });
+      await _saveCachedChat(messages);
+      showMsg(
+        context,
+        hiddenCount > 0
+            ? 'تاریخچه برای شما پاک شد؛ $hiddenCount پیام پنهان شد.'
+            : 'تاریخچه این گفتگو برای شما پاک شد.',
+      );
+      // If a page refresh was already in flight, load() queues one final
+      // server reconciliation so no pre-clear response can restore old rows.
+      unawaited(load());
+    } catch (error) {
+      if (mounted) {
+        showMsg(
+          context,
+          'پاک‌کردن تاریخچه ناموفق بود: ${_friendlyError(error.toString())}',
+        );
+      }
+    }
+  }
+
   Future<void> _chooseConversationWallpaper() async {
     try {
       final bytes = await ConversationWallpaperStore.pickAndSave(widget.id);
@@ -22724,6 +22807,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           () => unawaited(openSavedMessagesChat(context)));
         item(Icons.schedule_send_rounded, 'پیام‌های زمان‌بندی‌شده', _openScheduledMessages);
         item(Icons.flag_outlined, 'گزارش گفتگو', _reportConversation, danger: true);
+        item(Icons.delete_sweep_outlined, 'پاک‌کردن تاریخچه برای من', _clearHistoryForCurrentUser, danger: true);
 
         return ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .58),
