@@ -16080,21 +16080,34 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               .limit(_chatPageSize)
               .timeout(const Duration(seconds: 10));
         } catch (primaryHistoryError) {
-          // Older Supabase deployments may not yet have deleted_at/seq
-          // columns. Retry with the stable legacy columns so one optional
-          // schema difference cannot make the entire conversation blank.
-          debugPrint('Primary chat history query failed; retrying legacy read: $primaryHistoryError');
-          final legacyRows = await supabase
-              .from('messages')
-              .select('id,conversation_id,sender_id,body,message_type,created_at,edited_at,deleted_at,delivered_at,read_at,reply_to,expires_at,client_message_id,seq,sender_is_anonymous')
-              .eq('conversation_id', widget.id)
-              .order('created_at', ascending: false)
-              .order('id', ascending: false)
-              .limit(_chatPageSize)
-              .timeout(const Duration(seconds: 10));
-          return (legacyRows as List)
-              .where((row) => row is Map && row['deleted_at'] == null)
-              .toList(growable: false);
+          // Older deployments can be missing optional message columns. The
+          // previous fallback repeated the same select (including seq), so it
+          // failed for exactly the same schema mismatch and left the chat blank.
+          try {
+            final legacyRows = await supabase
+                .from('messages')
+                .select('id,conversation_id,sender_id,body,message_type,created_at,edited_at,deleted_at,delivered_at,read_at,reply_to,expires_at,client_message_id,sender_is_anonymous')
+                .eq('conversation_id', widget.id)
+                .isFilter('deleted_at', null)
+                .order('created_at', ascending: false)
+                .order('id', ascending: false)
+                .limit(_chatPageSize)
+                .timeout(const Duration(seconds: 10));
+            return legacyRows;
+          } catch (legacyHistoryError) {
+            debugPrint('Legacy chat history schema unavailable; using minimal safe columns: $legacyHistoryError');
+            // Final compatibility path deliberately avoids seq, deleted_at and
+            // other optional columns. RLS still scopes rows to this conversation;
+            // local deletion tombstones are applied immediately after the read.
+            return await supabase
+                .from('messages')
+                .select('id,conversation_id,sender_id,body,message_type,created_at')
+                .eq('conversation_id', widget.id)
+                .order('created_at', ascending: false)
+                .order('id', ascending: false)
+                .limit(_chatPageSize)
+                .timeout(const Duration(seconds: 10));
+          }
         }
       })();
 
