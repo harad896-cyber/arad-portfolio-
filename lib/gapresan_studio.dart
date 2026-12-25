@@ -159,7 +159,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('GAPRESAN STUDIO'),
+        title: const Text('استودیوی گپ‌رسان'),
         actions: [
           IconButton(
             tooltip: 'ذخیره تنظیمات',
@@ -219,7 +219,7 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
                 crossAxisCount: columns,
                 crossAxisSpacing: 14,
                 mainAxisSpacing: 14,
-                childAspectRatio: columns == 1 ? 2.9 : 1.38,
+                childAspectRatio: columns == 1 ? 2.9 : .78,
               ),
               itemBuilder: (context, index) {
                 final item = visiblePresets[index];
@@ -228,14 +228,14 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
                 return RepaintBoundary(
                   child: Material(
                   color: scheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: BorderRadius.circular(20),
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(22),
+                    borderRadius: BorderRadius.circular(20),
                     onTap: () => _apply(item),
                     child: Container(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(22),
+                        borderRadius: BorderRadius.circular(20),
                         border: Border.all(
                           color: selected ? accent : scheme.outlineVariant,
                           width: selected ? 2 : 1,
@@ -247,18 +247,62 @@ class _GapresanStudioPageState extends State<GapresanStudioPage> {
                         children: [
                           Row(children: [
                             Container(
-                              width: 44, height: 44,
+                              width: 38, height: 38,
                               decoration: BoxDecoration(
                                 color: accent.withValues(alpha: .16),
-                                borderRadius: BorderRadius.circular(15),
+                                borderRadius: BorderRadius.circular(13),
                               ),
                               child: Icon(item.icon, color: accent, size: 21),
                             ),
                             const Spacer(),
                             if (selected) Icon(Icons.check_circle_rounded, color: accent, size: 21),
                           ]),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: item.dark ? const Color(0xFF171C24) : const Color(0xFFF1F4F7),
+                              borderRadius: BorderRadius.circular(13),
+                              border: Border.all(color: accent.withValues(alpha: .20)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Align(
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: Container(
+                                    width: 68, height: 10,
+                                    decoration: BoxDecoration(
+                                      color: accent,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 7),
+                                Container(
+                                  width: 52, height: 8,
+                                  decoration: BoxDecoration(
+                                    color: item.dark ? Colors.white24 : Colors.black12,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                                const SizedBox(height: 7),
+                                Align(
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: Container(
+                                    width: 86, height: 10,
+                                    decoration: BoxDecoration(
+                                      color: accent.withValues(alpha: .72),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                           Row(children: [
                             Expanded(child: Text(item.name,
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13))),
                             Text(item.dark ? 'تیره' : 'روشن',
                               style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11)),
