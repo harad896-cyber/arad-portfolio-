@@ -21740,12 +21740,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ).timeout(const Duration(seconds: 20));
       final hiddenCount = int.tryParse(result?.toString() ?? '') ?? 0;
 
+      // Keep local tombstones for the currently rendered page so an older
+      // request already in flight cannot briefly republish pre-clear messages.
+      _locallyHiddenMessageIds.addAll(
+        messages.map((message) => message['id']?.toString() ?? '')
+            .where((id) => id.isNotEmpty),
+      );
+      _locallyHiddenMessageIds.addAll(
+        timelineItems
+            .where((item) => item['__kind'] == 'message')
+            .map((item) => item['id']?.toString() ?? '')
+            .where((id) => id.isNotEmpty),
+      );
+      _localHiddenIdsLoaded = true;
       _inMemoryChatPages.remove(_chatCacheKey);
       try {
         final prefs = await SharedPreferences.getInstance()
             .timeout(const Duration(seconds: 3));
         await prefs.remove(_chatCacheKey);
-        await prefs.remove(_hiddenMessageIdsKey);
+        await prefs.setStringList(
+          _hiddenMessageIdsKey,
+          _locallyHiddenMessageIds.toList(growable: false),
+        );
       } catch (cacheError) {
         debugPrint('Chat history local cache cleanup deferred: $cacheError');
       }
