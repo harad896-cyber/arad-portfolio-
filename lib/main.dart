@@ -8384,7 +8384,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     try {
-      if (uid == null) {
+      if (initialUid == null) {
         // Home may mount while Supabase is restoring an older persisted
         // session. Ask Supabase to restore/validate it before showing an
         // incorrect signed-out error.
