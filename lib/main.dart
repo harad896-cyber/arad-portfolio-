@@ -19433,6 +19433,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final id = message['id']?.toString() ?? '';
     if (id.isEmpty || id.startsWith('pending-') || message['message_type'] == 'system') return;
     HapticFeedback.selectionClick();
+    // Selecting messages must never trigger a layout-driven scroll or let
+    // incoming realtime events pull the reader away from the current position.
+    _userPausedRealtimeFollow = true;
+    _realtimeFollowTimer?.cancel();
+    _realtimeFollowTimer = null;
+    if (_realtimeFollowAnimationRunning && _messagesScroll.hasClients) {
+      final position = _messagesScroll.position;
+      if (position.hasContentDimensions) {
+        _messagesScroll.jumpTo(position.pixels);
+      }
+      _realtimeFollowAnimationRunning = false;
+    }
     setState(() {
       if (forceAdd) {
         _selectedMessageIds.add(id);
@@ -20771,22 +20783,31 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             if (_isSelectingMessages && !isDeletionNotice)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 7, bottom: 8),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 140),
-                  width: 23,
-                  height: 23,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: _selectedMessageIds.contains('${m['id']}')
-                        ? scheme.primary
-                        : scheme.surface,
-                    border: Border.all(color: scheme.primary, width: 1.6),
+              SizedBox(
+                // Paint the selection marker outside the row's layout width.
+                // This keeps bubble width, wrapping and vertical position fixed
+                // when selection mode starts or additional messages are picked.
+                width: 0,
+                child: Transform.translate(
+                  offset: const Offset(-30, 0),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 7, bottom: 8),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 100),
+                      width: 23,
+                      height: 23,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _selectedMessageIds.contains('${m['id']}')
+                            ? scheme.primary
+                            : scheme.surface,
+                        border: Border.all(color: scheme.primary, width: 1.6),
+                      ),
+                      child: _selectedMessageIds.contains('${m['id']}')
+                          ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+                          : null,
+                    ),
                   ),
-                  child: _selectedMessageIds.contains('${m['id']}')
-                      ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
-                      : null,
                 ),
               ),
             if (showGroupSender) ...[
@@ -21443,7 +21464,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _scheduleRealtimeFollow() {
-    if (!mounted || _userPausedRealtimeFollow) return;
+    if (!mounted || _userPausedRealtimeFollow || _isSelectingMessages) return;
     _realtimeFollowTimer?.cancel();
     _realtimeFollowTimer = Timer(const Duration(milliseconds: 65), () {
       _realtimeFollowTimer = null;
