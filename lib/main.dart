@@ -8371,7 +8371,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     _homeLoadInProgress = true;
-    var uid = _activeHomeUserId;
+    final initialUid = _activeHomeUserId;
+    late final String uid;
+    if (initialUid != null) uid = initialUid;
     if (mounted && (homeLoadError != null || (chats.isEmpty && !loading))) {
       // A background refresh is not a visual state change once cached chats
       // are already on screen. Avoid rebuilding the whole home page for it.
@@ -8390,14 +8392,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           final restored = await supabase.auth
               .getUser()
               .timeout(const Duration(seconds: 8));
-          if (restored.user.id.isNotEmpty) {
+          if ((restored.user?.id ?? '').isNotEmpty) {
             debugPrint('Home auth restored from getUser');
           }
         } catch (restoreError) {
           debugPrint('Home auth restore attempt failed: $restoreError');
         }
-        uid = _activeHomeUserId;
-        if (uid == null) {
+        final restoredUid = _activeHomeUserId;
+        if (restoredUid == null) {
           // AuthGate owns signed-out routing. Keep this screen recoverable;
           // the auth listener retries load when a session becomes available.
           if (mounted) {
@@ -8408,6 +8410,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           }
           return;
         }
+        uid = restoredUid;
       }
 
       // 1) Membership is the source of truth: never expose conversations
