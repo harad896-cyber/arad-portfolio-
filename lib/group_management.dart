@@ -50,6 +50,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   List<Map<String, dynamic>> auditEvents = [];
   Map<String, Map<String, dynamic>> profiles = {};
   int onlineCount = 0;
+  int memberCount = 0;
   bool loading = true, admin = false, owner = false, busy = false, canAddMembers = false, canRemoveMembers = false, canEditGroup = false, canMuteMembers = false, canApproveJoin = false, canCreateInvite = false, canRevokeInvite = false;
   Map<String, Map<String, dynamic>> memberRestrictions = {};
   bool get canManageInvite => canCreateInvite || canRevokeInvite;
@@ -106,6 +107,11 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
   }
 
   Future<void> load() async {
+    if (db.auth.currentSession == null || db.auth.currentUser == null) {
+      if (mounted) setState(() { loading = false; loadError = 'نشست ورود در دسترس نیست؛ دوباره وارد شوید.'; });
+      debugPrint('Group management blocked: no authenticated Supabase session.');
+      return;
+    }
     if (mounted && group == null) {
       setState(() { loading = true; loadError = null; });
     }
@@ -148,6 +154,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
         auditEvents = [];
         loadError = null;
         onlineCount = 0;
+        memberCount = 0;
         profiles = {};
         owner = (g['created_by']?.toString() == db.auth.currentUser?.id) || access.role == 'owner';
         admin = owner || access.isManager;
@@ -167,6 +174,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       unawaited(_loadGroupMembersAndProfiles(conversationId));
       unawaited(_loadSecondaryGroupData());
     } catch (e) {
+      debugPrint('Group management load failed for ${widget.conversationId}: $e');
       if (mounted) {
         setState(() { loading = false; loadError = e.toString(); });
         toast('پروفایل گروه بارگذاری نشد؛ اتصال یا دسترسی گروه را بررسی کنید.');
@@ -181,6 +189,18 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
           .eq('conversation_id', conversationId)
           .order('joined_at')
           .timeout(const Duration(seconds: 8));
+      var serverMemberCount = 0;
+      var serverOnlineCount = 0;
+      try {
+        final stats = Map<String, dynamic>.from(await db.rpc(
+          'get_group_member_stats',
+          params: {'p_conversation_id': conversationId},
+        ).timeout(const Duration(seconds: 6)));
+        serverMemberCount = (stats['member_count'] as num? ?? 0).toInt();
+        serverOnlineCount = (stats['online_count'] as num? ?? 0).toInt();
+      } catch (statsError) {
+        debugPrint('Group member aggregate unavailable for $conversationId: $statsError');
+      }
       final ownerId = (group?['created_by'] ?? '').toString();
       final loadedMembers = List<Map<String, dynamic>>.from(rows).map((member) {
         final copy = Map<String, dynamic>.from(member);
@@ -194,11 +214,16 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
           loadedProfiles = List<Map<String, dynamic>>.from(await db.from('profiles')
               .select('id,display_name,username,avatar_url,is_verified,is_online,last_seen')
               .inFilter('id', ids).timeout(const Duration(seconds: 6)));
-        } catch (_) {
-          loadedProfiles = List<Map<String, dynamic>>.from(await db.from('profiles')
-              .select('id,display_name,username,avatar_url')
-              .inFilter('id', ids)
-              .timeout(const Duration(seconds: 5)));
+        } catch (profileError) {
+          debugPrint('Group member profile enrichment failed (full fields): $profileError');
+          try {
+            loadedProfiles = List<Map<String, dynamic>>.from(await db.from('profiles')
+                .select('id,display_name,username,avatar_url')
+                .inFilter('id', ids)
+                .timeout(const Duration(seconds: 5)));
+          } catch (fallbackError) {
+            debugPrint('Group member profile enrichment fallback failed: $fallbackError');
+          }
         }
       }
       if (!mounted || widget.conversationId != conversationId ||
@@ -207,11 +232,12 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
       setState(() {
         members = loadedMembers;
         profiles = {for (final p in loadedProfiles) p['id'].toString(): p};
-        onlineCount = loadedProfiles.where((p) =>
+        memberCount = serverMemberCount > 0 ? serverMemberCount : loadedMembers.length;
+        onlineCount = serverOnlineCount > 0 ? serverOnlineCount : loadedProfiles.where((p) =>
             memberIds.contains(p['id'].toString()) && p['is_online'] == true).length;
       });
     } catch (error) {
-      debugPrint('Group profile members deferred: $error');
+      debugPrint('Group profile members query failed for $conversationId: $error');
     }
   }
 
@@ -322,7 +348,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('اعضای گروه • ${members.length} نفر • ${onlineCount} فعال',
+                Text('اعضای گروه • ${memberCount} نفر • ${onlineCount} فعال',
                   style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 10),
                 TextField(
@@ -338,7 +364,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
               ]),
             ),
             Expanded(child: visible.isEmpty
-              ? const Center(child: Text('عضوی با این مشخصات پیدا نشد.'))
+              ? Center(child: Text(members.isEmpty && memberCount > 0 ? 'فهرست اعضا طبق تنظیمات گروه مخفی است.' : 'عضوی با این مشخصات پیدا نشد.'))
               : ListView.builder(
                   itemCount: visible.length,
                   itemBuilder: (context, index) {
@@ -1068,7 +1094,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
               ],
               const SizedBox(height: 16),
               Wrap(alignment: WrapAlignment.center, spacing: 10, runSpacing: 8, children: [
-                _groupMediaCount(Icons.people_alt_rounded, 'عضو', members.length),
+                _groupMediaCount(Icons.people_alt_rounded, 'عضو', memberCount),
                 _groupMediaCount(Icons.circle, 'آنلاین', onlineCount),
               ]),
             ]),
@@ -1084,7 +1110,7 @@ class _GroupProfilePageState extends State<GroupProfilePage> {
             unselectedLabelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             tabs: [
               Tab(icon: const Icon(Icons.photo_library_outlined, size: 20), text: 'رسانه (${_media.length})'),
-              Tab(icon: const Icon(Icons.people_alt_outlined, size: 20), text: 'اعضا (${members.length})'),
+              Tab(icon: const Icon(Icons.people_alt_outlined, size: 20), text: 'اعضا (${memberCount})'),
               Tab(icon: const Icon(Icons.link_rounded, size: 20), text: 'پیوندها (${_linkMessages.length})'),
               Tab(icon: const Icon(Icons.graphic_eq_rounded, size: 20), text: 'صداها (${_audio.length})'),
             ],
