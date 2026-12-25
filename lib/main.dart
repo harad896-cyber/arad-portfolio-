@@ -8702,6 +8702,39 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       }
 
+      // A transient peer-RPC failure must not blank names and avatars that
+      // were already shown successfully on this device. Restore only the
+      // per-account, per-conversation public peer snapshot; never query the
+      // profiles table without the membership-bound server authorization.
+      final missingPeerConversationIds = visibleIds.where((id) =>
+          conversationsById[id]?['type'] == 'direct' &&
+          !profilesByConversation.containsKey(id)).toList(growable: false);
+      if (missingPeerConversationIds.isNotEmpty) {
+        try {
+          final prefs = await SharedPreferences.getInstance()
+              .timeout(const Duration(seconds: 2));
+          if (_activeHomeUserId == uid) {
+            for (final conversationId in missingPeerConversationIds) {
+              final raw = prefs.getString(
+                'arad_chat_peer_v1_${uid}_${conversationId}',
+              );
+              if (raw == null || raw.isEmpty) continue;
+              final decoded = jsonDecode(raw);
+              if (decoded is Map) {
+                final peer = Map<String, dynamic>.from(decoded);
+                final peerId = (peer['id'] ?? peer['user_id'] ?? '').toString();
+                if (peerId.isNotEmpty) {
+                  peer['id'] = peerId;
+                  profilesByConversation[conversationId] = peer;
+                }
+              }
+            }
+          }
+        } catch (peerCacheError) {
+          debugPrint('Cached direct-chat peer restore skipped: $peerCacheError');
+        }
+      }
+
       final nextChats = <Map<String, dynamic>>[];
       for (final id in visibleIds) {
         final row = conversationsById[id]!;
@@ -8802,10 +8835,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       } else {
         debugPrint('Chat list load failed at stage=$loadStage: $error');
       }
-      if (mounted) {
+      if (mounted && _activeHomeUserId == uid) {
         setState(() {
           loading = false;
-          homeLoadError = _friendlyError(error.toString());
+          // Keep the last known conversation list on screen during an
+          // intermittent refresh failure. Only show the blocking error
+          // surface when there is no usable local/server snapshot at all.
+          homeLoadError = chats.isEmpty
+              ? _friendlyError(error.toString())
+              : null;
         });
       }
     } finally {
