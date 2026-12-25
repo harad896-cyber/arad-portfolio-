@@ -14665,7 +14665,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _userPausedRealtimeFollow = true;
       _realtimeFollowTimer?.cancel();
       _realtimeFollowTimer = null;
-    } else if (distance <= 80) {
+    } else if (distance <= 80 && !_isSelectingMessages) {
+      // Selection mode owns the viewport: passive layout/scroll notifications
+      // must not silently re-enable realtime auto-follow.
       _userPausedRealtimeFollow = false;
     }
     // Restore the quick actions when the timeline returns to its top.
@@ -23367,6 +23369,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           children: [
                             NotificationListener<UserScrollNotification>(
                               onNotification: (notification) {
+                                // Do not let incidental scroll notifications
+                                // resume auto-follow while the user is selecting.
+                                if (_isSelectingMessages) return false;
                                 if (notification.direction == ScrollDirection.reverse) {
                                   _userPausedRealtimeFollow = true;
                                   _realtimeFollowTimer?.cancel();
