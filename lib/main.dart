@@ -15626,19 +15626,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // Start the metadata request immediately; a connectivity probe here used
     // to add another serial network wait before the first useful chat state.
     try {
-      // Resolve the row metadata and server-issued role at the same time.
-      // These used to be serial network waits (6s + 8s) before the channel or
-      // group controls could become ready.
-      final accessFuture = ConversationSecurityService(supabase)
-          .loadAccess(conversationId)
-          .timeout(const Duration(seconds: 8))
-          .then<ConversationAccess?>((value) => value)
-          .catchError((Object _) => null);
+      // Resolve metadata first. The access RPC is defined for groups and
+      // channels only; calling it for a direct chat produces a misleading
+      // 42501/not_a_member response and wastes a network round-trip.
       final r = await supabase.from('conversations')
           .select('type,only_admins_can_post,channel_mode,created_by,is_public,group_protect_content,channel_signature_enabled,pinned_message_id').eq('id', conversationId).maybeSingle()
           .timeout(const Duration(seconds: 6));
       if (!mounted || widget.id != conversationId || r == null) return;
       final resolvedType = (r['type'] ?? 'direct').toString();
+      final accessFuture = (resolvedType == 'group' || resolvedType == 'channel')
+          ? ConversationSecurityService(supabase)
+              .loadAccess(conversationId)
+              .timeout(const Duration(seconds: 8))
+              .then<ConversationAccess?>((value) => value)
+              .catchError((Object _) => null)
+          : Future<ConversationAccess?>.value(null);
       final pinnedId = resolvedType == 'channel' ? r['pinned_message_id']?.toString() : null;
       // Do not delay permission resolution or the first usable chat frame for
       // the optional pinned-message preview.
