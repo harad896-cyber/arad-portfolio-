@@ -26,6 +26,19 @@ import 'profile_live_background.dart';
 
 const _profileSecureAccounts = FlutterSecureStorage();
 
+class _ProfileAvatarResolutionEntry {
+  _ProfileAvatarResolutionEntry(this.future, this.expiresAt);
+
+  final Future<String> future;
+  DateTime expiresAt;
+}
+
+// Keep signed and denied avatar lookups per viewer. A private profile photo
+// that the viewer cannot access must not trigger a new Storage request every
+// time the profile rebuilds or receives a realtime update.
+final Map<String, _ProfileAvatarResolutionEntry> _profileAvatarResolutionCache =
+    <String, _ProfileAvatarResolutionEntry>{};
+
 class ProfilePage extends StatefulWidget {
   final VoidCallback? onOpenContacts;
   const ProfilePage({super.key, this.onOpenContacts});
@@ -161,11 +174,11 @@ class _ProfilePageState extends State<ProfilePage> {
     if (raw.isEmpty || raw.startsWith('emoji:')) return '';
     final uri = Uri.tryParse(raw);
     String objectPath = '';
-    var bucket = 'profile-avatars';
+    const bucket = 'profile-avatars';
 
     if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
       final segments = uri.pathSegments;
-      final privateIndex = segments.indexOf('profile-avatars');
+      final privateIndex = segments.indexOf(bucket);
       if (privateIndex >= 0 && privateIndex + 1 < segments.length) {
         objectPath = segments.skip(privateIndex + 1).join('/');
       } else {
@@ -181,15 +194,50 @@ class _ProfilePageState extends State<ProfilePage> {
     }
 
     if (objectPath.isEmpty) objectPath = '$userId/avatar.jpg';
-    try {
-      return await supabase.storage
-          .from(bucket)
-          .createSignedUrl(objectPath, 3600)
-          .timeout(const Duration(seconds: 6));
-    } catch (error) {
-      debugPrint('Private profile avatar signing failed: $error');
-      return '';
+
+    // A signed URL is viewer-specific because Storage enforces each profile's
+    // photo-visibility setting. Never share this cache across accounts.
+    final viewerId = supabase.auth.currentUser?.id ?? 'guest';
+    final cacheKey = '$viewerId:$bucket:$objectPath';
+    final now = DateTime.now();
+    final cached = _profileAvatarResolutionCache[cacheKey];
+    if (cached != null && cached.expiresAt.isAfter(now)) {
+      return cached.future;
     }
+    if (cached != null) _profileAvatarResolutionCache.remove(cacheKey);
+
+    final future = () async {
+      try {
+        return await supabase.storage
+            .from(bucket)
+            .createSignedUrl(objectPath, 3600)
+            .timeout(const Duration(seconds: 6));
+      } catch (error) {
+        debugPrint('Private profile avatar signing failed: $error');
+        return '';
+      }
+    }();
+    final entry = _ProfileAvatarResolutionEntry(
+      future,
+      now.add(const Duration(seconds: 45)),
+    );
+    _profileAvatarResolutionCache[cacheKey] = entry;
+    while (_profileAvatarResolutionCache.length > 256) {
+      _profileAvatarResolutionCache.remove(
+        _profileAvatarResolutionCache.keys.first,
+      );
+    }
+    unawaited(future.then<void>((resolved) {
+      if (!identical(_profileAvatarResolutionCache[cacheKey], entry)) return;
+      // Successful signed URLs last one hour; denied/missing objects are
+      // cached briefly so a privacy denial does not become repeated traffic.
+      entry.expiresAt = DateTime.now().add(
+        resolved.isEmpty
+            ? const Duration(seconds: 45)
+            : const Duration(minutes: 50),
+      );
+    }));
+    return future;
   }
 
   Future<void> loadProfile() async {
