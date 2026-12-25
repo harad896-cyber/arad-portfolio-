@@ -12796,6 +12796,12 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
   @override void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
+    if (supabase.auth.currentSession == null || supabase.auth.currentUser == null) {
+      if (mounted) setState(() => loading = false);
+      debugPrint('Conversation profile blocked: no authenticated Supabase session.');
+      if (mounted) showMsg(context, 'نشست ورود در دسترس نیست؛ دوباره وارد شوید و تلاش کنید.');
+      return;
+    }
     try {
       final c = Map<String, dynamic>.from(await supabase
           .from('conversations')
@@ -12831,6 +12837,11 @@ class _ConversationInfoPageState extends State<ConversationInfoPage> {
       final accessFuture = (type == 'group' || type == 'channel')
           ? () async {
               try {
+                // The creator is always the authoritative owner even if a
+                // role lookup is temporarily unavailable during session refresh.
+                if (c['created_by']?.toString() == supabase.auth.currentUser?.id) {
+                  return true;
+                }
                 final access = await ConversationSecurityService(supabase)
                     .loadAccess(widget.conversationId);
                 return access.isManager;
