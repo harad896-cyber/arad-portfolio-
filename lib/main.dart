@@ -8371,7 +8371,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     _homeLoadInProgress = true;
-    final uid = _activeHomeUserId;
+    var uid = _activeHomeUserId;
     if (mounted && (homeLoadError != null || (chats.isEmpty && !loading))) {
       // A background refresh is not a visual state change once cached chats
       // are already on screen. Avoid rebuilding the whole home page for it.
@@ -8383,7 +8383,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
     try {
       if (uid == null) {
-        throw StateError('برای دیدن گفتگوها ابتدا وارد حساب شوید.');
+        // Home may mount while Supabase is restoring an older persisted
+        // session. Ask Supabase to restore/validate it before showing an
+        // incorrect signed-out error.
+        try {
+          final restored = await supabase.auth
+              .getUser()
+              .timeout(const Duration(seconds: 8));
+          if (restored.user.id.isNotEmpty) {
+            debugPrint('Home auth restored from getUser');
+          }
+        } catch (restoreError) {
+          debugPrint('Home auth restore attempt failed: $restoreError');
+        }
+        uid = _activeHomeUserId;
+        if (uid == null) {
+          // AuthGate owns signed-out routing. Keep this screen recoverable;
+          // the auth listener retries load when a session becomes available.
+          if (mounted) {
+            setState(() {
+              loading = false;
+              homeLoadError = 'نشست ورود هنوز آماده نشده است. دوباره تلاش کنید.';
+            });
+          }
+          return;
+        }
       }
 
       // 1) Membership is the source of truth: never expose conversations
