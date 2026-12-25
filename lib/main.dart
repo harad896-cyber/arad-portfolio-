@@ -14307,6 +14307,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String _mediaUploadLabel = '';
   bool _voiceHoldGestureActive = false;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  StreamSubscription<AuthState>? _chatAuthSubscription;
   bool _flushingOutbox = false;
   final ValueNotifier<bool> _peerTypingNotifier = ValueNotifier<bool>(false);
   bool _localTypingActive = false;
@@ -22015,6 +22016,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     unawaited(_loadChatComposerPreference());
     unawaited(_loadConversationWallpaper());
     unawaited(appTheme.loadOutgoingBubbleColor());
+    _chatAuthSubscription = supabase.auth.onAuthStateChange.listen((state) {
+      if ((state.event == AuthChangeEvent.initialSession || state.event == AuthChangeEvent.signedIn) &&
+          state.session != null && mounted) {
+        unawaited(load());
+      }
+    });
     _connectivitySubscription = Connectivity().onConnectivityChanged.listen((results) {
       final offline = results.contains(ConnectivityResult.none);
       final wasOffline = _offlineMode;
@@ -22274,6 +22281,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // Release the connectivity listener with the chat route to avoid callbacks
     // targeting a disposed page after users open and close many conversations.
     unawaited(_connectivitySubscription?.cancel());
+    unawaited(_chatAuthSubscription?.cancel());
     // Stop voice UI timers/subscriptions before disposing the recorder. Without
     // this, leaving a chat while recording can leave periodic callbacks alive.
     _voiceTimer?.cancel();
