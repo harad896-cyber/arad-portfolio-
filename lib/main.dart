@@ -14270,6 +14270,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _voicePreviewSending = false;
   List<double> _pendingVoicePreviewWaveform = const <double>[];
   StreamSubscription<Amplitude>? _voiceAmplitudeSub;
+  Timer? _voiceFileProbeTimer;
+  String? _voiceRecordingPath;
+  int? _lastVoiceFileBytes;
+  int _voiceFileStableTicks = 0;
   Timer? _keyboardScrollTimer;
   double _lastKeyboardInset = 0;
   bool _showJumpToLatest = false;
@@ -17643,6 +17647,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         showMsg(context, 'مجوز میکروفون توسط سیستم ضبط تأیید نشد.');
         return;
       }
+      // Release all app playback focus before opening the microphone. A short
+      // UI sound playing during capture can mute input on some Android builds.
+      try { await _voicePlayer.stop(); } catch (error) { debugPrint('Voice player stop before capture failed: $error'); }
+      await GapresanSounds.stopForVoiceRecording();
       final tempDirectory = kIsWeb ? null : await getTemporaryDirectory();
       if (_chatDisposed || !mounted) return;
       final voicePath = kIsWeb
@@ -17661,7 +17669,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           // Use the platform MediaRecorder path for a finalized M4A voice note.
           androidConfig: kIsWeb
               ? const AndroidRecordConfig()
-              : const AndroidRecordConfig(useLegacy: true),
+              : const AndroidRecordConfig(useLegacy: true, audioSource: AndroidAudioSource.mic),
         ),
         path: voicePath,
       );
@@ -17672,10 +17680,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         try { await _voiceRecorder.stop(); } catch (_) {}
         return;
       }
-      // Short native feedback confirms that voice recording has actually started.
-      unawaited(GapresanSounds.play(GapSound.recordStart));
+      // Do not play any AudioPlayer tone while the microphone is active.
       unawaited(HapticFeedback.selectionClick());
       _voiceStartedAt = DateTime.now();
+      _voiceRecordingPath = voicePath;
+      _lastVoiceFileBytes = null;
+      _voiceFileStableTicks = 0;
+      _voiceFileProbeTimer?.cancel();
+      _voiceFileProbeTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+        unawaited(_probeVoiceRecordingFile());
+      });
       // Stopwatch is monotonic: wall-clock changes and UI timer rounding must
       // never make a short native capture look complete.
       _voiceCaptureStopwatch
@@ -17740,6 +17754,26 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _probeVoiceRecordingFile() async {
+    final path = _voiceRecordingPath;
+    if (path == null || _chatDisposed || !recordingVoice) return;
+    try {
+      final bytes = await XFile(path).length();
+      if (_lastVoiceFileBytes == bytes) {
+        _voiceFileStableTicks++;
+      } else {
+        _voiceFileStableTicks = 0;
+      }
+      _lastVoiceFileBytes = bytes;
+      debugPrint('Gapresan voice file probe at ${DateTime.now().toIso8601String()}: bytes=$bytes stable_ticks=$_voiceFileStableTicks');
+      if (_voiceFileStableTicks >= 4 && bytes <= 4096) {
+        debugPrint('Gapresan voice input warning: file stayed near M4A header size; check Android microphone capture/audio focus.');
+      }
+    } catch (error) {
+      debugPrint('Gapresan voice file probe failed: $error');
+    }
+  }
+
   Future<int?> _readRecordedVoiceDurationMs(String path) async {
     if (kIsWeb) return null;
     final probe = AudioPlayer();
@@ -17765,6 +17799,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (_voiceCapturePhase != _VoiceCapturePhase.recording || !recordingVoice || _voiceFinishing) return;
     _voiceCapturePhase = _VoiceCapturePhase.stopping;
     _voiceFinishing = true;
+    _voiceFileProbeTimer?.cancel();
+    _voiceFileProbeTimer = null;
     debugPrint('Gapresan voice stop requested at ${DateTime.now().toIso8601String()} cancel=$cancel');
     _voiceTimer?.cancel();
     _voiceTimer = null;
@@ -17795,6 +17831,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     try {
       path = await _voiceRecorder.stop();
       debugPrint('Gapresan voice native recorder stopped at ${DateTime.now().toIso8601String()} path=${path ?? 'null'}');
+      if (path != null && path.isNotEmpty) {
+        try {
+          final finalBytes = await XFile(path).length();
+          debugPrint('Gapresan voice native final file: bytes=$finalBytes elapsed_ms=$durationMilliseconds');
+        } catch (sizeError) {
+          debugPrint('Gapresan voice final file size unavailable: $sizeError');
+        }
+      }
       // A distinct confirmation tone marks the end of recording.
       unawaited(GapresanSounds.play(GapSound.recordStop));
     } catch (error) {
@@ -17807,6 +17851,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ..reset();
       _voiceCapturePhase = _VoiceCapturePhase.idle;
       _voiceStartedAt = null;
+      _voiceRecordingPath = null;
       if (mounted) {
         setState(() {
           recordingVoice = false;
@@ -24129,51 +24174,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                   ),
                                 );
                               }
-                              return GestureDetector(
-                                onLongPressStart: _voiceStarting || _pendingVoicePreviewBytes != null
-                                    ? null
-                                    : (_) {
-                                        if (slowModeRemaining > 0 || !_canSendMedia) {
-                                          _handleMediaAction(voice: true);
-                                          return;
-                                        }
-                                        _voiceHoldGestureActive = true;
-                                        unawaited(_startVoiceRecording());
-                                      },
-                                onLongPressMoveUpdate: (details) {
-                                  if (!_voiceHoldGestureActive || !recordingVoice) return;
-                                  final offset = details.localOffsetFromOrigin;
-                                  final dy = offset.dy;
-                                  if (offset.dx < -88) {
-                                    _voiceHoldGestureActive = false;
-                                    unawaited(_finishVoiceRecording(cancel: true));
-                                    return;
-                                  }
-                                  if (dy < -72 && !voiceLocked) {
-                                    _voiceHoldGestureActive = false;
-                                    setState(() => voiceLocked = true);
-                                    unawaited(HapticFeedback.mediumImpact());
-                                  }
-                                  if (dy > 90 && voiceLocked) {
-                                    unawaited(_finishVoiceRecording(cancel: true));
-                                  }
-                                },
-                                onLongPressEnd: (_) {
-                                  if (!_voiceHoldGestureActive) return;
-                                  _voiceHoldGestureActive = false;
-                                  // The finger can be released while the native recorder is
-                                  // still starting. _finishVoiceRecording queues the stop and
-                                  // the start completion drains it, instead of leaving capture
-                                  // running until the platform finalizes a short silent clip.
-                                  if (!voiceLocked) unawaited(_finishVoiceRecording());
-                                },
-                                onLongPressCancel: () {
-                                  if (!_voiceHoldGestureActive) return;
-                                  _voiceHoldGestureActive = false;
-                                  // Also cancel a pending start, not only an already-live UI.
-                                  unawaited(_finishVoiceRecording(cancel: true));
-                                },
-                                child: IconButton(
+                              return IconButton(
                                   style: IconButton.styleFrom(
                                     backgroundColor: recordingVoice ? scheme.error : scheme.primary,
                                     foregroundColor: Colors.white,
@@ -24192,11 +24193,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                       ? 'در حال آماده‌سازی میکروفون'
                                       : (recordingVoice
                                           ? (voiceLocked ? 'ضبط قفل است؛ از دکمه ارسال استفاده کنید' : 'پایان ضبط و ارسال ویس')
-                                          : 'برای ضبط نگه دارید'),
+                                          : 'برای شروع لمس کنید؛ برای توقف دوباره لمس کنید'),
                                   icon: _voiceStarting
                                       ? const SizedBox(width: 19, height: 19, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                                       : Icon(recordingVoice ? Icons.send_rounded : Icons.mic_rounded, color: Colors.white, size: 27),
-                                ),
                               );
                             },
                           ),
